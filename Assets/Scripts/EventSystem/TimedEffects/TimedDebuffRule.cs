@@ -46,6 +46,19 @@ namespace EventSystem.TimedEffects
         /// <summary>〈無力感〉の画面の説明。</summary>
         public const string HelplessDescription = "振り直しの費用 +1。";
 
+        // 〈使命感〉は時限バフだが、 〈罪悪感〉と同じ盤面の口 (TerminalEnv) で掛けるのでここに置く。
+        /// <summary>〈使命感〉の名前 (event_list.txt の「時限バフ[使命感]」と一致させる)。</summary>
+        public const string MissionName = "使命感";
+        /// <summary>〈使命感〉を得た時に持つ数 (= 続く戦闘の数)。</summary>
+        public const int MissionCharges = 2;
+        /// <summary>〈使命感〉でカードに挿した出目 1 つに足す量。</summary>
+        public const int MissionCardDieBonus = 2;
+        /// <summary>〈使命感〉の画面の説明。</summary>
+        public const string MissionDescription = "カードに挿した出目 +2。";
+
+        /// <summary>カードに挿した出目 1 つに足す量 (〈使命感〉を持っていれば <see cref="MissionCardDieBonus"/>・無ければ 0)。 buffs は時限バフの表。</summary>
+        public static int CardDieBonus(IDictionary<string, int> buffs) => Has(buffs, MissionName) ? MissionCardDieBonus : 0;
+
         /// <summary>時限デバフの表 (id → 残り) にこの id が 1 つ以上あるか。</summary>
         public static bool Has(IDictionary<string, int> debuffs, string id)
             => debuffs != null && id != null && debuffs.TryGetValue(id, out int n) && n > 0;
@@ -71,6 +84,7 @@ namespace EventSystem.TimedEffects
         public static string DescriptionOf(string id)
             => id == SentimentName ? SentimentDescription
              : id == GuiltName ? GuiltDescription
-             : id == HelplessName ? HelplessDescription : null;
+             : id == HelplessName ? HelplessDescription
+             : id == MissionName ? MissionDescription : null;
     }
 }

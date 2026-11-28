@@ -884,6 +884,17 @@ static class T
                   && EventSystem.TimedEffects.TimedDebuffRule.BlockDieCut(new Dictionary<string, int> { { EventSystem.TimedEffects.TimedDebuffRule.GuiltName, 0 } }) == 0
                   && EventSystem.TimedEffects.TimedDebuffRule.BlockDieCut(null) == 0,
                   "罪悪感: 持っていない (残り 0・表が null) なら引かない");
+            // 時限バフ〈使命感〉: どの種類でも挿した出目 +2・〈罪悪感〉は足した後に引く・条件は挿した目で見る
+            var mb = new Dictionary<string, int> { { EventSystem.TimedEffects.TimedDebuffRule.MissionName, 2 } };
+            var envM = new TerminalEnv { cardDieBonus = EventSystem.TimedEffects.TimedDebuffRule.CardDieBonus(mb) };
+            var om = TerminalCards.Resolve(b, new[] { 0, 1, 2 }, new[] { 5, 3, 1 }, envM, new TerminalBattleState());
+            var envMG = new TerminalEnv { cardDieBonus = envM.cardDieBonus, blockDieCut = cut };
+            var omg = TerminalCards.Resolve(b, new[] { 0, 1, 2 }, new[] { 5, 3, 1 }, envMG, new TerminalBattleState());
+            var omf = TerminalCards.Resolve(bi, new[] { 0, 1 }, new[] { 4, 5 }, envM, new TerminalBattleState());
+            Check(envM.cardDieBonus == 2 && om.attackAdd == 7 && om.blockAdd == 8 && omg.attackAdd == 7 && omg.blockAdd == 4
+                  && omf.shield == 6 + TerminalCards.InsulatorBonus && omf.blockAdd == 0
+                  && EventSystem.TimedEffects.TimedDebuffRule.CardDieBonus(null) == 0 && EventSystem.TimedEffects.TimedDebuffRule.MissionCharges == 2,
+                  $"使命感: 挿した出目 +2 (攻撃 5 → {om.attackAdd}・防御 3+1 → {om.blockAdd}・罪悪感と重ねて防御 {omg.blockAdd}・〈絶縁〉+{omf.shield}・〈導火〉に 5 は不発のまま {omf.blockAdd})・2 戦闘");
             // 振り直しの費用: 3 個 × 何回目か (+1)
             int s = EventSystem.TimedEffects.TimedDebuffRule.RerollSurcharge(new Dictionary<string, int> { { EventSystem.TimedEffects.TimedDebuffRule.HelplessName, 1 } });
             var withH = new[] { 1, 2, 3 }.Select(n => EventSystem.TimedEffects.TimedDebuffRule.RerollCost(3, n, false, s)).ToArray();

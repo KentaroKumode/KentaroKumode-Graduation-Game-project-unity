@@ -177,15 +177,6 @@ namespace CombatSystem
             }
         }
 
-        /// <summary>
-        /// 時限バフ（使命感）等の効果で、その戦闘のプレイヤーダイス数を一時的に増やす。
-        /// </summary>
-        public void GrantTemporaryDiceCountBonus(int delta)
-        {
-            if (delta == 0) return;
-            playerDiceCount = Math.Max(1, playerDiceCount + delta);
-        }
-
         // [撤去 2026-09-13] TryTriggerOverload / OverloadFires ── 出力 r10 の旧極点。
         //   反動を HP でも 物資 でも成立させられず、 〈戦意〉(累積成長) へ差し替えた。
         //   経緯は MetaProgression.MetaPanel.BattleSpiritUnlocked。

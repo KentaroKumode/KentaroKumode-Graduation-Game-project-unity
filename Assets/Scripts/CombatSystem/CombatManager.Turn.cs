@@ -865,8 +865,6 @@ namespace CombatSystem
                 // [読むための欄・実績] 戦闘の計算には使わない
                 escalationStage = Escalation.EffectiveStage(escTurn),
                 secondaryHPAtStart = secondaryHpAtTurnStart,
-                wiredKinds = (attackDiceCount > 0 ? TurnResult.WiredAttack : 0) | (blockDiceCount > 0 ? TurnResult.WiredBlock : 0)
-                           | (chargeDiceCount > 0 ? TurnResult.WiredCharge : 0) | (specialCount > 0 ? TurnResult.WiredSupport : 0),
             };
 
             // --- 6. 解決: プレイヤー攻撃 → 敵攻撃 (自先制・撃破時は敵攻撃なし) ---

@@ -34,7 +34,7 @@ namespace MetaProgression.Achievements
         // 出目と役
         public const string FirstRole = "first_role", AllRoles = "all_roles", RoleZoro = "role_zoro", RoleTop = "role_top";
         // 端子
-        public const string DeckMin = "deck_min", Deck30 = "deck_30", Terminal5Types = "terminal_5types";
+        public const string DeckMin = "deck_min", Deck30 = "deck_30";
         // 職業と武器
         public const string ClassSword = "class_sword", ClassKnight = "class_knight", ClassBerserker = "class_berserker",
             ClassAssassin = "class_assassin", WeaponTop = "weapon_top", WeaponAllTop = "weapon_all_top";
@@ -166,8 +166,6 @@ namespace MetaProgression.Achievements
             // ── 端子 ──
             D(DeckMin, C.Terminal, 3, "身軽", $"山札を、これ以上抜けない枚数（{CombatSystem.TerminalCards.MinDeckSize}枚）まで減らして、戦闘に勝つ"),
             D(Deck30, C.Terminal, 2, "紙の城", $"山札を{DeckBigGoal}枚以上にする"),
-            // 出目 4 個の時 (時限バフ〈使命感〉など) だけ成り立つ。 作者は承知でこのまま (2026-11-17)
-            D(Terminal5Types, C.Terminal, 4, "総動員", "1ターンに、攻撃・防御・充電・補助のカードをすべて挿す"),
 
             // ── 職業と武器 ──
             D(ClassSword, C.ClassWeapon, 2, "抜き身", "剣士で、3層のボスを倒す"),

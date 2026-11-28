@@ -195,7 +195,6 @@ namespace MetaProgression.Achievements
             if (turn.escalationStage > run.combatMaxEscStage) run.combatMaxEscStage = turn.escalationStage;
             if (turn.isCritical && turn.totalDamage >= Cat.CritGoal) Unlock(Cat.Crit100);
             if (turn.defensePiercedToZero) Unlock(Cat.PierceZero);
-            if ((turn.wiredKinds & TurnResult.WiredAll) == TurnResult.WiredAll) Unlock(Cat.Terminal5Types);
             if (ctx == null) return;
             if (ctx.healBlocked) run.combatBerserk = true;   // 回復を封じるのは〈狂暴化〉だけ (Berserk)
             if (ctx.EnemyPoison >= Cat.PoisonGoal) Unlock(Cat.Poison99);

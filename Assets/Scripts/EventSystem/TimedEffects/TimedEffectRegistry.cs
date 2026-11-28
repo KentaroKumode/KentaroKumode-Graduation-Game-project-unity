@@ -27,6 +27,7 @@ namespace EventSystem.TimedEffects
                 { TimedDebuffRule.SentimentName, TimedDebuffRule.SentimentCharges },   // 次の3戦闘 (旧: 既定の 1)
                 { TimedDebuffRule.GuiltName,     TimedDebuffRule.GuiltCharges },       // 次の2戦闘
                 { TimedDebuffRule.HelplessName,  TimedDebuffRule.HelplessCharges },    // 次の2戦闘
+                { TimedDebuffRule.MissionName,   TimedDebuffRule.MissionCharges },     // 次の2戦闘 (時限バフ・旧: 賽 +1 で 1 戦闘)
             };
 
         /// <summary>画面に出す説明 (名前・残りと並べる)。 説明を持つ時限効果だけ (2026-11-13・〈徒労〉〈開眼〉/ 2026-11-16・〈感傷〉〈罪悪感〉〈無力感〉)。 無ければ null。</summary>

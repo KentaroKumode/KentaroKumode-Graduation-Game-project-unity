@@ -268,6 +268,9 @@ namespace CombatSystem
         /// <see cref="TerminalCards.Resolve"/> の「5. 効果」で、 端子へ入る出目の合計を作る所だけで引く (端子の条件は挿した目そのもので見る)。
         /// 本体・画面の見込み・BOT の配線の評価はどれも CombatManager.TerminalEnvNow の盤面を Resolve に渡すので、 同じ値を読む。</summary>
         public int blockDieCut;
+        /// <summary>カードに挿した出目 1 つに足す量 (種類を問わない)。 時限バフ〈使命感〉(EventSystem.TimedEffects.TimedDebuffRule) が 2。 0 = なし。
+        /// <see cref="blockDieCut"/> と同じく「5. 効果」で端子へ入る出目の合計を作る所だけで足す (条件は挿した目そのもので見る・〈罪悪感〉はこれを足した後に引く)。</summary>
+        public int cardDieBonus;
         /// <summary>装備中の賽の id (ADR-0015)。 空なら賽のパッシブを足さない (<see cref="DiePassives.ApplyToTerminals"/>)。</summary>
         public string dieId;
         /// <summary>このターンに振り直したか (渡し守の賽)。 振り直しは全部の目を振る。</summary>
@@ -1021,7 +1024,7 @@ namespace CombatSystem
                 //   〈罪悪感〉(2026-11-16): 防御の種類の端子に挿した出目は 1 つずつ −blockDieCut (下限 0)。 〈号令の剣〉の +1 の後に引く。
                 //   条件 (「2. 条件」) は引く前の目で見る ── 引いた目で見ると〈導火〉(3 以下) などに挿せる目が増え、 罰が得になる。
                 int cutHere = d.kind == TerminalKind.Block ? env.blockDieCut : 0;
-                for (int i = 0; i < n; i++) if (o.slotOfDie[i] == s) { sum += EventSystem.TimedEffects.TimedDebuffRule.CutBlockDie(v[i] + foundryNow, cutHere); num++; }
+                for (int i = 0; i < n; i++) if (o.slotOfDie[i] == s) { sum += EventSystem.TimedEffects.TimedDebuffRule.CutBlockDie(v[i] + foundryNow + env.cardDieBonus, cutHere); num++; }
                 bool gearHere = gearPip > 0 && !gearUsed && !d.basic;
                 if (gearHere) sum += gearPip * num;
                 int raw = sum;      // 〈剛腕〉で 2 倍にする前 (〈反復突き〉の「同じ目」はこれで見る)

@@ -40,9 +40,6 @@ namespace CombatSystem
         public int secondaryHPAtStart;
         /// <summary>主攻撃が通り、 敵の防御を貫通で 0 にしていた (敵の防御 &gt; 0・貫通 ≥ 防御)。</summary>
         public bool defensePiercedToZero;
-        /// <summary>このターンに出目を挿した端子の種類 (<see cref="WiredAttack"/> ほかの和)。</summary>
-        public int wiredKinds;
-        public const int WiredAttack = 1, WiredBlock = 2, WiredCharge = 4, WiredSupport = 8, WiredAll = 15;
     }
 
     /// <summary>

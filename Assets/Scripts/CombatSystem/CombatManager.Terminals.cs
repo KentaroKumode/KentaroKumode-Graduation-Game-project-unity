@@ -138,6 +138,8 @@ namespace CombatSystem
                 enemyHp = enemyHP, enemyMaxHp = EnemyMaxHP,      // 〈処刑の刃＋〉
                 // 時限デバフ〈罪悪感〉(2026-11-16): 防御に挿した出目 −2 (下限 0)。 Resolve が引く (本体・画面・BOT の同じ口)
                 blockDieCut = EventSystem.TimedEffects.TimedDebuffRule.BlockDieCut(run?.timedDebuffs),
+                // 時限バフ〈使命感〉: カードに挿した出目 +2 (同じ口)
+                cardDieBonus = EventSystem.TimedEffects.TimedDebuffRule.CardDieBonus(run?.timedBuffs),
             };
             if (ctx == null) return e;
             e.charge = ctx.GetCharge(); e.chargeCap = ctx.ChargeCap; e.shield = ctx.consShield;

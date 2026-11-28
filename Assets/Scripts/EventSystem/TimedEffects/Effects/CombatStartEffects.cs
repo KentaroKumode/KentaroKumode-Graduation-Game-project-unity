@@ -56,18 +56,14 @@ namespace EventSystem.TimedEffects.Effects
     }
 
     /// <summary>
-    /// 使命感: 戦闘開始時、その戦闘のプレイヤーダイス数を+1する。
+    /// 使命感（時限バフ）: カードに挿した出目を 1 つずつ +2。 次の 2 戦闘。 規則と数値の正本は <see cref="TimedDebuffRule"/>。
+    /// <para>効果は端子の解決 (CombatSystem.TerminalCards.Resolve) が盤面 (TerminalEnv.cardDieBonus) を見て掛ける。
+    /// ここの <see cref="Apply"/> は何もしない ── OnRoll に置くのは、 戦闘の終わりに 1 つ減らす扱い (〈罪悪感〉と同じ) に乗るため。</para>
     /// </summary>
     public class MissionEffect : ITimedEffect
     {
-        public string Id => "使命感";
-        public TimedEffectTrigger Trigger => TimedEffectTrigger.CombatStart;
-
-        public void Apply(CombatContext ctx, RunState run, CombatSystem.CombatManager combat)
-        {
-            if (combat == null) return;
-            combat.GrantTemporaryDiceCountBonus(1);
-            if (Debug.unityLogger.logEnabled) Debug.Log("[TimedEffect] 使命感: ダイス+1");
-        }
+        public string Id => TimedDebuffRule.MissionName;
+        public TimedEffectTrigger Trigger => TimedEffectTrigger.OnRoll;
+        public void Apply(CombatContext ctx, RunState run, CombatSystem.CombatManager combat) { }
     }
 }
