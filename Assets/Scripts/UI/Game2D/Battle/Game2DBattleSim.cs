@@ -64,6 +64,8 @@ namespace UI.Game2D.Battle
         private int _hpBefore, _enemyBefore, _enemyMaxBefore, _combatSerial, _seenSerial = -1;
         private bool _eHit;
         private TurnResult _tr;
+        /// <summary>まだ見せていない撃 (与ダメ・会心)。 攻撃のカード 1 枚 = 1 撃 (ADR-0016) を 1 つずつ流す (2026-11-27)。</summary>
+        private readonly Queue<(int dmg, bool crit)> _hitQ = new Queue<(int, bool)>();
         // 毒・出血のダメージ (CombatManager.OnDotDamage)。 この画面が呼んだ処理の間だけ数える
         private bool _countDots; private int _poisonSeen, _bleedSeen;
         private int _poisonShown, _bleedPending, _mistPending;      // ターン頭に見せた毒 / 攻撃の後に見せる出血 / 敵の攻撃の前に見せる毒 (〈廃庭の霧吹き〉)
@@ -190,6 +192,9 @@ namespace UI.Game2D.Battle
                     Touch(); break;
                 }
                 case P.PAttack:
+                    if (t > 0.05f && fx.IsIdle && _hitQ.Count > 0) { var nx = _hitQ.Dequeue(); fx.PlayerAttack(fx.WeaponIndex, nx.crit, nx.dmg); t = 0; Touch(); break; }
+                    if (t > 0.05f && (fx.IsIdle || fx.IsWon)) { _hitQ.Clear(); AfterPlayerAttack(cm); }
+                    break;
                 case P.Dot:
                     if (t > 0.05f && (fx.IsIdle || fx.IsWon)) AfterPlayerAttack(cm);
                     break;
@@ -1078,9 +1083,31 @@ namespace UI.Game2D.Battle
             _bleedPending = Mathf.Clamp(_bleedPending, 0, dealt); dealt -= _bleedPending;
             _mistPending = Mathf.Clamp(_mistPending, 0, dealt); dealt -= _mistPending;
             fx.FlushDot(); fx.SetEnemyHp(before, _enemyMaxBefore);
-            if (dealt > 0) { fx.HitMultPct = cm.LastHitMultPct; fx.PlayerAttack(fx.WeaponIndex, _tr.isCritical, dealt); phase = P.PAttack; t = 0; }
+            _hitQ.Clear();
+            if (dealt > 0)
+            {
+                fx.HitMultPct = cm.LastHitMultPct;
+                QueueHits(cm, dealt);
+                var first = _hitQ.Dequeue();
+                fx.PlayerAttack(fx.WeaponIndex, first.crit, first.dmg); phase = P.PAttack; t = 0;
+            }
             else AfterPlayerAttack(cm);
             Touch();
+        }
+
+        /// <summary>見せる与ダメ dealt を、 本体の 1 撃ずつ (<see cref="CombatManager.LastHits"/>) に分けて積む。 撃の和との差 (固定ダメ・爆発など) は最後の撃に足し、
+        /// 撃の和の方が大きい時は後ろの撃から削る。 撃が 1 つ以下・このターンの記録が無い時は 1 撃で見せる。</summary>
+        private void QueueHits(CombatManager cm, int dealt)
+        {
+            var hits = new List<(int dmg, bool crit)>();
+            if (cm.LastHitsTurn == _tr.turnNumber) foreach (var h in cm.LastHits) if (h.dmg > 0) hits.Add(h);
+            if (hits.Count <= 1) { _hitQ.Enqueue((dealt, _tr.isCritical)); return; }
+            int sum = 0; foreach (var h in hits) sum += h.dmg;
+            int diff = dealt - sum;
+            if (diff > 0) hits[hits.Count - 1] = (hits[hits.Count - 1].dmg + diff, hits[hits.Count - 1].crit);
+            for (int i = hits.Count - 1; diff < 0 && i >= 0; i--) { int cut = System.Math.Min(hits[i].dmg, -diff); hits[i] = (hits[i].dmg - cut, hits[i].crit); diff += cut; }
+            foreach (var h in hits) if (h.dmg > 0) _hitQ.Enqueue(h);
+            if (_hitQ.Count == 0) _hitQ.Enqueue((dealt, _tr.isCritical));
         }
 
         /// <summary>自分の攻撃の後: 出血 → 〈廃庭の霧吹き〉の毒 (敵が攻撃に出る瞬間) を 1 つずつ見せてから、 敵の攻撃か決着へ。</summary>

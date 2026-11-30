@@ -420,6 +420,7 @@ namespace AutoTest
             var miss = SignatureOk(rolls) ? SureMiss(board, rolls, deck.state) : null;
             var seen = SameDiceSignatures(rolls) || miss != null ? new Dictionary<long, int>() : null;
             var canon = miss != null ? new int[k] : null;
+            var isCanon = lookahead && mayMistake && UltraWirePolicy.IsLoaded ? new bool[n] : null;
             for (int i = 0; i < n; i++)
             {
                 if (seen != null)
@@ -429,6 +430,7 @@ namespace AutoTest
                     { us[i] = us[j]; outs[i] = outs[j]; touts[i] = touts[j]; tgts[i] = tgts[j]; afters[i] = afters[j]; continue; }
                     seen[sig] = i;
                 }
+                if (isCanon != null) isCanon[i] = true;
                 us[i] = EvalDeckWiring(ev, rolls, cands[i], out outs[i], out touts[i], out tgts[i], out afters[i]);
             }
             var st = ev.st;
@@ -482,6 +484,11 @@ namespace AutoTest
                     }
                 }
                 if (!deckLookaheadProbe) best = laBest;   // 診断だけの時は手を変えない (基準のランと全件一致のまま数える)
+            }
+            if (lookahead && mayMistake && n > 1 && UltraWirePolicy.IsLoaded && IsUltraMacroActive)
+            {
+                best = UltraChooseWireTurn(in ev, rolls, cm.CurrentEnemy?.id, cm.CurrentCombatTurn,
+                    us, outs, touts, isCanon, n, best);
             }
 
             bestU = us[best];
@@ -1735,6 +1742,8 @@ namespace AutoTest
                 if (sc > bestScore) { bestScore = sc; best = i; }
             }
             int pick = bestScore >= threshold ? best : -1;
+            if (IsUltraMacroActive)
+                pick = UltraChooseTerminal(offer, run, diagSc, pick, shop, total, shareNow, blkShareNow);
             TerminalPolicyDiag.NoteReward(offer, diagSc, pick, best, shop);   // [計装 #106]
             return pick;
         }

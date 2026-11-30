@@ -458,7 +458,7 @@ namespace CombatSystem
         /// <summary>〈鉤爪〉出血 = 敵の出血 ÷ N (下限 Min・強化は MinUp) / 〈毒霧〉毒 +出目 +Base (敵に毒があれば Poisoned) / 〈火種〉臨界 +出目 +Base (前のターンかこのターンに爆発していれば Hot) /
         /// 〈招雷〉充電 +出目 +Base (過充電なら Over) / 〈装甲板〉シールド +Base (前のターンに【ジャスト防御】なら Just)。 強化の上乗せは *BonusUp。</summary>
         public const int BarbDiv = 4, BarbMin = 2, BarbMinUp = 3, MisterBase = 3, MisterPoisoned = 5, StokerBase = 5, StokerHot = 10, LeakBase = 3, LeakOver = 6, PatchBase = 4, PatchJust = 8;
-        public const int BloodTapPer = 5, PoisonScalePer = 10, PoisonScaleAttack = 3, AfterHeatPerBurst = 2;
+        public const int BloodTapPer = 5, PoisonScalePer = 10, PoisonScaleAttack = 3, AfterHeatPerBurst = 3;
         // 2026-11-12 (3): 端子の ITT (Optimal / Super・各 5 万ラン・AutoRunLogs/terminal_itt/) で、 両方そろって強すぎ・弱すぎの物だけを動かした。
         //   強すぎ (Δクリア率 Optimal / Super): 応急箱 +13.0 / +16.0 → ×3→×2・包帯 +7.8 / +12.8 → ×4→×2・柔軟な戦略 +2.9 / +5.6 → 20%→10%・
         //     賞金狩り +1.9 / +3.6 → 10G→5G・二重障壁 +1.7 / +2.7 → +6→+4。
@@ -491,7 +491,7 @@ namespace CombatSystem
         // 2026-11-22 final4: 〈再利用のるつぼ〉×3・上限 16 → ×4・上限なし / 〈常設の作業台〉+5・+3・+13% → +7・+5・+18% / 〈廃材組みの蒸気機関〉9%・上限 60% → 15%・上限なし / 〈永久機関の主軸〉3 回目ごと → 2 回目ごと。
         // 2026-11-22 final5: 〈再利用のるつぼ〉×4 → ×2 / 〈常設の作業台〉+7・+5・+18% → +5・+3・+13% / 〈廃材組みの蒸気機関〉2 回・15% → 3 回・9% (上限なしのまま)。
         public const int CruciblePer = 2, SeamlessAttack = 7, SeamlessPen = 8, SeamlessBlock = 3, BagEvery = 4, BagMax = 5,
-            WorkbenchPer = 5, WorkbenchBlock = 3, AshNeed = 3, EngineEvery = 2, EngineDrawMax = 2;
+            WorkbenchPer = 5, WorkbenchBlock = 3, WorkbenchMax = 3, AshNeed = 3, EngineEvery = 2, EngineDrawMax = 2;
         /// <summary>〈取っておきの銀弾〉与ダメージ % の池 / 〈常設の作業台〉常設 1 枚あたりの最終与ダメージ / 〈廃材組みの蒸気機関〉使い捨て 1 回あたりの最終与ダメージ。</summary>
         public const float FoldedPerStreak = 0.25f, WorkbenchFinalPct = 0.25f, AshPer = 0.09f, SeamlessFinalPct = 0.25f;   // answer14: 作業台 13% → 25%・継ぎ目 補助 1 枚につき最終 +25%
         // ===== 賽目 (役の軸) の品の数値 (2026-11-21・段 1-f・item-overhaul-spec §5・未測定) =====
@@ -526,7 +526,7 @@ namespace CombatSystem
         public const int CapacitorNeedUp = 7, ArresterNeedUp = 5, SwitchboardDrawUp = 3;
         public const float VacuumCritMultUp = 2.5f;
         public const int CoolantNeedUp = 6, CounterEveryUp = 8, TwinShotMulUp = 4, HarvesterMaxHpUp = 3, WhetLowHpAttackUp = 4, LootGoldUp = 7, StripperChoicesUp = 2;
-        public const int MisterBonusUp = 2, PoisonScaleAttackUp = 4, StokerBonusUp = 3, AfterHeatPerBurstUp = 3, LeakBonusUp = 2, PatchBonusUp = 2;
+        public const int MisterBonusUp = 2, PoisonScaleAttackUp = 4, StokerBonusUp = 3, AfterHeatPerBurstUp = 4, LeakBonusUp = 2, PatchBonusUp = 2;
         public const int DetonatorMulUp = 4, FirstAidBonusUp = 2, PiercerMulUp = 2, ReliefShieldUp = 4, FullChargeCapUp = 5, BurnOutMulUp = 3;
 
         /// <summary>強化できない端子 (作者の決定 2026-11-20)。 〈時計〉は山札に入らないので対象にならない。</summary>
@@ -775,8 +775,8 @@ namespace CombatSystem
                 //   〈緊急再装填〉: 自分は戻せない (他の〈緊急再装填〉は戻せる・作者 2026-11-20「戻し合っても意味がない」)。 戻す 1 枚は場の右から (Resolve の 5b)
                 Once(D(TerminalIds.Reload, S, "このターンに使った他の使い捨てを 1 枚 (場の右から)、次のターンの手札に戻す。出目を充電に。", TerminalCond.AtLeast5)),
                 Once(D(TerminalIds.OneCut, A, "出目 ×" + OneCutMul + " を攻撃に。この撃は敵の防御を無視。挿した攻撃のカードがこれ 1 枚だけのターンにだけ発動する。")),
-                //   〈歯車の軸〉: 挿せない常設 (capacity 0)。 場にあれば効く (Resolve の 5.)。 2 枚あれば 2 枚分
-                Cap(Perm(D(TerminalIds.Gear, S, "出目は挿せない。場にあれば、毎ターン最初に発動した基本以外のカード (場の左から) の挿した目 1 つにつき +" + GearPip + "。一度引くとこの戦闘中ずっと場に残る。")), 0),
+                //   〈歯車の軸〉: 挿せない常設 (capacity 0)。 場にあれば効く (Resolve の 5.)。 2 枚あれば 2 枚分 (2026-11-30 レア化)
+                Cap(Rare(Perm(D(TerminalIds.Gear, S, "出目は挿せない。場にあれば、毎ターン最初に発動した基本以外のカード (場の左から) の挿した目 1 つにつき +" + GearPip + "。一度引くとこの戦闘中ずっと場に残る。"))), 0),
                 Rare(Once(D(TerminalIds.Bell, S, "この戦闘の残りの間、山札を切り直すたび、次のターンにカードを 1 枚多く引く。出目を充電に。"))),
                 D(TerminalIds.Mikiri, B, "出目をブロックに。敵が大技を予告したターンなら 2 倍。", TerminalCond.AtMost3),
                 D(TerminalIds.Crush, A, "出目を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPct + "% の軽減不可ダメージ。", TerminalCond.AtLeast5),
@@ -1260,7 +1260,7 @@ namespace CombatSystem
                 each += SeamlessAttack * supports; o.armorPen += SeamlessPen * supports; o.blockAdd += SeamlessBlock * supports;
                 o.damageMul *= 1f + SeamlessFinalPct * supports;   // answer14: 別枠の最終与ダメージ
             }
-            if (perms > 0) { each += WorkbenchPer * perms; o.blockAdd += WorkbenchBlock * perms; o.damageMul *= 1f + WorkbenchFinalPct * perms; }   // 〈常設の作業台〉
+            if (perms > 0) { int n = Math.Min(WorkbenchMax, perms); each += WorkbenchPer * n; o.blockAdd += WorkbenchBlock * n; o.damageMul *= 1f + WorkbenchFinalPct * n; }   // 〈常設の作業台〉 (上限 WorkbenchMax 枚)
             if ((f & DeckItems.Ash) != 0 && st.disposedTotal >= AshNeed) o.damageMul *= 1f + AshPer * st.disposedTotal;       // 〈廃材組みの蒸気機関〉
             if (each > 0 && o.attackHits.Count > 0)
             {

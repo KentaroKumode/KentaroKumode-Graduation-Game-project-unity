@@ -44,6 +44,53 @@ namespace UI.Game2D
             }
             return r;
         }
+
+        /// <summary>【】の外の用語 (2026-11-27・作者「強調してホバーで説明」)。 説明文の中で強調し、 ポインタを乗せると吹き出しで出す。
+        /// 〈〉の中 (品名) では探さない。 長い言葉から先に当てる (「大出血」は「出血」より先)。 数値の正本は各 *Core と CombatManager。</summary>
+        public static readonly Dictionary<string, string> Plain = new Dictionary<string, string>
+        {
+            { "毒", "毒: ターンの初めに、毒 1 につき敵の最大 HP の 0.1% の軽減不可ダメージを与え、その後に残りが半分になる。上限 99。" },
+            { "出血", "出血: ターンの終わりに出血量そのままのダメージ。毎ターン「1 ＋ 出血 ÷ 10（切り捨て）」だけ減る。上限なし。" },
+            { "大出血", "大出血: ヴェスカの遺物が与える。解除できず、ターンで減らない。ターンの初めに 1 につき 1 の軽減不可ダメージ。" },
+            { "充電", "充電: 上限 30。10 以上ある間は過充電。振り直しや、充電を払うカード・秘宝に使う。" },
+            { "過充電", "過充電: 充電が 10 以上ある間の状態。" },
+            { "臨界", "臨界: 臨界の秘宝を持つ時、毎ターン配線のとき（攻撃の前）に、攻撃のカードに挿した出目の合計の半分だけ溜まる。閾値 30 に届いたその場で爆発し、基礎 25 のダメージを与える。" },
+            { "爆発", "爆発: 臨界が閾値 30 に届いたその場で起きる。基礎 25 のダメージ。" },
+            { "シールド", "シールド: ブロックの後に残った攻撃を肩代わりする（軽減不可のダメージも肩代わりする）。2 ターン目から、ターンの初めに残りが半分になる。" },
+            { "ブロック", "ブロック: そのターンだけ、敵の主攻撃から先に引く守り。" },
+            { "超過会心率", "超過会心率: 100% を超えた会心率は、超過 1% ごとに会心倍率 +0.015 になる（会心した撃だけ）。" },
+            { "軽減不可", "軽減不可: 防御とブロックで減らせないダメージ。シールドは肩代わりする。" },
+            { "貫通", "貫通: 相手の防御値を固定値で引く。余った貫通は何にもならない。" },
+            { "混乱", "混乱: ボスのゲージ。攻撃のカードに挿したダイスの面の数字の分だけ溜まる。満ちると、大技のターンなら大技を止めて次のターンは大ダウン、小技のターンならよろめき（チャージのターンは効かない）。満ちるたびに満タンの量が増える。" },
+            { "大ダウン", "大ダウン: ボスは攻撃せず、受けるダメージ ×2.0。" },
+            { "よろめき", "よろめき: そのターンのボスの行動を取り消す。受けるダメージは増えない。" },
+            { "エスカレーション", "エスカレーション: 敵の攻撃値は 5・10・15・20 ターン目で段階的に上がる（HP と防御は変わらない）。" },
+            { "[剣の舞]", "[剣の舞]: 4 枚の秘宝の組。持っている[剣の舞]の数で、それぞれの与ダメージの上乗せが 1 倍・1.5 倍・2 倍になる。4 枚揃うとすべて消え、〈無銘の剣舞譜〉になる。" },
+        };
+
+        /// <summary>行を、 強調する用語とそれ以外に切る (表示の順のまま)。 term = 用語の鍵 (<see cref="Explain"/> で説明) か null。</summary>
+        public static List<(string text, string term)> Spans(string s)
+        {
+            var r = new List<(string, string)>();
+            if (string.IsNullOrEmpty(s)) return r;
+            int i = 0, plainFrom = 0;
+            void Flush(int to) { if (to > plainFrom) r.Add((s.Substring(plainFrom, to - plainFrom), null)); }
+            while (i < s.Length)
+            {
+                if (s[i] == '〈') { int j = s.IndexOf('〉', i); i = j < 0 ? s.Length : j + 1; continue; }   // 品名の中は探さない
+                string hit = null;
+                foreach (var k in Text.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
+                foreach (var k in Plain.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
+                if (hit == null) { i++; continue; }
+                Flush(i); r.Add((hit, hit)); i += hit.Length; plainFrom = i;
+            }
+            Flush(s.Length);
+            return r;
+        }
+
+        /// <summary>用語の説明 (無ければ null)。</summary>
+        public static string Explain(string term)
+            => term == null ? null : Text.TryGetValue(term, out var t) ? t : Plain.TryGetValue(term, out var u) ? u : null;
     }
 
     public sealed class ItemCardInfo

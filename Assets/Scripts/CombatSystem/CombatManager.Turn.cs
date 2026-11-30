@@ -1150,10 +1150,12 @@ namespace CombatSystem
             // ADR-0016: 主攻撃は 1 撃ずつ HP へ入れ、 首落とし (白濁の義眼) とボスの目盛りを割る判定も 1 撃ごと。
             //   合計 (dealtDmg) は役〈追撃〉・ヴェスカの守りで変わっているので配り直す: 減った分は後ろの撃から削り、 増えた分は最後の撃に乗せる。
             int hitLeft = dealtDmg;
+            LastHits.Clear(); LastHitsTurn = ctx.currentTurn;
             for (int h = 0; h < hitDealt.Count; h++)
             {
                 int hitDmg = h == hitDealt.Count - 1 ? hitLeft : Math.Min(hitDealt[h], hitLeft);
                 hitLeft -= hitDmg;
+                LastHits.Add((hitDmg, hitCrit[h]));
                 HpLossDiag.Lose(ref enemyHP, hitDmg, "通常攻撃");
                 // 〈白濁の義眼〉(2026-11-23): 集中会心の一撃のあと、 敵の HP が「(会心倍率 × 5 ＋ 使った【練気】× 3)%」(ボスはその半分・上限なし) 以下なら倒す。 〈百人切りの鉈〉と同じく CanExecuteEnemy で止まる
                 if (hitCrit[h] && hitFocus[h] && hitDmg > 0 && enemyHP > 0)

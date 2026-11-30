@@ -37,6 +37,7 @@
     <None Include="$(GameRoot)Assets\Resources\enemies.json" Link="Resources\enemies.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(GameRoot)Assets\Resources\meta_board_panels.json" Link="Resources\meta_board_panels.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(GameRoot)Assets\Resources\Events\*.txt" Link="Resources\Events\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(GameRoot)Assets\Resources\rl_macro_ultra_*.bytes" Link="Resources\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(GameRoot)Assets\Data\InventorySystem\items.json" Link="Data\items.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

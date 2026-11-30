@@ -359,6 +359,12 @@ namespace UI.Game2D
             }
             var cc = C(col); Game2DJpFont.Draw((px, py) => Put(px, py, cc), s, x, y);
         }
+        /// <summary>吹き出しの本文の 1 行: ゲーム内用語を強調する (<see cref="TermText"/> と同じ色・吹き出しはポインタに付いて動くので、 用語の説明の吹き出しは出さない)。</summary>
+        private void TxtTerms(string s, int x, int y, Color32 col)
+        {
+            int cx = x;
+            foreach (var (t, term) in KeywordGlossary.Spans(s)) { Txt(t, cx, y, term != null ? TermText.Col : col, false); cx += Game2DJpFont.Width(t); }
+        }
         private void TxtC(string s, int cx, int y, Color32 col, bool edge = true) => Txt(s, cx - Game2DJpFont.Width(s) / 2, y, col, edge);
         private void TxtR(string s, int right, int y, Color32 col, bool edge = true) => Txt(s, right - Game2DJpFont.Width(s), y, col, edge);
 
@@ -898,7 +904,7 @@ namespace UI.Game2D
                 if (new RectInt(x, y, w, h).Overlaps(hr)) y = hr.yMax + 1;
             }
             Rect(x - 1, y - 1, w + 2, h + 2, Edge); Box(x, y, w, h, TipBg, edge);
-            for (int i = 0; i < n; i++) Txt(lines[i], x + 5, y + 4 + i * lh, i < head ? headCol : Bone, false);
+            for (int i = 0; i < n; i++) { if (i < head) Txt(lines[i], x + 5, y + 4 + i * lh, headCol, false); else TxtTerms(lines[i], x + 5, y + 4 + i * lh, Bone); }
         }
 
         /// <summary>カードの全文 (旧画面の説明の帯と同じ中身): 名前 → 印 (種類・条件・レア・使い捨て・常設・軸) → 効果 → 止まっている / 残す / 対象。</summary>

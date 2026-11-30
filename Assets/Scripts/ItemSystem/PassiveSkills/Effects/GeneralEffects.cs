@@ -408,7 +408,8 @@ namespace ItemSystem.PassiveSkills.Effects
                     // 撃が当たるたび: 剣先分 HP 回復、 本物の撃 (もう 1 回の撃も含む) なら剣先 +1
                     if (ctx.finalDamage > 0)
                     {
-                        if (kensaki > 0) ctx.playerCurrentHP = System.Math.Min(ctx.playerMaxHP, ctx.playerCurrentHP + kensaki);
+                        // ctx だけに書くと敵の攻撃の後と収支で CombatManager の HP に上書きされて消えるので、 Heal を通す
+                        if (kensaki > 0) Rw.Heal(ctx, kensaki);
                         if (ctx.IsRealHit) kensaki++;
                     }
                     break;

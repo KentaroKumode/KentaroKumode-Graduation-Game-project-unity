@@ -28,6 +28,10 @@ namespace CombatSystem
         /// <summary>直近の主攻撃の倍率 (%) = 最終の主攻撃 ÷ 倍率の前の攻撃値 (会心・与ダメ%・敵の防御を全部含む)。 攻撃しなかったら 0。 画面の表示用 (2026-11-11)。</summary>
         public int LastHitMultPct { get; private set; }
 
+        /// <summary>[画面だけが読む] 直近の主攻撃の 1 撃ずつ (HP に入れた量・会心か)。 <see cref="LastHitsTurn"/> のターンの物 (2026-11-27・1 撃ずつの着弾の演出)。 計算には使わない。</summary>
+        public readonly List<(int dmg, bool crit)> LastHits = new List<(int, bool)>();
+        public int LastHitsTurn { get; private set; } = -1;
+
         // ===== シングルトン (CLAUDE.md の規約: _shuttingDown + RuntimeInitializeOnLoadMethod・GameManager と同じ形) =====
         private static CombatManager instance;
         private static bool _shuttingDown;

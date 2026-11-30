@@ -1,4 +1,4 @@
-﻿namespace CombatSystem
+namespace CombatSystem
 {
     /// <summary>臨界の軸の品のうち、 爆発の式・端子の解決 (<see cref="TerminalCards.Resolve"/> の 5g)・BOT と画面の見込みが読む物 (2026-11-21・full-item-rework-ledger §⑤)。
     /// 戦闘の始めに所持品から <see cref="TerminalBattleState.heatItems"/> へ入れる (CombatManager.BeginTerminalDeck・<see cref="ItemsOf"/>)。</summary>
@@ -38,12 +38,12 @@
         // 閾値 30 → 36 (2026-11-22 段 3 の較正 4・臨界の腕が寄せなしの約 2 倍 / ターンの終わりの攻撃の合計が毎ターン溜まる)
         // → 32 (2026-11-22 neon 収束: ターンの終わりの臨界を攻撃の合計から「攻撃に挿した出目の合計の半分」へ下げたのと合わせて)
         /// <summary>爆発でボスの次の目盛りを上げる割合 (爆発の入ったダメージの %・2026-11-25 neon answer_gauge・旧: ひびを入れる)。</summary>
-        public const int Threshold = 30, ThresholdFloor = 12, BurstBase = 25, DefensePenPct = 50;   // 爆発の基礎 30 → 24 (final6) → 26 (answer9) → 25 (answer12)
-        public const int SuperAtPct = 150, SuperMulPct = 185, KilnSuperMulPct = 260;   // 超臨界 ×1.5 → ×1.65 (answer9) → ×1.85 (answer15)・雷管 +4 → +5・柱折り ×2.5 → ×3.0 (answer15)・暴れ窯 ×2.0 → ×2.5 (2026-11-22 final4) → ×2.0 (final5) → ×2.25 (final6) → ×2.60 (answer12)
+        public const int Threshold = 30, ThresholdFloor = 12, BurstBase = 25, DefensePenPct = 50;   // 序盤の危うさは維持 (ハイリスク・ハイリターン軸)
+        public const int SuperAtPct = 150, SuperMulPct = 200, KilnSuperMulPct = 300;   // 2026-11-27: 超臨界 ×1.85→×2.0・暴れ窯 ×2.6→×3.0 (終盤ロマン強化)
         public const int StoneTwo = 8, StoneAll = 16, BreastHeat = 4, BreastBlock = 2, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 過熱石 +6/+12 → +8/+16・スパナ +2 → +4・荒砥 +1 → +2 (final4)・スパナ +4 → +3 (final6)
-        public const int OvenRestart = 8, PrimerAdd = 5, PrimerMax = 50, CoalAdd = 1, CoalMax = 6, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // 2026-11-26: 雷管に最大 +50 (10回分) の上限を復活
-        public const int SparkPctPerBurst = 10, SparkMaxPct = 100,   // 2026-11-26: 火花読みの眼鏡に最大 +100% (10回分) の上限を追加
-                          AshenNeed = 40, AshenMulPct = 175, FlintPctPerBurst = 40, KilnStep = 4, KilnMax = 16, PillarDownMulPct = 300, LedgerChainPct = 30;   // 柱折り ×2.0 → ×2.5 (final6)・answer14: 燧石 25 → 40・帳簿外 同じターンの 2 回目以降 +30% ずつ
+        public const int OvenRestart = 8, PrimerAdd = 6, PrimerMax = 80, CoalAdd = 1, CoalMax = 6, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // 2026-11-27: 雷管 +5/上限50 → +6/上限80
+        public const int SparkPctPerBurst = 12, SparkMaxPct = 160,   // 2026-11-27: 火花読みの眼鏡 +10%/上限100% → +12%/上限160%
+                          AshenNeed = 40, AshenMulPct = 175, FlintPctPerBurst = 40, KilnStep = 4, KilnMax = 16, PillarDownMulPct = 300, LedgerChainPct = 40;   // 2026-11-27: 帳簿外 +30% → +40%
         /// <summary>〈燧石の指輪〉: 攻撃の撃 (攻撃の端子の発動・【再起動】の撃も 1 つ) がこの数以上のターン (2026-11-22 neon 収束: 攻撃の端子 2 枚 → 3 撃)。</summary>
         public const int FlintAttackHits = 3;
         /// <summary>配線のとき (攻撃の前・2026-11-25〜・旧: ターンの終わり) の臨界 = 攻撃の端子に挿した出目の合計 (<see cref="TerminalOutcome.attackPips"/>) ÷ これ (切り捨て・2026-11-22 neon 収束: 旧 攻撃の端子の合計 attackAdd)。</summary>

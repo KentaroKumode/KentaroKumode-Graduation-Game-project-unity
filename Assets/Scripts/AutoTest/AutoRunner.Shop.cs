@@ -624,6 +624,14 @@ namespace AutoTest
                     return false;
                 }
 
+                if (IsUltraMacroActive && !ablateShop)
+                {
+                    DoShopUltra(gm, sm, inv, Buy);
+                    AuditShopExit(gm, inv);
+                    gm.ExitShop();
+                    return;
+                }
+
                 // --- [アブレーション] ショップの購入判断を潰す ---
                 //   **買う/買わないの選別だけを捨てる。** 買えるものから一様に選んで金が尽きるまで買う。
                 //   売却・優先度・戦力ギャップの判断が全部飛ぶので、 落ち幅が

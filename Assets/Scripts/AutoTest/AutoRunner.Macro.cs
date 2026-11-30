@@ -93,6 +93,9 @@ namespace AutoTest
             int[] fearHops = fearR > 0 ? FearFoeHops(sim, at) : null;   // [測定 2026-11-12・#35] 恐れ (計画の中の各点に掛ける)
             bool d6 = layer == D6Layer && (navD6HpFloorPct > 0 || navD6NoElite || navD6NoStormFight);
             float best = 0f; int bestFirst = -1;
+            bool useUnav = IsUltraMacroActive && UltraNavPolicy.IsLoaded;
+            var bestByI0 = useUnav ? new float[cands.Count] : null;
+            if (bestByI0 != null) for (int i = 0; i < bestByI0.Length; i++) bestByI0[i] = float.NegativeInfinity;
             var used = new bool[cands.Count];
 
             // ── 速度 (2026-11-10・結果は変えない): 判断ごとに 1 回だけ求めて使い回す ──
@@ -185,13 +188,15 @@ namespace AutoTest
                 return sum;
             }
 
-            void Search(int from, int[] dFrom, MacroSim s, float acc, int first, int depth)
+            void Search(int from, int[] dFrom, MacroSim s, float acc, int first, int firstI0, int depth)
             {
                 for (int i = 0; i < cands.Count; i++)
                 {
                     if (used[i]) continue;
+                    int fi0 = firstI0 < 0 ? i : firstI0;
+                    float pruneRef = bestByI0 != null ? bestByI0[fi0] : best;
                     // 枝刈り (上の BoundOf と同じ上限): 最後の手は、 その点の上限を足しても best を超えないなら評価しない
-                    if (canPrune && depth == MacroDepth - 1 && acc + (isShop[i] ? shopCoef * s.coins : ub[i]) + tailB <= best + 1e-6f) continue;
+                    if (canPrune && depth == MacroDepth - 1 && acc + (isShop[i] ? shopCoef * s.coins : ub[i]) + tailB <= pruneRef + 1e-6f) continue;
                     int c = cands[i];
                     int steps = dFrom[c];
                     if (steps == int.MaxValue) continue;
@@ -239,18 +244,22 @@ namespace AutoTest
                     // 嵐の航行: 「ここで切り上げて出口へ」との差。 回った後の出口の代償が、 今すぐ出口へ向かう代償より増えた分を引く
                     float score = (storm != null ? total - (storm.ExitCost(ex, ns) - exit0) : total) + Carry(ns.supply, toGoal[c]) - carry0;
                     int f = first < 0 ? c : first;
+                    if (bestByI0 != null && score > bestByI0[fi0] + 1e-6f) bestByI0[fi0] = score;
                     if (score > best + 1e-6f) { best = score; bestFirst = f; }
                     if (depth + 1 < MacroDepth && ns.hp > 0f)
                     {
                         used[i] = true;
-                        if (!canPrune || total + BoundOf(MacroDepth - depth - 1, ns.coins) + tailB > best + 1e-6f)
-                            Search(c, candDist[i], ns, total, f, depth + 1);
+                        float pRef2 = bestByI0 != null ? bestByI0[fi0] : best;
+                        if (!canPrune || total + BoundOf(MacroDepth - depth - 1, ns.coins) + tailB > pRef2 + 1e-6f)
+                            Search(c, candDist[i], ns, total, f, fi0, depth + 1);
                         used[i] = false;
                     }
                 }
             }
-            Search(at, hopsFromMe, start, 0f, -1, 0);
+            Search(at, hopsFromMe, start, 0f, -1, -1, 0);
             if (storm != null) StormLastBest = best;
+            if (useUnav)
+                bestFirst = UltraChooseNav(run, sim, cands, candNode, candLook, hopsFromMe, toGoal, at, start.supply, sv, bestByI0, best, bestFirst);
             return bestFirst;
         }
 

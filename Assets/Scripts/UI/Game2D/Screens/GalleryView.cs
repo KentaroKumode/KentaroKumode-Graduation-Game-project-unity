@@ -77,6 +77,8 @@ namespace UI.Game2D
         private enum HitKind { Tile, Back, ItemCell, Detail, BookRow, BookBody, BookList, AchRow, AchList }
         private struct Hit { public RectInt r; public HitKind kind; public int idx; }
         private readonly List<Hit> _hits = new List<Hit>();
+        private readonly List<TermText.Hit> _terms = new List<TermText.Hit>();   // 詳細の説明文の中の用語 (2026-11-27)
+        private string _termHover; private RectInt _termAt;
         private Hit? _hover;
 
         private Color32[] _bg;
@@ -171,7 +173,7 @@ namespace UI.Game2D
         {
             if (_layer == null || _layer.w != p.w || _layer.h != p.h) _layer = new KitPix(p.w, p.h);
             if (_lastLineH != Game2DJpFont.LineH) { _lastLineH = Game2DJpFont.LineH; }
-            _hits.Clear();
+            _hits.Clear(); _terms.Clear();
             Backdrop(p);
             switch (page)
             {
@@ -180,6 +182,7 @@ namespace UI.Game2D
                 case Page.Books: DrawBooks(p); break;
                 case Page.Achievements: DrawAch(p); break;
             }
+            if (_termHover != null) TermText.Tip(p, _termHover, _termAt);
         }
 
         private void Backdrop(KitPix p)
@@ -378,6 +381,7 @@ namespace UI.Game2D
                     }
                     Text(p, l.Key, x0 + Pad, ty, Ink);
                 }
+                else if (l.Value == 2) TermLine(p, l.Key, x0 + Pad, ty, Ink);
                 else Text(p, l.Key, x0 + Pad, ty, l.Value == 1 || l.Value == 3 ? Dim : Ink);
             }
             if (ls.Count > nl) Scrollbar(p, x0 + DetailW - 5, y, y + nl * LH - 2, ls.Count, nl, _detailScroll);
@@ -691,6 +695,8 @@ namespace UI.Game2D
                     if (dot.x >= r.x && dot.x < r.x + r.width && dot.y >= r.y && dot.y < r.y + r.height) { h = _hits[i]; break; }
                 }
             bool redraw = false;
+            RectInt ta = default; string tm = inside ? TermText.At(_terms, Mathf.FloorToInt(dot.x), Mathf.FloorToInt(dot.y), out ta) : null;
+            if (tm != _termHover) { _termHover = tm; _termAt = ta; redraw = true; }
             if (!Same(h, _hover))
             {
                 bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow);
@@ -764,6 +770,19 @@ namespace UI.Game2D
             if (string.IsNullOrEmpty(s)) return 0;
             Game2DJpFont.Draw((px, py) => p.Rect(px - 1, py - 1, 3, 3, Rim), s, x, y);
             return Game2DJpFont.Draw(p, s, x, y, c);
+        }
+
+        /// <summary>説明文の 1 行: 用語を強調し、 位置を <see cref="_terms"/> に集める (縁取りは <see cref="Text"/> と同じ)。</summary>
+        private int TermLine(KitPix p, string s, int x, int y, Color32 c)
+        {
+            int cx = x;
+            foreach (var (t, term) in KeywordGlossary.Spans(s))
+            {
+                int w = Text(p, t, cx, y, term != null ? TermText.Col : c);
+                if (term != null) _terms.Add(new TermText.Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                cx += w;
+            }
+            return cx - x;
         }
 
         private static void TextC(KitPix p, string s, int xc, int y, Color32 c) => Text(p, s, xc - Game2DJpFont.Width(s) / 2, y, c);

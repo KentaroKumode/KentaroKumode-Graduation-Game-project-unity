@@ -1,0 +1,1278 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+using UnityEngine;
+using GameLoop;
+using CombatSystem;
+using MapSystem;
+using EventSystem;
+using ItemSystem;
+using ItemSystem.Shop;
+
+namespace AutoTest
+{
+    /// <summary>AutoRunner: スイープ・較正バッチ (Tier 較正 / 固定難易度 / 遺物軸 / 要石 / ランク差 / アブレーション / 技量比較 / 5F ボス)。</summary>
+    public partial class AutoRunner
+    {
+        /// <summary>
+        /// Item Tier を挑戦難易度ごとに独立更新する。戦闘方策は Optimal、取得ペルソナは
+        /// Standard に固定し、メタ遺物は通常バッチと同じ状態を使う。各スコアは同じ run index
+        /// を使うため、masterSeed 指定時は 0/30/50pt を同一シードで比較できる。
+        /// </summary>
+        private IEnumerator RunTierCalibration()
+        {
+            var prevPickMode = itemPickMode;
+            var prevSkill = wiringSkill;
+            bool prevLock = _ascensionPersonaLock;
+            int prevChallenge = _pendingChallengeDifficulty;
+
+            itemPickMode = ItemPickMode.BuildFocused;
+            wiringSkill = WiringSkill.Optimal;
+            _ascensionPersonaLock = true;
+            _currentPersona = BuildPersona.Standard;
+            _tierCalibrationLogsWritten = false;
+            int runs = Mathf.Max(1, tierCalibrationRuns);
+
+            try
+            {
+                for (int scoreIndex = 0; scoreIndex < tierCalibrationScores.Length; scoreIndex++)
+                {
+                    int requestedScore = tierCalibrationScores[scoreIndex];
+                    _activeTierCalibrationScore = Mathf.Max(0, requestedScore);
+                    int loadout = ScoreToDifficulty(_activeTierCalibrationScore);
+                    int actualScore = loadout * ScorePerDifficulty;
+                    _activeTierCalibrationScore = actualScore;
+                    _pendingChallengeDifficulty = loadout;
+                    _currentPersona = BuildPersona.Standard;
+
+                    string learningRoot = TierLearningRoot;
+                    Directory.CreateDirectory(learningRoot);
+                    int batches = tierCalibrationBatchCounts != null
+                               && tierCalibrationBatchCounts.Length == tierCalibrationScores.Length
+                        ? Mathf.Max(1, tierCalibrationBatchCounts[scoreIndex])
+                        : Mathf.Max(1, tierCalibrationBatches);
+                    for (int batch = 0; batch < batches; batch++)
+                    {
+                        _records.Clear();
+                        _detail.Clear();
+                        // 前セットまでのTierを次セットのStandard判断へ反映する。
+                        LearnedPriorityProvider.Reload(learningRoot, writeMarkdown: false);
+                        ResetScreenProgress(runs, $"Item Tier {actualScore}pt set {batch + 1}/{batches}");
+                        Debug.Log($"[AutoRunner] Item Tier更新 START: {actualScore}pt / Standard / Optimal / "
+                                + $"set {batch + 1}/{batches} / {runs}ラン / {learningRoot}");
+
+                        for (int i = 0; i < runs; i++)
+                        {
+                            curRunInArm = i + 1;
+                            int runIndex = batch * runs + i;
+                            GameLoop.GameRng.BeginRun(runIndex);
+                            RebuildRunRng(runIndex);
+                            _currentPersona = BuildPersona.Standard;
+                            yield return RunOne(runIndex);
+                            if ((i + 1) % Mathf.Max(1, runsPerYield) == 0)
+                                yield return null;
+                        }
+
+                        _tierCalibrationLastDir = WriteLogs();
+                        _tierCalibrationLogsWritten = true;
+                        Debug.Log($"[AutoRunner] Item Tier更新 END: {actualScore}pt / set {batch + 1}/{batches} "
+                                + $"/ {_records.Count}ラン / {_tierCalibrationLastDir}");
+                        yield return null;
+                    }
+                }
+            }
+            finally
+            {
+                _pendingChallengeDifficulty = prevChallenge;
+                _ascensionPersonaLock = prevLock;
+                itemPickMode = prevPickMode;
+                wiringSkill = prevSkill;
+                _activeTierCalibrationScore = -1;
+            }
+        }
+
+        private IEnumerator RunChallengeFixedSweep()
+        {
+            bool prevSuppress = MetaProgression.MetaBuffApplicator.SuppressMetaRewards;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = true;
+            var prevPickMode = itemPickMode;
+            itemPickMode = ItemPickMode.BuildFocused;
+            _ascensionPersonaLock = true;
+            _currentPersona = BuildPersona.Standard;
+            // 5層裏ボスは BOT のレイピア運で 5層の難度を二分するため、 挑戦スコアの効きを
+            // 測る上では純粋な分散源。 基準値測定と同じく遮断する (2026-08-05)。
+            bool prevHidden5 = GameLoop.GameManager.SuppressLayer5HiddenBoss;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = true;
+            bool prevBD = GameLoop.GameManager.GrantBladeDanceOnFloor5Clear;
+            GameLoop.GameManager.GrantBladeDanceOnFloor5Clear = challengeSweepGrantBladeDance;
+
+            int runs = Mathf.Max(1, challengeSweepRuns);
+            ResetScreenProgress(challengeSweepScores.Length * runs, "固定難易度");
+            curArmCount = challengeSweepScores.Length;
+            curRunsPerArm = runs;
+            string liveProgressPath = Path.Combine(ResolveAutoRunOutputRoot(), "challenge_sweep_progress.txt");
+            float sweepStartRt = Time.realtimeSinceStartup;
+            var sb = new StringBuilder();
+            sb.AppendLine("=== 固定難易度スイープ ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"配線AI  : {WiringSkillLine()}");
+            sb.AppendLine("ペルソナ Standard 固定");
+            sb.AppendLine($"1 段階 {runs} ラン / 決定論シード: 0000 0000 0000 0000");
+            sb.AppendLine("※ 挑戦の点数は 2026-11-10 から難易度 × 5 で読み替え (50 点 = 難易度 10)");
+            sb.AppendLine();
+            sb.AppendLine("挑戦pt(実) | 平均到達層 | 5層クリア | 7層クリア | 到達層分布 1F〜7F");
+
+            for (int si = 0; si < challengeSweepScores.Length; si++)
+            {
+                int loadout = ScoreToDifficulty(challengeSweepScores[si]);
+                int actual = loadout * ScorePerDifficulty;
+                _pendingChallengeDifficulty = loadout;
+                curArmIndex = si + 1;
+                curArmLabel = $"{actual}pt/{wiringSkill}";
+
+                var reach = new int[9];
+                int c5 = 0, c7 = 0; double sumFloor = 0;
+                for (int i = 0; i < runs; i++)
+                {
+                    curRunInArm = i + 1;
+                    // **BeginRun を必ず呼ぶ。** メインのバッチループと同じ前処理で、
+                    //   これが無いと GameRng の counters が clear されず run 塩も derive されない。
+                    //   結果、 ラン間で乱数列が引き継がれて挙動が壊れる (2026-08-04 修正)。
+                    int runIdx = 10000 + si * runs + i;
+                    // (旧 Ultra の候補ワーカーはここで合成シードへ差し替えていた・2026-11-13 削除・#135)
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    _currentPersona = BuildPersona.Standard;
+                    yield return RunOne(runIdx);
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    int reached = rec != null ? rec.reachedFloor : 1;
+                    bool died = rec == null || rec.outcome == Outcome.GameOver;
+                    int cf = died ? reached - 1 : reached;
+                    reach[Mathf.Clamp(reached, 0, 8)]++; sumFloor += reached;
+                    if (cf >= 5) c5++;
+                    if (cf >= 7) c7++;
+                    if ((i + 1) == 1 || (i + 1) % 10 == 0 || (i + 1) == runs)
+                    {
+                        try
+                        {
+                            float elapsed = Time.realtimeSinceStartup - sweepStartRt;
+                            float rate = elapsed > 0f ? (i + 1) / elapsed : 0f;
+                            float eta = rate > 0f ? (runs - i - 1) / rate : 0f;
+                            File.WriteAllText(liveProgressPath,
+                                $"updated={DateTime.Now:yyyy-MM-dd HH:mm:ss}\n"
+                              + $"skill={wiringSkill}\nscore={actual}\n"
+                              + $"arm={si + 1}/{challengeSweepScores.Length}\n"
+                              + $"runs={i + 1}/{runs}\nrecords={_records.Count}\n"
+                              + $"elapsedSeconds={elapsed:F1}\netaSeconds={eta:F1}\n"
+                              + $"heartbeat={heartbeat}\nphase={lastPhaseSeen}\n",
+                                new UTF8Encoding(false));
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogError($"[AutoRunner] 進捗ファイル出力失敗: {ex.Message}");
+                        }
+                    }
+                    // Let OnGUI repaint after every completed run. This also makes a
+                    // frozen last-completed line immediately visible during long batches.
+                    yield return null;
+                }
+                var dist = new StringBuilder();
+                for (int f = 1; f <= 7; f++) dist.Append($"{reach[f] * 100.0 / runs,5:F1}%");
+                sb.AppendLine($"{actual,10} | {sumFloor / runs,10:F2} | {c5 * 100.0 / runs,8:F1}% | "
+                            + $"{c7 * 100.0 / runs,8:F1}% |{dist}");
+            }
+            sb.AppendLine();
+            sb.AppendLine("※ 7層クリアが 0% になる地点が『理論上の壁』。 BOT の探索限界とは別物。");
+
+            // (軸ごとの単独試験・組み合わせ試験は旧配点方式の軸を使っていたので 2026-11-10 に撤去)
+            _challengeSweepReport = sb.ToString();
+            RestoreChallengeFixedSweepState(prevSuppress, prevPickMode, prevHidden5, prevBD);
+        }
+
+        private void RestoreChallengeFixedSweepState(
+            bool previousRelicSuppression,
+            ItemPickMode previousPickMode,
+            bool previousHiddenBossSuppression,
+            bool previousBladeDanceGrant)
+        {
+            _pendingChallengeDifficulty = -1;
+            _ascensionPersonaLock = false;
+            itemPickMode = previousPickMode;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = previousRelicSuppression;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = previousHiddenBossSuppression;
+            GameLoop.GameManager.GrantBladeDanceOnFloor5Clear = previousBladeDanceGrant;
+        }
+
+        // ============================================================
+        //  ランダム付与試行 (2026-09-08)
+        // ============================================================
+
+        /// <summary>アイテム アブレーション。 **同一シードで「開幕付与あり / なし」を対で走らせる。**
+        ///
+        /// <para>出すのは効果量ではなく <b>対の差の SD</b> ── これが全品アブレーションの
+        /// 実現可能性を決める。 差の SD を s とすると、 真の効果 0.15 band を SE 0.05 で
+        /// 見るのに必要な対の数は <c>(s/0.05)²</c>。 band の素の SD 2.83 のままなら
+        /// 3,200 対/品 × 163 品 = 52 万ラン、 s が 1.0 まで落ちれば 400 対/品 = 6.5 万ラン。
+        /// <b>桁が変わる</b>ので、 先にここを測る。</para>
+        ///
+        /// <para>先頭 2 アームは <b>A/A (両方とも付与なし)</b>。 ここで 1 ランでも差が出たら
+        /// シミュレーションが決定的でないということで、 ペアリングの前提が崩れる ──
+        /// その場合は下の SD を読む意味がないので、 まず決定性を直すこと。</para></summary>
+        /// <summary><b>極点 (r10) 同士の比較 (2026-09-10)。</b> 数値系 8 トラックを 1 本ずつ
+        /// r10 まで振り切り、 残り 23pt を共通の順序で埋めて比べる。
+        ///
+        /// <para><b>なぜ要るか。</b> r10 の極点 (ラストスタンド / 宝箱ゴールド / 強盗解禁 …) は
+        /// 「1 トラックを振り切る理由」として 2026-07-28〜08-04 に意図的に置かれたのに、
+        /// <b>一度も測られていない</b>。 drop-one は全アームが r6 以下だったので極点に触れていない。
+        /// 「MAX を 9 段階へ」の可否も、 特化が報われるかどうかも、 ここが分からないと決められない。</para>
+        ///
+        /// <para><b>埋め方を固定する。</b> 各アームは [焦点 r10] + [共通の順序で 23pt]。
+        /// 焦点になったトラックは埋め草から飛ばす。 埋め草の中身がアーム間で少し違うのは
+        /// 避けられないが、 <b>どのアームも「1 本振り切って残りを薄く」</b>という同じ形になる。
+        /// 比較対象は Balanced (どの極点にも届かない標準配分)。</para></summary>
+        private IEnumerator RunKeystoneSweep()
+        {
+            int runs = Mathf.Max(200, metaAblationRuns);
+            var K = typeof(MetaProgression.MetaPanelKind);
+            // 数値系のみ (max 10)。 精密は撤去済みなので MaxRank 0 で自動的に外れる。
+            var focus = new List<MetaProgression.MetaPanelKind>();
+            foreach (MetaProgression.MetaPanelKind k in Enum.GetValues(K))
+                if (MetaProgression.MetaPanelKindExt.MaxRank(k) == 10) focus.Add(k);
+
+            // **土台は「焦点 10pt + 他 7 本を 2pt ずつ」(2026-09-12・予算 24pt)。**
+            //   Balanced (数値系 8 本 × 3pt) と合計が一致し、 極点の代償が
+            //   「全軸を 1 段ずつ削る」という均一な形になる。 詳細は RunRankMarginSweep。
+            var arms = new List<(string label, Dictionary<MetaProgression.MetaPanelKind, int> spec)>();
+            arms.Add(("Balanced (極点なし)", MetaAllocationPresets.Ranks(MetaAllocationPresets.Preset.Balanced)));
+            foreach (var f in focus)
+            {
+                var d = new Dictionary<MetaProgression.MetaPanelKind, int> { { f, 10 } };
+                int left = MetaAllocationPresets.LegacyMaxPoints - 10;
+                foreach (var k in focus)
+                {
+                    if (k == f || left <= 0) continue;
+                    int r = Math.Min(2, left);
+                    d[k] = r; left -= r;
+                }
+                arms.Add(($"{f} r10", d));
+            }
+
+            RunStats.PlunderDrops = 0;
+            ResetScreenProgress(arms.Count * runs, "極点比較");
+            var sb = new StringBuilder();
+            sb.AppendLine("=== 極点 (r10) 比較 ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss} / 1 アーム {runs} ラン / シードは全アーム共通");
+            sb.AppendLine($"各アーム = [焦点トラック r10 = 10pt] + [共通順序で残り {MetaAllocationPresets.LegacyMaxPoints - 10}pt]");
+            sb.AppendLine("比較対象 = Balanced (どの極点にも届かない標準配分)");
+            sb.AppendLine();
+            sb.AppendLine("アーム                  |  クリア率 |  Balanced比 | 平均到達段 | 極点の内容");
+
+            var note = new Dictionary<string, string>
+            {
+                { "Shell",   "ラストスタンド解禁 + HP+3" },
+                { "Output",  $"〈戦意〉勝利ごとに与ダメ +{MetaProgression.MetaPanel.BattleSpiritPctPerWin}% (恒久)" },
+                { "Guard",   "シールドの戦闘間持ち越し" },
+                { "Vault",   "宝箱ゴールド復活" },
+                { "Plunder", "ショップ強盗 解禁" },
+                { "Trade",   "99%引きの特売枠が出る" },
+                { "Supply",  "開幕パッシブが 2択" },
+                { "Armor",   $"〈不動〉一撃の上限 (最大HP の {Math.Round(MetaProgression.MetaPanel.ArmorHitCapPct * 100)}%)" },
+            };
+
+            double baseClear = 0;
+            for (int ai = 0; ai < arms.Count; ai++)
+            {
+                var (label, spec) = arms[ai];
+                curArmLabel = label; curArmIndex = ai + 1; curArmCount = arms.Count; curRunsPerArm = runs;
+                _metaAblationSpec = MetaLoadout.FromLegacy(spec);   // 旧い配点 → 今の構造 (GAME.md §15-1 の読み替え)
+
+                int clears = 0, valid = 0; double stageSum = 0;
+                for (int i = 0; i < runs; i++)
+                {
+                    int runIdx = 60000 + i;   // 全アーム共通シード
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    yield return RunOne(runIdx);
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    if (rec != null && rec.bandScore >= 0)
+                    { valid++; stageSum += rec.bandScore; if (rec.bandScore >= 11) clears++; }
+                    if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+                }
+                double clear = valid > 0 ? clears / (double)valid * 100.0 : 0;
+                double stage = valid > 0 ? stageSum / valid : 0;
+                if (ai == 0) baseClear = clear;
+                string key = label.Replace(" r10", "");
+                sb.AppendLine($"{label,-22} | {clear,8:F2}% | {(ai == 0 ? 0 : clear - baseClear),+10:F2}pt | {stage,9:F2} | "
+                            + (note.TryGetValue(key, out string n) ? n : (ai == 0 ? "── 基準" : "")));
+            }
+            _metaAblationSpec = null;
+            sb.AppendLine();
+            sb.AppendLine($"※ 1 アーム {runs} ラン。 クリア率 {baseClear:F0}% 帯の MDE は概ね "
+                        + $"{2.8 * Math.Sqrt(2 * baseClear * (100 - baseClear) / runs):F2}pt。 これ未満の差は読まないこと。");
+            sb.AppendLine($"※ 強奪の道中パッシブドロップ (全アーム累積): {RunStats.PlunderDrops:N0} 件");
+            {
+                long ra = ItemSystem.Shop.ShopManager.RobberyAttempts;
+                long rw = RunStats.RobberyWins, rl = RunStats.RobberyLosses;
+                sb.AppendLine($"※ 強盗の罰: {(robberyBlocksShops ? "出禁 (旧仕様・切り分け用)" : "以降のショップ価格 ×2")}"
+                            + $" / 発動 {ra:N0} 回 (勝 {rw:N0} 敗 {rl:N0}"
+                            + $" 平均戦利品 {(rw > 0 ? RunStats.RobberyLootTotal / (double)rw : 0):F1} 件)");
+                sb.AppendLine("   ↑ 発動 0 なら 商才 r10 の差は強盗以外 (割引下限40%) の取り分。 先にここを読むこと。");
+            }
+            sb.AppendLine("※ Balanced 比が正 = 「1 本振り切る」ほうが「薄く広く」より良い ＝ 極点に価値がある。");
+            sb.AppendLine("※ 全アームが負なら特化そのものが損 ＝ 極点は現状機能していない。");
+            _metaAblationReport = sb.ToString();
+            Debug.Log("[AutoRunner] 極点比較 完了\n" + _metaAblationReport);
+        }
+
+        /// <summary><b>スループット計測 (2026-09-13)。</b> <see cref="runsPerYield"/> だけを振って
+        /// ラン/秒 を実測する。 <see cref="stepsPerYield"/> は固定 (ラン内の yield を条件から外すため)。
+        ///
+        /// <para>同じシード列を毎条件で使い回すので、 <b>条件間で仕事量は完全に同じ</b>。
+        /// 差が出たらそれは待ち時間の差。 クリア率も併記して、 条件で結果が変わっていないことを確かめる
+        /// (変わっていたら計測が壊れている)。</para></summary>
+        private IEnumerator RunYieldBenchmark()
+        {
+            int runs = Mathf.Max(50, yieldBenchRuns);
+            int[] cadences = { 1, 5, 25, 100 };
+            int savedRpy = runsPerYield, savedSpy = stepsPerYield;
+            stepsPerYield = 1000;   // ラン内 yield を実質無効化して条件から外す
+
+            var sb = new StringBuilder();
+            sb.AppendLine("=== スループット計測 (runsPerYield) ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss} / 1 条件 {runs} ラン / stepsPerYield={stepsPerYield} 固定");
+            sb.AppendLine("同一シード列を毎条件で再利用 ── 仕事量は同じなので、 差は待ち時間の差");
+            sb.AppendLine();
+            sb.AppendLine("runsPerYield |    秒 | ラン/秒 | 相対 | クリア率");
+
+            double baseRate = 0;
+            foreach (int c in cadences)
+            {
+                runsPerYield = c;
+                curArmLabel = $"rpy={c}"; curArmIndex = Array.IndexOf(cadences, c) + 1;
+                curArmCount = cadences.Length; curRunsPerArm = runs;
+
+                int clears = 0, valid = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < runs; i++)
+                {
+                    int runIdx = 70000 + i;
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    yield return RunOne(runIdx);
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    if (rec != null && rec.bandScore >= 0) { valid++; if (rec.bandScore >= 11) clears++; }
+                    if ((i + 1) % c == 0) yield return null;
+                }
+                sw.Stop();
+                double sec = sw.Elapsed.TotalSeconds;
+                double rate = sec > 0 ? runs / sec : 0;
+                if (baseRate <= 0) baseRate = rate;
+                double clear = valid > 0 ? clears / (double)valid * 100.0 : 0;
+                sb.AppendLine($"{c,12} | {sec,5:F1} | {rate,7:F1} | {rate / baseRate,4:F2}x | {clear,7:F2}%");
+            }
+
+            runsPerYield = savedRpy; stepsPerYield = savedSpy;
+            sb.AppendLine();
+            sb.AppendLine("※ 相対が 1.00 付近で頭打ち = 計算律速。 刻みを増やしても速くならない。");
+            sb.AppendLine("※ 大きく伸びる = フレーム待ち律速。 スイープの runsPerYield=1 を上げるべき。");
+            sb.AppendLine("※ クリア率が条件間でズレたら計測が壊れている (同じシード・同じ仕事のはず)。");
+            _metaAblationReport = sb.ToString();
+            Debug.Log("[AutoRunner] スループット計測 完了\n" + _metaAblationReport);
+        }
+
+        /// <summary><b>r9 vs r10 の限界比較 (2026-09-12)。</b> 極点比較は
+        /// 「そのトラックに 10pt 使うこと」と「極点そのもの」を足し合わせた数字しか出さない。
+        /// 同じトラックの r9 と r10 を並べると、 差が<b>極点 1 個ぶんの取り分</b>になる。
+        ///
+        /// <para><b>完全な分離ではない。</b> r10 は数値効果も 1 段ぶん増えるし、
+        /// r9 で浮いた 1pt は埋め草へ回る。 測っているのは
+        /// 「10 段目に 1pt 足すか、 埋め草に 1pt 足すか」という<b>実際の選択</b>なので、
+        /// 配点を決めるにはこの形が正しい。</para>
+        ///
+        /// <para>各トラック 2 アーム。 Balanced は置かない ── 比較はトラック内で閉じており、
+        /// 基準アームを足すと 1 本ぶん余計に走る (2026-09-12 の方針: 判断に要らないアームは立てない)。</para></summary>
+        private IEnumerator RunRankMarginSweep()
+        {
+            int runs = Mathf.Max(200, metaAblationRuns);
+            // **土台は「焦点 10pt + 他 7 本を 2pt ずつ」で固定 (2026-09-12・予算 24pt)。**
+            //
+            //   Balanced (数値系 8 本 × 3pt) と合計が一致し、 極点を取る代償が
+            //   <b>全軸を 1 段ずつ削る</b>という均一な形になる。 どのアームも
+            //   「1 本が 10 / 7 本が 2」で形が同じなので、 違うのは**どのラベルが 10 か**だけ。
+            //
+            //   旧版は Balanced を土台に流用していたため、 Balanced が 0 に置いていた
+            //   強奪/商才だけが 10pt 全額を新規に払い、 **出力を 4 段まるごと失っていた**。
+            //   犠牲の不均一がトラックの弱さと混ざって読めなかった。
+            var tracks = new List<MetaProgression.MetaPanelKind>();
+            string spec0 = (rankMarginTracks ?? "").Trim();
+            if (spec0.Length == 0 || spec0 == "*")
+            {
+                foreach (MetaProgression.MetaPanelKind k in Enum.GetValues(typeof(MetaProgression.MetaPanelKind)))
+                    if (MetaProgression.MetaPanelKindExt.MaxRank(k) == 10) tracks.Add(k);
+            }
+            else foreach (var tok in spec0.Split(','))
+            {
+                if (!Enum.TryParse(tok.Trim(), true, out MetaProgression.MetaPanelKind k)) continue;
+                if (MetaProgression.MetaPanelKindExt.MaxRank(k) != 10)
+                { Debug.LogWarning($"[AutoRunner] r9/r10 比較: {k} は 10 段トラックではない。 飛ばす"); continue; }
+                tracks.Add(k);
+            }
+            if (tracks.Count == 0) { Debug.LogError("[AutoRunner] r9/r10 比較: 対象トラックが空"); yield break; }
+
+            var ranks = new List<int>();
+            foreach (var tok in (rankMarginRanks ?? "9,10").Split(','))
+                if (int.TryParse(tok.Trim(), out int r) && r >= 1 && r <= 10) ranks.Add(r);
+            if (ranks.Count == 0) ranks.Add(9);
+
+            var arms = new List<(string label, Dictionary<MetaProgression.MetaPanelKind, int> spec)>();
+            // **Balanced を同じバッチに入れる。** 判定基準が Balanced 比で書かれているので、
+            //   別バッチの古い値と突き合わせると今日のような「基準が陳腐化していた」事故になる。
+            arms.Add(("Balanced", MetaAllocationPresets.Ranks(MetaAllocationPresets.Preset.Balanced)));
+            foreach (var t in tracks)
+                foreach (int r in ranks) arms.Add(($"{t} r{r}", BuildRankMarginArmSpec(t, r)));
+
+            RunStats.PlunderDrops = 0;
+            ItemSystem.Shop.ShopManager.RobberyAttempts = 0;
+            RunStats.RobberyWins = RunStats.RobberyLosses = RunStats.RobberyLootTotal = 0;
+            ResetScreenProgress(arms.Count * runs, "全軸 r9/r10");
+            var sb = new StringBuilder();
+            sb.AppendLine("=== 全軸 r9 / r10 (Balanced 同梱) ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss} / 1 アーム {runs} ラン / シードは全アーム共通");
+            sb.AppendLine($"予算 {MetaAllocationPresets.LegacyMaxPoints}pt / "
+                        + "各アーム = [焦点トラック r9 or r10] + [他の数値系 7 本を 2pt ずつ]");
+            sb.AppendLine("  r10 = 10+14 = 24pt ちょうど / r9 = 9+14 = 23pt (余り 1pt は**使わない**)");
+            sb.AppendLine("  → r10 と r9 の違いは焦点トラックの 1 段だけ。 埋め草は完全に同一");
+            sb.AppendLine("判定基準: r10 は Balanced ±3pt");
+            sb.AppendLine();
+            sb.AppendLine("アーム                  |  クリア率 |  Bal比 |   r10−r9 | 判定 | 平均到達段");
+
+            var clearOf = new Dictionary<string, double>();
+            double baseClear = 0;
+            for (int ai = 0; ai < arms.Count; ai++)
+            {
+                var (label, spec) = arms[ai];
+                curArmLabel = label; curArmIndex = ai + 1; curArmCount = arms.Count; curRunsPerArm = runs;
+
+                var tally = new RankMarginArmTally();
+                yield return RunRankMarginArm(MetaLoadout.FromLegacy(spec), runs, RankMarginSeedBase, tally);
+                double clear = tally.ClearPct;
+                double stage = tally.MeanStage;
+                clearOf[label] = clear;
+                if (ai == 0) baseClear = clear;
+
+                double bal = clear - baseClear;
+                string delta = "", verdict = "";
+                if (ai == 0) { verdict = "基準"; }
+                else if (label.EndsWith(" r9"))
+                {
+                    verdict = Math.Abs(bal) <= 2.0 ? "○" : (bal > 0 ? "強" : "弱");
+                }
+                else if (label.EndsWith(" r10")
+                         && clearOf.TryGetValue(label.Replace(" r10", " r9"), out double r9c))
+                {
+                    double d = clear - r9c;
+                    delta = $"{d,+9:F2}pt";
+                    verdict = (d > 0 && Math.Abs(bal) <= 3.0) ? "○" : (d <= 0 ? "極点×" : (bal > 0 ? "強" : "弱"));
+                }
+                sb.AppendLine($"{label,-22} | {clear,8:F2}% | {(ai == 0 ? 0 : bal),+6:F2} | {delta,9} "
+                            + $"| {verdict,-4} | {stage,9:F2}");
+            }
+            _metaAblationSpec = null;
+            sb.AppendLine();
+            sb.AppendLine($"※ 1 アーム {runs} ラン。 差の 95%CI は概ね ±"
+                        + $"{1.96 * Math.Sqrt(2 * baseClear * (100 - baseClear) / runs):F2}pt。"
+                        + " **r9 の基準 ±2pt はこの分解能とほぼ同じ**なので、 ○/× は目安。");
+            sb.AppendLine("※ 判定  ○=基準内 / 強=上振れ / 弱=下振れ / 極点×= r10 が r9 以下 (極点が無価値か有害)。");
+            sb.AppendLine("※ r9 が弱い → 1 段あたりの増加量を上げるか内容を変える。");
+            sb.AppendLine("※ r10 が未達 → 極点をリワークかバフ。 r9 は基準内なのに r10 が外れているなら原因は極点だけ。");
+            sb.AppendLine($"※ 強奪の道中パッシブドロップ: {RunStats.PlunderDrops:N0} 件");
+            {
+                long ra = ItemSystem.Shop.ShopManager.RobberyAttempts;
+                sb.AppendLine($"※ 強盗 (強奪r10 へ移設): 発動 {ra:N0} 回 / 勝 {RunStats.RobberyWins:N0}"
+                            + $" 敗 {RunStats.RobberyLosses:N0} / 平均戦利品 "
+                            + $"{(RunStats.RobberyWins > 0 ? RunStats.RobberyLootTotal / (double)RunStats.RobberyWins : 0):F1} 件");
+            }
+            _metaAblationReport = sb.ToString();
+            Debug.Log("[AutoRunner] 全軸 r9/r10 比較 完了\n" + _metaAblationReport);
+        }
+
+        /// <summary>r9/r10 比較のシード列の先頭。 全アーム共通。</summary>
+        public const int RankMarginSeedBase = 60000;
+
+        /// <summary>各アーム/各プロセスの頭で 1 本だけ空回しするラン。 集計に入れない。
+        /// 理由は <c>RunRankMarginArm</c> の捨てランのコメント。</summary>
+        public const int RankMarginWarmupSeed = RankMarginSeedBase - 1;
+
+        /// <summary>r9/r10 比較の配点 — 焦点トラック <paramref name="rank"/> + 他の数値系 7 本を 2pt。
+        ///
+        /// <para>余りは配らない。 r9 は 9+2×7 = 23pt で 1pt 未使用のまま置く。
+        /// 端数を他所へ回すと「10 段目 1pt の価値」を測っているはずが
+        /// 「10 段目 1pt と埋め草 1pt の差」になる。 r10 と r9 の違いを
+        /// <b>焦点トラックの 1 段だけ</b>に閉じるため、 余りは捨てる。</para>
+        ///
+        /// <para>逐次スイープと並列ワーカーが同じ配点を組むための唯一の実体。</para></summary>
+        public static Dictionary<MetaProgression.MetaPanelKind, int> BuildRankMarginArmSpec(
+            MetaProgression.MetaPanelKind focus, int rank)
+        {
+            var d = new Dictionary<MetaProgression.MetaPanelKind, int> { { focus, rank } };
+            int left = MetaAllocationPresets.LegacyMaxPoints - rank;   // 数値系は 1pt/段
+            foreach (MetaProgression.MetaPanelKind k in Enum.GetValues(typeof(MetaProgression.MetaPanelKind)))
+            {
+                if (MetaProgression.MetaPanelKindExt.MaxRank(k) != 10) continue;
+                if (k == focus || left <= 0) continue;
+                int r = Math.Min(2, left);
+                d[k] = r; left -= r;
+            }
+            return d;
+        }
+
+        /// <summary>1 アーム分の集計。 並列ワーカーはこれを JSON にして親へ返す。</summary>
+        public sealed class RankMarginArmTally
+        {
+            public int valid;
+            public int clears;
+            public double stageSum;
+            /// <summary>ラン毎の (runIdx, bandScore, digest)。 ペア比較と決定論の検算に使う。</summary>
+            public readonly List<int> runIndices = new List<int>();
+            public readonly List<int> bandScores = new List<int>();
+            public readonly List<string> digests = new List<string>();
+            public double ClearPct => valid > 0 ? clears / (double)valid * 100.0 : 0;
+            public double MeanStage => valid > 0 ? stageSum / valid : 0;
+
+            public void Add(int runIdx, RunRec rec)
+            {
+                int band = rec != null ? rec.bandScore : -1;
+                runIndices.Add(runIdx);
+                bandScores.Add(band);
+                digests.Add(rec != null ? (rec.deterministicDigest ?? "") : "");
+                if (band < 0) return;
+                valid++;
+                stageSum += band;
+                if (band >= 11) clears++;
+            }
+        }
+
+        /// <summary>並列ワーカー 1 プロセス分 — 担当アームの担当シード区間だけを走らせる。</summary>
+        private IEnumerator RunRankMarginWorkerArm()
+        {
+            if (rankMarginWorkerSpec == null || rankMarginWorkerRuns <= 0)
+            {
+                Debug.LogError("[AutoRunner] r9/r10 ワーカー: 配点かラン数が未設定");
+                try { RankMarginArmCompleted?.Invoke(null); } catch { }
+                yield break;
+            }
+            curArmLabel = rankMarginWorkerLabel; curArmIndex = 1; curArmCount = 1;
+            curRunsPerArm = rankMarginWorkerRuns;
+            ResetScreenProgress(rankMarginWorkerRuns, rankMarginWorkerLabel);
+
+            var tally = new RankMarginArmTally();
+            yield return RunRankMarginArm(rankMarginWorkerSpec, rankMarginWorkerRuns,
+                rankMarginWorkerSeedStart, tally);
+            _metaAblationSpec = null;
+            Debug.Log($"[AutoRunner] r9/r10 ワーカー完了: {rankMarginWorkerLabel} "
+                    + $"seed {rankMarginWorkerSeedStart}..{rankMarginWorkerSeedStart + rankMarginWorkerRuns - 1} "
+                    + $"/ 有効 {tally.valid} / クリア {tally.clears}");
+            try { RankMarginArmCompleted?.Invoke(tally); } catch (Exception ex)
+            { Debug.LogError("[AutoRunner] r9/r10 ワーカー: 応答書き出しで例外 " + ex.Message); }
+        }
+
+        /// <summary>r9/r10 比較の 1 アーム。
+        /// <b>逐次スイープと並列ワーカーが共有する唯一の実体。</b>
+        ///
+        /// <para>アームの中身を 2 か所に写すと必ず食い違う (2026-08-17 の前例)。
+        /// 並列版の検算は「逐次版と digest が一致すること」で行うので、
+        /// <b>比較する 2 つが同じコードを通っていなければ検算にならない</b>。</para>
+        ///
+        /// <para><c>seedStart</c> でシード区間を切り出せるのは、 ラン i の結果が
+        /// <c>runIdx</c> だけの関数だから (digest_cmp.py で 1,000/1,000 一致を確認済)。
+        /// この前提が崩れたら並列化そのものが無効になる。</para></summary>
+        private IEnumerator RunRankMarginArm(MetaLoadout spec,
+            int runs, int seedStart, RankMarginArmTally tally)
+        {
+            _metaAblationSpec = spec;
+
+            // **捨てラン 1 本を先に回す。**
+            //
+            //   プロセス内の**先頭ランだけ**が、 2 本目以降と違う結果になる。 実測で
+            //   chunks=1 と chunks=4 を突き合わせると、 ずれるのは各チャンクの先頭
+            //   ちょうど 9/900 件で、 2 本目以降は全一致した。 同じチャンク数どうしは
+            //   0/900 で完全再現するので、 タイミング由来のゆらぎではなく決定的な差。
+            //
+            //   効いているのは**前のランの中身ではなく「前のランが在ったか」の二値**。
+            //   根拠: run#60151 は直前の 60150 が両者で違う結果になっているのに一致する。
+            //   つまり 1 本空回しすれば、 先頭でも 2 本目以降と同じ土俵に乗る。
+            //
+            //   原因の初期化そのものは未特定。 特定できたらこの空回しは消すこと ──
+            //   **これは症状を揃えているだけで、 原因を直してはいない。**
+            GameLoop.GameRng.BeginRun(RankMarginWarmupSeed);
+            UnityEngine.Random.InitState(RankMarginWarmupSeed);
+            RebuildRunRng(RankMarginWarmupSeed);
+            yield return RunOne(RankMarginWarmupSeed);
+
+            for (int i = 0; i < runs; i++)
+            {
+                int runIdx = seedStart + i;
+                GameLoop.GameRng.BeginRun(runIdx);
+                // **UnityEngine.Random もラン単位で固定する** (2026-08-10 の修正をここへ展開)。
+                //   GameRng は BeginRun で完全にリセットされるが、 UnityEngine.Random の
+                //   静的状態はラン跨ぎで残り、 **それまでに何回引かれたか**に依存する。
+                //   同じプロセスで先頭から回す限り履歴が揃うので逐次では再現してしまい、
+                //   **プロセスへ分割した瞬間に先頭ランだけ割れる** (実測 9/900・境界ちょうど)。
+                //   ここが抜けていると並列版と逐次版が一致しない。
+                UnityEngine.Random.InitState(runIdx);
+                RebuildRunRng(runIdx);
+                yield return RunOne(runIdx);
+                var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                // **打ち切りは理由ごと残す。** 無効ランは母数から外れるので、
+                //   黙って捨てると「そういう分布なのだ」と読んでしまう。
+                //   しかも打ち切りは長生きしたランに偏るので、 捨てた分だけ結果が歪む。
+                if (rec != null && (rec.outcome == Outcome.Deadlock || rec.outcome == Outcome.Crash))
+                    LogAlways($"[r9/r10] 打切 run#{runIdx} — {rec.band}: {rec.note}", LogType.Warning);
+                tally.Add(runIdx, rec);
+                // **毎ラン報告する** (2026-09-19)。 50 ランごとだと重い方策 (Super) で
+                //   最初の報告まで数分かかり、 止まっているのか区別できなかった。
+                //   書くのは数十バイトの progress.txt 1 つなので毎ランでも負担にならない。
+                {
+                    try { RankMarginArmProgress?.Invoke(i + 1); }
+                    catch (Exception ex)
+                    { Debug.LogWarning("[AutoRunner] 進捗通知で例外: " + ex.Message); }
+                }
+                if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+            }
+        }
+
+        /// <summary><b>整備パネルの drop-one アブレーション (2026-09-10)。</b>
+        /// Balanced から 1 軸ずつ抜いて、 どの軸がクリア率を支配しているかを測る。
+        ///
+        /// <para><b>なぜ要るか。</b> 整備パネルは実測でオッズ比 14〜21 と全強化軸で最大
+        /// (遺物 29pt でさえ 5.4)。 ところが個々のボーナスは +30% 与ダメ / +18HP / +15%会心 と
+        /// 中庸で、 <b>数字と効果が釣り合っていない</b>。 釣り合わないときは実装を読むか
+        /// 内訳を測る ── 内訳が無いまま「強すぎる/妥当」は論じられない。</para>
+        ///
+        /// <para><b>drop-one にする理由。</b> 「その軸だけ」を測ると他軸との相乗が落ちるし、
+        /// 予算も揃わない。 <b>限界寄与</b> (満額から 1 軸抜いたときの落ち幅) が
+        /// 「この軸に振る価値」の定義として素直。 抜いた pt 数で割れば pt あたりの効率も出る。</para></summary>
+        private IEnumerator RunMetaAxisAblation()
+        {
+            int runs = Mathf.Max(200, metaAblationRuns);
+            var full = MetaAllocationPresets.Ranks(MetaAllocationPresets.Preset.Balanced);
+
+            // アーム: [0]=満額 Balanced / [1..n]=1 軸抜き / 最後=全部無し (0pt)
+            var arms = new List<(string label, Dictionary<MetaProgression.MetaPanelKind, int> spec, int dropped)>();
+            arms.Add(("満額 Balanced", new Dictionary<MetaProgression.MetaPanelKind, int>(full), 0));
+            foreach (var kv in full)
+            {
+                var d = new Dictionary<MetaProgression.MetaPanelKind, int>(full);
+                d.Remove(kv.Key);
+                arms.Add(($"−{kv.Key}({kv.Value}pt)", d, kv.Value));
+            }
+            arms.Add(("全無し 0pt", new Dictionary<MetaProgression.MetaPanelKind, int>(), 36));
+
+            ResetScreenProgress(arms.Count * runs, "パネルAblation");
+            var sb = new StringBuilder();
+            sb.AppendLine("=== 整備パネル drop-one アブレーション ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss} / 1 アーム {runs} ラン / シードは全アーム共通");
+            sb.AppendLine("満額 Balanced から 1 軸ずつ抜いた落ち幅 = その軸の限界寄与。");
+            sb.AppendLine("**抜いた pt は再配分しない** ── 再配分すると『どの軸か』と『何ptか』が混ざる。");
+            sb.AppendLine();
+            sb.AppendLine("アーム                  |  クリア率 |    落ち幅 |  抜いたpt | pt あたり | 平均到達段");
+
+            double baseClear = 0, baseStage = 0;
+            for (int ai = 0; ai < arms.Count; ai++)
+            {
+                var (label, spec, dropped) = arms[ai];
+                curArmLabel = label; curArmIndex = ai + 1; curArmCount = arms.Count; curRunsPerArm = runs;
+                _metaAblationSpec = MetaLoadout.FromLegacy(spec);   // 旧い配点 → 今の構造
+
+                int clears = 0; double stageSum = 0; int valid = 0;
+                for (int i = 0; i < runs; i++)
+                {
+                    // **全アームで同じ runIdx** ── ここを崩すと差にシード分散が丸ごと乗る。
+                    int runIdx = 50000 + i;
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    yield return RunOne(runIdx);
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    if (rec != null && rec.bandScore >= 0)
+                    { valid++; stageSum += rec.bandScore; if (rec.bandScore >= 11) clears++; }
+                    if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+                }
+                double clear = valid > 0 ? clears / (double)valid * 100.0 : 0;
+                double stage = valid > 0 ? stageSum / valid : 0;
+                if (ai == 0) { baseClear = clear; baseStage = stage; }
+                double drop = baseClear - clear;
+                sb.AppendLine($"{label,-22} | {clear,8:F2}% | {(ai == 0 ? 0 : drop),8:F2}pt | {dropped,8} | "
+                            + $"{(dropped > 0 ? drop / dropped : 0),8:F3} | {stage,8:F2}"
+                            + (ai == 0 ? "  ← 基準" : ""));
+            }
+            _metaAblationSpec = null;
+            sb.AppendLine();
+            sb.AppendLine("※ 落ち幅が大きい軸ほど支配的。 pt あたりで見ると「効率」が出る。");
+            sb.AppendLine($"※ 1 アーム {runs} ラン なので、 クリア率 {baseClear:F0}% 帯の MDE は概ね "
+                        + $"{2.8 * Math.Sqrt(2 * baseClear * (100 - baseClear) / runs):F2}pt。 これ未満の差は読まないこと。");
+            _metaAblationReport = sb.ToString();
+            Debug.Log("[AutoRunner] パネル drop-one 完了\n" + _metaAblationReport);
+        }
+
+        private IEnumerator RunItemAblationSweep()
+        {
+            int runs = Mathf.Max(20, itemAblationRuns);
+            var ids = new List<string>();
+            if (!string.IsNullOrEmpty(itemAblationIds))
+                foreach (var s in itemAblationIds.Split(','))
+                    if (!string.IsNullOrWhiteSpace(s)) ids.Add(s.Trim());
+
+            var db = ItemSystem.ItemDatabase.Instance;
+            var sb = new StringBuilder();
+            sb.AppendLine("=== アイテム アブレーション (同一シードのペア) ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"1 アーム {runs} 対 / 開幕付与あり vs なし / シードは全アーム共通");
+            sb.AppendLine("目的は効果量ではなく **対の差の SD** ── 全品アブレーションの必要ラン数を決める");
+            sb.AppendLine();
+
+            // **進捗の分母を張り替える。** 忘れると通常バッチの runCount (=1) が残り、
+            //   完了数だけ増えて 100% を超え続ける (2026-09-08 に実際に出した)。
+            ResetScreenProgress((ids.Count + 2) * runs, "アイテムAblation");
+
+            // アーム -2 / -1 が A/A (両方とも付与なし)。 決定性の検査。
+            var baseBand = new int[runs];
+            var sb2 = new StringBuilder();
+            sb2.AppendLine("アーム              | 平均band | 差の平均 | 差のSD | 差が出た対 | 7F改善/悪化 (McNemar p) | 0.05 に必要な対数");
+
+            for (int ai = -2; ai < ids.Count; ai++)
+            {
+                string grant = ai < 0 ? null : ids[ai];
+                string label = ai == -2 ? "[A] 付与なし"
+                             : ai == -1 ? "[A] 付与なし(再)"
+                             : (db?.GetItem(grant)?.displayName ?? grant);
+                curArmLabel = label;
+                curArmIndex = ai + 3;
+                curArmCount = ids.Count + 2;
+                curRunsPerArm = runs;
+
+                var band = new int[runs];
+                var c7 = new bool[runs];
+                for (int i = 0; i < runs; i++)
+                {
+                    // **全アームで同じ runIdx。** ここを崩すと差にシード分散が丸ごと乗る。
+                    int runIdx = 70000 + i;
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    _pendingGrantItemId = grant;
+                    yield return RunOne(runIdx);
+
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    band[i] = rec != null ? rec.bandScore : -1;
+                    c7[i] = band[i] >= 11;
+                    if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+                }
+
+                if (ai == -2) { System.Array.Copy(band, baseBand, runs); }
+
+                double mean = 0; for (int i = 0; i < runs; i++) mean += band[i];
+                mean /= runs;
+
+                string row;
+                if (ai == -2)
+                {
+                    row = $"{label,-19} | {mean,8:F2} | {"—",8} | {"—",6} | {"—",10} | {"—",23} | {"—",16}";
+                }
+                else
+                {
+                    double dm = 0; int moved = 0;
+                    for (int i = 0; i < runs; i++) { dm += band[i] - baseBand[i]; if (band[i] != baseBand[i]) moved++; }
+                    dm /= runs;
+                    double dv = 0;
+                    for (int i = 0; i < runs; i++) { double d = (band[i] - baseBand[i]) - dm; dv += d * d; }
+                    double sd = Math.Sqrt(dv / Math.Max(1, runs - 1));
+                    int b = 0, c = 0;
+                    for (int i = 0; i < runs; i++)
+                    {
+                        bool bb = baseBand[i] >= 11;
+                        if (c7[i] && !bb) b++;
+                        else if (!c7[i] && bb) c++;
+                    }
+                    // 真の効果 0.15 band を SE 0.05 で見るのに要る対の数
+                    string need = sd > 0 ? $"{Mathf.CeilToInt((float)((sd / 0.05) * (sd / 0.05))),16}" : $"{"(差ゼロ)",16}";
+                    row = $"{label,-19} | {mean,8:F2} | {dm,+8:F3} | {sd,6:F3} | {moved,4}/{runs,-5} | "
+                        + $"{b,3}/{c,3} (p={McNemarP(b, c),6:F3})      | {need}";
+                }
+                sb2.AppendLine(row);
+            }
+
+            sb.Append(sb2);
+            sb.AppendLine();
+            sb.AppendLine("※ 1 行目と 2 行目は **同じ条件 (A/A)**。 ここで『差が出た対』が 0 でなければ");
+            sb.AppendLine("   シミュレーションが決定的でない ── ペアリングが効かないので下の SD は読めない。");
+            sb.AppendLine("※ 『0.05 に必要な対数』= (差のSD / 0.05)²。 アイテム間の真のばらつきは SD 0.15 band");
+            sb.AppendLine("   (2026-09-07 / ホールドアウトの信頼性から逆算) なので、 これを 1/3 の精度で見る想定。");
+            sb.AppendLine("※ 対照アームは**自然なラン**なので、 対象品を途中で買うことがある。 その分だけ");
+            sb.AppendLine("   効果は薄まる (推定量としては『開幕から確実に持つこと』の効果)。");
+            _itemAblationReport = sb.ToString();
+            _pendingGrantItemId = null;
+        }
+
+        /// <summary>挑戦 単軸スイープ。 **挑戦デバフ 1 段だけを載せて、その段の重さを切り出す。**
+        ///
+        /// 固定難易度スイープは「合計 Npt」を振るので、 30pt が重すぎる時に
+        /// **どの軸が値段に見合わないか**が分からない。 ここでは (軸, Tier) の組を
+        /// 1 つずつ単独で載せ、 **0pt を基準にした同一シードのペア比較**で差を採る。
+        ///
+        /// 読み方: 「1pt あたり何 pt 分の 7層クリアを削るか」で軸を横並びにする。
+        /// 3pt の軸が 1pt の軸の 3 倍削っていれば値付けは正しい。 大きく外れた軸が
+        /// 調整対象。 **平均到達層では読まない** ── 崩れ方 (深く進んで死ぬ / 早期に詰む)
+        /// が軸ごとに違うので、 到達層分布と 3F 止まり率を併記する。
+        ///
+        /// 条件は固定難易度スイープと揃える (Standard / TheoreticalBestCursed / 裏ボス遮断)
+        /// ── そうしないと階段の測定値と直接つき合わせられない。</summary>
+        private IEnumerator RunChallengeAxisSweep()
+        {
+            // 2026-11-10: 旧配点方式 (§15-2) の撤去 (#9) で、 軸・カテゴリ・T4 ごとに測るこのスイープは成り立たなくなった。
+            //   挑戦カードを 1 枚ずつ測るときは challengeForce を使う (V3 のキュー)。
+            Debug.LogWarning("[AutoRunner] 挑戦の単軸スイープは 2026-11-10 の旧配点方式の撤去で廃止した (challengeForce を使う)");
+            yield break;
+        }
+
+        /// <summary>ビルド別勝率スイープ。 **ペルソナだけを振って 5層/7層クリア率を比べる。**
+        ///
+        /// 周回モード (ascensionMode) は難易度ラチェットが入るので「そのビルドがどこまで
+        /// 上げられたか」しか分からない。 ここは **条件を全部固定**して素の勝率を出す:
+        ///   メタバフ Standard (Balanced 配分) / 遺物なし / 挑戦 0pt / 5層裏ボス遮断。
+        ///
+        /// **全ペルソナで同一シード** ＝ ペア比較。 判断は Standard を基準にした McNemar で行う
+        /// (500 ランでも 5層クリアの標準誤差は ±2.2pt あり、 平均どうしでは数pt の差が読めない)。</summary>
+        private IEnumerator RunPersonaSweep()
+        {
+            bool prevSuppress = MetaProgression.MetaBuffApplicator.SuppressMetaRewards;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = true;
+            var prevPickMode = itemPickMode;
+            itemPickMode = ItemPickMode.BuildFocused;   // ペルソナ選好を効かせるため
+            var prevMetaMode = metaBuffMode;
+            metaBuffMode = MetaBuffMode.Standard;       // 「スタンダードで」= Balanced 配分に固定
+            _ascensionPersonaLock = true;
+            bool prevHidden5 = GameLoop.GameManager.SuppressLayer5HiddenBoss;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = true;
+
+            int runs = Mathf.Max(50, personaSweepRuns);
+            var personas = (BuildPersona[])Enum.GetValues(typeof(BuildPersona));
+            ResetScreenProgress(personas.Length * runs, "ビルド別");
+            int loadout = ScoreToDifficulty(0);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("=== ビルド別勝率スイープ ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine("メタバフ Standard (Balanced) / 遺物なし / 挑戦 0pt / 5層裏ボス遮断");
+            sb.AppendLine($"1 ペルソナ {runs} ラン / 全ペルソナ同一シード (ペア比較)");
+            sb.AppendLine("決定論シード: 0000 0000 0000 0000");
+            sb.AppendLine();
+            sb.AppendLine("ビルド      | 平均到達層 | 5層クリア | 7層クリア | 到達層分布 1F〜7F                          | 対Standard 5F改善/悪化 (p) | 7F改善/悪化 (p)");
+
+            bool[] baseC5 = new bool[runs], baseC7 = new bool[runs];
+            var rows = new List<(string label, string line, bool[] c5, bool[] c7)>();
+
+            for (int pi = 0; pi < personas.Length; pi++)
+            {
+                var persona = personas[pi];
+                curArmIndex = pi + 1; curArmCount = personas.Length;
+                curRunsPerArm = runs; curArmLabel = persona.ToString();
+                var reach = new int[9];
+                int c5 = 0, c7 = 0; double sumFloor = 0;
+                var thisC5 = new bool[runs];
+                var thisC7 = new bool[runs];
+
+                for (int i = 0; i < runs; i++)
+                {
+                    curRunInArm = i + 1;
+                    curRunInArm = i + 1;
+                    // **全ペルソナで同じ runIdx** ＝ ペア比較 (pi を混ぜない)。
+                    int runIdx = 70000 + i;
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    RebuildRunRng(runIdx);
+                    _currentPersona = persona;
+                    _pendingChallengeDifficulty = loadout;
+                    yield return RunOne(runIdx);
+
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    int reached = rec != null ? rec.reachedFloor : 1;
+                    bool died = rec == null || rec.outcome == Outcome.GameOver;
+                    int cf = died ? reached - 1 : reached;
+                    reach[Mathf.Clamp(reached, 0, 8)]++; sumFloor += reached;
+                    if (cf >= 5) { c5++; thisC5[i] = true; }
+                    if (cf >= 7) { c7++; thisC7[i] = true; }
+                    if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+                }
+
+                if (persona == BuildPersona.Standard)
+                {
+                    System.Array.Copy(thisC5, baseC5, runs);
+                    System.Array.Copy(thisC7, baseC7, runs);
+                }
+
+                var dist = new StringBuilder();
+                for (int f = 1; f <= 7; f++) dist.Append($"{reach[f] * 100.0 / runs,5:F1}%");
+                string line = $"{persona,-11} | {sumFloor / runs,10:F2} | {c5 * 100.0 / runs,8:F1}% | "
+                            + $"{c7 * 100.0 / runs,8:F1}% |{dist} |";
+                rows.Add((persona.ToString(), line, thisC5, thisC7));
+            }
+
+            // McNemar は Standard を全ペルソナぶん走らせ終えてから当てる (基準の順序に依存しないように)。
+            foreach (var (label, line, c5arr, c7arr) in rows)
+            {
+                int b = 0, c = 0, b7 = 0, c7b = 0;
+                for (int i = 0; i < runs; i++)
+                {
+                    if (c5arr[i] && !baseC5[i]) b++; else if (!c5arr[i] && baseC5[i]) c++;
+                    if (c7arr[i] && !baseC7[i]) b7++; else if (!c7arr[i] && baseC7[i]) c7b++;
+                }
+                bool isBase = label == BuildPersona.Standard.ToString();
+                sb.AppendLine(line + (isBase ? " —（基準） | —"
+                    : $" {b,3}/{c,3} (p={McNemarP(b, c),6:F3}) | {b7,3}/{c7b,3} (p={McNemarP(b7, c7b),6:F3})"));
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("※ 基準は Standard。 平均どうしの比較はせず McNemar p で判断する。");
+            sb.AppendLine("※ RawTier は Tier 表そのまま = ビルド選好なし。 ペルソナ選好の効果量はこことの差で読む。");
+            _personaSweepReport = sb.ToString();
+
+            _pendingChallengeDifficulty = -1;
+            _ascensionPersonaLock = false;
+            itemPickMode = prevPickMode;
+            metaBuffMode = prevMetaMode;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = prevHidden5;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = prevSuppress;
+        }
+
+        private static string Trunc(string s, int n)
+            => string.IsNullOrEmpty(s) ? "" : (s.Length <= n ? s : s.Substring(0, n));
+
+        /// <summary>McNemar 検定の両側 p 値 (二項検定の厳密版)。 b / c は不一致ペアの数。
+        ///
+        /// 不一致ペアだけを見て「b が二項(n=b+c, p=0.5) からどれだけ外れているか」を測る。
+        /// 一致ペア (両方クリア / 両方失敗) は情報を持たないので分母から落ちる ──
+        /// これが同一シードのペア比較で分散が下がる理屈。</summary>
+        private static double McNemarP(int b, int c)
+        {
+            int n = b + c;
+            if (n == 0) return 1.0;
+            int k = Mathf.Min(b, c);
+            // 片側 = Σ_{i=0..k} C(n,i) / 2^n を対数で。 n が数百でも溢れない。
+            double logHalfPow = -n * System.Math.Log(2.0);
+            double sum = 0.0, logC = 0.0;              // logC = log C(n,0) = 0
+            for (int i = 0; i <= k; i++)
+            {
+                if (i > 0) logC += System.Math.Log((double)(n - i + 1) / i);
+                sum += System.Math.Exp(logC + logHalfPow);
+            }
+            return System.Math.Min(1.0, 2.0 * sum);    // 両側
+        }
+
+        /// <summary>遺物プリセットスイープ。 **遺物の強さ以外を全部固定して深度が動くかを測る。**
+        ///
+        /// 周回モードの「挑戦上限」はペルソナの素の強さで決まってしまい (序盤クリア率との相関
+        /// r=+0.92 に対し 遺物効用とは r=+0.13)、 遺物の寄与を切り出せない。 ここでは
+        /// **ペルソナも挑戦スコアも固定**し、 遺物プリセットだけを None→Mid→High→天井 と振る。
+        /// これで「強い遺物を持ち込めば深く潜れるのか」に直接答えが出る。</summary>
+        /// <summary>ADR-0010 Verification ①: 技量帯の実測。 **配線方策だけを振る**。
+        ///
+        /// 条件は基準値測定と完全に同一 (遺物なし・挑戦0pt・ペルソナ Standard・5層裏ボス遮断)。
+        /// **同一の runIdx を各アームで使い回す** ので、 ラン単位で対応が付く ──
+        /// 平均どうしを引き算するのではなく、 改善/悪化の件数を McNemar にかける
+        /// (平均比較は分散に埋もれて数ポイントの差を判定できない)。
+        ///
+        /// 差が出ないなら本 ADR の目的 (技量帯の構築) を達成していない、 という判定に使う。</summary>
+        private IEnumerator RunWiringSkillCompare()
+        {
+            var arms = (wiringSkillCompareArms != null && wiringSkillCompareArms.Length > 0)
+                     ? wiringSkillCompareArms
+                     : new[] { WiringSkill.Optimal, WiringSkill.Super };
+
+            bool prevSuppress = MetaProgression.MetaBuffApplicator.SuppressMetaRewards;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = true;
+            var prevPickMode = itemPickMode;
+            itemPickMode = ItemPickMode.BuildFocused;
+            var prevSkill = wiringSkill;
+            _ascensionPersonaLock = true;
+            _currentPersona = BuildPersona.Standard;
+            bool prevHidden5 = GameLoop.GameManager.SuppressLayer5HiddenBoss;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = true;
+
+            // **0pt でも必ず非 null を渡す。** null は「0pt」ではなく「挑戦設定に触らない」を
+            //   意味するので、 前の状態が残る。 単軸スイープは常に代入していて、
+            //   それが両者で唯一残った前処理の差だった (2026-08-10 の乖離調査)。
+            int cmpLoadout = ScoreToDifficulty(wiringSkillCompareScore);
+
+            int runs = Mathf.Max(20, wiringSkillCompareRuns);
+            ResetScreenProgress(arms.Length * runs, "技量比較");
+            // ラン単位の結果 [アーム][ラン] = クリアした層 (死亡なら到達層-1)
+            var cf = new int[arms.Length][];
+            var reachAll = new int[arms.Length][];
+            var elapsed = new double[arms.Length];
+
+            var sb = new StringBuilder();
+            sb.AppendLine("=== 配線技量スイープ (ADR-0010 Verification ①) ===");
+            sb.AppendLine($"日時    : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine(wiringSkillCompareScore > 0
+                ? $"遺物 TheoreticalBestCursed / 挑戦{wiringSkillCompareScore}pt / ペルソナ Standard 固定 / 5層裏ボス遮断 / 各 {runs} ラン"
+                : $"遺物なし / 挑戦0pt / ペルソナ Standard 固定 / 5層裏ボス遮断 / 各 {runs} ラン");
+            sb.AppendLine("**全アームで同一 runIdx** ＝ ラン単位で対応が付く (McNemar 可能)");
+            sb.AppendLine(_stateLineAtStart);
+            _probeTrace = "";
+            sb.AppendLine();
+
+            for (int ai = 0; ai < arms.Length; ai++)
+            {
+                wiringSkill = arms[ai];
+                curArmIndex = ai + 1; curArmCount = arms.Length;
+                curRunsPerArm = runs; curArmLabel = wiringSkill.ToString();
+                usePowerBudget = wiringSkillCompareBudget == null
+                              || ai >= wiringSkillCompareBudget.Length
+                              || wiringSkillCompareBudget[ai];
+                cf[ai] = new int[runs];
+                reachAll[ai] = new int[runs];
+                var t0 = DateTime.Now;
+
+                for (int i = 0; i < runs; i++)
+                {
+                    curRunInArm = i + 1;
+                    // **同じ runIdx を全アームで使う。** これがペア比較の土台。
+                    //   2026-08-10: シード帯を単軸スイープ (60000+i) へ揃えた。 同一条件のはずの
+                    //   両スイープで基準値が 53.3% と 16.6% に割れ、 差の残りがシード帯だけだったため。
+                    //   **0 始まりの低い runIdx で乱数列が縮退している疑い**を切り分ける。
+                    int runIdx = wiringSkillCompareIndexBase + i;
+                    GameLoop.GameRng.BeginRun(runIdx);
+                    // **UnityEngine.Random もラン単位で固定する** (2026-08-10)。
+                    //   GameRng は BeginRun で完全にリセットされるが、 UnityEngine.Random の
+                    //   静的状態はラン跨ぎで残り、 **それまでに何回引かれたか**に依存する。
+                    //   スイープ内は呼び出し履歴が同一なので再現する (ノイズ床 0/300) 一方、
+                    //   別のスイープ関数から回すと履歴が変わって同一シードのランが割れていた。
+                    UnityEngine.Random.InitState(runIdx);
+                    RebuildRunRng(runIdx);
+                    _currentPersona = BuildPersona.Standard;
+                    _pendingChallengeDifficulty = cmpLoadout;
+                    yield return RunOne(runIdx);
+
+                    var rec = _records.Count > 0 ? _records[_records.Count - 1] : null;
+                    int reached = rec != null ? rec.reachedFloor : 1;
+                    bool died = rec == null || rec.outcome == Outcome.GameOver;
+                    reachAll[ai][i] = reached;
+                    cf[ai][i] = died ? reached - 1 : reached;
+                    // 乖離調査 (2026-08-10): 同一 runIdx のランが両スイープで同じ結果になるか。
+                    if (ai == 0 && i < 10)
+                        _probeTrace += $" #{runIdx}:{reached}{(died ? "x" : "o")}[{_probeRunConfig}]";
+
+                    if ((i + 1) % Mathf.Max(1, runsPerYield) == 0) yield return null;
+                }
+                elapsed[ai] = (DateTime.Now - t0).TotalSeconds;
+                Debug.Log($"[技量スイープ] {arms[ai]} 完了 ({ai + 1}/{arms.Length}) "
+                        + $"{elapsed[ai]:F0}秒 / {elapsed[ai] / runs:F2}秒per ラン");
+            }
+
+            // ---- 集計 ----
+            sb.AppendLine("技量       | 平均到達層 | 5層クリア | 7層クリア | 秒/ラン");
+            for (int ai = 0; ai < arms.Length; ai++)
+            {
+                double sum = 0; int c5 = 0, c7 = 0;
+                for (int i = 0; i < runs; i++)
+                {
+                    sum += reachAll[ai][i];
+                    if (cf[ai][i] >= 5) c5++;
+                    if (cf[ai][i] >= 7) c7++;
+                }
+                string label = arms[ai] + (wiringSkillCompareBudget != null
+                    && ai < wiringSkillCompareBudget.Length && wiringSkillCompareBudget[ai] ? "+要求戦力" : "");
+                sb.AppendLine($"{label,-14} | {sum / runs,10:F2} | {100.0 * c5 / runs,8:F1}% | "
+                            + $"{100.0 * c7 / runs,8:F1}% | {elapsed[ai] / runs,7:F2}");
+            }
+
+            // ---- ペア比較 (McNemar) ----
+            //   b = 前者だけがクリア / c = 後者だけがクリア。 χ² = (|b−c|−1)² / (b+c) (連続補正)。
+            sb.AppendLine();
+            sb.AppendLine("【ペア比較 (McNemar・連続補正)】 同一シードのラン単位で改善/悪化を数える");
+            sb.AppendLine("比較                     | 指標   | 後者のみ | 前者のみ |    χ² |     p | 到達層 改善/悪化");
+            for (int x = 0; x < arms.Length; x++)
+                for (int y = x + 1; y < arms.Length; y++)
+                {
+                    for (int m = 0; m < 2; m++)
+                    {
+                        int need = m == 0 ? 5 : 7;
+                        int b = 0, c = 0;
+                        for (int i = 0; i < runs; i++)
+                        {
+                            bool px = cf[x][i] >= need, py = cf[y][i] >= need;
+                            if (px && !py) c++; else if (!px && py) b++;
+                        }
+                        double chi = (b + c) > 0 ? Math.Pow(Math.Abs(b - c) - 1, 2) / (b + c) : 0.0;
+                        double p = ChiSqP1(chi);
+                        int up = 0, dn = 0;
+                        for (int i = 0; i < runs; i++)
+                        {
+                            if (reachAll[y][i] > reachAll[x][i]) up++;
+                            else if (reachAll[y][i] < reachAll[x][i]) dn++;
+                        }
+                        sb.AppendLine($"{arms[x]}→{arms[y],-12} | {need}層   | {b,8} | {c,8} | "
+                                    + $"{chi,5:F2} | {p,5:F3} | {up}/{dn}");
+                    }
+                }
+            sb.AppendLine();
+            sb.AppendLine($"[先頭10ラン 到達層]{_probeTrace}");
+            sb.AppendLine("※ 「後者のみ」が「前者のみ」を上回れば後者が強い。 p<0.05 で有意。");
+            sb.AppendLine("※ 到達層 改善/悪化 は同一シードで到達層が上がった/下がったラン数。");
+
+            wiringSkill = prevSkill;
+            usePowerBudget = true;
+            itemPickMode = prevPickMode;
+            _ascensionPersonaLock = false;
+            _pendingChallengeDifficulty = -1;
+            MetaProgression.MetaBuffApplicator.SuppressMetaRewards = prevSuppress;
+            GameLoop.GameManager.SuppressLayer5HiddenBoss = prevHidden5;
+
+            _skillSweepReport = sb.ToString();
+            Debug.Log($"[技量スイープ] 完了\n{_skillSweepReport}");
+        }
+
+        /// <summary>自由度 1 のカイ二乗 上側確率。 誤差関数の近似 (Abramowitz-Stegun 7.1.26) を使う。
+        /// p = erfc(sqrt(χ²/2))。 有意判定の目安が出れば十分なので、 これ以上の精度は要らない。</summary>
+        private static double ChiSqP1(double chi)
+        {
+            if (chi <= 0) return 1.0;
+            double x = Math.Sqrt(chi / 2.0);
+            double t = 1.0 / (1.0 + 0.3275911 * x);
+            double y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
+                              - 0.284496736) * t + 0.254829592) * t * Math.Exp(-x * x);
+            return Math.Max(0.0, Math.Min(1.0, 1.0 - y));
+        }
+
+        /// <summary>周回モード (§15-5): ペルソナごとに独立したラインを走らせる。
+        ///
+        /// 1 ラインの中では **ペルソナを固定**する ── 遺物はそのペルソナの重みで蓄積するので、
+        /// 途中で入れ替わると効用の比較が意味を失う。
+        ///
+        /// ラン前に遺物と挑戦構成を State へ入れ、 ラン後に遺物を引いて乗り換え判定と
+        /// 難易度判定を行う。 到達層とクリア判定は **実ゲームの結果** (_cur) を使う。</summary>
+        /// <summary>サマリーに出す計装 static をバッチ頭で落とす。
+        ///
+        /// **プロセス横断の static なので、 落とさないと前バッチの値が混ざる**
+        /// (2026-08-10 の <c>_combatSeq</c> と同じ罠)。 かつては <see cref="RunAscension"/> だけが
+        /// この処理を持っていて、 **通常バッチは落としていなかった** ── 同じ Editor セッションで
+        /// 2 回目以降に回したバッチの【役の実測】【充電経済】は、 前のバッチと**プールされた値**
+        /// だったことになる。 両方の入口から必ずここを通す。</summary>
+        private void ResetBatchStatics()
+        {
+            CombatSystem.YachtRoleEffects.ResetStats();
+            GameLoop.RunChronicle.ResetCounts();
+            ItemSystem.PassiveSkills.CombatContext.ResetChargeStats();
+            CombatStats.PassiveUpkeepDue = CombatStats.PassiveUpkeepPaid = 0;
+            System.Array.Clear(CombatStats.RerollPerTurn, 0, CombatStats.RerollPerTurn.Length);
+            System.Array.Clear(CombatStats.RerollPerTurnYacht, 0, CombatStats.RerollPerTurnYacht.Length);
+            CombatStats.ResetFirstRollStats();
+            System.Array.Clear(CombatStats.RerollStats, 0,
+                               CombatStats.RerollStats.Length);
+            CombatStats.ResetDamageBreakdown();
+            ResetNavStats();
+        }
+
+        /// <summary>実ランから5F到達ビルドを採取し、全武器で5Fボス勝率を総当たり計測。
+        /// (2026-11-12: ダイスの品の廃止 (2026-08-17) に合わせてダイスの次元を外した。 それまでは有効なダイスが
+        ///  0 本で、 採取の後に必ず「有効な武器/ダイスIDがありません」で止まっていた)</summary>
+        private IEnumerator RunBoss5Sweep(GameManager gm)
+        {
+            // --- Phase A: 実ランから「5F到達時ビルド」を採取 ---
+            _simHarvestArmed = true;
+            int attempts = 0;
+            int cap = Mathf.Max(runCount, simSampleBuilds * 30);
+            ResetScreenProgress(cap, "5Fビルド採取");
+            while (_simBases.Count < simSampleBuilds && attempts < cap)
+            {
+                curRunInArm = attempts + 1;
+                yield return RunOne(attempts);
+                attempts++;
+                yield return null;
+            }
+            _simHarvestArmed = false;
+            Debug.Log($"[AutoRunner] ビルド採取: {_simBases.Count}件 / {attempts}ラン試行");
+            if (_simBases.Count == 0)
+            {
+                _simReport = "5F到達ビルドを採取できませんでした（到達率0）。simSampleBuilds やメタ設定を見直してください。\n";
+                yield break;
+            }
+
+            // --- 有効な武器IDに絞る ---
+            var db = ItemDatabase.Instance;
+            var weapons = new List<string>();
+            foreach (var w in simWeapons) if (db?.GetItem(w) != null) weapons.Add(w);
+            if (weapons.Count == 0)
+            {
+                _simReport = "有効な武器IDがありません。simWeapons を確認してください。\n";
+                yield break;
+            }
+
+            // --- クリーンな Run を1つ用意し、毎試行で土台ビルドを上書き ---
+            // 2026-06-28: シミュレータも職業をランダム化 (build シミュレーションでクラス間バランスも測定)
+            GameLoop.GameManager.SelectedClass = (GameLoop.ClassType)GameLoop.GameRng.RangeAuto("AutoRunner.2", 0, 4);
+            gm.StartNewRun();
+
+            // --- Phase B: 全武器スイープ ---
+            var winPct = new Dictionary<string, double>();
+            int comboIdx = 0;
+            foreach (var weapon in weapons)
+            {
+                int wins = 0;
+                for (int t = 0; t < simTrialsPerCombo; t++)
+                {
+                    var b = _simBases[t % _simBases.Count];
+                    var run = gm.Run;
+                    run.playerHP = simBaseHP;
+                    run.playerMaxHP = simBaseHP;
+                    run.weaponPlus = b.weaponPlus;
+                    run.limitBreakStage = b.limitBreakStage;
+                    run.equippedWeaponId = weapon;
+                    run.ownedPassiveItems = new List<string>(b.passives);
+
+                    var res = gm.SimulateBossFight(simBossFloor);
+                    if (res.playerWon) wins++;
+
+                    if ((t & 127) == 0) yield return null; // フレーム譲り
+                }
+                winPct[weapon] = 100.0 * wins / Mathf.Max(1, simTrialsPerCombo);
+                comboIdx++;
+                if ((comboIdx & 3) == 0) Debug.Log($"[AutoRunner] スイープ {comboIdx}/{weapons.Count}");
+                yield return null;
+            }
+
+            _simReport = BuildSweepReport(weapons, winPct);
+        }
+
+        private string BuildSweepReport(List<string> weapons, Dictionary<string, double> winPct)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("================ 5Fボス 勝率スイープ ================");
+            sb.AppendLine($"日時          : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"対象ボス      : boss_layer{simBossFloor}");
+            sb.AppendLine($"採取ビルド数  : {_simBases.Count}（実ランの5F到達時パッシブ/強化段階を土台。武器のみ差し替え）");
+            sb.AppendLine($"戦闘開始HP    : {simBaseHP}（固定。採取ビルドの現在HPは不使用）");
+            sb.AppendLine($"試行/武器     : {simTrialsPerCombo}（採取ビルドをラウンドロビンで均等使用）");
+            sb.AppendLine("※消費アイテムは不使用（武器の素の勝率を比較）");
+            sb.AppendLine();
+
+            // 勝率の高い順 (同率は simWeapons の並び)
+            var order = new List<string>(weapons);
+            order.Sort((a, b) =>
+            {
+                int c = winPct[b].CompareTo(winPct[a]);
+                return c != 0 ? c : weapons.IndexOf(a).CompareTo(weapons.IndexOf(b));
+            });
+            sb.AppendLine("---- 武器別 勝率（高い順） ----");
+            foreach (var w in order)
+                sb.AppendLine($"  {PadR(TruncDisp(w, 11), 12)}{PadL(winPct[w].ToString("F0") + "%", 5)}");
+            sb.AppendLine();
+            return sb.ToString();
+        }
+
+        // ===== 計測フック =====
+    }
+}

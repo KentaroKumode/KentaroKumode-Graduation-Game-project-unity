@@ -75,7 +75,8 @@ namespace UI.Game2D
             var b = InventoryLayout.TipBox(anchor, w, h);
             p.Box(b.x, b.y, b.w, b.h, Game2DKit.Dark, Game2DKit.Dim);
             for (int i = 0; i < lines.Count; i++)
-                Game2DJpFont.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, lines[i].role == 0 ? Game2DKit.Amber : Game2DKit.Ink);
+                if (lines[i].role == 0) Game2DJpFont.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Amber);
+                else TermText.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Ink, null);   // 用語は強調だけ (吹き出しは升目に付いて動くので乗せられない)
         }
     }
 
@@ -87,6 +88,10 @@ namespace UI.Game2D
     public sealed class ItemDetailPane
     {
         private ItemCardInfo _card; private int _page, _pages = 1;
+        private readonly List<TermText.Hit> _terms = new List<TermText.Hit>();
+
+        /// <summary>点 (x, y) にある用語 (直前に描いた頁の・無ければ null)。</summary>
+        public string TermAt(int x, int y, out RectInt where) => TermText.At(_terms, x, y, out where);
         /// <summary>何も選んでいない時の字。</summary>
         public string emptyText = "升目を押すと、 ここに詳しく出る。";
 
@@ -102,6 +107,7 @@ namespace UI.Game2D
         public void Draw(KitPix p, InventoryLayout.Box b)
         {
             int LH = Game2DJpFont.LineH, pad = InventoryLayout.Pad;
+            _terms.Clear();
             p.Box(b.x, b.y, b.w, b.h, Game2DKit.Well, Game2DKit.Faint);
             if (_card == null) { _pages = 1; _page = 0; Game2DJpFont.Wrap(p, emptyText, b.x + pad, b.y + pad, b.w - 2 * pad, Game2DKit.Dim); return; }
             var lines = _card.DetailLines(b.w - 2 * pad, Game2DJpFont.Advance);
@@ -112,7 +118,8 @@ namespace UI.Game2D
             {
                 var l = pg[i];
                 var col = l.role == 0 ? Game2DKit.Amber : l.role == 1 ? Game2DKit.Dim : l.role == 3 ? Game2DKit.Dim : l.role == 4 ? Game2DKit.Red : Game2DKit.Ink;
-                Game2DJpFont.Draw(p, l.text, b.x + pad, b.y + pad + i * LH, col);
+                if (l.role == 2 || l.role == 1) TermText.Draw(p, l.text, b.x + pad, b.y + pad + i * LH, col, _terms);
+                else Game2DJpFont.Draw(p, l.text, b.x + pad, b.y + pad + i * LH, col);
             }
             if (_pages > 1)
             {

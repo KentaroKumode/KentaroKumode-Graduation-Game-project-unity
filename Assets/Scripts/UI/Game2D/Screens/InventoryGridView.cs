@@ -18,6 +18,7 @@ namespace UI.Game2D
         private List<InventoryLayout.Line> _lines = new List<InventoryLayout.Line>();
         private readonly List<KeyValuePair<int, InventoryLayout.Box>> _cells = new List<KeyValuePair<int, InventoryLayout.Box>>();
         private int _top, _focus = -1, _hover = -1;
+        private string _term; private RectInt _termAt;   // ポインタの下の用語 (詳細の欄の説明文の中)
         private readonly ItemDetailPane _pane = new ItemDetailPane();
 
         /// <summary>Esc で呼ぶ。</summary>
@@ -102,6 +103,7 @@ namespace UI.Game2D
 
         public void DrawOverlay(KitPix p)
         {
+            if (_term != null) { TermText.Tip(p, _term, _termAt); return; }
             if (_hover < 0 || _hover == _focus || _hover >= _flat.Count) return;
             foreach (var kv in _cells) if (kv.Key == _hover) { ItemTooltip.Draw(p, _flat[_hover], kv.Value); return; }
         }
@@ -114,6 +116,8 @@ namespace UI.Game2D
             int lx = Mathf.FloorToInt(local.x), ly = Mathf.FloorToInt(local.y);
             if (inside) foreach (var kv in _cells) { var b = kv.Value; if (new InventoryLayout.Box(b.x - 1, b.y - 1, b.w + 2, b.h + 2).Contains(lx, ly)) { hv = kv.Key; break; } }
             if (hv != _hover) { if (hv >= 0) Game2DSfx.Play("ui_hover", 0.7f); _hover = hv; dirty = true; }
+            RectInt ta = default; string tm = inside && hv < 0 ? _pane.TermAt(lx, ly, out ta) : null;
+            if (tm != _term) { _term = tm; _termAt = ta; dirty = true; }
             if (!inside) return dirty;
             var g = InventoryLayout.Grid(LH); var dbox = InventoryLayout.Detail(LH);
             float wheel = Input.mouseScrollDelta.y;

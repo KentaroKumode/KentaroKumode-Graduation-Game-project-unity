@@ -85,10 +85,14 @@ namespace AutoTest
             var own = run.ownedConsumables;
 
             // ---- 規則 ----
-            if (head && own.Contains(ItemIds.TacticAcid) && ctx.enemyDefense >= TacticAcidMinDefense
-                && (boss || MapSystem.MapManager.Instance?.CurrentNode?.EffectiveType.ToEnemyKind() == EnemyKind.Elite)
-                && UseTactic(run, ItemIds.TacticAcid))
-                tele.enemyDefense = ctx.enemyDefense;
+            if (boss || MapSystem.MapManager.Instance?.CurrentNode?.EffectiveType.ToEnemyKind() == EnemyKind.Elite)
+            {
+                for (int g = 0; g < 2 && own.Contains(ItemIds.TacticAcid) && ctx.enemyDefense >= TacticAcidMinDefense; g++)
+                {
+                    if (UseTactic(run, ItemIds.TacticAcid)) tele.enemyDefense = ctx.enemyDefense;
+                    else break;
+                }
+            }
             if (boss && own.Contains(ItemIds.TacticSand)
                 && Escalation.EffectiveStage(Math.Max(1, ctx.currentTurn - (int)ctx.GetAccumulated(CombatManager.CoolantDelayKey))) >= TacticSandMinStage)
                 UseTactic(run, ItemIds.TacticSand);
@@ -104,7 +108,11 @@ namespace AutoTest
                 if (best >= 0) UseTactic(run, ItemIds.TacticMercury, best);
             }
             if (boss && own.Contains(ItemIds.TacticChisel) && Consumables.CanUse(run, ItemIds.TacticChisel) && ChiselBreaksIntoHeavy(rolls, tele, enemy))
-                UseTactic(run, ItemIds.TacticChisel);
+            {
+                int g0 = tele.downGauge, gm0 = tele.downGaugeMax;
+                if (UseTactic(run, ItemIds.TacticChisel) && cm.EnemyHP > 0 && gm0 > 0 && g0 + CombatManager.ChiselGauge < gm0)
+                    tele.downGauge = g0 + CombatManager.ChiselGauge;
+            }
 
             // ---- 比べて使う (1 ターン 1 つ) ----
             bool oil = own.Contains(ItemIds.TacticOil) && Consumables.CanUse(run, ItemIds.TacticOil);
@@ -115,7 +123,9 @@ namespace AutoTest
             var ev = PrepareDeckEval(rolls, tele);
             var dice = (int[])rolls.Clone(); Array.Sort(dice);      // BestDeckUtilityOver は昇順の出目を取る
             float baseU = BestDeckUtilityOver(in ev.st, ev.board, dice, in ev.env, ev.deck.state, in ev);
-            float keep = TacticKeepValue(boss) * (ev.st.ledger ? 1f : ev.st.wDef);
+            bool decUrgent = ctx.enemyPassivesDisabledTurns <= 0 && ctx.currentBuffs.TryGetValue("decree13th_armed", out float _daT) && _daT > 0f;
+            bool urgent = boss || decUrgent || cm.PlayerHP * 2 <= cm.PlayerMaxHP || (tele.enemyAttackValue + tele.secondaryAttackValue) >= cm.PlayerHP;
+            float keep = urgent ? 0f : TacticKeepValue(false) * (ev.st.ledger ? 1f : ev.st.wDef);
             string pick = null; float bestGain = keep;
             void Try(string id, float u) { if (u - baseU > bestGain) { bestGain = u - baseU; pick = id; } }
             if (oil) { var s1 = ev.deck.state.Clone(); s1.ignoreCond = true; Try(ItemIds.TacticOil, BestDeckUtilityOver(in ev.st, ev.board, dice, in ev.env, s1, in ev)); }
@@ -175,8 +185,11 @@ namespace AutoTest
             // 割る時を選ぶ規則 (2026-11-26): 次のターンが大ダウンになる時だけ (= 今がチャージ)。 BOT が規則を知らない腕は旧い条件のまま
             if (BotDownRule == DownCancelRule.Instant)
             {
-                // 割った瞬間に効く規則 (2026-11-26): 今が大技のターンなら、 鑿で割ればその場で大技が止まる
-                if (Escalation.TurnsToHeavy(enemy, tele.turn) != 0) return false;
+                // 割った瞬間に効く規則 (2026-11-26): 大技ターン (toH==0)、またはチャージ以外の危険被弾ターン (被弾>=HP半分 or 処刑発動中)
+                int toH = Escalation.TurnsToHeavy(enemy, tele.turn);
+                int myHpNow = CombatManager.Instance?.PlayerHP ?? 1;
+                bool dangerous = (tele.enemyAttackValue + tele.secondaryAttackValue) * 2 >= myHpNow || tele.executeArmed;
+                if (toH != 0 && !(toH != 1 && dangerous)) return false;
             }
             else if (BotDownRule == DownCancelRule.Timed
                 ? CombatManager.DownKindAt(enemy, tele.turn + 1, Escalation.HeavyHpRatio, false, false, BotDownRule) != DownKind.Big || Escalation.TurnsToHeavy(enemy, tele.turn + 1) != 0
@@ -185,12 +198,13 @@ namespace AutoTest
             var st = ev.st;
             if (st.downGaugeMax > 0)
             {
-                // [2026-11-26] 混乱ゲージ: 大技のターンに、 鑿の分で満ちて、 選ぶ配線だけでは満ちない時に使う
-                if (st.enemyDown || st.downGauge + CombatManager.ChiselGauge < st.downGaugeMax) return false;
+                // [2026-11-26 拡張] 混乱ゲージ: 選ぶ配線だけでは満ちないが、 瞬光ランタン + 選ぶ配線で満ちる (またはランタン単体で満ちる) 時に使う
+                if (st.enemyDown) return false;
                 var wg = ChooseDeckWiring(rolls, tele, out _, out _);
-                if (wg == null) return true;
+                if (wg == null) return st.downGauge + CombatManager.ChiselGauge >= st.downGaugeMax;
                 EvalDeckWiring(in ev, rolls, wg, out var og, out _, out _);
-                return st.downGauge + og.gaugePips < st.downGaugeMax;
+                return st.downGauge + og.gaugePips < st.downGaugeMax
+                    && st.downGauge + CombatManager.ChiselGauge + og.gaugePips >= st.downGaugeMax;
             }
             if (st.downNotches == null || DownForecast(in st, st.enemyHp, 0, 0).nextDown) return false;
             int chisel = BossDown.ApplyTaken(Consumables.ChiselDamage, DownTakesMul(st.enemyDown, st.enemyDownWeak));

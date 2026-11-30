@@ -99,6 +99,8 @@ namespace UI.Game2D
         private RawImage _img; private Texture2D _tex; private ScreenDef _def; private KitPix _lastPix;
         private Game2DSpring _sp; private bool _open; private int _sel, _hoverRow = -1, _hoverTab = -1, _hoverBtn = -1; private string _toast = ""; private float _toastT;
         private readonly List<RectInt> _rowR = new List<RectInt>(), _tabR = new List<RectInt>(), _btnR = new List<RectInt>(), _barR = new List<RectInt>();
+        private readonly List<TermText.Hit> _termR = new List<TermText.Hit>();   // 詳細の説明文の中の用語 (2026-11-27)
+        private string _termHover; private RectInt _termHoverAt;
         private int _dragRow = -1;
 
         /// <summary>スライダーを押した・引いた時の目標の段 (onAction("slide", 行) の中で読む)。</summary>
@@ -242,12 +244,14 @@ namespace UI.Game2D
 
         private void HandlePointer()
         {
-            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
+            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
             int hr = -1, ht = -1, hb = -1;
             for (int i = 0; i < _rowR.Count; i++) if (Hit(d, _rowR[i])) { hr = i; break; }
             for (int i = 0; i < _tabR.Count; i++) if (Hit(d, _tabR[i])) { ht = i; break; }
             for (int i = 0; i < _btnR.Count; i++) if (Hit(d, _btnR[i])) { hb = i; break; }
             SetHover(hr, ht, hb);
+            string tm = TermText.At(_termR, Mathf.FloorToInt(d.x - _px), Mathf.FloorToInt(d.y - _py), out var ta);
+            if (tm != _termHover) { _termHover = tm; _termHoverAt = ta; _dirty = true; }
             if (_def.canvas != null)
             {
                 var cv = _def.canvas;
@@ -613,7 +617,8 @@ namespace UI.Game2D
             if (detail)
             {
                 p.Rect(x0, detailY - 3, iw, 1, Game2DKit.Faint);
-                if (_sel >= 0 && _sel < items.Count && !string.IsNullOrEmpty(items[_sel].desc)) Game2DJpFont.Wrap(p, items[_sel].desc, x0 + 2, detailY, iw - 4, Game2DKit.Ink, JDetail);
+                _termR.Clear();
+                if (_sel >= 0 && _sel < items.Count && !string.IsNullOrEmpty(items[_sel].desc)) TermText.Wrap(p, items[_sel].desc, x0 + 2, detailY, iw - 4, Game2DKit.Ink, _termR, JDetail);
             }
             // ボタン (右寄せ)
             int bx = d.w - Inset;
@@ -636,6 +641,7 @@ namespace UI.Game2D
             string foot = _toast.Length > 0 ? _toast : d.footer;
             if (!string.IsNullOrEmpty(foot)) Game2DJpFont.Draw(p, Game2DJpFont.Clip(foot, iw - 4), x0 + 2, footY, _toast.Length > 0 ? Game2DKit.Amber : Game2DKit.Dim);
             d.canvas?.DrawOverlay(p);
+            if (_termHover != null) TermText.Tip(p, _termHover, _termHoverAt);
             p.Apply(_tex);
         }
     }

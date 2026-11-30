@@ -77,7 +77,20 @@
       "Bash(PYTHONIOENCODING=utf-8 grep -n \"ProfileKey\\\\|LearnModeKey\\\\|PersonaKey\\\\|learnModeInt\\\\|profileInt\\\\|runner\\\\.\" Assets/Editor/AutoRunMenu.cs)",
       "Bash(PYTHONIOENCODING=utf-8 sed -n '62,120p' Assets/Scripts/AutoTest/AutoRunner.cs)",
       "Bash(PYTHONIOENCODING=utf-8 sed -n '955,975p' Assets/Scripts/AutoTest/AutoRunner.cs)",
-      "Bash(PYTHONIOENCODING=utf-8 sed -n '3255,3275p' Assets/Scripts/AutoTest/AutoRunner.cs)"
+      "Bash(PYTHONIOENCODING=utf-8 sed -n '3255,3275p' Assets/Scripts/AutoTest/AutoRunner.cs)",
+      "mcp__mcp-for-unity__execute_menu_item",
+      "mcp__earshot__measure",
+      "mcp__earshot__describe",
+      "mcp__earshot__realness",
+      "mcp__earshot__timeline",
+      "mcp__earshot__compare",
+      "mcp__earshot__find",
+      "mcp__earshot__sfx_list",
+      "Bash(python Tools/typecheck.py)",
+      "Bash(python -X utf8 Tools/typecheck.py)",
+      "Bash(python -X utf8 Tools/learn_round_report.py *)",
+      "Bash(python -X utf8 Tools/v3_ab.py *)",
+      "Bash(python -X utf8 Tools/encounter_danger_report.py *)"
     ]
   }
 }

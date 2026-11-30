@@ -134,8 +134,10 @@ namespace AutoTest
             /// <para><b>末尾に足すこと。</b> 既存値の番号を動かすとセーブ/EditorPrefs が壊れる。</para></summary>
             Ultra,
         }
-        [Tooltip("配線方策の技量。同一シードで Naive/Optimal/Super を比較すると技量帯が測れる")]
+        [Tooltip("配線方策の技量。同一シードで Naive/Optimal/Super/Ultra を比較すると技量帯が測れる")]
         public WiringSkill wiringSkill = WiringSkill.Optimal;
+        [Tooltip("Ultra の用途別プロファイル (Max=対ヴェスカ最強勝率 / HighMax=最高難易度対ヴェスカ / Low=3層ボス用)")]
+        public UltraProfile ultraProfile = UltraProfile.Max;
 
         /// <summary>判断に使う技量。 旧 Ultra (4) は <see cref="Begin"/> が Super に読み替えるので、 ここでも Super として読む。</summary>
         public WiringSkill EffectiveWiringSkill
@@ -1763,11 +1765,16 @@ namespace AutoTest
 
         public void Begin()
         {
-            // 旧 Ultra (4) は 2026-11-13 に削除した (#135)。 保存済みの設定から来たら Super として走る (記録の技量も Super になる)。
+            // Ultra (4): 学習済みマクロ RL 推論器 (Ultra[MAX] / 将来の HIGH-MAX・LOW)。 戦闘配線と航行は Super と同じ。
             if (wiringSkill == WiringSkill.Ultra)
             {
-                Debug.LogWarning("[AutoRunner] 配線技量 Ultra は 2026-11-13 に削除した (#135)。 Super として走る");
-                wiringSkill = WiringSkill.Super;
+                if (UltraMacroPolicy.EnsureLoaded(ultraProfile))
+                    Debug.Log($"[AutoRunner] 配線技量 Ultra[{UltraMacroPolicy.LoadedProfile}] (純 C# マクロ RL 推論) を有効化");
+                else
+                {
+                    Debug.LogWarning("[AutoRunner] Ultra 重み未配置のため Super として走る");
+                    wiringSkill = WiringSkill.Super;
+                }
             }
 
             // 2026-07-28: 依存の向きを反転した。 旧はプロファイルが metaPattern / enableAllDebuffs を
@@ -1920,8 +1927,8 @@ namespace AutoTest
             if (flatAttackMul  >= 0f)
                 ItemSystem.PassiveSkills.CombatContext.FlatAttackMul = flatAttackMul;
             if (treasurePassiveRate >= 0f) GameLoop.CombatRewards.TreasurePassiveRate = treasurePassiveRate;
-            float priceK = ittPriceK >= 0f ? ittPriceK : (wiringSkill == WiringSkill.Super ? superIttPriceK : 0f);
-            string ittVariant = wiringSkill == WiringSkill.Super && superOwnItt ? "super" : "";
+            float priceK = ittPriceK >= 0f ? ittPriceK : (EffectiveWiringSkill == WiringSkill.Super ? superIttPriceK : 0f);
+            string ittVariant = EffectiveWiringSkill == WiringSkill.Super && superOwnItt ? "super" : "";
             var focusAxes = new HashSet<string>(System.StringComparer.Ordinal);
             if (!string.IsNullOrEmpty(buyAxisFocus))
                 foreach (var a in buyAxisFocus.Split(',', '、')) if (a.Trim().Length > 0) focusAxes.Add("秘宝・" + a.Trim());
@@ -1935,7 +1942,7 @@ namespace AutoTest
                 LearnedPriorityProvider.IttTimingMul = ittTimingMul;
                 LearnedPriorityProvider.Reload(TierLearningRoot, writeMarkdown: false);
             }
-            bool isSuperSkill = wiringSkill == WiringSkill.Super;
+            bool isSuperSkill = EffectiveWiringSkill == WiringSkill.Super;
             // Super = Optimal + 無段階の序列 + 激しい防御 + 消耗品の読み + 測量と戦闘名の回避 (2026-11-06・同じシードで +4.86σ)。
             //   **戦闘の先読みは含まない** (配線とリロールは山札の方策・先読みは deckLookahead だけ・2026-11-12 に確認)。
             if (isSuperSkill) { v3.superDefense = true; v3.superConsumables = true; v3.superNav = true; v3.macroPlan = true; v3.phase3Ranked = true; UseLearnedDanger = true; AvoidLoseRate = v3.avoidLoseRate; }

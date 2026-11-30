@@ -180,6 +180,7 @@ namespace AutoTest
                 if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
                 if (sc > bestScore) { bestScore = sc; best = i; }
             }
+            if (UltraMacroPolicy.Active) return AutoRunner.UltraChooseOffer(run, offers, best);
             return best;
         }
 

@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- GPU 版 (段取り 1〜2): 本物のゲーム (ref_root の写し) を同じプロセスに入れ、 GPU (ILGPU) の秘宝なしの戦闘と突き合わせる。
+       本物の .cs は Tools/headless/DiceBoundHeadless.csproj と同じやり方でリンクするだけ (複製しない・書き換えない)。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>GpuSim</AssemblyName>
+    <RootNamespace>GpuSim</RootNamespace>
+    <GameRoot Condition="'$(GameRoot)' == ''">$(MSBuildThisFileDirectory)..\ref_root_v2\</GameRoot>
+    <DefineConstants>$(DefineConstants);HEADLESS</DefineConstants>
+    <NoWarn>$(NoWarn);0169;0649;0414;0067;0162;0219;0108;0114;0618;0672;CS8632;CS1998;CS0436</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredCompilation>true</TieredCompilation>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ILGPU" Version="1.5.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+    <Compile Include="$(GameRoot)Tools\headless\Shim\**\*.cs" Link="Shim\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(GameRoot)Assets\Scripts\**\*.cs"
+             Exclude="$(GameRoot)Assets\Scripts\UI\**;$(GameRoot)Assets\Scripts\**\Editor\**;$(GameRoot)Assets\Scripts\**\Tests\**;$(GameRoot)Assets\Scripts\CameraMouseFollow.cs"
+             Link="Game\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Remove="$(GameRoot)Assets\Scripts\GameLoop\GameDebugHUD.cs;$(GameRoot)Assets\Scripts\GameLoop\PhaseDirector.cs;$(GameRoot)Assets\Scripts\GameLoop\PhaseSceneRouter.cs" />
+  </ItemGroup>
+  <!-- [まとめ 9] 本物の Ultra (RL の口) = ref_root_v2 + ref_root_v2_rl の RL の口だけ (RL_PATCH.md の 9 ファイル)。
+       ref_root_v2_rl の戦闘のファイルは〈使命感〉の作り替えの前の版なので、 規則は ref_root_v2 のまま・AutoTest の 9 ファイルだけを差し替える (どちらも書き換えない)。
+       RL の口は旗 (rlMacroStdio ほか) が切れていれば何もしない = Super の記録は変わらない。 -->
+  <PropertyGroup>
+    <RlRoot Condition="'$(RlRoot)' == ''">$(MSBuildThisFileDirectory)work\ref_rl_v3\</RlRoot>
+    <RlTest>Assets\Scripts\AutoTest\</RlTest>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NoRl)' != 'true'">
+    <Compile Remove="$(GameRoot)Assets\Scripts\CombatSystem\TerminalCards.cs;$(GameRoot)$(RlTest)AutoRunner.Combat.cs;$(GameRoot)$(RlTest)AutoRunner.Tactics.cs;$(GameRoot)$(RlTest)AutoRunner.Macro.cs;$(GameRoot)$(RlTest)AutoRunner.Events.cs;$(GameRoot)$(RlTest)AutoRunner.Shop.cs;$(GameRoot)$(RlTest)AutoRunner.Step.cs;$(GameRoot)$(RlTest)AutoRunner.Terminals.cs;$(GameRoot)$(RlTest)AutoRunner.Tracking.cs;$(GameRoot)$(RlTest)BotHooks.cs;$(GameRoot)$(RlTest)Ultra\AutoRunner.Ultra.cs;$(GameRoot)$(RlTest)Ultra\UltraMacroPolicy.cs" />
+    <Compile Include="$(RlRoot)Assets\Scripts\CombatSystem\TerminalCards.cs;$(RlRoot)$(RlTest)AutoRunner.Combat.cs;$(RlRoot)$(RlTest)AutoRunner.Tactics.cs;$(RlRoot)$(RlTest)AutoRunner.Macro.cs;$(RlRoot)$(RlTest)AutoRunner.Events.cs;$(RlRoot)$(RlTest)AutoRunner.Shop.cs;$(RlRoot)$(RlTest)AutoRunner.Step.cs;$(RlRoot)$(RlTest)AutoRunner.Terminals.cs;$(RlRoot)$(RlTest)AutoRunner.Tracking.cs;$(RlRoot)$(RlTest)BotHooks.cs;$(RlRoot)$(RlTest)AutoRunner.Rl.cs;$(RlRoot)$(RlTest)RlBridge.cs;$(RlRoot)$(RlTest)RlLocalPolicy.cs;$(RlRoot)$(RlTest)Ultra\AutoRunner.Ultra.cs;$(RlRoot)$(RlTest)Ultra\UltraMacroPolicy.cs;$(RlRoot)$(RlTest)Ultra\UltraWirePolicy.cs;$(RlRoot)$(RlTest)Ultra\UltraNavPolicy.cs"
+             Link="GameRl\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(GameRoot)Assets\Resources\enemies.json" Link="Resources\enemies.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(GameRoot)Assets\Resources\meta_board_panels.json" Link="Resources\meta_board_panels.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(GameRoot)Assets\Resources\Events\*.txt" Link="Resources\Events\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(GameRoot)Assets\Data\InventorySystem\items.json" Link="Data\items.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

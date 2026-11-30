@@ -600,7 +600,7 @@ Passive カテゴリのシナジー武器群。4枚がインベントリに揃�
 | EspadaPasodoble(エスパーダ・パソドブレ) | L | OnPostRoll / OnPreReceiveDamage | outgoing +=0.4 × s（2026-11-10・旧 出目 +50% と outgoing +0.2）／被弾時 finalDamage ×1.2（被ダメ+20%・s は掛けない） |
 | FleuretBallet(フルーレ・バレエ) | L | OnPostRoll | outgoing +=0.25 × s（2026-11-10・旧 出目 +30%）。敗北時の自壊+最大HP1生還は `LastStand.TryConsumeRevival`（灯火→ラストスタンド→フルーレ の順） |
 | FalconTango(ファコン・タンゴ) | L | OnPostRoll | outgoing +=0.2 × s（2026-11-10・旧 出目 +20%・[剣の舞]。4 枚揃うと〈無銘の剣舞譜〉へ変化） |
-| BladeDance(無銘の剣舞譜) | L(特殊) | OnBattleStart / OnPostRoll / OnPostDealDamage / OnPostReceiveDamage + 撃の輪 | 【2026-11-25 壊れ性能・凍結の例外】剣先: 開戦毎 +1・OnPostDealDamage で `IsRealHit && finalDamage > 0` の撃ごとに +1（もう 1 回の撃も数える）・**上限なし**（ラン中持続/IRunResettable・中断セーブも上限なし）・取得時 `SeedOnAcquire(層)` = 層 × 15 (`SeedPerFloor`)。OnPostRoll で `AddPlayerAttackOrDiceBonus(剣先)`（mutualAttackBonus = 全部の撃に乗る・撃の途中で増えた剣先は次のターンから）／当たった撃ごとに 剣先分 HP 回復／被ダメ時 fixedDamageToEnemy +剣先。撃の輪 (CombatManager.Turn・`BladeDance.Held(run)`): 本物の撃すべてに `forceCritThisHit = true`・`hitIgnoreDefense = true`、 撃の輪の `echoAll` の道で同じ撃をもう 1 回（会心・防御無視も同じ・`GuardEchoFired` が数える・2026-11-25 に〈防人の軍標〉の同じ道を撤去してこの品だけ） |
+| BladeDance(無銘の剣舞譜) | L(特殊) | OnBattleStart / OnPostRoll / OnPostDealDamage / OnPostReceiveDamage + 撃の輪 | 【2026-11-25 壊れ性能・凍結の例外】剣先: 開戦毎 +1・OnPostDealDamage で `IsRealHit && finalDamage > 0` の撃ごとに +1（もう 1 回の撃も数える）・**上限なし**（ラン中持続/IRunResettable・中断セーブも上限なし）・取得時 `SeedOnAcquire(層)` = 層 × 15 (`SeedPerFloor`)。OnPostRoll で `AddPlayerAttackOrDiceBonus(剣先)`（mutualAttackBonus = 全部の撃に乗る・撃の途中で増えた剣先は次のターンから）／当たった撃ごとに 剣先分 HP 回復（`Rw.Heal`（GeneralEffects.cs）→ `CombatManager.HealPlayer`・回復を削るデバフも通る）／被ダメ時 fixedDamageToEnemy +剣先。撃の輪 (CombatManager.Turn・`BladeDance.Held(run)`): 本物の撃すべてに `forceCritThisHit = true`・`hitIgnoreDefense = true`、 撃の輪の `echoAll` の道で同じ撃をもう 1 回（会心・防御無視も同じ・`GuardEchoFired` が数える・2026-11-25 に〈防人の軍標〉の同じ道を撤去してこの品だけ） |
 
 s = `SwordDanceSet.SoloScale`（2026-11-20）: 持っている[剣の舞]（昇華を含む `OwnedCount`）が 1 枚で 1・2 枚で 1.5・3 枚で 2。 伸ばすのは与ダメージの分だけ。
 
@@ -1096,7 +1096,7 @@ boss6_ashen）は撤去した。** 罰は敵強化ではなく**プレイヤー�
            takenMul       → 役〈守り〉の口へ合成: damageTakenCutPct = round(100 − (100 − cut) × takenMul)
                             → ApplyRoleGuard で takenDmg = round(takenDmg × (1 − cut/100)) (敵の直接攻撃パケットだけ・固定ダメの枠は触らない)
            bleedOnHit     → 主攻撃の dealtDmg > 0 のとき ctx.AddEnemyBleed(量) (〈鉤爪〉)
-         ターンの頭 (DrawTerminalHand): 〈打ち直し〉の出目 +N を accumulatedValues[termFoundryBonus] へ置き、 自ロールの後 (大罪:怠惰の後) に全部の出目へ足す。
+         ターンの頭 (DrawTerminalHand): 〈打ち直し〉の出目 +N を accumulatedValues[termFoundryBonus] へ置き、 自ロールの後 (大罪:怠惰の後) に全部の出目へ足す。 振り直した出目にも同じ順で足す (ReapplyDicePenaltiesAfterReroll)。
          N は 1 ターンに最大 +1 しか増えない (2026-11-21〜・FoundryMaxPerTurn) ので、 戦闘の T ターン目で N ≤ T (int のあふれは起きない)。
            〈柔軟な戦略〉をこのターンに引いて場にあれば ctx.AddOutgoingPct(CounterPct × floor(基本以外の発動の累計 ÷ CounterEvery))
            (2026-11-20〜。 旧: ランの山札に入っていれば引かなくても。 累計は引いていない間も数える)

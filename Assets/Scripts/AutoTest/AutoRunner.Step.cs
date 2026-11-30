@@ -233,6 +233,8 @@ namespace AutoTest
             GameHooks.ChooseTerminalRemoval = deck => terminalsLeaveDeck ? -1 : PruneTarget(GameManager.Instance?.Run);
             // イベントの値付けが読む端子の点 (戦闘の報酬の素の点・EventChoiceScorer.TerminalPoints)
             EventChoiceScorer.TerminalPoints = (d, r) => RewardBaseScore(d, r);
+            if (wiringSkill == WiringSkill.Ultra) UltraMacroPolicy.EnsureLoaded(ultraProfile);
+            UltraMacroPolicy.Active = IsUltraMacroActive;
             gm.StartNewRun();
             // アイテム アブレーション: 開幕付与。 **StartNewRun の直後**でないと
             //   ownedPassiveItems がまだ存在しない。 AddPassiveItem は GameRng を

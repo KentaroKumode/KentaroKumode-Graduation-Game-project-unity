@@ -42,8 +42,9 @@ namespace CombatSystem
         public void RestoreRunCombatSequence(int seq) => _combatSeq = Math.Max(0, seq);
 
         /// <summary>決定論的乱数の連番。 (戦闘番号, ターン, スロット) で一意になる。
-        /// slot は同一ターン内で複数回引く場合の識別子 (ダイスの本数など)。</summary>
-        private int RngIdx(int slot)
+        /// slot は同一ターン内で複数回引く場合の識別子 (ダイスの本数など)。
+        /// 敵の攻撃ロール (<see cref="EnemyData"/>) もこれを使う ── 戦闘番号が無いと、 同じ敵と 2 度戦った時に毎ターン同じ目が出る。</summary>
+        public int RngIdx(int slot)
             => (_combatSeq * 1000 + Math.Max(0, CurrentCombatTurn)) * 100 + slot;
 
         /// <summary>7層ヴェスカ 4 段連戦の段移行。 現在の敵 id から次段を引き、 あれば SwapEnemy する。
@@ -142,7 +143,11 @@ namespace CombatSystem
         {
             int sloth = MetaProgression.MetaDebuffApplicator.GetSlothDicePenalty();
             foreach (int i in rerolled) ApplySlothCut(playerDice, i, sloth);
-            ForceVescaDice(ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context, playerDice, rerolled);
+            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            // 〈打ち直し〉の +N も振った時 (Turn の 3.) と同じく怠惰の後に足す ── 足さないと振り直した目だけ +N を失う
+            int foundry = ctx != null ? (int)ctx.GetAccumulated(FoundryBonusKey) : 0;
+            if (foundry > 0) foreach (int i in rerolled) { playerDice[i] += foundry; _slothAt[i] += foundry; }
+            ForceVescaDice(ctx, playerDice, rerolled);
         }
 
         /// <summary>クェシナの怠惰で、 このターンの各ダイスから引いた量 (2026-11-23)。 役の判定 (<see cref="RoleDice"/>) は引く前の目で行う ──

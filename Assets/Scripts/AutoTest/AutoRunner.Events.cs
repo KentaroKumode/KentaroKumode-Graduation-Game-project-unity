@@ -43,6 +43,8 @@ namespace AutoTest
             {
                 int idx = PickSafeChoice(cur);
                 bool ashBase = GameLoop.AshBaseEvent.IsBase(cur);
+                if (IsUltraMacroActive && !ablateEvent && !ashBase)
+                    idx = UltraChooseEvent(cur, gm.Run, idx);
                 // [アブレーション] イベントの選択判断を潰す (提示された選択肢から一様抽選)。
                 //   深さ 6 の〈灰に埋もれた基地〉は潰さない ── BOT は七層 (深さ 7) クリアを目指す主体として必ず手記の最後の頁を開く (2026-11-13)。
                 if (ablateEvent && cur.choices != null && cur.choices.Count > 1 && !ashBase)

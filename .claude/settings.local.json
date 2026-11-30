@@ -125,5 +125,8 @@
       "C:\\Users\\kumod\\AppData\\Local\\VRChatProjects\\ARB_SPECTOR"
     ]
   },
-  "model": "claude-opus-5"
+  "model": "claude-opus-5",
+  "disabledMcpjsonServers": [
+    "mcp-for-unity"
+  ]
 }

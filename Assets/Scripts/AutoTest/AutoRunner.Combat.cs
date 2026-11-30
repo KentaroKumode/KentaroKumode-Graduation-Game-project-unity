@@ -117,21 +117,19 @@ namespace AutoTest
                     int lethal = maxHit + chip;
                     int healTrigger = Mathf.RoundToInt(maxHit * polC.emergencyHealRatio);
 
+                    bool isVesca = e.id != null && e.id.StartsWith(GameLoop.BossIds.Layer7Prefix, StringComparison.Ordinal);
                     if (cm.PlayerHP <= lethal)
                     {
-                        // **死ぬ場面では温存しない。** 人間なら 100% しない判断なので BOT にもさせない。
-                        //   2026-08-16 まで「T3/T4 は HP 1/4 以下まで温存」だったが、 7層後半は
-                        //   1 撃が最大HP の 3 割入るため **HP 25〜40% の帯を 1 ターンで飛び越え**、
-                        //   解除条件に一度も触れずに死んでいた。 実測: p4 敗死 278 件のうち 43% が
-                        //   回復を所持したまま死亡し、 その内訳は T3 が 157 件・T4 が 29 件 ──
-                        //   **温存ルールが大きい回復を死蔵させていた**。
-                        UseBestHeal(run, cm.PlayerHP, lethal);
+                        int prev = cm.PlayerHP;
+                        if (UseBestHeal(run, cm.PlayerHP, lethal) && cm.PlayerHP > prev && cm.PlayerHP <= lethal && cm.PlayerHP < cm.PlayerMaxHP)
+                            UseBestHeal(run, cm.PlayerHP, lethal);
                     }
-                    else if (cm.PlayerHP <= healTrigger)
+                    else if (cm.PlayerHP <= healTrigger || (isVesca && cm.PlayerHP * 2 <= cm.PlayerMaxHP))
                     {
-                        // 死なないが削れている場面。 ここは従来どおり小さいものだけ使う
-                        //   (大きい回復を上限で溢れさせない、 という温存の本来の意図)。
-                        UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1);
+                        if (isVesca)
+                            UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1, ItemIds.HealPotion3, ItemIds.HealPotion4);
+                        else
+                            UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1);
                     }
                 }
                 // 逃げる (2026-09-28): 追跡者の戦闘は、 頭で HP が少なければ逃げる。
@@ -211,21 +209,48 @@ namespace AutoTest
             bool heavy = IsHeavyAttack(rolls, atk, System.Math.Max(1, cm.PlayerMaxHP));
             if (v3.superDefense && heavy) _takenMulNow = 3f;
             if (!v3.superConsumables) return;
-            int sum = 0; foreach (var d in rolls) sum += d;
-            int shortfall = atk - sum - ctx.consShield;
-            if (shortfall >= 10)
+            int rawSum = 0; foreach (var d in rolls) rawSum += d;
+            int sum = tele.enemyAttackIgnoresGuard ? 0
+                    : tele.playerBlockIgnored ? System.Math.Max(0, rawSum - atk * CombatSystem.CombatManager.PierceAwlPerAttack)
+                    : rawSum;
+            int hitAfterBlock = tele.enemyAttackIgnoresGuard ? atk : System.Math.Max(0, atk - sum);
+            bool decOn = ctx.enemyPassivesDisabledTurns <= 0 && ctx.currentBuffs.TryGetValue("decree13th_armed", out float _da0) && _da0 > 0f;
+            int decreeDmg = decOn ? 2 * (tele.enemyDiceTotal + rawSum) : 0;
+            int shieldable = (tele.enemyAttackIgnoresGuard ? 0 : hitAfterBlock) + decreeDmg;
+            int shortfall = shieldable - ctx.consShield;
+            if (!tele.enemyAttackIgnoresGuard)
             {
-                string pick = null, largest = null;
-                foreach (var t in SuperTalismans)
+                for (int g = 0; g < 2 && shortfall >= 10; g++)
                 {
-                    if (!run.ownedConsumables.Contains(t.id)) continue;
-                    largest = t.id;
-                    if (pick == null && t.amount >= shortfall) pick = t.id;
+                    string pick = null, largest = null;
+                    foreach (var t in SuperTalismans)
+                    {
+                        if (!run.ownedConsumables.Contains(t.id)) continue;
+                        largest = t.id;
+                        if (pick == null && t.amount >= shortfall) pick = t.id;
+                    }
+                    string use = pick ?? largest;
+                    if (use != null && GameLoop.Consumables.Use(run, use)) { shortfall = shieldable - ctx.consShield; SuperTalismansUsed++; }
+                    else break;
                 }
-                string use = pick ?? largest;
-                if (use != null && GameLoop.Consumables.Use(run, use)) { shortfall = atk - sum - ctx.consShield; SuperTalismansUsed++; }
             }
-            if (shortfall >= cm.PlayerHP) UseBestHeal(run, cm.PlayerHP, shortfall);
+            int unblockedAtk = tele.enemyAttackIgnoresGuard ? atk : System.Math.Max(0, shortfall);
+            int chip = ctx.massiveBleedStacks * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                     + (ctx.fixedDamageToPlayer > 0 ? ctx.fixedDamageToPlayer : 0);
+            int execFloor = tele.executeArmed ? UnityEngine.Mathf.CeilToInt(cm.PlayerMaxHP * CombatSystem.CombatRules.ExecuteHpRatio) : 0;
+            int trueLethal = unblockedAtk + chip + execFloor;
+            int reflRisk = (tele.enemyShield > 0 && tele.enemyShieldReflectRate > 0f)
+                         ? UnityEngine.Mathf.CeilToInt(tele.enemyShield * tele.enemyShieldReflectRate) : 0;
+            if (cm.PlayerHP <= trueLethal && cm.PlayerHP < cm.PlayerMaxHP)
+            {
+                int prev = cm.PlayerHP;
+                if (UseBestHeal(run, cm.PlayerHP, trueLethal) && cm.PlayerHP > prev && cm.PlayerHP <= trueLethal && cm.PlayerHP < cm.PlayerMaxHP)
+                    UseBestHeal(run, cm.PlayerHP, trueLethal);
+            }
+            else if (reflRisk > 0 && cm.PlayerHP <= trueLethal + reflRisk && cm.PlayerHP * 4 <= cm.PlayerMaxHP * 3)
+            {
+                UseBestHeal(run, cm.PlayerHP, trueLethal + reflRisk);
+            }
         }
         /// <summary>護符の段 (昇順)。 量は本体の <see cref="GameLoop.Consumables.ShieldAmount"/> を引く (写しを持たない・#129)。</summary>
         private static readonly (string id, int amount)[] SuperTalismans = TiersOf(GameLoop.Consumables.ShieldAmount,
@@ -510,6 +535,7 @@ namespace AutoTest
             public bool enemyBalanceRead;        // 下のどれかを持つ (false なら効用は従来どおり)
             public int enemyChipOnPlus;          // 収支プラスのターンにその場で入る軽減無視 (〈尾撃〉1・〈重甲〉の反射 1)
             public int enemyChipOnMinus;         // 収支マイナスのターンにその場で入る軽減無視 (〈地獄の業火〉2)
+            public int endTurnUnmit;             // 敵が生存したままターン終了する際に入る軽減無視 (〈13番目の宣告〉・〈死の宣告〉)
             public bool shieldAbsorbsChip;       // 軽減無視をシールドが肩代わりする (CombatContext.ShieldAbsorbsUnmitigable)
             public int enemyLifesteal;           // 〈吸血〉の数 (1 つにつき、 通った主攻撃のダメージ ÷2 を回復)
             public float enemyHealCut;           // 治癒阻害 (ctx.enemyHealReductionPct)
@@ -1159,6 +1185,8 @@ namespace AutoTest
                              && DownForecast(in s, enemyHp, mainEff, mainEff).fullAdded > 0;
             if (instBreak && s.downBreakKindNow != (int)CombatSystem.DownKind.Resisted) enemyAtk = 0;
             if (ws.extraDmg > 0) { effDmg = System.Math.Max(0, effDmg) + ws.extraDmg; noAtkDmg += ws.extraDmg; }   // 品の軽減不可ダメージ (主攻撃ではない)
+            // [2026-11-28] 敵の攻撃の前に倒す見込み (帳簿・収支と同じ effDmg >= enemyHp)。 本体は倒した敵に殴らせない (CombatManager.Turn の `else if (enemyHP > 0)`)
+            bool killsBeforeHit = effDmg >= enemyHp;
             int block = blockRaw;
             // 〈貫きの錐〉: 敵攻撃値 1 につきブロックを 2 削る (予告済み)。
             if (tele.playerBlockIgnored)
@@ -1203,6 +1231,9 @@ namespace AutoTest
                 effDmg += dbNow;
                 noAtkDmg += dbNow;
             }
+            // 倒す手は 1 体目の攻撃 (〈多頭攻撃〉の 2 回目・通った時の上乗せ込み) を受けない。 反射は自分の攻撃で起きるので残す。 下の致死 (−10000)・帳簿・収支の削りもこの値を読む
+            //   (2 体目の攻撃はもともと効用に入っていない・ジャスト防御と〈黎明〉は実際の受け方で見るので、 この前で判定済み)
+            if (killsBeforeHit) taken = (int)reflectPenalty;
 
             // 処刑人の烙印: 攻撃終了時に HP が最大の 20% 以下なら 9999。
             if (tele.executeArmed && TurnRules.ExecuteKills(myHpEff - taken, myMaxHp))
@@ -1234,8 +1265,18 @@ namespace AutoTest
                 int chip = balance > 0 ? s.enemyChipOnPlus : balance < 0 ? s.enemyChipOnMinus : 0;
                 if (chip > 0)
                 {
-                    if (s.shieldAbsorbsChip) chip = System.Math.Max(0, chip - shieldAfter);
+                    if (s.shieldAbsorbsChip)
+                    {
+                        int abs = System.Math.Min(chip, shieldAfter);
+                        chip -= abs;
+                        shieldAfter -= abs;
+                    }
                     taken += chip;
+                }
+                if (enemyAttacks && s.endTurnUnmit > 0)
+                {
+                    int uDmg = s.shieldAbsorbsChip ? System.Math.Max(0, s.endTurnUnmit - shieldAfter) : s.endTurnUnmit;
+                    taken += uDmg;
                 }
                 // 〈吸血〉: 敵の攻撃の末尾で、 通った主攻撃 (1 回目・シールドの後) ÷2 を回復 (最大 HP まで)
                 if (enemyAttacks && s.enemyLifesteal > 0)
@@ -1388,7 +1429,7 @@ namespace AutoTest
             {
                 // 「ブロックの最大目を 1 本だけ攻撃へ回す」場合の被弾と比較する。
                 int takenIfAttackOne = System.Math.Max(0, enemyAtk - (block - maxBlockDie));
-                bool onlySurvivesByNotAttacking = (takenIfAttackOne >= myHpEff) && (taken < myHpEff);
+                bool onlySurvivesByNotAttacking = (takenIfAttackOne >= myHpEff || s.endTurnUnmit >= myHpEff) && (taken < myHpEff);
                 bool holdNotchAllowed = downAllowNoAttackHold && s.downNotches != null
                     && (s.downNextResisted || (downStaggerPenaltyShare > 0f && s.downStaggerOppAtk > 0))
                     && !DownForecast(in s, enemyHp, 0, 0).nextDown;
@@ -1976,10 +2017,13 @@ namespace AutoTest
                         ExpectedEnemyAttackAt(cm.CurrentEnemy, ctxRoles, in tele, nt, rampage)
                       - ExpectedEnemyAttackAt(cm.CurrentEnemy, ctxRoles, in tele, nt, 0));
                 }
+                int rollSum = 0; foreach (var d in rolls) rollSum += d;
+                bool decOn = ctxRoles.currentBuffs.TryGetValue("decree13th_armed", out float _da) && _da > 0f;
+                st.endTurnUnmit = (decOn ? 2 * (tele.enemyDiceTotal + rollSum) : 0) + (ctxRoles.fixedDamageToPlayer > 0 ? ctxRoles.fixedDamageToPlayer : 0);
                 st.enemyHealCut = ctxRoles.enemyHealReductionPct;
                 st.shieldAbsorbsChip = ItemSystem.PassiveSkills.CombatContext.ShieldAbsorbsUnmitigable;
                 st.enemyBalanceRead = st.enemyChipOnPlus > 0 || st.enemyChipOnMinus > 0 || st.enemyLifesteal > 0
-                                   || st.nextHitOnPlus > 0 || st.nextAtkOnPlus > 0f;
+                                   || st.nextHitOnPlus > 0 || st.nextAtkOnPlus > 0f || st.endTurnUnmit > 0;
             }
             // [V3 readOutgoingMult] 主攻撃の見積もりに与ダメの倍率を読む (Super で既定 ON)。 予測の照合 (predTrace) では両方を出す。
             bool readOutNow = ReadOutgoingMultEffective && EffectiveWiringSkill != WiringSkill.Naive;
@@ -2073,8 +2117,10 @@ namespace AutoTest
                                                              System.Math.Max(1, CombatManager.Instance?.PlayerMaxHP ?? 1));
             // [2026-11-26] 大事なターン (大ダウン・今割れば大技が止まる大技のターン) と、 その手前 (振り直しを温存する)
             bool planDown = downRerollPlan && downTimingAware && GameLoop.GameHooks.DownCancel == CombatSystem.DownCancelRule.Instant && (tele.downNotches != null || tele.downGaugeMax > 0);
-            bool keyTurn = planDown && ((tele.enemyDown && !tele.enemyDownWeak)
-                                        || (tele.turnsToHeavy == 0 && tele.downBreakNowKind == (int)CombatSystem.DownKind.Big));
+            bool decNow = ctx.enemyPassivesDisabledTurns <= 0 && ctx.currentBuffs.TryGetValue("decree13th_armed", out float _daRr) && _daRr > 0f;
+            bool keyTurn = (planDown && ((tele.enemyDown && !tele.enemyDownWeak)
+                                        || (tele.turnsToHeavy == 0 && tele.downBreakNowKind == (int)CombatSystem.DownKind.Big)))
+                         || decNow;
             bool saveTurn = planDown && !keyTurn && (tele.downNextNotchHp >= 0 || tele.downGaugeMax > 0) && (tele.turnsToHeavy == 1 || tele.turnsToHeavy == 2);
             if (ctx.rerollsThisTurn >= (heavyNow || keyTurn ? RerollMaxPerTurn + 1 : RerollMaxPerTurn)) return null;
 
@@ -2088,10 +2134,10 @@ namespace AutoTest
                 meanFace = sum / (float)faces.Length;
             }
 
-            // ① 役が成立した手は捨てない
+            // ① 役が成立した手は捨てない (13番目の宣告発動中のみ EV 判定に委ねる)
             var formed = new List<CombatSystem.RoleKind>(2);
             CombatSystem.YachtRoles.Evaluate(CombatManager.Instance != null ? CombatManager.Instance.RoleDice(dice) : dice, ctx.playerDiceFaceIdx, ctx.equippedFaceTiers, formed);   // 怠惰で引く前の目 (本体の ResolveRoles と同じ)
-            if (formed.Count > 0) return null;
+            if (!decNow && formed.Count > 0) return null;
 
             var all = new List<int>(k);
             int rerollSum = 0;

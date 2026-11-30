@@ -47,14 +47,9 @@ namespace CombatSystem
 
         private static int SumOf(int[] a) { int s = 0; for (int i = 0; i < a.Length; i++) s += a[i]; return s; }
 
-        /// <summary>決定論的乱数の連番。 戦闘ターンと本数で一意にする。
-        /// 敵側の抽選は CombatManager の RngIdx を使えないため、 ここで組み立てる。</summary>
+        /// <summary>決定論的乱数の連番。 (戦闘番号, ターン, 本数) で一意にする (<see cref="CombatSystem.CombatManager.RngIdx"/>)。</summary>
         private static int RngSlot(int i)
-        {
-            int t = CombatSystem.CombatManager.Instance != null
-                  ? CombatSystem.CombatManager.Instance.CurrentCombatTurn : 0;
-            return Math.Max(0, t) * 100 + i;
-        }
+            => CombatSystem.CombatManager.Instance != null ? CombatSystem.CombatManager.Instance.RngIdx(i) : i;
         public int criticalNumerator;  // クリティカル確率の分子 (0～9)
         public int threat;              // 脅威値（勝利時でもプレイヤーが受ける削りダメ基準）
         /// <summary>防御値 (ADR-0013)。 軽減率は <see cref="DefenseFormula"/>。 プレイヤーの貫通で固定値ずつ削られる。
