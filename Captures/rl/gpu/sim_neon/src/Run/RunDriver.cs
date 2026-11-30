@@ -1270,6 +1270,37 @@ namespace GpuSim
 
         /// <summary>--run-speed N: ラン 100000000..+N-1 (Super) を GPU だけで回してラン/秒を出す (本物の記録と比べない・観測所の版は既定)。</summary>
         public static int SpeedSeed0 = 100000000, SpeedCopies = 1;
+        public static int[] CustomSeeds, NextCustomSeeds;
+
+        static int[] ReadSeedFile(string path)
+        {
+            var list = new List<int>(4096);
+            foreach (var raw in File.ReadAllLines(path))
+            {
+                var s = raw.Trim();
+                if (s.Length == 0 || s[0] == '#') continue;
+                foreach (var tok in s.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    list.Add(int.Parse(tok));
+            }
+            return list.ToArray();
+        }
+
+        static void ParseSeedSpec(string spec)
+        {
+            if (spec.StartsWith("@"))
+            {
+                var sp = spec.Substring(1).Split('|');
+                CustomSeeds = ReadSeedFile(sp[0]);
+                NextCustomSeeds = sp.Length > 1 && sp[1].Length > 0 && File.Exists(sp[1]) ? ReadSeedFile(sp[1]) : null;
+                SpeedSeed0 = CustomSeeds.Length > 0 ? CustomSeeds[0] : 0;
+            }
+            else
+            {
+                CustomSeeds = null;
+                NextCustomSeeds = null;
+                SpeedSeed0 = int.Parse(spec);
+            }
+        }
 
         // [常駐] --serve: 学習の駆動 (train/train_gpu.py) が 1 回だけ起動し、 バッチごとに 1 行を送る。 ゲームの準備・GPU・カーネルは持ち続ける
         public static bool Serve;
@@ -1310,7 +1341,7 @@ namespace GpuSim
                     if (p[0] == "EVAL")
                     {
                         ServePrefetch = false;
-                        int en = int.Parse(p[1]); SpeedSeed0 = int.Parse(p[2]); string ebot = p[3];
+                        int en = int.Parse(p[1]); ParseSeedSpec(p[2]); string ebot = p[3];
                         UMode = ebot == "super" ? 0 : ebot == "ultra" ? 1 : ebot == "ultra-sample" ? 2 : ebot == "ultra-wire-sample" ? 3 : ebot == "ultra-nav-sample" ? 4 : throw new Exception("bot: " + ebot);
                         UWeights = p.Length >= 5 && p[4].Length > 0 ? p[4] : DefaultWeights;
                         UWver = 0; SpeedCopies = 1; GtrjOut = null;
@@ -1318,7 +1349,7 @@ namespace GpuSim
                         if (UMode != 0) UltraTables.LoadWeights(UWeights, 0);
                         Environment.SetEnvironmentVariable("GPUSIM_RUNS_OUT", rOut);
                         try { Speed(en); }
-                        finally { Environment.SetEnvironmentVariable("GPUSIM_RUNS_OUT", null); ServePrefetch = true; }
+                        finally { Environment.SetEnvironmentVariable("GPUSIM_RUNS_OUT", null); CustomSeeds = null; NextCustomSeeds = null; ServePrefetch = true; }
                         Console.WriteLine("DONE " + rOut);
                         Console.Out.Flush();
                         continue;
@@ -1347,14 +1378,15 @@ namespace GpuSim
                         Console.Out.Flush();
                         continue;
                     }
-                    if ((p.Length < 6 || p.Length > 8) || p[0] != "ROLL") throw new Exception("命令の形: ROLL<TAB>ラン数<TAB>始めのシード<TAB>重み<TAB>版<TAB>出力[<TAB>同じシードの本数[<TAB>wire|nav]] (" + line + ")");
-                    int n = int.Parse(p[1]); SpeedSeed0 = int.Parse(p[2]); UWeights = p[3]; UWver = int.Parse(p[4]); GtrjOut = p[5];
+                    if ((p.Length < 6 || p.Length > 8) || p[0] != "ROLL") throw new Exception("命令の形: ROLL<TAB>ラン数<TAB>始めのシードまたは@file<TAB>重み<TAB>版<TAB>出力[<TAB>同じシードの本数[<TAB>wire|nav]] (" + line + ")");
+                    int n = int.Parse(p[1]); ParseSeedSpec(p[2]); UWeights = p[3]; UWver = int.Parse(p[4]); GtrjOut = p[5];
                     SpeedCopies = p.Length >= 7 ? int.Parse(p[6]) : 1;
                     bool isWire = Environment.GetEnvironmentVariable("GPUSIM_WIRE_SAMPLE") == "1" || (p.Length >= 8 && p[7] == "wire");
                     bool isNav = Environment.GetEnvironmentVariable("GPUSIM_NAV_SAMPLE") == "1" || (p.Length >= 8 && p[7] == "nav");
                     UMode = isWire ? 3 : isNav ? 4 : 2;
                     UltraTables.LoadWeights(UWeights, UWver);
-                    Speed(n);
+                    try { Speed(n); }
+                    finally { CustomSeeds = null; NextCustomSeeds = null; }
                     Console.WriteLine("DONE " + GtrjOut);
                 }
                 catch (Exception e) { Console.WriteLine("FAIL " + e.Message.Replace('\n', ' ')); }
@@ -1375,19 +1407,35 @@ namespace GpuSim
             // 同じシードを K 本 (SpeedCopies): シード n/K 個をそれぞれ K 回並べ、 写しごとに手の引き方の乱数だけを変える (同じシードの平均を学習の基準にする)
             int K = Math.Max(1, SpeedCopies);
             if (n % K != 0) throw new Exception($"ラン数 {n} が写しの数 {K} で割り切れない");
+            int uCnt = n / K;
+            if (CustomSeeds != null && CustomSeeds.Length != uCnt)
+                throw new Exception($"シード配列の長さ {CustomSeeds.Length} が必要シード数 {uCnt} (= {n} / {K}) と合わない");
             var idx = new int[n]; int[] br = null;
             if (K > 1) br = new int[n * UltraGpu.BrW];
             for (int j = 0; j < n; j++)
             {
-                idx[j] = SpeedSeed0 + j / K;
+                idx[j] = CustomSeeds != null ? CustomSeeds[j / K] : (SpeedSeed0 + j / K);
                 if (br != null) { br[j * UltraGpu.BrW + UltraGpu.BR_At] = -1; br[j * UltraGpu.BrW + UltraGpu.BR_PSalt] = j % K; }
             }
             if (Serve && ServePrefetch)
             {
-                int stepSeed = n / K;
-                var nidx = new int[n];
-                for (int j = 0; j < n; j++) nidx[j] = idx[j] + stepSeed;
-                sNextPrefetchIdx = nidx;
+                if (CustomSeeds != null)
+                {
+                    if (NextCustomSeeds != null && NextCustomSeeds.Length == uCnt)
+                    {
+                        var nidx = new int[n];
+                        for (int j = 0; j < n; j++) nidx[j] = NextCustomSeeds[j / K];
+                        sNextPrefetchIdx = nidx;
+                    }
+                    else sNextPrefetchIdx = null;
+                }
+                else
+                {
+                    int stepSeed = uCnt;
+                    var nidx = new int[n];
+                    for (int j = 0; j < n; j++) nidx[j] = idx[j] + stepSeed;
+                    sNextPrefetchIdx = nidx;
+                }
             }
             else sNextPrefetchIdx = null;
             var res = RunGpu(tb, idx, Enumerable.Repeat(-1, n).ToArray(), 8, log, out double gsec, out double csec, br: br);

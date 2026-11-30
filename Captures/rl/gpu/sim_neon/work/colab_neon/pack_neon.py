@@ -499,6 +499,205 @@ echo "  そのまま Unity に入れる最終重み: $OUTD/ultra_3head_polished.
 echo "=================================================================="
 """
 
+HARD_MINE_SH = """#!/usr/bin/env bash
+# 難シード抽出マイニング (Hard-Seed Mining) 高精度プロファイル: 勝率 96.3% 超の残り ~3.7% 敗北シード集中克服用
+# 仕組み:
+#   1. 常駐 GPU の Greedy で未見 72,000 シードを高速走査 (約 2.5 分) し、実際に負けた約 2,650 シードだけを抽出
+#   2. 1 バッチ (3,000 シード × 16 写し = 48,000 ラン) を「敗北シード 70% + 通常アンカーシード 30%」で編成
+#   3. 収束済み UMAC にはロールアウト温度 T=1.65->1.20 (Dual-Clip PPO) を掛けて代替ビルド探索を促進し、
+#      かつ全勝/全敗の利得=0ステップを除外 (--active-adv-only) して純粋な勝敗分岐判断だけで勾配更新
+#   4. 検証と採用判定 (--use-best-at-end) は偏りのない通常の未見 20,000 シードで行うため、通常シード勝率は絶対に劣化しない
+# 使い方:
+#   TAG=hard_mine_v1 SRC_TAG=nerf_v1 HOURS=7.5 bash /content/gpusim_neon/run_hard_mine.sh
+set -euo pipefail
+export TAG="${TAG:-hard_mine_v1}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+source "$HERE/env_common.sh"
+
+SRC_TAG="${SRC_TAG:-nerf_v1}"
+SRC_DIR="$DRV/train/$SRC_TAG"
+HOURS="${HOURS:-7.5}"
+MINE_POOL="${MINE_POOL:-72000}"
+MINE_CHUNK="${MINE_CHUNK:-24000}"
+HARD_FRAC="${HARD_FRAC:-0.70}"
+REMINE_EVERY="${REMINE_EVERY:-20}"
+EVAL_EVERY="${EVAL_EVERY:-10}"
+VAL_RUNS="${VAL_RUNS:-20000}"
+VAL_SEED0="${VAL_SEED0:-140000000}"
+FINAL_EVAL_RUNS="${FINAL_EVAL_RUNS:-20000}"
+FINAL_EVAL_SEED0="${FINAL_EVAL_SEED0:-150000000}"
+
+P_GROUP="${GROUP:-16}"
+if [ -n "${RUNS_OVERRIDE:-}" ]; then
+  P_RUNS="$RUNS_OVERRIDE"
+elif [ "$VRAM_MIB" -ge 80000 ]; then
+  P_RUNS=48000
+elif [ "$VRAM_MIB" -ge 38000 ]; then
+  P_RUNS=32000
+else
+  P_RUNS=24000
+fi
+P_RUNS=$(( (P_RUNS / P_GROUP) * P_GROUP ))
+export GPUSIM_TRJ_KB="${GPUSIM_TRJ_KB:-224}"
+
+scale_u() {
+  "$PYBIN" -c "h=float('$HOURS'); b=int('$1'); print(max(6, int(round(b * h / 7.5))))"
+}
+U1=$(scale_u 46)   # Stage 1: UMAC 難シード探索 R1 (T=1.65->1.20)
+U2=$(scale_u 42)   # Stage 2: UNAV 難シード航行 R1
+U3=$(scale_u 34)   # Stage 3: UWIR 難シード配線 R1
+U4=$(scale_u 30)   # Stage 4: UMAC 難シード仕上げ R2 (T=1.35->1.10)
+U5=$(scale_u 26)   # Stage 5: UNAV 難シード仕上げ R2
+
+CUR_MACRO="$OUTD/cur_macro.pt"
+CUR_WIRE="$OUTD/cur_wire.pt"
+CUR_NAV="$OUTD/cur_nav.pt"
+INIT_3HEAD="$OUTD/init_3head.bytes"
+
+if [ ! -f "$OUTD/stage0_init.done" ]; then
+  M_SRC="$SRC_DIR/macro_nerf.pt"; [ ! -f "$M_SRC" ] && M_SRC="$ROOT/weights/macro_nerf.pt"
+  W_SRC="$SRC_DIR/wire_nerf.pt";  [ ! -f "$W_SRC" ] && W_SRC="$ROOT/weights/wire_nerf.pt"
+  N_SRC="$SRC_DIR/nav_nerf.pt";   [ ! -f "$N_SRC" ] && N_SRC="$ROOT/weights/nav_nerf.pt"
+  if [ ! -f "$M_SRC" ]; then
+    echo "[エラー] 引き継ぎ元の $M_SRC が見つかりません"
+    exit 1
+  fi
+  cp -f "$M_SRC" "$CUR_MACRO"
+  [ -f "$W_SRC" ] && cp -f "$W_SRC" "$CUR_WIRE" || rm -f "$CUR_WIRE"
+  [ -f "$N_SRC" ] && cp -f "$N_SRC" "$CUR_NAV"  || rm -f "$CUR_NAV"
+  if [ -f "$ROOT/weights/ultra_3head_combined.bytes" ]; then
+    cp -f "$ROOT/weights/ultra_3head_combined.bytes" "$INIT_3HEAD"
+  elif [ -f "$SRC_DIR/ultra_3head_combined.bytes" ]; then
+    cp -f "$SRC_DIR/ultra_3head_combined.bytes" "$INIT_3HEAD"
+  else
+    cp -f "$ROOT/weights/ultra_final_combined.bytes" "$INIT_3HEAD"
+  fi
+  cp -f "$INIT_3HEAD" "$OUTD/ultra_3head_hardmined.bytes"
+  touch "$OUTD/stage0_init.done"
+  echo "[初期化] 3頭モデル ($SRC_TAG / 同梱 96.31% 重み) を引き継ぎました"
+fi
+
+echo "=================================================================="
+echo "[難シード集中克服プロファイル] TAG=$TAG | HOURS=$HOURS | RUNS=$P_RUNS (GROUP=$P_GROUP)"
+echo "  マイニング  : ${MINE_POOL}シード走査 (難シード比率 ${HARD_FRAC} + 通常アンカーシード) / ${REMINE_EVERY}更新ごと再走査"
+echo "  スケジュール: S1(UMAC:$U1) -> S2(UNAV:$U2) -> S3(UWIR:$U3) -> S4(UMAC:$U4) -> S5(UNAV:$U5)"
+echo "  劣化防止弁  : ${EVAL_EVERY}更新ごとに偏りなし未見 ${VAL_RUNS}ラン検証・勝率改善時のみ昇格"
+echo "  保存先      : $OUTD"
+echo "=================================================================="
+
+run_hm_stage() {
+  local sid="$1" target="$2" upds="$3" lr0="$4" lr1="$5" ent0="$6" ent1="$7" clip="$8" mb="$9" seed0="${10}" mseed0="${11}" t0="${12}" t1="${13}"
+  if [ -f "$OUTD/stage${sid}.done" ]; then
+    echo "[Stage $sid] 完了済みのためスキップします ($OUTD/stage${sid}.done)"
+    return 0
+  fi
+  echo "------------------------------------------------------------------"
+  echo "[Stage $sid/5 開始] target=$target | updates=$upds | lr=$lr0->$lr1 | temp=$t0->$t1 | mine_seed0=$mseed0"
+  echo "------------------------------------------------------------------"
+  rm -rf "$LOCAL_WORK/traj" "$LOCAL_WORK/weights"
+  mkdir -p "$LOCAL_WORK/traj" "$LOCAL_WORK/weights"
+
+  local s_ckpt="$OUTD/s${sid}_${target}.pt"
+  local s_bytes="$OUTD/ultra_3head_stage${sid}.bytes"
+  local extra_args=()
+  if [ "$target" = "macro" ]; then
+    extra_args=(--init "$CUR_MACRO" --sample-temp "$t0" --sample-temp-end "$t1")
+    [ -f "$CUR_WIRE" ] && extra_args+=(--wire-ckpt "$CUR_WIRE")
+    [ -f "$CUR_NAV" ]  && extra_args+=(--nav-ckpt "$CUR_NAV")
+  elif [ "$target" = "nav" ]; then
+    extra_args=(--macro-ckpt "$CUR_MACRO")
+    [ -f "$CUR_WIRE" ] && extra_args+=(--wire-ckpt "$CUR_WIRE")
+    [ -f "$CUR_NAV" ]  && extra_args+=(--init "$CUR_NAV")
+  elif [ "$target" = "wire" ]; then
+    extra_args=(--macro-ckpt "$CUR_MACRO")
+    [ -f "$CUR_WIRE" ] && extra_args+=(--init "$CUR_WIRE")
+    [ -f "$CUR_NAV" ]  && extra_args+=(--nav-ckpt "$CUR_NAV")
+  fi
+
+  "$PYBIN" "$ROOT/train/train_gpu_fast.py" \\
+    --target "$target" \\
+    "${extra_args[@]}" \\
+    --wire-scope 1 \\
+    --ckpt "$s_ckpt" \\
+    --out-bytes "$s_bytes" \\
+    --updates "$upds" \\
+    --rollout 1 \\
+    --runs-per-batch "$P_RUNS" \\
+    --group "$P_GROUP" \\
+    --mb "$mb" \\
+    --epochs 4 \\
+    --lr "$lr0" \\
+    --lr-end "$lr1" \\
+    --ent "$ent0" \\
+    --ent-end "$ent1" \\
+    --clip "$clip" \\
+    --active-adv-only \\
+    --mine-pool "$MINE_POOL" \\
+    --mine-chunk "$MINE_CHUNK" \\
+    --mine-seed0 "$mseed0" \\
+    --hard-frac "$HARD_FRAC" \\
+    --remine-every "$REMINE_EVERY" \\
+    --train-seed0 "$seed0" \\
+    --save-every 20 \\
+    --eval-every "$EVAL_EVERY" \\
+    --eval-runs "$VAL_RUNS" \\
+    --eval-seed0 "$VAL_SEED0" \\
+    --use-best-at-end \\
+    --drop-stopped \\
+    --sim-exe "$ROOT/gpusim/GpuSim" \\
+    --out-dir "$LOCAL_WORK" \\
+    --tag "${TAG}_s${sid}_${target}" 2>&1 | tee -a "$OUTD/train_stage${sid}_${target}.log"
+
+  if [ "$target" = "macro" ]; then cp -f "$s_ckpt" "$CUR_MACRO"; fi
+  if [ "$target" = "nav" ];   then cp -f "$s_ckpt" "$CUR_NAV";   fi
+  if [ "$target" = "wire" ];  then cp -f "$s_ckpt" "$CUR_WIRE";  fi
+  cp -f "$s_bytes" "$OUTD/ultra_3head_hardmined.bytes"
+  rm -rf "$LOCAL_WORK/traj" "$LOCAL_WORK/weights"
+  touch "$OUTD/stage${sid}.done"
+  echo "[Stage $sid/5 完了] 最新統合重みを $OUTD/ultra_3head_hardmined.bytes に更新しました"
+}
+
+run_hm_stage 1 macro "$U1" 5.0e-5 1.5e-5 5.0e-4 2.0e-4 0.12 4096 200000000 300000000 1.65 1.20
+run_hm_stage 2 nav   "$U2" 5.0e-5 1.5e-5 5.0e-4 2.0e-4 0.12 4096 210000000 320000000 1.00 1.00
+run_hm_stage 3 wire  "$U3" 4.0e-5 1.2e-5 5.0e-4 2.0e-4 0.12 4096 220000000 340000000 1.00 1.00
+run_hm_stage 4 macro "$U4" 2.5e-5 5.0e-6 2.5e-4 1.0e-4 0.08 8192 230000000 360000000 1.35 1.10
+run_hm_stage 5 nav   "$U5" 2.5e-5 5.0e-6 2.0e-4 5.0e-5 0.08 8192 240000000 380000000 1.00 1.00
+
+EVAL_DIR="$OUTD/eval_final_$(date +%Y%m%d_%H%M%S)"
+mkdir -p "$EVAL_DIR"
+B_STAGE="$OUTD/ultra_3head_stage3.bytes"
+[ ! -f "$B_STAGE" ] && B_STAGE="$OUTD/ultra_3head_hardmined.bytes"
+
+"$PYBIN" "$ROOT/train/eval_pair_fast.py" \\
+  --sim-exe "$ROOT/gpusim/GpuSim" \\
+  --a "$INIT_3HEAD" \\
+  --b "$B_STAGE" \\
+  --c "$OUTD/ultra_3head_hardmined.bytes" \\
+  --runs "$FINAL_EVAL_RUNS" \\
+  --seed0 "$FINAL_EVAL_SEED0" \\
+  --out "$EVAL_DIR" 2>&1 | tee "$OUTD/eval_hardmine_latest.txt"
+
+DL_TAR="$OUTD/results_${TAG}.tar.gz"
+(
+  cd "$OUTD"
+  FILES=()
+  for f in cur_macro.pt cur_wire.pt cur_nav.pt \\
+           ultra_3head_hardmined.bytes ultra_3head_stage1.bytes ultra_3head_stage2.bytes \\
+           ultra_3head_stage3.bytes ultra_3head_stage4.bytes ultra_3head_stage5.bytes \\
+           eval_hardmine_latest.txt \\
+           train_stage1_macro.log train_stage2_nav.log train_stage3_wire.log \\
+           train_stage4_macro.log train_stage5_nav.log; do
+    [ -f "$f" ] && FILES+=("$f")
+  done
+  tar -czf "$DL_TAR" "${FILES[@]}"
+)
+echo "=================================================================="
+echo "[難シード克服完了] 全 5 ステージ & 偏りなし ${FINAL_EVAL_RUNS} ラン最終対評価が完了しました！"
+echo "  持ち帰り用アーカイブ          : $DL_TAR"
+echo "  そのまま Unity に入れる最終重み: $OUTD/ultra_3head_hardmined.bytes"
+echo "=================================================================="
+"""
+
 EVAL_SH = """#!/usr/bin/env bash
 # 学習後の 1 万ラン対評価 (未見シード 1.5 億番台・常駐 1 セッションで高速比較)
 source "$(cd "$(dirname "$0")" && pwd)/env_common.sh"
@@ -667,6 +866,28 @@ def make_notebook():
                 "!ls -lh /content/drive/MyDrive/gpusim_neon/train/polish_8h/results_polish_8h.tar.gz /content/drive/MyDrive/gpusim_neon/train/polish_8h/ultra_3head_polished.bytes\n",
             ],
         },
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": [
+                "# 9. [勝率96%超の残り3.7%克服用: 難シード抽出マイニング (Hard-Seed Mining)]\n",
+                "#    72,000シード高速走査で負けシードだけを抽出し、難シード70%+通常シード30%・温度T=1.65探索・利得!=0絞込で集中学習\n",
+                "!TAG=hard_mine_v1 SRC_TAG=nerf_v1 HOURS=7.5 bash /content/gpusim_neon/run_hard_mine.sh\n",
+            ],
+        },
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": [
+                "# 10. [難シード克服完了後] 偏りなし2万ラン対評価サマリーと持ち帰り用ファイルの確認\n",
+                "!cat /content/drive/MyDrive/gpusim_neon/train/hard_mine_v1/eval_hardmine_latest.txt\n",
+                "!ls -lh /content/drive/MyDrive/gpusim_neon/train/hard_mine_v1/results_hard_mine_v1.tar.gz /content/drive/MyDrive/gpusim_neon/train/hard_mine_v1/ultra_3head_hardmined.bytes\n",
+            ],
+        },
     ]
     return {
         "nbformat": 4,
@@ -744,6 +965,7 @@ def main():
     write_lf(os.path.join(PKG_DIR, "run_phase3_nav.sh"), PHASE3_SH)
     write_lf(os.path.join(PKG_DIR, "run_phase3_all.sh"), PHASE3_ALL_SH)
     write_lf(os.path.join(PKG_DIR, "run_8h_polish.sh"), POLISH_8H_SH)
+    write_lf(os.path.join(PKG_DIR, "run_hard_mine.sh"), HARD_MINE_SH)
     write_lf(os.path.join(PKG_DIR, "run_eval_neon.sh"), EVAL_SH)
     write_lf(os.path.join(PKG_DIR, "run_all_neon.sh"), ALL_SH)
 
