@@ -1,0 +1,24 @@
+[eval] 実行中: a (/content/drive/MyDrive/gpusim_neon/train/hard_mine_v2/init_3head.bytes) 20000 ラン (seed0=150000000) ...
+  [time]	n=20000	total=140.02	setup=2.06	compile=45.26	gpu=80.40	post=12.30	rps_gpu=248.8	rps_total=142.8	vesca=19312	vesca_pct=96.56	stopped=0
+[eval] 実行中: b (/content/drive/MyDrive/gpusim_neon/train/hard_mine_v2/ultra_3head_stage3.bytes) 20000 ラン (seed0=150000000) ...
+  [time]	n=20000	total=93.79	setup=0.00	compile=0.02	gpu=83.35	post=10.42	rps_gpu=240.0	rps_total=213.2	vesca=19420	vesca_pct=97.10	stopped=0
+[eval] 実行中: c (/content/drive/MyDrive/gpusim_neon/train/hard_mine_v2/ultra_3head_hardmined.bytes) 20000 ラン (seed0=150000000) ...
+  [time]	n=20000	total=92.95	setup=0.00	compile=0.02	gpu=81.94	post=11.00	rps_gpu=244.1	rps_total=215.2	vesca=19420	vesca_pct=97.10	stopped=0
+
+=== 対比較: [ultra_3head_stage3.bytes] vs [init_3head.bytes] (20000 組・除外 0・seed 150000000〜) ===
+  A (init_3head.bytes): ヴェスカ撃破 96.56%
+  B (ultra_3head_stage3.bytes): ヴェスカ撃破 97.10%
+  差 B − A: +0.54 pp (SE 0.16・95% CI [+0.23, +0.85] pp)
+  A のみ撃破 448・B のみ撃破 556 | 判定: B が統計的に有意に上 (95% CI > 0)
+
+=== 対比較: [ultra_3head_hardmined.bytes] vs [init_3head.bytes] (20000 組・除外 0・seed 150000000〜) ===
+  A (init_3head.bytes): ヴェスカ撃破 96.56%
+  B (ultra_3head_hardmined.bytes): ヴェスカ撃破 97.10%
+  差 B − A: +0.54 pp (SE 0.16・95% CI [+0.22, +0.86] pp)
+  A のみ撃破 481・B のみ撃破 589 | 判定: B が統計的に有意に上 (95% CI > 0)
+
+=== 対比較: [ultra_3head_hardmined.bytes] vs [ultra_3head_stage3.bytes] (20000 組・除外 0・seed 150000000〜) ===
+  A (ultra_3head_stage3.bytes): ヴェスカ撃破 97.10%
+  B (ultra_3head_hardmined.bytes): ヴェスカ撃破 97.10%
+  差 B − A: +0.00 pp (SE 0.15・95% CI [-0.30, +0.30] pp)
+  A のみ撃破 468・B のみ撃破 468 | 判定: 差は誤差の範囲 (95% CI が 0 をまたぐ)
