@@ -519,7 +519,7 @@ SRC_DIR="$DRV/train/$SRC_TAG"
 HOURS="${HOURS:-7.5}"
 MINE_POOL="${MINE_POOL:-72000}"
 MINE_CHUNK="${MINE_CHUNK:-24000}"
-HARD_FRAC="${HARD_FRAC:-0.70}"
+HARD_FRAC="${HARD_FRAC:-0.50}"
 REMINE_EVERY="${REMINE_EVERY:-20}"
 EVAL_EVERY="${EVAL_EVERY:-10}"
 VAL_RUNS="${VAL_RUNS:-20000}"
@@ -601,7 +601,7 @@ run_hm_stage() {
   local s_bytes="$OUTD/ultra_3head_stage${sid}.bytes"
   local extra_args=()
   if [ "$target" = "macro" ]; then
-    extra_args=(--init "$CUR_MACRO" --sample-temp "$t0" --sample-temp-end "$t1")
+    extra_args=(--init "$CUR_MACRO")
     [ -f "$CUR_WIRE" ] && extra_args+=(--wire-ckpt "$CUR_WIRE")
     [ -f "$CUR_NAV" ]  && extra_args+=(--nav-ckpt "$CUR_NAV")
   elif [ "$target" = "nav" ]; then
@@ -625,13 +625,12 @@ run_hm_stage() {
     --runs-per-batch "$P_RUNS" \\
     --group "$P_GROUP" \\
     --mb "$mb" \\
-    --epochs 4 \\
+    --epochs 3 \\
     --lr "$lr0" \\
     --lr-end "$lr1" \\
     --ent "$ent0" \\
     --ent-end "$ent1" \\
     --clip "$clip" \\
-    --active-adv-only \\
     --mine-pool "$MINE_POOL" \\
     --mine-chunk "$MINE_CHUNK" \\
     --mine-seed0 "$mseed0" \\
@@ -657,11 +656,12 @@ run_hm_stage() {
   echo "[Stage $sid/5 完了] 最新統合重みを $OUTD/ultra_3head_hardmined.bytes に更新しました"
 }
 
-run_hm_stage 1 macro "$U1" 5.0e-5 1.5e-5 5.0e-4 2.0e-4 0.12 4096 200000000 300000000 1.65 1.20
-run_hm_stage 2 nav   "$U2" 5.0e-5 1.5e-5 5.0e-4 2.0e-4 0.12 4096 210000000 320000000 1.00 1.00
-run_hm_stage 3 wire  "$U3" 4.0e-5 1.2e-5 5.0e-4 2.0e-4 0.12 4096 220000000 340000000 1.00 1.00
-run_hm_stage 4 macro "$U4" 2.5e-5 5.0e-6 2.5e-4 1.0e-4 0.08 8192 230000000 360000000 1.35 1.10
-run_hm_stage 5 nav   "$U5" 2.5e-5 5.0e-6 2.0e-4 5.0e-5 0.08 8192 240000000 380000000 1.00 1.00
+# Stage 順序: 残差余地が大きく Ent が健全な UNAV -> UWIR -> UMAC の順 (すべて T=1.0 純オンポリシーで崩壊ゼロ保証)
+run_hm_stage 1 nav   "$U1" 3.5e-5 8.0e-6 3.0e-4 1.0e-4 0.10 8192 200000000 300000000 1.00 1.00
+run_hm_stage 2 wire  "$U3" 3.5e-5 8.0e-6 3.0e-4 1.0e-4 0.10 8192 210000000 320000000 1.00 1.00
+run_hm_stage 3 macro "$U2" 2.0e-5 5.0e-6 1.0e-4 3.0e-5 0.10 8192 220000000 340000000 1.00 1.00
+run_hm_stage 4 nav   "$U4" 1.5e-5 4.0e-6 1.5e-4 5.0e-5 0.08 8192 230000000 360000000 1.00 1.00
+run_hm_stage 5 macro "$U5" 1.0e-5 3.0e-6 5.0e-5 2.0e-5 0.08 8192 240000000 380000000 1.00 1.00
 
 EVAL_DIR="$OUTD/eval_final_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$EVAL_DIR"
