@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameLoop;
 
 namespace AutoTest
 {
@@ -17,21 +18,21 @@ namespace AutoTest
         /// (curse 系列 2026-07-17 削除)</summary>
         public static readonly HashSet<string> WeaponSRank = new HashSet<string>
         {
-            "銀の長剣",      // 銀の長剣
-            "血塗りの戦斧",        // 血塗りの戦斧
-            "聖騎士の盾",     // 聖騎士の盾
+            ItemIds.WeaponSwordT3,      // 銀の長剣
+            ItemIds.WeaponAxeT3,        // 血塗りの戦斧
+            ItemIds.WeaponShieldT3,     // 聖騎士の盾
         };
 
         /// <summary>武器A級: 次点。 Tier 2 メインラインと dagger_t3。</summary>
         public static readonly HashSet<string> WeaponARank = new HashSet<string>
         {
-            "鍛鉄の剣",      // 鍛鉄の剣
-            "猛斧",        // 猛斧
-            "処刑人の曲刀",     // 千手の戦刃
-            "ドーンブリンガー",     // ドーンブリンガー (small N だが lift6F +0.78)
-            "デュランダル",      // デュランダル
-            "血帝廻天",        // 血帝廻天
-            "竜閃",        // 竜閃
+            ItemIds.WeaponSwordT2,      // 鍛鉄の剣
+            ItemIds.WeaponAxeT2,        // 猛斧
+            ItemIds.WeaponDaggerT3,     // 千手の戦刃
+            ItemIds.WeaponShieldT4,     // ドーンブリンガー (small N だが lift6F +0.78)
+            ItemIds.WeaponSwordT4,      // デュランダル
+            ItemIds.WeaponAxeT4,        // 血帝廻天
+            ItemIds.Ryusen,        // 竜閃
         };
 
         // ============================================================
@@ -45,12 +46,12 @@ namespace AutoTest
         public static readonly HashSet<string> ItemARank = new HashSet<string>
         {
             "帯電の胸甲",
-            "戦果の天秤",        // 勝利の報酬 +30%・エリート/ボス +15G
+            ItemIds.GoldScale,        // 勝利の報酬 +30%・エリート/ボス +15G
             "燐晶",
             // 消費 (2026-08-04 再編: 3 系統 × Tier1〜4。 最上位 T4 のみ S 級)
-            "天火の膏薬",       // 攻撃強化 T4: その戦闘中 与ダメ+75%
-            "惜別の護符",       // シールド T4: 80
-            "完全回復薬",      // 回復 T4: 完全回復
+            ItemIds.PowerOil4,       // 攻撃強化 T4: その戦闘中 与ダメ+75%
+            ItemIds.Talisman4,       // シールド T4: 80
+            ItemIds.HealPotion4,      // 回復 T4: 完全回復
         };
 
         // ============================================================

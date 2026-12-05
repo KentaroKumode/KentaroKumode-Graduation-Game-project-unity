@@ -17,7 +17,8 @@ namespace AutoTest
         public const int ExpectedUnavHeaderBytes = 32;
         public const int TotalFloats = 68097;
         public const int ExpectedUnavBytes = ExpectedUnavHeaderBytes + TotalFloats * 4; // 272,420 B
-        public const int MaxNavCands = 11; // MacroCandidates (10) + Exit (1)
+        public const int MaxNavCands = 22; // (MacroCandidates (10) + Exit (1)) * 2 (Direct + Safe-Detour)
+        public static int ActiveMaxCands(int scope) => (scope & 1) != 0 ? 22 : 11;
 
         public static bool IsLoaded { get; private set; }
         public static int Version { get; private set; } = -1;
@@ -27,6 +28,59 @@ namespace AutoTest
         private static float[] _itemEmb, _enc0W, _enc0B, _enc2W, _enc2B, _sc0W, _sc0B, _sc2W, _sc2B;
         private static float[] _encIn, _h1, _e, _scIn, _logits;
         private static float[][] _candBufs;
+
+        public sealed class WeightBundle
+        {
+            public int Version, Scope, Vocab, Emb, Msd, Mcd, H;
+            public float[] ItemEmb, Enc0W, Enc0B, Enc2W, Enc2B, Sc0W, Sc0B, Sc2W, Sc2B;
+        }
+
+        public static WeightBundle CaptureBundle()
+        {
+            if (!IsLoaded) return null;
+            return new WeightBundle
+            {
+                Version = Version, Scope = Scope, Vocab = _vocab, Emb = _emb, Msd = _msd, Mcd = _mcd, H = _h,
+                ItemEmb = _itemEmb, Enc0W = _enc0W, Enc0B = _enc0B, Enc2W = _enc2W, Enc2B = _enc2B,
+                Sc0W = _sc0W, Sc0B = _sc0B, Sc2W = _sc2W, Sc2B = _sc2B
+            };
+        }
+
+        public static void ApplyBundle(WeightBundle b)
+        {
+            if (b == null) { Clear(); return; }
+            _vocab = b.Vocab; _emb = b.Emb; _msd = b.Msd; _mcd = b.Mcd; _h = b.H;
+            Scope = b.Scope; Version = b.Version;
+            _itemEmb = b.ItemEmb; _enc0W = b.Enc0W; _enc0B = b.Enc0B; _enc2W = b.Enc2W; _enc2B = b.Enc2B;
+            _sc0W = b.Sc0W; _sc0B = b.Sc0B; _sc2W = b.Sc2W; _sc2B = b.Sc2B;
+            EnsureScratchBuffers();
+            IsLoaded = true;
+        }
+
+        private static void EnsureScratchBuffers()
+        {
+            int encDim = _msd + 2 * _emb;
+            if (_encIn == null || _encIn.Length != encDim) _encIn = new float[encDim];
+            if (_h1 == null || _h1.Length != _h) _h1 = new float[_h];
+            if (_e == null || _e.Length != _h) _e = new float[_h];
+            int scDim = _h + _emb + _mcd;
+            if (_scIn == null || _scIn.Length != scDim) _scIn = new float[scDim];
+            if (_logits == null || _logits.Length < MaxNavCands) _logits = new float[MaxNavCands];
+            if (_candBufs == null || _candBufs.Length < MaxNavCands)
+            {
+                _candBufs = new float[MaxNavCands][];
+                for (int i = 0; i < MaxNavCands; i++) _candBufs[i] = new float[_mcd];
+            }
+        }
+
+        /// <summary>航行用の所持トークン列を構築する。パッシブ (最大 64) + [(Scope &amp; 16) != 0 &amp;&amp; diff &gt; 0 なら挑戦/大罪トークン]。</summary>
+        public static List<int> BuildNavOwnedIds(RunState run)
+        {
+            var owned = UltraMacroPolicy.BuildOwnedIds(run, false);
+            if ((Scope & 16) != 0 && run != null && run.challengeDifficulty > 0)
+                UltraMacroPolicy.AppendChallengeTokens(run, owned, 128);
+            return owned;
+        }
 
         public static void Clear()
         {
@@ -49,6 +103,11 @@ namespace AutoTest
                 if (raw[off] == (byte)'U' && raw[off + 1] == (byte)'W' && raw[off + 2] == (byte)'I' && raw[off + 3] == (byte)'R')
                 {
                     off += UltraWirePolicy.ExpectedUwirBytes;
+                    continue;
+                }
+                if (raw[off] == (byte)'U' && raw[off + 1] == (byte)'A' && raw[off + 2] == (byte)'T' && raw[off + 3] == (byte)'T')
+                {
+                    off += UltraMacroPolicy.ExpectedUattBytes;
                     continue;
                 }
                 break;
@@ -92,16 +151,7 @@ namespace AutoTest
                 _sc0W = ReadFloats(br, _h * (_h + _emb + _mcd)); _sc0B = ReadFloats(br, _h);
                 _sc2W = ReadFloats(br, _h); _sc2B = ReadFloats(br, 1);
             }
-            _encIn = new float[_msd + 2 * _emb];
-            _h1 = new float[_h];
-            _e = new float[_h];
-            _scIn = new float[_h + _emb + _mcd];
-            _logits = new float[MaxNavCands];
-            if (_candBufs == null)
-            {
-                _candBufs = new float[MaxNavCands][];
-                for (int i = 0; i < MaxNavCands; i++) _candBufs[i] = new float[_mcd];
-            }
+            EnsureScratchBuffers();
             Version = version;
             IsLoaded = true;
             return true;
@@ -198,13 +248,13 @@ namespace AutoTest
             {
                 float acc = _enc0B[r]; int row = r * encInDim;
                 for (int c = 0; c < encInDim; c++) acc += _enc0W[row + c] * encIn[c];
-                _h1[r] = (float)Math.Tanh(acc);
+                _h1[r] = UltraMacroPolicy.TanhF(acc);
             }
             for (int r = 0; r < h; r++)
             {
                 float acc = _enc2B[r]; int row = r * h;
                 for (int c = 0; c < h; c++) acc += _enc2W[row + c] * _h1[c];
-                _e[r] = (float)Math.Tanh(acc);
+                _e[r] = UltraMacroPolicy.TanhF(acc);
             }
 
             int scInDim = h + emb + mcd;
@@ -220,7 +270,7 @@ namespace AutoTest
                 {
                     float acc = _sc0B[r]; int row = r * scInDim;
                     for (int c = 0; c < scInDim; c++) acc += _sc0W[row + c] * scIn[c];
-                    rawLogit += _sc2W[r] * (float)Math.Tanh(acc);
+                    rawLogit += _sc2W[r] * UltraMacroPolicy.TanhF(acc);
                 }
                 logits[ci] = cf[19] + rawLogit;
             }

@@ -233,7 +233,14 @@ namespace AutoTest
             GameHooks.ChooseTerminalRemoval = deck => terminalsLeaveDeck ? -1 : PruneTarget(GameManager.Instance?.Run);
             // イベントの値付けが読む端子の点 (戦闘の報酬の素の点・EventChoiceScorer.TerminalPoints)
             EventChoiceScorer.TerminalPoints = (d, r) => RewardBaseScore(d, r);
-            if (wiringSkill == WiringSkill.Ultra) UltraMacroPolicy.EnsureLoaded(ultraProfile);
+            if (wiringSkill == WiringSkill.Ultra)
+            {
+                var stUltra = MetaProgression.MetaProgressManager.Instance?.State;
+                int effDiff = stUltra != null && !RunSpec.NoMeta
+                    ? Mathf.Clamp(stUltra.challengeDifficulty, 0, MetaProgression.ChallengeCards.MaxDifficulty)
+                    : 0;
+                UltraMacroPolicy.EnsureLoadedForDifficulty(ultraProfile, effDiff);
+            }
             UltraMacroPolicy.Active = IsUltraMacroActive;
             gm.StartNewRun();
             // アイテム アブレーション: 開幕付与。 **StartNewRun の直後**でないと
@@ -502,22 +509,56 @@ namespace AutoTest
 
                 case GameManager.GamePhase.RestStop:
                 {
-                    // 休憩は3択(食事/回復/強化)から1つ。生存(燃料→HP)優先、余裕あれば成長。
+                    if (IsUltraMacroActive && UltraMacroPolicy.UnshackledRest)
+                    {
+                        ExecuteUltraRest(gm, UltraMacroPolicy.Choose);
+                        return false;
+                    }
+                    // 休憩は回復/多めに休む/武器強化/端子強化/端子除去から 1 つを選ぶ。
                     var run = gm.Run;
                     float hpR = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
                     int cost = GameManager.WeaponUpgradeCost(run);
-                    // 物資(ADR-0002): 飢餓→物資統合で「食事」休憩は廃止。休憩は HP回復 or 武器強化のみ。
                     bool greedyBossPrep = !_curCombatAverse && _curBossNear;
-
-                    // T4 到達率改善 v2: 強化を更に優先 (T4 追跡型)
-                    //   ・素材が足りる && HPギリ余裕 → 必ず強化
-                    //   ・T4 寸前 (cost ≤ 4 で次が T4) なら HP 0.25 でも強化
-                    //   ・素材余剰 (≥2cost) なら HP 0.30 で強化
-                    bool richMaterials = run.weaponMaterials >= cost * 2;
                     bool canUpgrade    = cost != int.MaxValue && run.weaponMaterials >= cost;
-                    // T4 到達直前判定: 次の強化で T4 になる (現 T3+ → T4 等)
-                    //   段は items.json の tier で読む (#123)。 以前は id の綴り Contains("_t3") で読んでいて、
-                    //   id = 表示名 (2026-09-22) になってから常に false だった (CLAUDE.md「id から構造を読み取らない」)。
+                    var sim = gm.FreeMap;
+                    bool hasMap = sim != null;
+                    bool hunted = hasMap && sim.FoeAlive && sim.FoeMode == MapSystem.FreeMove.FoeMode.Chase;
+                    bool hasProv = run.provision >= MapSystem.FreeMove.FreeMapParams.RestMoreProvision;
+                    bool inStorm = hasMap && sim.StormMode && sim.InStorm(sim.Me);
+                    int stormDmg = inStorm ? MapSystem.FreeMove.FreeMapParams.StormHpAt(sim.Floor) * MapSystem.FreeMove.FreeMapParams.RestMoreTurns : 0;
+                    bool stormBlocksMore = false;
+                    if (inStorm && stormDmg > 0)
+                    {
+                        float bonus = run.nextRestHealBonusPct > 0 ? run.nextRestHealBonusPct / 100f : 0f;
+                        float healMul = MetaProgression.MetaDebuffApplicator.GetHealMultiplier();
+                        int healMoreAmt = UnityEngine.Mathf.CeilToInt(run.playerMaxHP * (MapSystem.FreeMove.FreeMapParams.RestMoreRatio + bonus) * healMul);
+                        int hpAfterMore = System.Math.Min(run.playerMaxHP, run.playerHP + System.Math.Max(0, healMoreAmt));
+                        float baseRatio = gm.ActiveModifier != null ? gm.ActiveModifier.restHealMultiplier : 0.3f;
+                        float metaRestMul = 1f + MetaProgression.MetaBuffApplicator.GetRestHealPct() / 100f;
+                        int healNormalAmt = UnityEngine.Mathf.CeilToInt(run.playerMaxHP * (baseRatio + bonus) * healMul * metaRestMul);
+                        int hpAfterNormal = System.Math.Min(run.playerMaxHP, run.playerHP + System.Math.Max(0, healNormalAmt));
+                        stormBlocksMore = hpAfterMore <= stormDmg || hpAfterMore - stormDmg <= hpAfterNormal;
+                    }
+
+                    if (!IsUltraMacroActive)
+                    {
+                        // Super 休憩方策 (Batch B 2026-12-05):
+                        //   1. HP 十分 (>60%・ボス近接時は >=80%) かつ鍛造可能なら武器鍛造を優先
+                        //   2. HP 60% 未満・非追跡・物資十分・嵐待機で致死/通常回復以下にならないなら多めに休む
+                        //   3. 鍛造不可・HP 十分なら端子強化
+                        //   4. HP 85% 以上なら基本端子を 1 枚除去
+                        //   5. それ以外は通常回復
+                        bool hpEnoughSuper = hpR > 0.60f && !(greedyBossPrep && hpR < 0.80f);
+                        if (canUpgrade && hpEnoughSuper) { gm.RestUpgrade(); return false; }
+                        if (hpR < 0.60f && hasMap && !hunted && hasProv && !stormBlocksMore) { gm.RestHealMore(); return false; }
+                        if (!canUpgrade && hpEnoughSuper && TryRestUpgradeTerminal(gm)) return false;
+                        if (hpR >= 0.85f && TryRestRemoveTerminal(gm)) return false;
+                        gm.RestHeal();
+                        return false;
+                    }
+
+                    // 旧休憩方策 (非自由化 Ultra の 1-bit 互換を維持)
+                    bool richMaterials = run.weaponMaterials >= cost * 2;
                     bool nextStepReachesT4 =
                         canUpgrade &&
                         !string.IsNullOrEmpty(run.equippedWeaponId) &&
@@ -525,39 +566,24 @@ namespace AutoTest
                         run.weaponPlus > 0;
                     int restPick;
                     if (nextStepReachesT4 && hpR > 0.25f)
-                        restPick = RestUpgradeIndex;         // T4 寸前は HP低めでも強化 (機会逃さない)
+                        restPick = RestUpgradeIndex;
                     else if (richMaterials && hpR > 0.30f)
-                        restPick = RestUpgradeIndex;         // 素材余剰: 危機未満なら強化を優先
+                        restPick = RestUpgradeIndex;
                     else if (greedyBossPrep && hpR < 0.8f)
-                        restPick = RestHealIndex;            // 貪欲: ボス前にHPを整える
+                        restPick = RestHealIndex;
                     else if (hpR <= 0.40f)
-                        restPick = RestHealIndex;            // 低HPは回復
+                        restPick = RestHealIndex;
                     else if (canUpgrade)
-                        restPick = RestUpgradeIndex;         // 中HP+素材有り → 強化優先
+                        restPick = RestUpgradeIndex;
                     else
-                        restPick = RestHealIndex;            // 満ちていれば回復で無駄なく（食事休憩は廃止）
+                        restPick = RestHealIndex;
 
-                    // **`canUpgrade` で条件を足さないこと。** 元の分岐は
-                    //   `richMaterials && hpR > 0.30f` で `RestUpgrade()` を呼んでおり、
-                    //   `richMaterials` は `weaponMaterials >= cost * 2` ── 武器が最大強化だと
-                    //   `cost == int.MaxValue` なので `cost * 2` が unchecked で −2 になり、
-                    //   **常に true** になる。 つまり強化不能でも `RestUpgrade()` が呼ばれる
-                    //   経路が既にあり、 ここに `&& canUpgrade` を足すと **その分が回復へ
-                    //   移って既存の基準値が変わる**。 挙動は 1 ビットも変えない。
-                    // 端子の強化 (2026-11-20・最小限の規則): 武器の強化の判断を先に通し、 武器を強化できない時に、 HP が十分 (上の HP の理由で回復を選んでいない)
-                    //   で素材が足りれば、 山札の強化できる端子のうち報酬の点が最も高い 1 枚を強化する (AutoRunner.Terminals の TryRestUpgradeTerminal)
                     bool hpEnough = hpR > 0.40f && !(greedyBossPrep && hpR < 0.8f);
                     if (!canUpgrade && hpEnough && TryRestUpgradeTerminal(gm)) return false;
                     if (restPick == RestUpgradeIndex) { gm.RestUpgrade(); return false; }
 
-                    // 2026-11-04: 回復の場面で使える休憩の残り (多めに休む・山札から抜く)。 面を外すは 2026-11-18 に削除 (ADR-0015)。
-                    //   どちらも「回復を選んだ」後の枝で、 強化を選ぶ基準 (上の分岐) は変えない。
-                    //   山札から抜く (ADR-0014): 同じく HP が満ちている時だけ。 基本の端子が多ければ 1 枚 (AutoRunner.Terminals)
                     if (hpR >= 0.95f && TryRestRemoveTerminal(gm)) return false;
-                    //   多めに休む: HP が 6 割を切っていて、 追跡者に捕捉されていない時 (1 ターン進むので、 追われている時は使わない)
-                    var sim = gm.FreeMap;
-                    bool hunted = sim != null && sim.FoeAlive && sim.FoeMode == MapSystem.FreeMove.FoeMode.Chase;
-                    if (hpR < 0.6f && sim != null && !hunted) { gm.RestHealMore(); return false; }
+                    if (hpR < 0.6f && hasMap && !hunted && hasProv && !stormBlocksMore) { gm.RestHealMore(); return false; }
                     gm.RestHeal();
                     return false;
                 }
@@ -593,9 +619,18 @@ namespace AutoTest
                     //   切り替えるアームを組んで McNemar で比べること (§15-1 の配点スイープと同じ形)。
                     if (!gateBotSkipsAll)
                     {
-                        gm.OfferGateBlood(gateBotPaysBlood);
-                        gm.OfferGateRelics(gateBotPaysRelics);
-                        gm.OfferGateTransfer(gateBotPaysTransfer);
+                        if (IsUltraMacroActive && UltraMacroPolicy.UnshackledGate)
+                        {
+                            ExecuteUltraGate(gm, UltraMacroPolicy.Choose);
+                        }
+                        else
+                        {
+                            // Batch B (3b_med_dotskip): 欠陥廃止により Super も DoT/Tank ビルドでは血を温存する BotDecideBlood を使う。
+                            bool bloodOk = GameLoop.GateBoons.BotDecideBlood(gm.Run);
+                            gm.OfferGateBlood(gateBotPaysBlood && bloodOk);
+                            gm.OfferGateRelicAt(gateBotPaysRelics ? GameLoop.GateBoons.BotDecideRelicIndex(gm.Run) : -1);
+                            gm.OfferGateTransfer(gateBotPaysTransfer && GameLoop.GateBoons.BotDecideTransfer(gm.Run));
+                        }
                     }
                     // 素通り (gateBotSkipsAll) は**計測専用の対照群**。 工程を 1 つも解決しないので
                     //   代償も欠陥も無い ＝「門が無かったラン」。 製品では起こらない。
@@ -624,6 +659,18 @@ namespace AutoTest
                 default:
                     return false;
             }
+        }
+
+        /// <summary>Super BOT の〈門〉血の代償判断 (2026-12-05): 支払い後に HP 48 以上残るなら払う (dotTank ビルドでも拒否しない)。
+        /// GateBoons.BotDecideBlood 本体は Ultra (GateUltra の特徴・事前知識) 互換のため変更しない。</summary>
+        private static bool SuperDecideGateBlood(GameLoop.RunState run)
+        {
+            if (run == null || run.lastStandActive) return false;
+            int demand = GameLoop.GateBoons.CalcBloodDemand(run.playerMaxHP);
+            int afterMax = run.playerMaxHP - demand;
+            if (afterMax < 1) return false;
+            int afterHp = run.playerHP < afterMax ? run.playerHP : afterMax;
+            return afterHp >= 48;
         }
 
         // ===== 行動方針: 前進貪欲 + 生存重視 =====

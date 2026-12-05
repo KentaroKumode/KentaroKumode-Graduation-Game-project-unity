@@ -2,8 +2,10 @@
 //   本体の型の、 イベントの選べるかの判定が読む所だけを持つ。 中身は検算の Program が場面ごとに書き換える。
 namespace UnityEngine
 {
+    public sealed class UnityLoggerStub { public bool logEnabled = true; }
     public static class Debug
     {
+        public static readonly UnityLoggerStub unityLogger = new UnityLoggerStub();
         public static int Warnings;
         public static void LogWarning(object m) { Warnings++; System.Console.WriteLine("WARN " + m); }
         public static void Log(object m) { }

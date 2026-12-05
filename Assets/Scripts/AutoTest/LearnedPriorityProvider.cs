@@ -498,26 +498,6 @@ namespace AutoTest
                 double CapOff(ItemLearningStats.ItemAggregate a)
                 { double off = a.OfferedLift6F; return Math.Abs(off) > 1.0 ? 0 : off; }
 
-                void MeanStd(List<double> xs, out double mu, out double sd)
-                {
-                    if (xs.Count == 0) { mu = 0; sd = 0; return; }
-                    double sum = 0; foreach (var x in xs) sum += x;
-                    mu = sum / xs.Count;
-                    double sq = 0; foreach (var x in xs) { double d = x - mu; sq += d * d; }
-                    sd = Math.Sqrt(sq / xs.Count);
-                }
-                double Z(double x, double mu, double sd) => sd > 1e-9 ? (x - mu) / sd : 0.0;
-
-                // プール全体の μ/σ (regβ は収束品のみ)
-                var regList = new List<double>();
-                foreach (var a in pool) { double v = RegGated(a, out bool cv); if (cv) regList.Add(v); }
-                MeanStd(regList, out double muReg, out double sdReg);
-                MeanStd(pool.ConvertAll(a => a.Lift6F), out double mu6, out double sd6);
-                MeanStd(pool.ConvertAll(a => a.Lift5F), out double mu5, out double sd5);
-                MeanStd(pool.ConvertAll(a => a.Lift7F), out double mu7, out double sd7);
-                MeanStd(pool.ConvertAll(CapOff),        out double muOff, out double sdOff);
-                MeanStd(pool.ConvertAll(a => (double)a.FormsLift6F), out double muForm, out double sdForm);
-
                 // ============================================================
                 //  **z-score を廃止し、band スコアの生単位へ移行** (2026-09-05)
                 //
@@ -1224,10 +1204,10 @@ namespace AutoTest
         }
         private static readonly Dictionary<string, string> _weaponCatJp = new Dictionary<string, string>
         {
-            { "sword",  "剣"   },
-            { "shield", "盾"   },
-            { "axe",    "斧"   },
-            { "dagger", "短剣" },
+            { GameLoop.ItemIds.FamilySword,  "剣"   },
+            { GameLoop.ItemIds.FamilyShield, "盾"   },
+            { GameLoop.ItemIds.FamilyAxe,    "斧"   },
+            { GameLoop.ItemIds.FamilyDagger, "短剣" },
             { "curse",  "呪"   },
             { "invest", "投資" },
         };

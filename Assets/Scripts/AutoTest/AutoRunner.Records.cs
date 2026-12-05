@@ -148,6 +148,9 @@ namespace AutoTest
             /// 家系ごとの被ダメ・クリアを、 早く死んだランも落とさずに分けるため (強化した武器の id で分けると、 強化前に死んだランが抜ける)。</summary>
             public string startClass = "";
             public Outcome outcome;
+            /// <summary>[計装 2026-12-06] 追跡者の戦闘に入った回数 / そのうち頭で HP が逃げる線 (<see cref="PursuerFleeHpRatio"/>) を割っていた回数 / 実際に逃げた回数。
+            /// 逃げない腕 (<see cref="neverFlee"/>) でも下の 2 つは数える (同じシードの対で「逃げた」の効き目を見るため)。</summary>
+            public int pursuerBattles, pursuerLowHp, fled;
             public DeathCause cause = DeathCause.None;
             public int deathFloor;
             /// <summary>[計装 2026-11-04] 戦えない HP (危険度の閾値未満) で、 戦闘マス/種別の見えていない点へ踏み込んだ 1 歩の理由別の回数。

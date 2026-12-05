@@ -947,9 +947,6 @@ namespace AutoTest
             MetaProgression.MetaBuffApplicator.SuppressMetaRewards = prevSuppress;
         }
 
-        private static string Trunc(string s, int n)
-            => string.IsNullOrEmpty(s) ? "" : (s.Length <= n ? s : s.Substring(0, n));
-
         /// <summary>McNemar 検定の両側 p 値 (二項検定の厳密版)。 b / c は不一致ペアの数。
         ///
         /// 不一致ペアだけを見て「b が二項(n=b+c, p=0.5) からどれだけ外れているか」を測る。

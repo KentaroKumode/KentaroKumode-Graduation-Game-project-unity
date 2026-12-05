@@ -241,7 +241,7 @@ static class Program
             Check(colTop >= EventLayout.BarY + EventLayout.BarH, $"選択肢の列 (5 つ + 説明 2 行・上端 {colTop}) が上の帯 (下端 {EventLayout.BarY + EventLayout.BarH}) と重ならない");
             Check(EventLayout.PlateY >= EventLayout.BarY + EventLayout.BarH, "本文の板が上の帯と重ならない");
         }
-        string need = "…〜0123456789G素材物資手放す次へ前選ぶ捕捉されている。最短ターンで捕まる中HP/あと";
+        string need = "…〜0123456789G素材物資手放す次へ前選ぶ捕捉されている。最短ターンで捕まる中HP/あと嵐致死警告！（）【】・：-()T";
         var missing = need.Where(ch => !Glyphs.ContainsKey(ch)).Distinct().ToList();
         Check(missing.Count == 0, "画面が使う字がドット字にある" + (missing.Count > 0 ? " (無い字: " + string.Join("", missing) + ")" : ""));
 
@@ -255,16 +255,17 @@ static class Program
                 var ev = new Ev { file = Path.GetFileName(path), def = def };
                 foreach (var c in def.choices)
                 {
-                    // 箱の下の説明の全部の形: 選べない理由 (無し・どれか) × 捕捉中の見込み (無し・N ターンで捕まる・最短 99 ターン)
+                    // 箱の下の説明の全部の形: 選べない理由 × 捕捉中の見込み × Batch B 嵐の待機ダメージ警告 (無し・通常・致死)
                     var reasons = new SortedSet<string>(StringComparer.Ordinal);
                     foreach (var sc in scenes) { sc(gm); var r = c.UnavailableReason(gm.Run); if (r != null) reasons.Add(r); }
                     var whys = new List<string> { null }; whys.AddRange(reasons);
                     foreach (var why in whys)
                         foreach (int eta in new[] { -1, 1, 99 })
-                        {
-                            var d = c.NoteText(why, eta);
-                            if (!string.IsNullOrEmpty(d)) { ev.descs.Add(d); ev.anyDesc = true; }
-                        }
+                            foreach (var (sd, sl) in new[] { (0, false), (9, false), (9, true) })
+                            {
+                                var d = c.NoteText(why, eta, sd, sl);
+                                if (!string.IsNullOrEmpty(d)) { ev.descs.Add(d); ev.anyDesc = true; }
+                            }
                 }
                 evs.Add(ev);
             }

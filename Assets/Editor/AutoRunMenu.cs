@@ -2031,6 +2031,7 @@ namespace AutoTest.EditorTools
             runner.challengeScoreTarget = EditorPrefs.GetInt(ChalTargetKey, 0);
             runner.metaRankSpec = EditorPrefs.GetString(RankSpecKey, "");
             runner.robberyBlocksShops = EditorPrefs.GetBool(RobBlockKey, false);
+            runner.neverFlee = EditorPrefs.GetBool("AutoRun.NeverFlee", false);      // [測定 2026-12-06] 逃げない腕 (execute_code などで立てる)
             runner.yieldBenchmark = SessionState.GetBool(YieldBenchKey, false);
             SessionState.EraseBool(YieldBenchKey);
             if (runner.yieldBenchmark)

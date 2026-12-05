@@ -33,8 +33,8 @@ namespace AutoTest
         /// 正本は items.json の説明文 (「非会心攻撃時」「会心を発生させない」)。</summary>
         private static readonly HashSet<string> NonCritOnly = new HashSet<string>
         {
-            "鉛入りの手斧",   // 鉛入りの手斧      非会心 +20%
-            "焦げ導線",  // 千日振りの鉢巻    3T連続非会心で +50% (会心でリセット)
+            ItemIds.BleedLeadAxe,   // 鉛入りの手斧      非会心 +20%
+            ItemIds.ChargeScorchedWire,  // 千日振りの鉢巻    3T連続非会心で +50% (会心でリセット)
             "避雷の鉢金",  // 直さずの鉢金      HP50%以下で非会心 +40%
             // 2026-11-20: 〈破城斧〉〈銑鉄棍〉〈加重の拳套〉を外した (作り直して「非会心のときだけ効く」品ではなくなった。
             //   〈銑鉄棍〉は会心率が高いほど与ダメージが伸びる逆向きの品・〈破城斧〉はシールド・〈加重の拳套〉は撃の数で効く)
@@ -183,7 +183,7 @@ namespace AutoTest
                     switch (p.internalName)
                     {
                         case "十五年目の計測器":   n += 0.05f; break;
-                        case "測量師の片眼鏡":  n += 0.10f; break;
+                        case ItemIds.CritSurveyor:  n += 0.10f; break;
                     }
                 }
             }

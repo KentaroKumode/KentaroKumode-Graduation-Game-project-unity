@@ -79,17 +79,153 @@ namespace AutoTest
                 MetaProgression.ChallengeCards.Split(offer[i], out var deb, out var buf);
                 float score;
                 if (buf == null && deb != null && MetaProgression.ChallengeCards.IsSin(deb.kind))
-                    score = deb.kind != MetaProgression.ChallengeCards.SinGreed ? 1f
-                          : (run?.coins ?? 0) <= GreedCheapCoins && (run?.ownedConsumables?.Count ?? 0) <= 1 ? 2f : 0f;
+                {
+                    score = ScoreChallengeSin(deb.kind, run);
+                }
                 else
                 {
                     string axis = buf?.axis;
-                    score = axis != null ? ItemSystem.PassiveSkills.AxisRules.Count(run, axis) : 1f;
+                    float bufScore = axis != null ? (float)ItemSystem.PassiveSkills.AxisRules.Count(run, axis) : 1f;
+                    float pen = deb != null ? ScoreChallengeDebuff(deb.kind, deb.tier, run) : 0f;
+                    score = bufScore * 0.6f + pen;
                     if (InFocus(axis)) score += 1000f;   // [2026-11-10] 軸に寄せる方策
                 }
                 if (score > bestScore) { bestScore = score; best = i; }
             }
+            if (offer.Count >= 2 && run != null && run.challengeDifficulty > 0
+                && UltraMacroPolicy.Active && UltraMacroPolicy.UnshackledChallenge)
+                return AutoRunner.UltraChooseChallenge(run, offer, best);
             return best;
+        }
+
+        private static float ScoreChallengeDebuff(string kind, int tier, GameLoop.RunState run)
+        {
+            switch (kind)
+            {
+                case MetaProgression.ChallengeCards.EnemyAtk:
+                    if (tier == 3) return -9.0f;
+                    if (tier == 2) return -6.5f;
+                    return -3.5f;
+                case MetaProgression.ChallengeCards.Twin:
+                    if (tier == 3) return -8.5f;
+                    return -6.0f;
+                case MetaProgression.ChallengeCards.Opener:
+                    if (tier == 3) return -7.0f;
+                    return -4.5f;
+                case MetaProgression.ChallengeCards.Heal:
+                    if (tier == 3) return -7.5f;
+                    if (tier == 2) return -4.5f;
+                    return -2.5f;
+                case MetaProgression.ChallengeCards.Regen:
+                {
+                    float p = -3.5f;
+                    if (tier == 3) p = -5.5f;
+                    int slowCnt = ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Shield)
+                                + ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Poison);
+                    if (slowCnt >= 3) p -= 1.5f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.Deadline:
+                    if (tier == 3) return -6.5f;
+                    if (tier == 2) return -5.0f;
+                    return -2.5f;
+                case MetaProgression.ChallengeCards.Steel:
+                    if (tier == 3) return -6.5f;
+                    if (tier == 2) return -4.5f;
+                    return -2.5f;
+                case MetaProgression.ChallengeCards.EnemyHp:
+                    if (tier == 3) return -4.5f;
+                    if (tier == 2) return -3.0f;
+                    return -1.5f;
+                case MetaProgression.ChallengeCards.Heavy:
+                    if (tier == 3) return -4.5f;
+                    if (tier == 2) return -2.5f;
+                    return -1.5f;
+                case MetaProgression.ChallengeCards.Clog:
+                    if (tier == 3) return -6.5f;
+                    if (tier == 2) return -3.5f;
+                    return -2.0f;
+                case MetaProgression.ChallengeCards.Bag:
+                    if (tier == 3) return -3.5f;
+                    if (tier == 2) return -3.0f;
+                    return -1.5f;
+                case MetaProgression.ChallengeCards.Price:
+                    if (tier == 3) return -5.0f;
+                    if (tier == 2) return -3.5f;
+                    return -2.0f;
+                case MetaProgression.ChallengeCards.Ukemi:
+                    if (tier == 3) return -3.5f;
+                    return -2.5f;
+                case MetaProgression.ChallengeCards.Money:
+                {
+                    float p = -1.5f;
+                    if (tier == 3) p = -4.0f;
+                    else if (tier == 2) p = -2.5f;
+                    if ((run?.coins ?? 0) >= 120) p -= 1.5f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.Lowball:
+                    if (tier == 2) return -2.5f;
+                    return -1.5f;
+                case MetaProgression.ChallengeCards.HeavyDice:
+                {
+                    float p = -1.0f;
+                    if (tier == 3) p = -3.0f;
+                    else if (tier == 2) p = -2.0f;
+                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Role) >= 3) p -= 2.0f;
+                    return p;
+                }
+                default: return 0f;
+            }
+        }
+
+        private static float ScoreChallengeSin(string kind, GameLoop.RunState run)
+        {
+            switch (kind)
+            {
+                case MetaProgression.ChallengeCards.SinWrath:
+                {
+                    float p = -6.5f;
+                    int php = run?.playerHP ?? 0, pmax = run?.playerMaxHP ?? 0;
+                    if (pmax > 0 && php * 10 < pmax * 8) p -= 2.0f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.SinPride:
+                {
+                    float p = -5.5f;
+                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Shield) >= 2) p -= 4.0f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.SinGluttony:
+                {
+                    float p = -6.5f;
+                    if ((run?.playerMaxHP ?? 0) < 150) p -= 2.0f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.SinEnvy:
+                {
+                    float p = -5.5f;
+                    int slowCnt = ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Shield)
+                                + ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Poison);
+                    if (slowCnt >= 4) p -= 1.5f;
+                    return p;
+                }
+                case MetaProgression.ChallengeCards.SinSloth: return -5.5f;
+                case MetaProgression.ChallengeCards.SinGreed:
+                {
+                    int coins = run?.coins ?? 0;
+                    int cons = run?.ownedConsumables?.Count ?? 0;
+                    int passives = run?.ownedPassiveItems?.Count ?? 0;
+                    return -1.0f - (coins / 60f) - (cons * 0.8f) - (passives * 0.10f);
+                }
+                case MetaProgression.ChallengeCards.SinLust:
+                {
+                    float p = -3.5f;
+                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Role) >= 3) p -= 2.5f;
+                    return p;
+                }
+                default: return 0f;
+            }
         }
 
         /// <summary>BOT がムシュファの強欲を「安い」と見る所持金 (G・仮)。</summary>
@@ -117,13 +253,24 @@ namespace AutoTest
         /// <summary>買いの点 (<see cref="LearnedPriorityProvider.BuyScore"/>) が一番低い品の添字 (同点は先頭)。 軸に寄せる方策の加点も同じく足して比べる。</summary>
         private static int ChooseLowestBuyScore(IReadOnlyList<string> offers)
         {
+            var gm = GameManager.Instance;
+            var run = gm?.Run;
+            bool isExchTile = gm != null && gm.CurrentPhase == GameManager.GamePhase.ExchangeTile;
+            bool ultraUnshackled = UltraMacroPolicy.Active && UltraMacroPolicy.UnshackledShopTermExch;
+            if (!isExchTile && !ultraUnshackled) return 0;
+
             int best = 0; float bestScore = float.PositiveInfinity;
-            for (int i = 0; i < offers.Count; i++)
+            if (isExchTile)
             {
-                float sc = LearnedPriorityProvider.BuyScore(offers[i]);
-                if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
-                if (sc < bestScore) { bestScore = sc; best = i; }
+                for (int i = 0; i < offers.Count; i++)
+                {
+                    float sc = LearnedPriorityProvider.BuyScore(offers[i]);
+                    if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
+                    if (sc < bestScore) { bestScore = sc; best = i; }
+                }
             }
+            if (offers.Count >= 2 && ultraUnshackled)
+                return AutoRunner.UltraChooseTradeAway(run, offers, best);
             return best;
         }
 
@@ -168,14 +315,17 @@ namespace AutoTest
         public static float CursePenalty(string id)
             => CombatSystem.DiePassives.IsCursedOffer(GameManager.Instance?.Run, id) ? CursePenaltyTiers * LearnedPriorityProvider.StepPerTier : 0f;
 
-        /// <summary>提示から、 欲しい品 (<see cref="WantsPassive"/>) の中で買いの点が一番の品を選ぶ。 欲しい品が無ければ −1 (見送り換金)。</summary>
+        /// <summary>提示から、 欲しい品 (<see cref="WantsPassive"/>) の中で買いの点が一番の品を選ぶ。 欲しい品が無ければ −1 (見送り換金)。
+        /// Super (非 Ultra) は深さ 5 以降、 ヴェスカ戦で効果を持たない道中専用品 (<see cref="GameLoop.GateBoons.IsDeadInVesca"/>) を見送る。</summary>
         public static int ChooseOrSkip(IReadOnlyList<string> offers)
         {
             var run = GameManager.Instance?.Run;
+            bool skipDeadVesca = !UltraMacroPolicy.Active && run != null && run.Depth >= 5;
             int best = -1; float bestScore = float.NegativeInfinity;
             for (int i = 0; i < offers.Count; i++)
             {
                 if (!WantsPassive(run, offers[i])) continue;
+                if (skipDeadVesca && GameLoop.GateBoons.IsDeadInVesca(offers[i])) continue;
                 float sc = LearnedPriorityProvider.BuyScore(offers[i]) - CursePenalty(offers[i]);
                 if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
                 if (sc > bestScore) { bestScore = sc; best = i; }

@@ -191,9 +191,9 @@ namespace AutoTest
         /// <summary>累計 <paramref name="pts"/> の時に点 i へ 1 歩動いて払う嵐の HP (<see cref="FreeMapSim.StormHpFor"/> と同じ値)。</summary>
         public int StepHp(int i, int pts) => InStormAt(i, pts) ? _stepHp : 0;
 
-        /// <summary>累計 <paramref name="pts"/> の時に点 i へ 1 歩動いて溜まる「歩く」の分 (<see cref="FreeMapSim.InstabilityForStep"/> と同じ・近道は数えない)。</summary>
+        /// <summary>累計 <paramref name="pts"/> の時に点 i へ 1 歩動いて溜まる「歩く」の分 (<see cref="FreeMapSim.InstabilityForStep"/> と同じ・Batch B 全ターン +手番・近道は数えない)。</summary>
         public int StepPoints(int i, int pts)
-            => Instability.Collapsing(pts, Sim.Floor) ? Instability.PointsOf(InstabilitySource.Walk, _snow && InStormAt(i, pts) ? FreeMapParams.StormSnowTurns : 1) : 0;
+            => Instability.PointsOf(InstabilitySource.Walk, _snow && InStormAt(i, pts) ? FreeMapParams.StormSnowTurns : 1);
 
         /// <summary>累計 <paramref name="pts"/> の時に点 i へ 1 歩動いて払う物資 (削る砂の嵐の中は上乗せ)。</summary>
         public int StepSupply(int i, int pts) => FreeMapParams.MoveSupply + (_sand && InStormAt(i, pts) ? FreeMapParams.StormSandSupply : 0);

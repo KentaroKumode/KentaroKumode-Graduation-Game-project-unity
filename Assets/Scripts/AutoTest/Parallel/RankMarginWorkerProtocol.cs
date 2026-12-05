@@ -474,7 +474,7 @@ namespace AutoTest.ParallelSweep
             if (runner == null) return "";
             string[] watched =
             {
-                "wiringSkill", "metaBuffMode", "itemPickMode",
+                "wiringSkill", "ultraProfile", "UltraLoadedResource", "metaBuffMode", "itemPickMode",
                 "enableAllDebuffs",
                 "shieldAbsorbsUnmitigable", "suppressFacePartOffers", "robberyBlocksShops",
                 "challengeScoreTarget", "masterSeed", "rawTierRatio",

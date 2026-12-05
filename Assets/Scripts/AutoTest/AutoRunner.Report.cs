@@ -516,9 +516,9 @@ namespace AutoTest
 
             // 表示順: 1,2,3,4,5,5裏,6, 7層各形態(p1..p7), その他
             string[] ordered = {
-                "boss_layer1", "boss_layer2", "boss_layer3", "boss_layer4",
-                "boss_layer5", "boss_layer5_hidden", "boss_layer6",
-                "boss_layer7", "boss_layer7_p2", "boss_layer7_p3", "boss_layer7_p4",
+                BossIds.Layer1Goblin, BossIds.Layer3Goblin, BossIds.Layer3Marsh, BossIds.Layer3Mirror,
+                BossIds.Layer5Judgment, BossIds.Layer5Hidden, BossIds.Layer6Ash,
+                BossIds.VescaP1, BossIds.VescaP2, BossIds.VescaP3, BossIds.VescaFinal,
                 "boss_layer7_p5", "boss_layer7_p6", "boss_layer7_p7",
             };
             var shown = new HashSet<string>();
@@ -1131,17 +1131,17 @@ namespace AutoTest
         {
             switch (id)
             {
-                case "boss_layer1": return "1層";
-                case "boss_layer2": return "2層";
-                case "boss_layer3": return "3層";
-                case "boss_layer4": return "4層";
-                case "boss_layer5": return "5層";
-                case "boss_layer5_hidden": return "5裏";
-                case "boss_layer6": return "6層";
-                case "boss_layer7": return "7層p1";
-                case "boss_layer7_p2": return "7層p2";
-                case "boss_layer7_p3": return "7層p3";
-                case "boss_layer7_p4": return "7層p4";
+                case BossIds.Layer1Goblin: return "1層";
+                case BossIds.Layer3Goblin: return "2層";
+                case BossIds.Layer3Marsh: return "3層";
+                case BossIds.Layer3Mirror: return "4層";
+                case BossIds.Layer5Judgment: return "5層";
+                case BossIds.Layer5Hidden: return "5裏";
+                case BossIds.Layer6Ash: return "6層";
+                case BossIds.VescaP1: return "7層p1";
+                case BossIds.VescaP2: return "7層p2";
+                case BossIds.VescaP3: return "7層p3";
+                case BossIds.VescaFinal: return "7層p4";
                 case "boss_layer7_p5": return "7層p5";
                 case "boss_layer7_p6": return "7層p6";
                 case "boss_layer7_p7": return "7層p7";

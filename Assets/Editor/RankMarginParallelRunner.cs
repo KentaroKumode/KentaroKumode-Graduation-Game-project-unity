@@ -158,14 +158,9 @@ namespace AutoTest.EditorTools
             string tracks = EditorPrefs.GetString(TracksKey, "*");
             string ranks = EditorPrefs.GetString(RanksKey, "10");
 
-            // 旧 Ultra (4) は 2026-11-13 に削除した (#135)。 ワーカーの AutoRunner は Super として走るが、
-            //   EditorPrefs に古い番号が残っているだけのことが多いので、 腕の名前と中身がずれないよう止めて選び直させる。
+            // Ultra (4): 純 C# マクロ/配線/航行 RL 推論器 (難易度帯自動切替: d0 / d1_3 / d4_6 / d7_9 / d10 → max フォールバック)。
             if (WiringSkillPref() == (int)AutoRunner.WiringSkill.Ultra)
-            {
-                Debug.LogError("[並列] 配線技量が旧 Ultra (4)。 Ultra は 2026-11-13 に削除した (#135)。"
-                    + " ④ で Naive / Optimal / Super を選び直すこと");
-                return;
-            }
+                Debug.Log("[並列] 配線技量 Ultra (純 C# 多難度 RL 推論) で実行します");
 
             if (!EnsureFreshBuild(out string buildReason))
             { Debug.LogError("[並列] 中止: " + buildReason); return; }
@@ -370,6 +365,7 @@ namespace AutoTest.EditorTools
             Add("itemPickMode", EditorPrefs.GetInt(ItemModeKey,
                 (int)AutoRunner.ItemPickMode.TierBased).ToString(CultureInfo.InvariantCulture));
             Add("wiringSkill", WiringSkillPref().ToString(CultureInfo.InvariantCulture));
+            Add("ultraProfile", EditorPrefs.GetInt("AutoRun.UltraProfile", (int)UltraProfile.Max).ToString(CultureInfo.InvariantCulture));
             Add("shieldAbsorbsUnmitigable",
                 (!EditorPrefs.GetBool(ShieldChipKey, false)).ToString());
             Add("lockWeaponFamily", EditorPrefs.GetBool(LockFamKey, false).ToString());

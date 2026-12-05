@@ -136,7 +136,9 @@ namespace AutoTest.ParallelSweep
                     _effectiveState = RankMarginWorkerConfig.DescribeEffective(runner);
                     WriteProgress(0, "started");
                     runner.Begin();
-                    _effectiveState += "learningRead(開始時)=" + runner.LearningReadEffective + "\n" + "metaPersistenceDisabled=" + GameLoop.GameHooks.MetaPersistenceDisabled + "\n";
+                    _effectiveState += "learningRead(開始時)=" + runner.LearningReadEffective + "\n"
+                    + "ultraLoaded(開始時)=" + runner.UltraLoadedResource + "\n"
+                    + "metaPersistenceDisabled=" + GameLoop.GameHooks.MetaPersistenceDisabled + "\n";
                     return;
                 }
 
@@ -208,7 +210,9 @@ namespace AutoTest.ParallelSweep
                 runner.Begin();
                 // **実際に読んだ学習の帯を残す** (2026-11-12・#118)。 Begin がバッチ開始時の学習を読んだ後の値。
                 //   帯のフォルダが無いと手書きの序列へ落ちるので、 送った設定と並べて必ず出す。
-                _effectiveState += "learningRead(開始時)=" + runner.LearningReadEffective + "\n" + "metaPersistenceDisabled=" + GameLoop.GameHooks.MetaPersistenceDisabled + "\n";
+                _effectiveState += "learningRead(開始時)=" + runner.LearningReadEffective + "\n"
+                    + "ultraLoaded(開始時)=" + runner.UltraLoadedResource + "\n"
+                    + "metaPersistenceDisabled=" + GameLoop.GameHooks.MetaPersistenceDisabled + "\n";
             }
             catch (AutoRunner.LearningMissingException ex)
             {
@@ -430,6 +434,7 @@ namespace AutoTest.ParallelSweep
                     response.learningFallback = runnerForDump.LearningFallbackEffective || runnerForDump.FallbackRuns > 0;
                     response.effectiveState = (response.effectiveState ?? "")
                         + "learningRead(終了時)=" + response.learningRead + "\n"
+                        + "ultraLoaded(終了時)=" + runnerForDump.UltraLoadedResource + "\n"
                         + "learningFallbackRuns=" + runnerForDump.FallbackRuns + "\n";
                 }
                 CombatSystem.BossCombatTrace.Flush();

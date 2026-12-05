@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameLoop;
 
 namespace AutoTest
 {
@@ -39,46 +40,46 @@ namespace AutoTest
                 [BuildPersona.Standard] = new HashSet<string>(),
                 [BuildPersona.Crit] = new HashSet<string>
                 {
-                    "十五年目の計測器", "測量師の片眼鏡",
+                    "十五年目の計測器", ItemIds.CritSurveyor,
                     // TwinDice / SinglePoint / LifeFang は 2026-08-09 削除 (items.json に無い死にID)
                     // "ApexCrit" は 2026-09-05 削除 (六面天頂儀ごと撤去・下記)
-                    "燧石の指輪",
-                    "医家の反り刃", "鏡返しの小盾", "鎧縫いの針",
-                    "血に澄む紅玉", "蛇血瓶", // FlameEdge/Kindling は Burn 全廃 (2026-07-18) で削除
+                    ItemIds.HeatFlint,
+                    ItemIds.BleedSurgeon, "鏡返しの小盾", "鎧縫いの針",
+                    ItemIds.BleedPendant, ItemIds.PoisonSerpent, // FlameEdge/Kindling は Burn 全廃 (2026-07-18) で削除
                 },
                 [BuildPersona.Bleed] = new HashSet<string>
                 {
-                    "医家の反り刃",   // BloodPathBanner は 2026-08-09 削除 (死にID)
-                    "血に澄む紅玉", "鋸刃の山刀", "逆締めの止血帯", "血桜",
-                    "医書の隠し針", "血呼びの腕輪",
+                    ItemIds.BleedSurgeon,   // BloodPathBanner は 2026-08-09 削除 (死にID)
+                    ItemIds.BleedPendant, ItemIds.BleedSaw, "逆締めの止血帯", ItemIds.BleedSakura,
+                    ItemIds.BleedOpenNeedle, ItemIds.BleedFirstBlood,
                 },
                 // 臨界 (Rinkai) 2026-07-16 追加: メーター蓄積型 (attackSum を積み、閾値到達で爆発)
                 // 選好は Rinkai キーワードパッシブ 9種 (Ignition/Conduction/Radiation/CriticalPressure/
                 // ChainCombustion/Afterglow/LowerThreshold/NoCooldown/UnyieldingHeat)
                 [BuildPersona.Rinkai] = new HashSet<string>
                 {
-                    "乾き火口箱", "炉番の外套", "過熱石",
-                    "溢れ取りの鋳型", "帳簿外の爆薬", "恒温の竈",
-                    "早沸かし釜", "余熱の炉壁", "八日目の灰燼",
+                    "乾き火口箱", "炉番の外套", ItemIds.HeatStone,
+                    ItemIds.HeatMold, ItemIds.HeatLedger, ItemIds.HeatOven,
+                    ItemIds.HeatKettle, "余熱の炉壁", ItemIds.HeatAshen,
                 },
                 [BuildPersona.Poison] = new HashSet<string>
                 {
-                    "緑染みの小刀", "蛇血瓶", "主を看取る香炉",
-                    "蓋付きの毒指輪", "廃庭の霧吹き",
+                    ItemIds.PoisonGreenKnife, ItemIds.PoisonSerpent, "主を看取る香炉",
+                    ItemIds.PoisonRing, "廃庭の霧吹き",
                     "水揚げの麻痺瓶", "雷鯰の棘",
                     // CurseBind は curse 系列 (2026-07-17 削除) 依存で参照消失、除去。
                 },
                 [BuildPersona.Bludgeon] = new HashSet<string>
                 {
-                    "鉛入りの手斧", "破城斧",
-                    "銑鉄棍", "毒棘の小盾",
-                    "焦げ導線", "加重の拳套", "避雷の鉢金",
+                    ItemIds.BleedLeadAxe, "破城斧",
+                    ItemIds.CritIronClub, ItemIds.PoisonThorn,
+                    ItemIds.ChargeScorchedWire, "加重の拳套", "避雷の鉢金",
                     "帯電の胸甲", "烈刃", // 基礎火力の土台
                 },
                 [BuildPersona.Charge] = new HashSet<string>
                 {
                     "工廠の材料箱", "無限モーター", "呼雷粉",
-                    "点火スパナ", "逆さ避雷針",
+                    ItemIds.HeatSpanner, ItemIds.ChargeRod,
                     "過負荷チューナー", "雷神槍", "雷壷",
                 },
                 [BuildPersona.Shield] = new HashSet<string>
@@ -87,7 +88,7 @@ namespace AutoTest
                     "敗残兵の部隊章",
                     "シールドバッシュI", "シールドバッシュII",
                     "鏡返しの小盾", "黎明", "堅守の構え",
-                    "燻りの革胸当て",
+                    ItemIds.HeatBreastplate,
                 },
                 [BuildPersona.Berserk] = new HashSet<string>
                 {

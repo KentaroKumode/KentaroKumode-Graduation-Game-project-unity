@@ -210,10 +210,10 @@ static partial class T
         // ── 4. 境目と輪 (累計 → 段 → 輪・段の途中は線形) ──
         {
             const int P1 = FreeMapParams.InstabilityPhase1At, P2 = FreeMapParams.InstabilityPhase2At, P3 = FreeMapParams.InstabilityPhase3At, P4 = FreeMapParams.InstabilityPhase4At;
-            bool ph = P1 == 15 && P2 == 30 && P3 == 45 && P4 == 50   // 2026-11-13 の 2 度目の置き値 (変えたらここも直す)
+            bool ph = P1 == 30 && P2 == 45 && P3 == 60 && P4 == 65   // 2026-12-05 Batch B (全ターン +1 に合わせたシフト: D1=40, D3/D5=30, D6start=22)
                    && new[] { (0, 0), (P1 - 1, 0), (P1, 1), (P2 - 1, 1), (P2, 2), (P3 - 1, 2), (P3, 3), (P4 - 1, 3), (P4, 4), (P4 + 25, 4) }.All(p => Instability.PhaseOf(p.Item1, 3) == p.Item2)
-                   // 深さ 1 だけ境目 20 (2026-11-20)・段の長さは同じなので後の境目も 5 遅れる
-                   && Instability.PhaseOf(19, 1) == 0 && Instability.PhaseOf(20, 1) == 1 && Instability.PhaseOf(35, 1) == 2 && Instability.PhaseOf(55, 1) == 4;
+                   // 深さ 1 だけ境目 40 (Batch B)・段の長さは同じ (15/15/5) なので後の境目も 10 ずつ遅れる
+                   && Instability.PhaseOf(39, 1) == 0 && Instability.PhaseOf(40, 1) == 1 && Instability.PhaseOf(55, 1) == 2 && Instability.PhaseOf(75, 1) == 4;
             int layers = 0, bad = 0; string first = null;
             foreach (int floor in StormDepths)
                 for (int salt = 1; salt <= 1000; salt++)
@@ -251,7 +251,7 @@ static partial class T
             Check(ph && bad == 0, $"不安定化: 境目 0〜{P1 - 1} 静か / {P1} フェーズ 1 (全部を含む輪・地図の中心) / {P2} フェーズ 2 (60%) / {P3} フェーズ 3 (30%・中心はボスをずらした点) / {P4} フェーズ 4 (ボスの点のほか全部)・段の途中は線形・ボスの点はいつも外 ({layers} 層・違反 {bad}{(first != null ? " 最初 " + first : "")})");
         }
 
-        // ── 5. 崩れ始める前は歩いても溜まらない / 後は 1 歩・待つで溜まる (測量は待つと同じ) (雪の嵐の中へは +2・近道と〈補給線〉は 0) / 深さ 6 は崩れ始める境目から / 深さ 0・7 は溜まらない ──
+        // ── 5. Batch B: Phase 0 から全ターン 1 歩・待つ・測量・休憩+N で +1 溜まる (雪の嵐の中へは +2・近道と〈補給線〉は 0・嵐中待機 HP = StormHpAt×N) / 深さ 6 は 22 から / 深さ 0・7 は溜まらない ──
         {
             bool quiet = true, after = true, snow = true, free = true, d6 = true, d07 = true, ext = true; int layers = 0;
             foreach (int floor in new[] { 1, 3, 5 })
@@ -260,16 +260,17 @@ static partial class T
                     var w = new Wallet { Provision = 100000, Hp = 100000 };
                     var s = MakeInst(salt, floor, w); layers++;
                     quiet &= s.Instability == 0 && s.StormPhase == 0 && !s.Collapsing;
-                    for (int k = 0; k < 40 && !s.Dead; k++)
-                    {
-                        if (s.InFight) { if (s.Contact == FreeMapSim.ContactKind.Body) s.ResolveBodyWon(); else s.ResolveFamiliarFight(false); continue; }
-                        int op = H(salt, floor, k) % 4;
-                        if (op == 0) s.Wait(); else if (op == 1) s.Survey(); else { var nb = s.Neighbors(s.Me); s.MoveTo(nb[H(salt, k, floor) % nb.Count]); }
-                    }
-                    quiet &= s.Instability == 0 && s.InstabilityParts.All(x => x == 0);
-                    ext &= s.PassTurnsExternal(2) >= 0 && s.Instability == 0;                                // 休憩の「多めに回復」は 0
+                    int pBefore = s.Instability;
+                    s.Wait(); if (!s.InFight) quiet &= s.Instability == pBefore + 1;                          // Phase 0 の待つでも +1
+                    pBefore = s.Instability;
+                    s.Survey(); if (!s.InFight) quiet &= s.Instability == pBefore + 1;                        // Phase 0 の測量でも +1
+                    pBefore = s.Instability;
+                    var nb0 = s.Neighbors(s.Me);
+                    if (nb0.Count > 0 && !s.InFight) { s.MoveTo(nb0[0]); if (!s.InFight) quiet &= s.Instability == pBefore + 1; }   // Phase 0 の 1 歩でも +1
+                    pBefore = s.Instability;
+                    s.PassTurnsExternal(2); if (!s.InFight) ext &= s.Instability == pBefore + 2;              // 休憩の「多めに回復」(+2T) も +2
                     if (s.InFight) continue;
-                    s.AddInstability(InstabilitySource.Treasure, (FreeMapParams.InstabilityPhase1AtOf(floor) + 2) / 3);   // 15 (深さ 1 は 21・崩れ始めた)
+                    s.AddInstability(InstabilitySource.Treasure, (FreeMapParams.InstabilityPhase1AtOf(floor) + 2) / 3);   // 崩れ始めた
                     int p0 = s.Instability;
                     var cand = s.Neighbors(s.Me).Where(v => v != s.Layout.goal).ToList();
                     if (cand.Count == 0) continue;
@@ -286,20 +287,26 @@ static partial class T
                     s.AddRelayPoint(s.Layout.start); int p2 = s.Instability;
                     if (s.CanRelayTo(s.Layout.start)) { s.RelayTo(s.Layout.start); free &= s.Instability == p2; }   // 〈補給線〉は 0
                     int t0 = s.Turn; int p3 = s.Instability;
-                    s.PassEventTurns(3); ext &= s.Instability == p3 + 3 && s.Turn == t0 + 3 || s.InFight;         // イベントの「ターン+N」は +N
+                    int hpBefore = w.Hp; bool inStormEv = s.InStorm(s.Me);
+                    s.PassEventTurns(3);
+                    if (!s.InFight)
+                    {
+                        int expWaitHp = inStormEv ? FreeMapParams.StormHpAt(floor) * 3 : 0;
+                        ext &= s.Instability == p3 + 3 && s.Turn == t0 + 3 && (hpBefore - w.Hp) == expWaitHp;   // イベントの「ターン+N」は +N + 嵐中待機 HP×N
+                    }
                 }
             // 雪の嵐の中への 1 歩は +2 (手番の数だけ)
             for (int salt = 1; salt <= 60; salt++)
             {
                 var w = new Wallet { Provision = 100000, Hp = 100000 };
                 var s = MakeInst(salt, 5, w, WeatherKind.Snow);
-                s.AddInstability(InstabilitySource.Treasure, 17);                                             // 51 (フェーズ 4)
+                s.AddInstability(InstabilitySource.Treasure, 22);                                             // 66 (フェーズ 4)
                 int j = s.Neighbors(s.Me).First(v => v != s.Layout.goal);
                 int p = s.Instability; bool inS = s.InStorm(j);
                 s.MoveTo(j);
                 if (!s.InFight) snow &= inS && s.Instability == p + FreeMapParams.StormSnowTurns;
             }
-            // 深さ 6 は InstabilityDepth6Start から (2026-11-18〜 12 = 境目 15 の 3 つ手前・静かな間は歩いても溜まらない。 旧 15 = 入った時からフェーズ 1)
+            // 深さ 6 は InstabilityDepth6Start (22) から・Phase 0 でも歩くと +1
             for (int salt = 1; salt <= 100; salt++)
             {
                 var s = MakeInst(salt, 6);
@@ -307,11 +314,11 @@ static partial class T
                 d6 &= s.Instability == FreeMapParams.InstabilityDepth6Start && s.Collapsing == startCollapsed
                     && s.StormPhase == (startCollapsed ? 1 : 0) && s.InstabilityParts.All(x => x == 0);
                 var nb = s.Neighbors(s.Me); s.MoveTo(nb[0]);
-                if (!s.InFight) d6 &= s.Instability == FreeMapParams.InstabilityDepth6Start + (startCollapsed ? 1 : 0);
-                // 取って境目を越えたら崩れ始め、 そこからは歩くと +1
+                if (!s.InFight) d6 &= s.Instability == FreeMapParams.InstabilityDepth6Start + 1;
+                // 取って境目を越えたら崩れ始め
                 if (!startCollapsed && !s.InFight)
                 {
-                    s.AddInstability(InstabilitySource.Treasure, 1);
+                    s.AddInstability(InstabilitySource.Treasure, 3);
                     d6 &= s.Collapsing == (s.Instability >= FreeMapParams.InstabilityPhase1At);
                 }
             }
@@ -327,19 +334,19 @@ static partial class T
                 d07 &= !s.StormMode && !s.InstabilityMode && s.Instability == 0 && s.StormPhase == 0;
             }
             Check(quiet && after && snow && free && d6 && d07 && ext,
-                $"不安定化: 崩れ始める前は歩く・待つ・測量で溜まらない ({layers} 層)・後は 1 歩・待つ・測量で +1 (雪の嵐の中へは +2)・近道と〈補給線〉と休憩の手番は 0・イベントのターン+3 は +3・深さ 6 は {FreeMapParams.InstabilityDepth6Start} から・深さ 0/7 は溜まらない ({quiet}/{after}/{snow}/{free}/{ext}/{d6}/{d07})");
+                $"不安定化 (Batch B): Phase 0 を含む全ターンで歩く・待つ・測量・休憩(+2T) が +1/T ({layers} 層)・雪の嵐の中へは +2・近道と〈補給線〉は 0・イベントのターン+3 は +3 (+嵐中待機 HP×3)・深さ 6 は {FreeMapParams.InstabilityDepth6Start} から・深さ 0/7 は溜まらない ({quiet}/{after}/{snow}/{free}/{ext}/{d6}/{d07})");
         }
 
         // ── 6. 遠ざける / 近づける・段の知らせ・フェーズ 3 でボスが見える ──
         {
             var s = MakeInst(21, 3);
-            s.AddInstability(InstabilitySource.Treasure, 5);              // 15
-            var e1 = s.ShiftFront(-3); bool a = s.Instability == 12 && s.StormPhase == 0 && (e1 & FreeMapEvent.StormAdvanced) != 0 && s.Turn == 0;
-            s.ShiftFront(-20); bool b = s.Instability == 0;              // 0 未満にしない
-            var e2 = s.ShiftFront(+45); bool c = s.Instability == 45 && s.StormPhase == 3 && (e2 & FreeMapEvent.StormAdvanced) != 0 && s.Known[s.Layout.goal];
-            bool d = s.InstabilityParts[Instability.PartShift] == -15 + 45 && s.InstabilityParts[Instability.PartTake] == 15;
+            s.AddInstability(InstabilitySource.Treasure, 10);              // 30 (フェーズ 1)
+            var e1 = s.ShiftFront(-3); bool a = s.Instability == 27 && s.StormPhase == 0 && (e1 & FreeMapEvent.StormAdvanced) != 0 && s.Turn == 0;
+            s.ShiftFront(-40); bool b = s.Instability == 0;              // 0 未満にしない
+            var e2 = s.ShiftFront(+60); bool c = s.Instability == 60 && s.StormPhase == 3 && (e2 & FreeMapEvent.StormAdvanced) != 0 && s.Known[s.Layout.goal];
+            bool d = s.InstabilityParts[Instability.PartShift] == -30 + 60 && s.InstabilityParts[Instability.PartTake] == 30;
             var s2 = MakeInst(22, 5); bool hidden = !s2.Known[s2.Layout.goal];
-            s2.AddInstability(InstabilitySource.Treasure, 11); bool hid2 = s2.StormPhase == 2 && (!s2.Known[s2.Layout.goal] || s2.HopsFrom(s2.Me)[s2.Layout.goal] <= 1);
+            s2.AddInstability(InstabilitySource.Treasure, 16); bool hid2 = s2.StormPhase == 2 && (!s2.Known[s2.Layout.goal] || s2.HopsFrom(s2.Me)[s2.Layout.goal] <= 1);
             s2.AddInstability(InstabilitySource.Battle, 12); bool seen = s2.StormPhase == 3 && s2.Known[s2.Layout.goal];
             Check(a && b && c && d && hidden && hid2 && seen, $"不安定化: 遠ざける+N は −N (0 未満にしない・境目を下回れば静かへ戻る)・近づける+N は +N・段が変わると知らせる・手番は進まない・フェーズ 3 でボスの点が見える ({a}/{b}/{c}/{d}/{hidden}/{hid2}/{seen})");
         }

@@ -56,6 +56,7 @@ namespace AutoTest
         private int _freeMapSinceProgress;
         /// <summary>迂回している行き先 (-1 = 迂回していない)。 着くか行き先が変わるまで迂回を続ける。</summary>
         private int _freeMapDetourTarget = -1;
+        private int _navSafeFirstStep = -1;
         /// <summary>見えている時に最後に見た追跡者の位置と、 その位置を続けて見た回数・一度でも動いたのを見たか。
         /// <b>性質 (FoeProfile) は読まない</b> ── 動かないことは、 人と同じく見え方から知る。</summary>
         private int _foeSeenAt = -1, _foeSeenStill, _foeSeenTurn = -1;
@@ -422,6 +423,7 @@ namespace AutoTest
             while (Consumables.TryUseBestHeal(run, dangerTarget)) { }
             hpRatio = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
             _curBossNear = false;
+            _navSafeFirstStep = -1;
 
             var L = map.layout;
             int at = sim.Me;
@@ -571,6 +573,7 @@ namespace AutoTest
             //   専用乱数 (AblationRng) だけを使い、 GameRng は引かない。 既定 false。
             if (ablateFreeNav && choosing && !forcedExit)
             {
+                _navSafeFirstStep = -1;
                 var cand = new List<int>();
                 foreach (var n in map.GetAllNodes())
                 {
@@ -624,26 +627,36 @@ namespace AutoTest
             // ── 次の 1 歩 ──
             //   嵐の見方: 嵐の中の 1 歩の HP を道の費用に入れる (外を回る道と中を突っ切る道を比べる)
             var stepScope = BotTiming.Enter(BotTiming.Cat.NavStep);
-            int hop = sv != null ? sv.StormStep(at, target) : sim.StepToward(at, target);
-            // 行動の上限 (の手前) を過ぎたら避けるのをやめて出口へ真っ直ぐ歩く ── 避け道の往復で層に閉じ込められない
-            if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor)
+            int hop;
+            if (_navSafeFirstStep >= 0 && _navSafeFirstStep != at && !sim.IsSunk(_navSafeFirstStep) && sim.HasRoad(at, _navSafeFirstStep))
             {
-                // 縄張りを出ない追跡者 (2026-11-12): 払える遠回りなら、 縄張りを横切らない道を選ぶ (行き先が縄張りの中なら、 踏む縄張りの点が一番少ない道)
-                hop = TerritoryAwareStep(mm, sim, run, at, target, hopsFromMe, hop, sv);
-                // 新しい点へ着けないまま時間が過ぎたら、 その場の 1 歩の避け方ではなく行き先までの迂回路を引く (2026-11-04)
-                if (_freeMapDetourTarget != target) _freeMapDetourTarget = -1;
-                if (_freeMapDetourTarget < 0 && _freeMapSinceProgress >= FreeMapStallActions && sim.FoeAlive)
+                hop = _navSafeFirstStep;
+                if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor)
+                    hop = AvoidFoeStep(sim, at, target, hop);
+            }
+            else
+            {
+                hop = sv != null ? sv.StormStep(at, target) : sim.StepToward(at, target);
+                // 行動の上限 (の手前) を過ぎたら避けるのをやめて出口へ真っ直ぐ歩く ── 避け道の往復で層に閉じ込められない
+                if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor)
                 {
-                    _freeMapDetourTarget = target;
-                    _freeMapSinceProgress = 0;
+                    // 縄張りを出ない追跡者 (2026-11-12): 払える遠回りなら、 縄張りを横切らない道を選ぶ (行き先が縄張りの中なら、 踏む縄張りの点が一番少ない道)
+                    hop = TerritoryAwareStep(mm, sim, run, at, target, hopsFromMe, hop, sv);
+                    // 新しい点へ着けないまま時間が過ぎたら、 その場の 1 歩の避け方ではなく行き先までの迂回路を引く (2026-11-04)
+                    if (_freeMapDetourTarget != target) _freeMapDetourTarget = -1;
+                    if (_freeMapDetourTarget < 0 && _freeMapSinceProgress >= FreeMapStallActions && sim.FoeAlive)
+                    {
+                        _freeMapDetourTarget = target;
+                        _freeMapSinceProgress = 0;
+                    }
+                    if (_freeMapDetourTarget >= 0)
+                    {
+                        int d = DetourStep(sim, at, target);
+                        FreeNavDetours[d >= 0 ? 0 : 1]++;
+                        if (d >= 0) hop = d;      // 迂回路が無ければ真っ直ぐ歩く (捕まれば戦う)
+                    }
+                    else hop = AvoidFoeStep(sim, at, target, hop);
                 }
-                if (_freeMapDetourTarget >= 0)
-                {
-                    int d = DetourStep(sim, at, target);
-                    FreeNavDetours[d >= 0 ? 0 : 1]++;
-                    if (d >= 0) hop = d;      // 迂回路が無ければ真っ直ぐ歩く (捕まれば戦う)
-                }
-                else hop = AvoidFoeStep(sim, at, target, hop);
             }
             // [計装 2026-11-04] 戦えない HP で、 戦闘マス/見えていない点へ踏み込む 1 歩を理由別に数える
             if (cantFightBlind && hop >= 0 && hop < nCount && _cur?.lowHpRiskSteps != null)
@@ -894,20 +907,6 @@ namespace AutoTest
         {
             if (run == null || gm == null || !gm.InPursuerCombat || run.playerMaxHP <= 0) return false;
             return (float)run.playerHP / run.playerMaxHP < PursuerFleeHpRatio;
-        }
-
-        /// <summary>系統で最初に見つかった消耗品を使う (小さい Tier から)。 id を綴りで選ばない。</summary>
-        private static bool UseFirstOfFamily(RunState run, string family)
-        {
-            if (run?.ownedConsumables == null) return false;
-            string pick = null; int pickTier = int.MaxValue;
-            foreach (var id in run.ownedConsumables)
-            {
-                if (ItemIds.ConsFamilyOf(id) != family) continue;
-                int t = ItemIds.ConsTierOf(id);
-                if (t < pickTier) { pickTier = t; pick = id; }
-            }
-            return pick != null && Consumables.Use(run, pick);
         }
     }
 }

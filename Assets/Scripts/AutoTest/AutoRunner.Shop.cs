@@ -513,74 +513,46 @@ namespace AutoTest
             var gm = GameManager.Instance;
             var sm = ShopManager.Instance;
             var inv = sm != null ? sm.Current : null;
+            bool isUltraShop = !ablateShop && IsUltraMacroActive;
+            bool unshackledShop = isUltraShop && UltraMacroPolicy.UnshackledShopFull;
+            bool unshackledTermExch = isUltraShop && UltraMacroPolicy.UnshackledShopTermExch;
 
-            // 物資の補給 (2026-09-28): 物資が物資回復の閾値を割っていたら、 棚より先に包 (100 = 10G) を買う。
-            //   自由移動の層では物資が移動の燃料で、 払底すると HP で歩くことになる。
-            if (sm != null && gm.Run != null)
+            // 物資の補給 (2026-09-28 / Super 5a・5b 2026-12-05):
+            //   Super は囮罠を事前購入せず (5a)、 物資の補給も深さ 7 未満のみ (深さ 7 は門の転移 300G を温存)。
+            //   Ultra (非自由化) は従来の 1-bit 互換を維持する。
+            if (isUltraShop)
+            {
+                if (!unshackledShop && sm != null && gm.Run != null)
+                {
+                    int guardPack = 0;
+                    while ((gm.Run.provision <= ProvisionRefillFloorEffective() || gm.Run.provision < gm.Run.provisionCap)
+                           && guardPack++ < ShopManager.ProvisionPackStock
+                           && sm.TryBuyProvisionPack(gm.Run)) { }
+
+                    if (MapSystem.FreeMove.FloorPlan.HasWanderer(gm.Run.Depth))
+                    {
+                        int have = 0;
+                        if (gm.Run.ownedConsumables != null) foreach (var c in gm.Run.ownedConsumables) if (c == ItemIds.Lure) have++;
+                        int guardLure = 0;
+                        while (have < 2 && gm.Run.coins >= 20 && guardLure++ < 2 && sm.TryBuyLure(gm.Run)) have++;
+                    }
+                }
+                if (!unshackledTermExch) DoShopTerminals(gm);
+            }
+            else if (sm != null && gm.Run != null && gm.Run.Depth < 7)
             {
                 int guardPack = 0;
                 // 2026-11-09: 満タンまで買う (上限 5 で、 店は一度入ると使い切り。 次の店まで歩ける分を持って出る)
                 while ((gm.Run.provision <= ProvisionRefillFloorEffective() || gm.Run.provision < gm.Run.provisionCap)
                        && guardPack++ < ShopManager.ProvisionPackStock
                        && sm.TryBuyProvisionPack(gm.Run)) { }
-
-                // 囮罠 (2026-11-04): 追跡者の居る層では 2 個まで持っておく。 捕捉された時に航行の BOT が使う (AutoRunner.FreeMap)。
-                //   棚の品より先に買うが、 所持金が 20G を切る時は買わない (8G の道具で棚を買えなくしない)
-                if (MapSystem.FreeMove.FloorPlan.HasWanderer(gm.Run.Depth))
-                {
-                    int have = 0;
-                    if (gm.Run.ownedConsumables != null) foreach (var c in gm.Run.ownedConsumables) if (c == ItemIds.Lure) have++;
-                    int guardLure = 0;
-                    while (have < 2 && gm.Run.coins >= 20 && guardLure++ < 2 && sm.TryBuyLure(gm.Run)) have++;
-                }
             }
-
-            // 端子の山札 (ADR-0014): 端子の棚と、 山札から抜くサービス (AutoRunner.Terminals)。 棚の品より先 (足切りと残金の取り置きつき)
-            DoShopTerminals(gm);
 
             if (inv != null && inv.slots != null)
             {
                 var run = gm.Run;
-
-                // 店の頭のリロール: 〈目利きの紹介状〉の無料の 1 回 (ただ) / 〈相場師の算盤〉(リロール 1 回で以後の戦闘開始時のブロック +2・最初の 1 撃 +1 が 1 回分積もる・最大 10)。
-                //   まだ何も見ていない棚を回すので、 棚の良し悪しは期待値で変わらない (払うのは値段だけ・後のリロールの値段は 1 段上がる)。 算盤は残金が 値段 + 取り置き 以上の時だけ
-                if (!ablateShop && run != null && inv.rerollCount == 0)
-                {
-                    bool letterFree = !inv.freeRerollUsed && run.OwnsPassive(ItemIds.MacroLetter);
-                    int rp0 = inv.CurrentRerollPrice;
-                    int before0 = run.coins;
-                    bool rolled0 = letterFree ? AuditedReroll(gm, inv)
-                                 : run.OwnsPassive(ItemIds.MacroAbacus) && run.abacusStacks < ItemSystem.PassiveSkills.Effects.MacroAbacus.MaxStacks && rp0 > 0 && run.coins >= rp0 + AbacusRerollReserve && AuditedReroll(gm, inv, rp0 + AbacusRerollReserve);
-                    if (rolled0 && _cur != null) { _cur.shopRerolls++; _cur.shopRerollCoins += before0 - run.coins; }
-                }
-
-                // L1出現lift用: このショップでの提示アイテムを記録 (購入有無を問わず)
-                if (_cur != null)
-                {
-                    for (int oi = 0; oi < inv.slots.Count; oi++)
-                    {
-                        var os = inv.slots[oi];
-                        if (os != null && !string.IsNullOrEmpty(os.itemId))
-                            _cur.offeredItemsEver.Add(os.itemId);
-                    }
-                    // [計装 2026-11-17・引きの質] 入った時の棚を順に残す (最初の 8 回まで・同じ棚の続けての記録は 1 回)。 読むだけ。
-                    if (_cur.shelves.Count < 8)
-                    {
-                        var sb = new System.Text.StringBuilder();
-                        sb.Append(run != null ? run.Depth : 0).Append('|');
-                        bool first = true;
-                        for (int oi = 0; oi < inv.slots.Count; oi++)
-                        {
-                            var os = inv.slots[oi];
-                            if (os == null || string.IsNullOrEmpty(os.itemId)) continue;
-                            if (!first) sb.Append(';');
-                            sb.Append((int)os.kind).Append(':').Append(os.itemId).Append(':').Append(os.price);
-                            first = false;
-                        }
-                        string shelf = sb.ToString();
-                        if (_cur.shelves.Count == 0 || _cur.shelves[_cur.shelves.Count - 1] != shelf) _cur.shelves.Add(shelf);
-                    }
-                }
+                // 5c (2026-12-05): 深さ 7 の店では門の〈転移〉上限 (300G) を温存する (Ultra / ablateShop は 0)。
+                int d7Res = (!isUltraShop && !ablateShop && run != null && run.Depth >= 7) ? GameLoop.GateBoons.TransferCapGold : 0;
 
                 bool Buy(int i)
                 {
@@ -590,7 +562,7 @@ namespace AutoTest
                     //   この入口で弾かれ、 **機構が 1 回も発動しない** (実測 170,000 ラン で 0 件)。
                     //   同じ判断を 2 箇所に置いた典型で、 2026-08-10 の WouldUpgrade と同じ形。
                     if (s == null || s.sold
-                        || s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve)
+                        || s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res)
                         return false;
                     if (s.kind == ItemSystem.Shop.ShopSlotKind.Passive && BotHooks.BlocksFocusSlot(run, s.itemId)) return false;   // 寄せる軸の最後の枠を残す
                     if (BotHooks.IsBanned(s.itemId)) return false;   // 依存の測定 (botBanItemIds)
@@ -622,6 +594,96 @@ namespace AutoTest
                         return true;
                     }
                     return false;
+                }
+
+                /// <summary>手持ちの**回復薬**の本数。 シールド薬・攻撃薬・物資薬は数えない。</summary>
+                int HealCount()
+                {
+                    if (run.ownedConsumables == null) return 0;
+                    int n = 0;
+                    foreach (var id in run.ownedConsumables)
+                        if (!string.IsNullOrEmpty(id)
+                            && GameLoop.ItemIds.ConsFamilyOf(id) == GameLoop.ItemIds.ConsHealFamily) n++;
+                    return n;
+                }
+
+                /// <summary>回復薬を 1 本買う。 買えるうち **最上位 Tier** を選ぶ。
+                /// 回復は毎回 1 枠固定で並ぶ (ItemIds.ConsumableFixedFamily) ので、
+                /// 金さえあれば必ず取れる。</summary>
+                bool BuyHeal()
+                {
+                    int bestIdx = -1, bestTier = 0;
+                    for (int i = 0; i < inv.slots.Count; i++)
+                    {
+                        var s = inv.slots[i];
+                        if (s == null || s.sold || s.kind != ShopSlotKind.Consumable) continue;
+                        if (string.IsNullOrEmpty(s.itemId)
+                            || GameLoop.ItemIds.ConsFamilyOf(s.itemId) != GameLoop.ItemIds.ConsHealFamily) continue;
+                        if (s.price > run.coins - d7Res) continue;
+                        int t = GameLoop.ItemIds.ConsTierOf(s.itemId);
+                        if (t > bestTier) { bestTier = t; bestIdx = i; }
+                    }
+                    return bestIdx >= 0 && Buy(bestIdx);
+                }
+
+                /// <summary>Super 用リロール窓口: 深さ 7 の転移温存額 (<c>d7Res</c>) を割る有料リロールを弾き、 軸指定の残金しきい値も引き上げる。</summary>
+                bool SuperAuditedReroll(int need = -1)
+                {
+                    int rp = inv.CurrentRerollPrice;
+                    bool letterFree = !inv.freeRerollUsed && run.OwnsPassive(ItemIds.MacroLetter);
+                    if (d7Res > 0 && !letterFree && (rp <= 0 || run.coins - rp < d7Res)) return false;
+                    int effNeed = need;
+                    if (d7Res > 0 && effNeed >= 0 && effNeed < rp + d7Res) effNeed = rp + d7Res;
+                    return AuditedReroll(gm, inv, effNeed);
+                }
+
+                // 5b PreHeals (2026-12-05): 頭リロール・フェーズ 1 より前に、 棚の回復薬を目標本数 (深さ 5+ で 3 本・未満で 2 本) まで事前確保 (リロールなし)。
+                if (!isUltraShop && !ablateShop && run != null)
+                {
+                    int wantHeals = run.Depth >= 5 ? 3 : 2;
+                    int preHealGuard = 0;
+                    while (HealCount() < wantHeals && preHealGuard++ < 6 && BuyHeal()) { }
+                }
+
+                // 店の頭のリロール: 〈目利きの紹介状〉の無料の 1 回 (ただ) / 〈相場師の算盤〉(リロール 1 回で以後の戦闘開始時のブロック +2・最初の 1 撃 +1 が 1 回分積もる・最大 10)。
+                //   まだ何も見ていない棚を回すので、 棚の良し悪しは期待値で変わらない (払うのは値段だけ・後のリロールの値段は 1 段上がる)。 算盤は残金が 値段 + 取り置き 以上の時だけ
+                if (!unshackledShop && !ablateShop && run != null && inv.rerollCount == 0)
+                {
+                    bool letterFree = !inv.freeRerollUsed && run.OwnsPassive(ItemIds.MacroLetter);
+                    int rp0 = inv.CurrentRerollPrice;
+                    int abRes = AbacusRerollReserve > d7Res ? AbacusRerollReserve : d7Res;
+                    int before0 = run.coins;
+                    bool rolled0 = letterFree ? AuditedReroll(gm, inv)
+                                 : run.OwnsPassive(ItemIds.MacroAbacus) && run.abacusStacks < ItemSystem.PassiveSkills.Effects.MacroAbacus.MaxStacks && rp0 > 0 && run.coins >= rp0 + abRes && SuperAuditedReroll(rp0 + abRes);
+                    if (rolled0 && _cur != null) { _cur.shopRerolls++; _cur.shopRerollCoins += before0 - run.coins; }
+                }
+
+                // L1出現lift用: このショップでの提示アイテムを記録 (購入有無を問わず)
+                if (_cur != null)
+                {
+                    for (int oi = 0; oi < inv.slots.Count; oi++)
+                    {
+                        var os = inv.slots[oi];
+                        if (os != null && !string.IsNullOrEmpty(os.itemId))
+                            _cur.offeredItemsEver.Add(os.itemId);
+                    }
+                    // [計装 2026-11-17・引きの質] 入った時の棚を順に残す (最初の 8 回まで・同じ棚の続けての記録は 1 回)。 読むだけ。
+                    if (_cur.shelves.Count < 8)
+                    {
+                        var sb = new System.Text.StringBuilder();
+                        sb.Append(run != null ? run.Depth : 0).Append('|');
+                        bool first = true;
+                        for (int oi = 0; oi < inv.slots.Count; oi++)
+                        {
+                            var os = inv.slots[oi];
+                            if (os == null || string.IsNullOrEmpty(os.itemId)) continue;
+                            if (!first) sb.Append(';');
+                            sb.Append((int)os.kind).Append(':').Append(os.itemId).Append(':').Append(os.price);
+                            first = false;
+                        }
+                        string shelf = sb.ToString();
+                        if (_cur.shelves.Count == 0 || _cur.shelves[_cur.shelves.Count - 1] != shelf) _cur.shelves.Add(shelf);
+                    }
                 }
 
                 if (IsUltraMacroActive && !ablateShop)
@@ -672,36 +734,6 @@ namespace AutoTest
                     return false;
                 }
 
-                /// <summary>手持ちの**回復薬**の本数。 シールド薬・攻撃薬・物資薬は数えない。</summary>
-                int HealCount()
-                {
-                    if (run.ownedConsumables == null) return 0;
-                    int n = 0;
-                    foreach (var id in run.ownedConsumables)
-                        if (!string.IsNullOrEmpty(id)
-                            && GameLoop.ItemIds.ConsFamilyOf(id) == GameLoop.ItemIds.ConsHealFamily) n++;
-                    return n;
-                }
-
-                /// <summary>回復薬を 1 本買う。 買えるうち **最上位 Tier** を選ぶ。
-                /// 回復は毎回 1 枠固定で並ぶ (ItemIds.ConsumableFixedFamily) ので、
-                /// 金さえあれば必ず取れる。</summary>
-                bool BuyHeal()
-                {
-                    int bestIdx = -1, bestTier = 0;
-                    for (int i = 0; i < inv.slots.Count; i++)
-                    {
-                        var s = inv.slots[i];
-                        if (s == null || s.sold || s.kind != ShopSlotKind.Consumable) continue;
-                        if (string.IsNullOrEmpty(s.itemId)
-                            || GameLoop.ItemIds.ConsFamilyOf(s.itemId) != GameLoop.ItemIds.ConsHealFamily) continue;
-                        if (s.price > run.coins) continue;
-                        int t = GameLoop.ItemIds.ConsTierOf(s.itemId);
-                        if (t > bestTier) { bestTier = t; bestIdx = i; }
-                    }
-                    return bestIdx >= 0 && Buy(bestIdx);
-                }
-
                 /// <summary>**回復薬を 1 本も持っていないなら、 何より先に確保する (2026-08-16)。**
                 ///
                 /// <para>旧実装は「消耗品を 1 つも持っていないなら」だったが、 消耗品は 4 系統
@@ -741,7 +773,7 @@ namespace AutoTest
                         if (string.IsNullOrEmpty(s.itemId)) continue;
                         if (GameLoop.ItemIds.ConsFamilyOf(s.itemId) != GameLoop.ItemIds.ConsHealFamily
                          && GameLoop.ItemIds.ConsFamilyOf(s.itemId) != GameLoop.ItemIds.ConsShieldFamily) continue;
-                        if (s.price > run.coins) continue;
+                        if (s.price > run.coins - d7Res) continue;
                         int t = GameLoop.ItemIds.ConsTierOf(s.itemId);
                         if (t > bestTier) { bestTier = t; bestIdx = i; }
                     }
@@ -762,18 +794,18 @@ namespace AutoTest
                 void StockDefensive(int cap)
                 {
                     int guard = 24;
+                    int defRes = 8 > d7Res ? 8 : d7Res;
                     while (DefensiveCount() < cap && guard-- > 0)
                     {
                         if (BuyBestDefensive()) continue;
-                        // 陳列に無い → 再入荷させて探す。 回した後に 1 つ買える額は残す
-                        //   (最安の消費は basePrice 4 なので、 倍率込みでも 8 あれば足りる)。
+                        // 陳列に無い → 再入荷させて探す。 回した後に 1 つ買える額 (深さ 7 は門の転移 300G も) は残す。
                         int rp = inv.CurrentRerollPrice;
-                        if (rp <= 0 || run.coins < rp + 8) break;
+                        if (rp <= 0 || run.coins < rp + defRes) break;
                         if (!RuleSaysReroll(rp)) break;   // 停止則 on のときだけ効く
                         if (Phase3BeforeReroll) BuyPhase3Items();   // A/B: 捨てる前に買い切る
                         int before = run.coins;
                         NoteShelfDiscard();   // [計装] 捨てる棚を数える
-                        AuditedReroll(gm, inv, rp + 8);
+                        SuperAuditedReroll(rp + defRes);
                         if (run.coins >= before) break;
                         _cur.shopRerolls++;
                         _cur.shopRerollCoins += before - run.coins;
@@ -866,6 +898,7 @@ namespace AutoTest
                     {
                         var s = inv.slots[i];
                         if (s == null || s.sold) continue;
+                        if (d7Res > 0 && s.kind == ShopSlotKind.Passive && GameLoop.GateBoons.IsDeadInVesca(s.itemId)) continue;
                         // 物資で届くなら「買えない」ではないので、 売却して工面する必要が無い。
                         if (s.price <= GameLoop.ProvisionPayment.PolicyAffordable(run)) continue;
                         if (string.IsNullOrEmpty(s.itemId)) continue;
@@ -921,8 +954,9 @@ namespace AutoTest
                     pw = 0f;
                     var s = inv.slots[i];
                     if (s == null || s.sold) return false;
-                    // 兵站 r10 (物資払い) を織り込んだ支払い可能額。 規則より保守的な PolicyFloor。
-                    if (s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve) return false;
+                    // 兵站 r10 (物資払い) を織り込んだ支払い可能額。 深さ 7 は門の転移 300G を温存する。
+                    if (s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res) return false;
+                    if (d7Res > 0 && s.kind == ShopSlotKind.Passive && GameLoop.GateBoons.IsDeadInVesca(s.itemId)) return false;
                     if (BotHooks.IsBanned(s.itemId)) return false;   // 依存の測定 (botBanItemIds)
                     // **武器は装備判定を通す** (2026-08-10)。 主経路にゲートが無く素通りしていた。
                     if (s.kind == ShopSlotKind.Weapon && !WouldBuyWeapon(run, s.itemId)) return false;
@@ -1171,6 +1205,7 @@ namespace AutoTest
                     {
                         var s = inv.slots[i];
                         if (s == null || s.sold) continue;
+                        if (d7Res > 0 && s.kind == ShopSlotKind.Passive && GameLoop.GateBoons.IsDeadInVesca(s.itemId)) continue;
                         if (AutoTest.LearnedPriorityProvider.IsSRank(s.itemId)) return true;
                     }
                     return false;
@@ -1181,6 +1216,7 @@ namespace AutoTest
                     {
                         var s = inv.slots[i];
                         if (s == null || s.sold) continue;
+                        if (d7Res > 0 && s.kind == ShopSlotKind.Passive && GameLoop.GateBoons.IsDeadInVesca(s.itemId)) continue;
                         if (AutoTest.LearnedPriorityProvider.IsARank(s.itemId)) return true;
                     }
                     return false;
@@ -1278,8 +1314,9 @@ namespace AutoTest
 
                     int price = inv.CurrentRerollPrice;
                     if (price > run.coins * pol.rerollCostRatio) break;
-                    // 通常ショップでは購入余力を最低 residualG 残す
-                    if (!lastShop && run.coins - price < residualG) break;
+                    // 通常ショップでは購入余力を最低 residualG 残す (深さ 7 は門の転移 300G を温存)
+                    int p2Res = lastShop ? d7Res : residualG;
+                    if ((!lastShop || d7Res > 0) && run.coins - price < p2Res) break;
 
                     bool needS = !OwnsAnyS() && !HasSInInventory();
                     bool needA = lastShop && !OwnsAnyA() && !HasAInInventory();
@@ -1292,7 +1329,7 @@ namespace AutoTest
                     // **戻り値で判定する。** コインの増減で見ると〈合札〉の無料リロールを
                     //   失敗と誤認する (2026-09-17)。
                     NoteShelfDiscard();   // [計装] 捨てる棚を数える
-                    bool rolled = AuditedReroll(gm, inv, price + (lastShop ? 0 : residualG));
+                    bool rolled = SuperAuditedReroll(price + p2Res);
                     // 取り置きを現在価格へ更新。 リロール価格は 5→10→20→30 と逓増するので、
                     //   店に入った時点の額のままだと強盗直前に足りなくなる。
                     if (_shopReserve > 0) _shopReserve = inv.CurrentRerollPrice;
@@ -1318,20 +1355,21 @@ namespace AutoTest
                 // ============================================================
                 {
                     int surplusGuard = 0;
+                    int surplusRes = SurplusBuyReserve > d7Res ? SurplusBuyReserve : d7Res;
                     int exitWhy = 3;   // 既定 = ガード上限に当たった
                     while (surplusGuard++ < 8)
                     {
                         int price = inv.CurrentRerollPrice;
                         if (price <= 0) { exitWhy = 0; break; }
-                        // **回した後に 1 個買える額を残す。** 回すだけ回して買えないのは最悪の使い方。
-                        if (run.coins < price + SurplusBuyReserve) { exitWhy = 1; break; }
+                        // **回した後に 1 個買える額 (深さ 7 は 300G) を残す。** 回すだけ回して買えないのは最悪の使い方。
+                        if (run.coins < price + surplusRes) { exitWhy = 1; break; }
                         // まだ買える品が並んでいるなら、 リロールせずそちらを買う
                         if (BuyPriorityPass(AutoTest.LearnedPriorityProvider.PowerCuts[3])) continue;
 
                         if (Phase3BeforeReroll) BuyPhase3Items();   // A/B: 捨てる前に買い切る
                         int beforeR = run.coins;
                         NoteShelfDiscard();   // [計装] 捨てる棚を数える
-                        bool rolled = AuditedReroll(gm, inv, price + SurplusBuyReserve);
+                        bool rolled = SuperAuditedReroll(price + surplusRes);
                         // 取り置きを現在価格へ更新。 リロール価格は 5→10→20→30 と逓増するので、
                         //   店に入った時点の額のままだと強盗直前に足りなくなる。
                         if (_shopReserve > 0) _shopReserve = inv.CurrentRerollPrice;
@@ -1356,15 +1394,16 @@ namespace AutoTest
                 // ============================================================
                 if (axisFocusReroll && run.currentFloor >= AxisSurplusRerollMinFloor)
                 {
+                    int p2cRes = AxisSurplusReserve > d7Res ? AxisSurplusReserve : d7Res;
                     for (int k = 0; k < AxisSurplusRerollPerShop; k++)
                     {
                         int sb5 = 0;
                         while (BuyPriorityPass(AutoTest.LearnedPriorityProvider.PowerCuts[3]) && sb5++ < 30) { }
                         int price = inv.CurrentRerollPrice;
-                        if (price <= 0 || AxisRerollFocus(run, price + AxisSurplusReserve) == null) break;
+                        if (price <= 0 || AxisRerollFocus(run, price + p2cRes) == null) break;
                         int beforeR = run.coins;
                         NoteShelfDiscard();   // [計装] 捨てる棚を数える
-                        if (!AuditedReroll(gm, inv, price + AxisSurplusReserve)) break;
+                        if (!SuperAuditedReroll(price + p2cRes)) break;
                         if (_shopReserve > 0) _shopReserve = inv.CurrentRerollPrice;
                         _cur.shopRerolls++;
                         _cur.shopRerollCoins += (beforeR - run.coins);
@@ -1474,96 +1513,9 @@ namespace AutoTest
                             && inv.slots[i].kind == ShopSlotKind.Consumable && Buy(i)) stock++;
                 }
 
-                // ============================================================
-                // **7層のショップでは所持金を残さない (2026-08-16)。**
-                //   実測 (batch_20260816_145127): p4 で死亡した 199 ランの残金が平均 29.3G、
-                //   回復薬の所持 0 個が 90.5%。 **買えるものがあるのに金を握ったまま
-                //   最終ボスへ入っている。** 人間なら絶対に取らない判断で、 計測器としての欠陥。
-                //
-                //   既存の all-in ルーチン (下の IsSuperTailMode) は挑戦スコア 50 以上が条件
-                //   (superHighDifficultyMinScore = 50) なので、 **0pt の基準測定では
-                //   一度も起動していなかった**。 難易度に依らず 7層では常に使い切る。
-                //
-                //   **7層では買える枠がほぼ「パッシブ×3」と「消費×3」しかない。**
-                //   ダイスと武器は Loadout.WouldUpgrade がまず通らず、 素材は強化 4 到達で
-                //   CanSpendMaterials が false、 拡張は上限到達なら陳列自体が生成されない
-                //   (ShopManager.Generate)。 なので「金が余る」＝「消費枠しか残っていないのに、
-                //   その Tier が低い」状態を指す。
-                //
-                //   よって **低 Tier の消費を掴んで終わるのではなく、 回して上位 Tier を探す**。
-                //   T3/T4 なら即買い、 T1/T2 は回せる限り見送る。 回せなくなった最後の周だけ
-                //   Tier を問わず買う ── 残り物でも空手で入るよりは良い。
-                // ============================================================
-                if (run.Depth >= 7)
-                {
-                    // 現在の陳列の最安値を、 再入荷後の最安値の代理として使う。
-                    int cheapest = int.MaxValue;
-                    for (int i = 0; i < inv.slots.Count; i++)
-                        if (inv.slots[i] != null && !inv.slots[i].sold && inv.slots[i].price > 0)
-                            cheapest = Math.Min(cheapest, inv.slots[i].price);
-                    if (cheapest == int.MaxValue) cheapest = 20;   // 空店: ×5 リスケール後の下限相当
-
-                    // Tier 下限つきの消費購入。 minTier=0 で「Tier を問わない」。
-                    bool BuyConsumableAtLeast(int minTier)
-                    {
-                        for (int i = 0; i < inv.slots.Count; i++)
-                        {
-                            var s = inv.slots[i];
-                            if (s == null || s.sold || s.kind != ShopSlotKind.Consumable) continue;
-                            if (GameLoop.ItemIds.ConsTierOf(s.itemId) < minTier) continue;
-                            if (Buy(i)) return true;
-                        }
-                        return false;
-                    }
-
-                    // 7層のボス直前。 使い切る前に防御系を満たしておく。
-                    StockDefensive(pol.consumableStockMax);
-
-                    int spendGuard = 0;
-                    while (spendGuard++ < 64)
-                    {
-                        int price = inv.CurrentRerollPrice;
-                        // 回した後に最安品を 1 つ買えるか。 買えないなら、 これが最後の周。
-                        bool canReroll = price > 0 && run.coins >= price + cheapest;
-                        int minTier = canReroll ? HighConsumableTier : 0;
-
-                        bool bought;
-                        int buyGuard = 0;
-                        do
-                        {
-                            bought = false;
-                            // 回復 0 本なら何よりも先に確保する。 Tier 待ちより優先 ──
-                            //   T1 でも「持っている」ことに意味がある (次の 1 撃で死ぬ判定で使える)。
-                            if (EnsureHealStock()) { bought = true; continue; }
-                            if (BuyKindP3(ShopSlotKind.Weapon)) { bought = true; continue; }
-                            if (BuyKindP3(ShopSlotKind.Dice)) { bought = true; continue; }
-                            if (BuyKindP3(ShopSlotKind.Passive)) { bought = true; continue; }
-                            if (BuyConsumableAtLeast(minTier)) { bought = true; continue; }
-                            if (GameManager.CanSpendMaterials(run)
-                                && BuyKind(ShopSlotKind.WeaponMaterial)) { bought = true; continue; }
-                        }
-                        while (bought && buyGuard++ < 64);
-
-                        if (!canReroll) break;
-                        if (!RuleSaysReroll(price)) break;   // 停止則 on のときだけ効く
-                        if (Phase3BeforeReroll) BuyPhase3Items();   // A/B: 捨てる前に買い切る
-                        int before = run.coins;
-                        NoteShelfDiscard();   // [計装] 捨てる棚を数える
-                        AuditedReroll(gm, inv, price + cheapest);
-                        // 取り置きを現在価格へ更新。 リロール価格は 5→10→20→30 と逓増するので、
-                        //   店に入った時点の額のままだと強盗直前に足りなくなる。
-                        if (_shopReserve > 0) _shopReserve = inv.CurrentRerollPrice;
-                        // [欠陥 2026-09-17] **コインの増減で失敗を判定している。**
-                        //   〈試し振りの符牒〉の無料リロールは coins が減らないので、
-                        //   この店で 1 度も回していないと **初回で必ず break する**。
-                        //   フェーズ2/2b は戻り値判定へ直したが (8206/8242)、 ここは残っている。
-                        //   **今は直さない** ── 判断の組み直しと同じバッチで動かすと切り分けが壊れる。
-                        if (run.coins >= before) break;   // 減らないなら回しても無駄
-                        _cur.shopRerolls++;
-                        _cur.shopRerollCoins += before - run.coins;
-                        NoteReroll(2, before - run.coins);
-                    }
-                }
+                // 5d (2026-12-05): 端子の山札 (購入・除去) はフェーズ 3 の後に回す (回復薬・主力秘宝を優先し、 深さ 7 は門の転移 300G を温存)。
+                //   旧 2026-08-16 の「7 層のショップでは所持金を残さない」全消費ブロックは、 門の〈転移〉(TransferCapGold=300G) と矛盾するため撤去。
+                DoShopTerminals(gm, d7Res);
 
                 // 最大難度Super・6層以降: 金を残して死ぬ平均点戦略を捨てる。
                 // 固定ショップはボス直前なので、最大6回の再入荷へ賭け、各回で装備更新・

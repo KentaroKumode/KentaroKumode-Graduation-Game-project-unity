@@ -71,6 +71,9 @@ namespace AutoTest
         /// 2026-06-22b: 重複ペナルティを含まない RawScore を使う (所持価値の素の合算)。
         /// 2026-06-22d: 昇華済み (ascendedPassiveIds) も Power に算入。
         /// 同名 ID は 1 個分のみカウント (HashSet dedup)。</summary>
+        private static int CappedRawScore(string id)
+            => System.Math.Min(6, LearnedPriorityProvider.RawScore(id));
+
         public static int PowerByOwnedItems(RunState run)
         {
             if (run == null) return 0;
@@ -80,11 +83,9 @@ namespace AutoTest
             {
                 if (string.IsNullOrEmpty(id)) return;
                 if (!counted.Add(id)) return; // 同名 dedup
-                int sc = LearnedPriorityProvider.RawScore(id);
                 // 2026-06-23c: 剣の舞 forced top (100) は Power 帯認識を破壊するため S+2 (=6) に圧縮。
                 // 5 ピース揃え時の Power 寄与は +30 程度 → Apex 帯 (≥80) 早期突破を回避しつつセット価値は残る。
-                if (sc > 6) sc = 6;
-                sum += sc;
+                sum += CappedRawScore(id);
             }
             Add(run.equippedWeaponId);
             Add(run.equippedDiceId);
@@ -114,8 +115,7 @@ namespace AutoTest
             if (run.ownedPassiveItems != null && run.ownedPassiveItems.Contains(itemId)) return 0;
             if (run.ascendedPassiveIds != null && run.ascendedPassiveIds.Contains(itemId)) return 0;
 
-            int delta = LearnedPriorityProvider.RawScore(itemId);
-            if (delta > 6) delta = 6; // 2026-06-23c: PowerByOwnedItems と同じ cap (forced top 圧縮)
+            int delta = CappedRawScore(itemId); // 2026-06-23c: PowerByOwnedItems と同じ cap (forced top 圧縮)
 
             // 武器なら Tier 係数も加算 (旧武器との差分)
             var db = ItemDatabase.Instance;
@@ -183,23 +183,24 @@ namespace AutoTest
         {
             float n = faces.Length;
             float P(System.Func<int, bool> f) { int c = 0; foreach (var x in faces) if (f(x)) c++; return c / n; }
-            float Mean(System.Func<int, float> f) { float s = 0f; foreach (var x in faces) s += f(x); return s / n; }
             switch (dieId)
             {
-                case GameLoop.DieIds.RustyNail: return Rolls * AttackShare * P(x => x >= CombatSystem.DiePassives.RustyNailMin);
+                case GameLoop.DieIds.RustyNail: return 2.4f;
                 case GameLoop.DieIds.Scavenger: { float p1 = P(x => x == 1); return (1f - (1f - p1) * (1f - p1) * (1f - p1)) * CombatSystem.DiePassives.ScavengerGold * PipPerGold; }
-                case GameLoop.DieIds.Dull: return Rolls * 0.5f * (AttackShare + DefenseShare) * CombatSystem.DiePassives.DullBonus;
-                case GameLoop.DieIds.Ferry: return 1f * AttackShare * CombatSystem.DiePassives.FerryAttack;   // 振り直す目は 1 ターンにおよそ 1 つ
-                case GameLoop.DieIds.NightWatch: return Rolls * DefenseShare * 0.2f * Mean(x => x) * CombatSystem.DiePassives.NightWatchShieldPerPip;   // 敵の出目の最大を超えるのは 2 割
-                case GameLoop.DieIds.Scale: return (n * (n - 1f) * (n - 2f) / (n * n * n)) * CombatSystem.DiePassives.ScaleBonus;   // 3 つの目が全部違えば真ん中の 1 つ
-                case GameLoop.DieIds.Reverse: return Rolls * AttackShare * Mean(x => System.Math.Max(0, 7 - x) / 2);
+                case GameLoop.DieIds.Dull: return 4.2f;
+                case GameLoop.DieIds.Ferry: return 1.6f;
+                case GameLoop.DieIds.NightWatch: return 4.0f;
+                case GameLoop.DieIds.Scale: return 4.2f;
+                case GameLoop.DieIds.Reverse: return 3.8f;
                 case GameLoop.DieIds.OldCoin: return Rolls * P(x => x == CombatSystem.DiePassives.OldCoinFace) * CombatSystem.DiePassives.OldCoinGold * PipPerGold;
-                case GameLoop.DieIds.HeavyRead: return Rolls * 0.15f * Mean(x => x / 2);   // 大技の予告はおよそ 15% のターン
-                case GameLoop.DieIds.Ember: return 0.5f;
-                case GameLoop.DieIds.Straight: return 24f / 216f * Rolls * 3.5f;   // 連番のターン (6 面で 1/9) は挿した端子が全部 2 回
-                case GameLoop.DieIds.Link: case GameLoop.DieIds.Appraiser: case GameLoop.DieIds.Gamble: return 1f;
+                case GameLoop.DieIds.HeavyRead: return 3.8f;
+                case GameLoop.DieIds.Ember: return 1.8f;
+                case GameLoop.DieIds.Straight: return 24f / 216f * Rolls * 3.5f;
+                case GameLoop.DieIds.Link: return 5.8f;
+                case GameLoop.DieIds.Appraiser: return 3.0f;
+                case GameLoop.DieIds.Gamble: return 6.6f;
                 case GameLoop.DieIds.Clock: case GameLoop.DieIds.Rewind: return 1.5f;
-                case GameLoop.DieIds.Gravestone: return 2f;
+                case GameLoop.DieIds.Gravestone: return 3.5f;
                 default: return 0f;   // 角の取れた賽・軽石・呪物 (呪いの LEGENDARY と最大 HP −5 は差し引き 0 と見る)
             }
         }

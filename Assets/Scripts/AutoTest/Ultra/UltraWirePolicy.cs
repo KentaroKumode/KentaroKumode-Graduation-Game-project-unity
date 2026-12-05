@@ -18,11 +18,23 @@ namespace AutoTest
         public const int ExpectedUwirHeaderBytes = 32;
         public const int TotalFloats = 68097;
         public const int ExpectedUwirBytes = ExpectedUwirHeaderBytes + TotalFloats * 4; // 272,420 B
-        public const int MaxWireCands = 6;
+        public const int MaxWireCands = 10;
+        public const int MaxWireOwned = 96;
+        public const int TokKeepRoll   = 297;
+        public const int TokReroll     = 298;
+        public const int TokHoldTactic = 299;
+
+        public static int ActiveMaxCands(int scope) => (scope & 2) != 0 ? 10 : 6;
+
+        public static float PriorScale(int scope)
+        {
+            int pct = (scope >> 8) & 0xFF;
+            return pct == 0 ? 1f : (float)pct * 0.01f;
+        }
 
         public static bool IsLoaded { get; private set; }
         public static int Version { get; private set; } = -1;
-        /// <summary>1 = ボス戦のみ (既定), 0 = 基本以外の札を含む全戦闘。</summary>
+        /// <summary>bit 0 (1): ボス戦のみ, 0: 基本以外の札を含む全戦闘。 bit 1 (2): 拡張装備トークン (武器・全20賽・門恩恵 + 強化＋端子 + 上位10候補)。</summary>
         public static int Scope { get; private set; } = 1;
 
         private static int _vocab, _emb, _msd, _mcd, _h;
@@ -31,11 +43,64 @@ namespace AutoTest
         private static float[][] _candBufs;
         private static float[] _logTab;
 
+        private static List<int> _combatOwned;
+        private static RunState _combatOwnedRun;
+        private static int _combatOwnedScope = -1;
+        private static bool _combatOwnedValid;
+
+        public sealed class WeightBundle
+        {
+            public int Version, Scope, Vocab, Emb, Msd, Mcd, H;
+            public float[] ItemEmb, Enc0W, Enc0B, Enc2W, Enc2B, Sc0W, Sc0B, Sc2W, Sc2B;
+        }
+
+        public static WeightBundle CaptureBundle()
+        {
+            if (!IsLoaded) return null;
+            return new WeightBundle
+            {
+                Version = Version, Scope = Scope, Vocab = _vocab, Emb = _emb, Msd = _msd, Mcd = _mcd, H = _h,
+                ItemEmb = _itemEmb, Enc0W = _enc0W, Enc0B = _enc0B, Enc2W = _enc2W, Enc2B = _enc2B,
+                Sc0W = _sc0W, Sc0B = _sc0B, Sc2W = _sc2W, Sc2B = _sc2B
+            };
+        }
+
+        public static void ApplyBundle(WeightBundle b)
+        {
+            if (b == null) { Clear(); return; }
+            _vocab = b.Vocab; _emb = b.Emb; _msd = b.Msd; _mcd = b.Mcd; _h = b.H;
+            Scope = b.Scope; Version = b.Version;
+            _itemEmb = b.ItemEmb; _enc0W = b.Enc0W; _enc0B = b.Enc0B; _enc2W = b.Enc2W; _enc2B = b.Enc2B;
+            _sc0W = b.Sc0W; _sc0B = b.Sc0B; _sc2W = b.Sc2W; _sc2B = b.Sc2B;
+            EnsureScratchBuffers();
+            EnsureLogTab();
+            EndCombat();
+            IsLoaded = true;
+        }
+
+        private static void EnsureScratchBuffers()
+        {
+            int encDim = _msd + 2 * _emb;
+            if (_encIn == null || _encIn.Length != encDim) _encIn = new float[encDim];
+            if (_h1 == null || _h1.Length != _h) _h1 = new float[_h];
+            if (_e == null || _e.Length != _h) _e = new float[_h];
+            int scDim = _h + _emb + _mcd;
+            if (_scIn == null || _scIn.Length != scDim) _scIn = new float[scDim];
+            if (_stBuf == null || _stBuf.Length != _msd) _stBuf = new float[_msd];
+            if (_logits == null || _logits.Length < MaxWireCands) _logits = new float[MaxWireCands];
+            if (_candBufs == null || _candBufs.Length < MaxWireCands)
+            {
+                _candBufs = new float[MaxWireCands][];
+                for (int i = 0; i < MaxWireCands; i++) _candBufs[i] = new float[_mcd];
+            }
+        }
+
         public static void Clear()
         {
             IsLoaded = false;
             Version = -1;
             Scope = 1;
+            EndCombat();
         }
 
         public static bool LoadFromBytes(byte[] raw, int offset, int version)
@@ -74,18 +139,9 @@ namespace AutoTest
                 _sc0W = ReadFloats(br, _h * (_h + _emb + _mcd)); _sc0B = ReadFloats(br, _h);
                 _sc2W = ReadFloats(br, _h); _sc2B = ReadFloats(br, 1);
             }
-            _encIn = new float[_msd + 2 * _emb];
-            _h1 = new float[_h];
-            _e = new float[_h];
-            _scIn = new float[_h + _emb + _mcd];
-            _stBuf = new float[_msd];
-            _logits = new float[MaxWireCands];
-            if (_candBufs == null)
-            {
-                _candBufs = new float[MaxWireCands][];
-                for (int i = 0; i < MaxWireCands; i++) _candBufs[i] = new float[_mcd];
-            }
+            EnsureScratchBuffers();
             EnsureLogTab();
+            EndCombat();
             Version = version;
             IsLoaded = true;
             return true;
@@ -108,8 +164,104 @@ namespace AutoTest
         private static float MaxF(float a, float b) => a > b ? a : b;
         private static float MinF(float a, float b) => a < b ? a : b;
 
+        private static double TanhD(double x)
+        {
+            if (x >= 19.1) return 1.0;
+            if (x <= -19.1) return -1.0;
+            double u = 2.0 * x;
+            double au = u < 0.0 ? -u : u;
+            if (au <= 0.35)
+            {
+                double em1 = u * (1.0 + u * (0.5 + u * (0.16666666666666666 + u * (0.041666666666666664
+                    + u * (0.008333333333333333 + u * (0.001388888888888889 + u * (0.0001984126984126984
+                    + u * (2.48015873015873e-5 + u * (2.7557319223985893e-6 + u * (2.755731922398589e-7
+                    + u * (2.505210838544172e-8 + u * 2.08767569878681e-9)))))))))));
+                return em1 / (em1 + 2.0);
+            }
+            if (u > 0.0) { double e = UltraMacroPolicy.ExpD(-u); return (1.0 - e) / (1.0 + e); }
+            else         { double e = UltraMacroPolicy.ExpD(u);  return (e - 1.0) / (e + 1.0); }
+        }
+
+        private static float TanhF(float x)
+        {
+            if (x >= 10.0f) return 1.0f;
+            if (x <= -10.0f) return -1.0f;
+            return (float)TanhD((double)x);
+        }
+
         public static float[] StateBuffer => _stBuf;
         public static float[] CandBuffer(int ci) => _candBufs[ci];
+
+        public static void BeginCombat(RunState run)
+        {
+            if (!IsLoaded || run == null)
+            {
+                EndCombat();
+                return;
+            }
+            _combatOwned = BuildCombatOwnedIds(run);
+            _combatOwnedRun = run;
+            _combatOwnedScope = Scope;
+            _combatOwnedValid = true;
+        }
+
+        public static void EndCombat()
+        {
+            _combatOwnedValid = false;
+            _combatOwnedRun = null;
+            _combatOwnedScope = -1;
+        }
+
+        public static List<int> CombatOwnedIds(RunState run)
+        {
+            if (_combatOwnedValid && ReferenceEquals(_combatOwnedRun, run) && _combatOwnedScope == Scope && _combatOwned != null)
+                return _combatOwned;
+            return BuildCombatOwnedIds(run);
+        }
+
+        /// <summary>
+        /// 戦闘開始時の所持トークン列を構築する。 GpuSim.UltraWireGpu.InitCombat と要素・順序・上限とも 1 ビット完全一致。
+        /// extWire == false: パッシブ秘宝 (1..229) のみ、上限 64。
+        /// extWire == true ((Scope &amp; 2) != 0): パッシブ (1..229) → 武器×plus (230..255) → 賽 (256..275) → 門恩恵 (510, 470..509, 511)、上限 96。
+        /// </summary>
+        public static List<int> BuildCombatOwnedIds(RunState run)
+        {
+            bool extWire = (Scope & 2) != 0;
+            int cap = extWire ? MaxWireOwned : 64;
+            var owned = new List<int>(extWire ? 48 : 32);
+            if (run == null) return owned;
+
+            if (run.ownedPassiveItems != null)
+            {
+                for (int i = 0; i < run.ownedPassiveItems.Count; i++)
+                {
+                    int idx = UltraMacroPolicy.PassiveIndex(run.ownedPassiveItems[i]);
+                    if (idx > 0 && owned.Count < cap) owned.Add(idx);
+                }
+            }
+            if (!extWire) return owned;
+
+            int wTok = UltraMacroPolicy.WeaponTokenIndex(run.equippedWeaponId, run.weaponPlus);
+            if (wTok > 0 && owned.Count < cap) owned.Add(wTok);
+
+            int dTok = UltraMacroPolicy.DieTokenIndex(EquippedDie.IdOf(run));
+            if (dTok > 0 && owned.Count < cap) owned.Add(dTok);
+
+            if ((Scope & 16) != 0 && run.challengeDifficulty > 0)
+                UltraMacroPolicy.AppendChallengeTokens(run, owned, cap);
+
+            if (run.gateBoon != 0)
+            {
+                if (GateBoons.BloodAtk(run.gateBoon) > 0 && owned.Count < cap)
+                    owned.Add(UltraMacroPolicy.TokGateBoonBlood);
+                int rk = GateBoons.RelicKind(run.gateBoon);
+                if (rk >= 1 && rk <= 10 && owned.Count < cap)
+                    owned.Add(UltraMacroPolicy.GateRelicBoonToken(rk, GateBoons.RelicTier(run.gateBoon)));
+                if ((GateBoons.StageShield(run.gateBoon) > 0 || GateBoons.StageCharge(run.gateBoon) > 0) && owned.Count < cap)
+                    owned.Add(UltraMacroPolicy.TokGateBoonTransfer);
+            }
+            return owned;
+        }
 
         public static bool HasNonBasicDeck(RunState run)
         {
@@ -126,15 +278,23 @@ namespace AutoTest
         public static bool ShouldActivate(RunState run, string enemyId)
         {
             if (!IsLoaded || run == null || string.IsNullOrEmpty(enemyId)) return false;
-            if (Scope == 1 && !BossIds.IsBoss(enemyId)) return false;
+            if ((Scope & 1) != 0 && !BossIds.IsBoss(enemyId)) return false;
             return HasNonBasicDeck(run);
         }
 
-        /// <summary>正規代表 (isCanon[i]) から効用降順・同点は添字昇順で最大 MaxWireCands 個を選ぶ。 先頭は必ず Super の最良手。</summary>
+        /// <summary>正規代表 (isCanon[i]) から効用降順・同点は添字昇順で最大 ActiveMaxCands(Scope) 個を選ぶ。 先頭は必ず Super の最良手。</summary>
         public static int SelectTopK(float[] us, bool[] isCanon, int n, int best, int[] outIdx)
+            => SelectTopK(us, isCanon, n, best, outIdx, ActiveMaxCands(Scope), null);
+
+        public static int SelectTopK(float[] us, bool[] isCanon, int n, int best, int[] outIdx, int kCap)
+            => SelectTopK(us, isCanon, n, best, outIdx, kCap, null);
+
+        public static int SelectTopK(float[] us, bool[] isCanon, int n, int best, int[] outIdx, int kCap, TerminalOutcome[] touts)
         {
+            if (kCap > MaxWireCands) kCap = MaxWireCands;
+            if (outIdx != null && kCap > outIdx.Length) kCap = outIdx.Length;
             int nc = 0;
-            for (int slot = 0; slot < MaxWireCands; slot++)
+            for (int slot = 0; slot < kCap; slot++)
             {
                 int pick = -1;
                 float pickU = float.NegativeInfinity;
@@ -165,9 +325,53 @@ namespace AutoTest
                 }
                 else
                 {
-                    for (int p = Math.Min(nc, MaxWireCands - 1); p > 0; p--) outIdx[p] = outIdx[p - 1];
+                    for (int p = Math.Min(nc, kCap - 1); p > 0; p--) outIdx[p] = outIdx[p - 1];
                     outIdx[0] = best;
-                    if (nc < MaxWireCands) nc++;
+                    if (nc < kCap) nc++;
+                }
+            }
+            if ((Scope & 4) != 0 && touts != null && nc >= 9)
+            {
+                int bestChgIdx = -1, bestSupIdx = -1;
+                float bestChgU = float.NegativeInfinity, bestSupU = float.NegativeInfinity;
+                for (int i = 0; i < n; i++)
+                {
+                    if (i == best) continue;
+                    if (isCanon != null && !isCanon[i]) continue;
+                    var to = touts[i];
+                    if (to == null) continue;
+                    float u = us[i];
+                    if (to.chargeAdd > to.chargeSpend && (bestChgIdx < 0 || u > bestChgU))
+                    {
+                        bestChgIdx = i;
+                        bestChgU = u;
+                    }
+                    if (to.attackDice == 0 && (bestSupIdx < 0 || u > bestSupU))
+                    {
+                        bestSupIdx = i;
+                        bestSupU = u;
+                    }
+                }
+                bool hasChg = false;
+                for (int p = 0; p < 8; p++)
+                {
+                    var to = touts[outIdx[p]];
+                    if (to != null && to.chargeAdd > to.chargeSpend) { hasChg = true; break; }
+                }
+                if (!hasChg && bestChgIdx >= 0)
+                {
+                    if (nc == 10 && outIdx[8] != bestChgIdx) outIdx[9] = outIdx[8];
+                    outIdx[8] = bestChgIdx;
+                }
+                if (nc == 10)
+                {
+                    bool hasSup = false;
+                    for (int p = 0; p < 9; p++)
+                    {
+                        var to = touts[outIdx[p]];
+                        if (to != null && to.attackDice == 0) { hasSup = true; break; }
+                    }
+                    if (!hasSup && bestSupIdx >= 0) outIdx[9] = bestSupIdx;
                 }
             }
             return nc;
@@ -223,9 +427,12 @@ namespace AutoTest
             float eh = (float)(env.enemyHp > 1 ? env.enemyHp : 1);
             float du = u - u0;
             float tPrior = MaxF(4f, 0.08f * mhp);
-            float prior = ci == 0 ? 0f : MaxF(-10f, du / tPrior);
+            float prior = ci == 0 ? 0f : (MaxF(-10f, du / tPrior) * PriorScale(Scope));
             cid = (o != null && o.fired.Count > 0 && o.fired[0] >= 0 && o.fired[0] < board.Count)
-                ? UltraMacroPolicy.TerminalIndex(board[o.fired[0]]) : 0;
+                ? ((Scope & 2) != 0
+                    ? UltraMacroPolicy.TerminalFullIndex(board[o.fired[0]])
+                    : UltraMacroPolicy.TerminalIndex(board[o.fired[0]]))
+                : 0;
 
             int aHits = o != null ? o.attackHits.Count : 0;
             int nReb = o != null ? o.rebooted.Count : 0;
@@ -288,18 +495,19 @@ namespace AutoTest
             if (oCnt > 0) { float inv = 1f / oCnt; for (int j = 0; j < emb; j++) encIn[msd + j] *= inv; }
             else for (int j = 0; j < emb; j++) encIn[msd + emb + j] = 0f;
 
+            bool ext = (Scope & 2) != 0;
             int encInDim = msd + 2 * emb;
             for (int r = 0; r < h; r++)
             {
                 float acc = _enc0B[r]; int row = r * encInDim;
                 for (int c = 0; c < encInDim; c++) acc += _enc0W[row + c] * encIn[c];
-                _h1[r] = (float)Math.Tanh(acc);
+                _h1[r] = ext ? TanhF(acc) : (float)Math.Tanh(acc);
             }
             for (int r = 0; r < h; r++)
             {
                 float acc = _enc2B[r]; int row = r * h;
                 for (int c = 0; c < h; c++) acc += _enc2W[row + c] * _h1[c];
-                _e[r] = (float)Math.Tanh(acc);
+                _e[r] = ext ? TanhF(acc) : (float)Math.Tanh(acc);
             }
 
             int scInDim = h + emb + mcd;
@@ -317,9 +525,89 @@ namespace AutoTest
                 {
                     float acc = _sc0B[r]; int row = r * scInDim;
                     for (int c = 0; c < scInDim; c++) acc += _sc0W[row + c] * scIn[c];
-                    rawLogit += _sc2W[r] * (float)Math.Tanh(acc);
+                    rawLogit += _sc2W[r] * (ext ? TanhF(acc) : (float)Math.Tanh(acc));
                 }
                 logits[ci] = cf[19] + rawLogit;
+            }
+        }
+
+        public static void BuildRerollCands(int maxHp, int turnAttempt, int cost, int charge, int nd, int diceSum,
+            bool appraiserKeep, float gain, float costWorth, float margin, bool supWant,
+            out int cid0, out int cid1, float[] cf0, float[] cf1)
+        {
+            float mhp = (float)(maxHp > 1 ? maxHp : 1);
+            float pScale = PriorScale(Scope);
+            cid0 = supWant ? TokReroll : TokKeepRoll;
+            cid1 = supWant ? TokKeepRoll : TokReroll;
+            float f2  = (float)turnAttempt / 3f;
+            float f3  = (float)cost / 10f;
+            float f4  = (float)charge / 20f;
+            float f5  = (float)(charge - cost) / 20f;
+            float f6  = (float)nd / 3f;
+            float f7  = (float)diceSum / 18f;
+            float f8  = appraiserKeep ? 1f : 0f;
+            float f9  = gain / mhp;
+            float f10 = costWorth / mhp;
+            float f11 = margin / mhp;
+            float f12 = supWant ? 1f : 0f;
+
+            float absM = margin < 0f ? -margin : margin;
+            float denom = MaxF(4f, 0.08f * mhp);
+            float rawP = (-absM) / denom;
+            float clampedP = rawP < -6f ? -6f : (rawP > -0.15f ? -0.15f : rawP);
+            float p1 = clampedP * pScale;
+
+            FillRerollCf(cf0, 1f, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, 0f);
+            FillRerollCf(cf1, 0f, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, p1);
+        }
+
+        private static void FillRerollCf(float[] cf, float isSup, float f2, float f3, float f4, float f5, float f6,
+            float f7, float f8, float f9, float f10, float f11, float f12, float prior)
+        {
+            cf[0]  = -2f;
+            cf[1]  = isSup;
+            cf[2]  = f2;
+            cf[3]  = f3;
+            cf[4]  = f4;
+            cf[5]  = f5;
+            cf[6]  = f6;
+            cf[7]  = f7;
+            cf[8]  = f8;
+            cf[9]  = f9;
+            cf[10] = f10;
+            cf[11] = f11;
+            cf[12] = f12;
+            cf[13] = 0f; cf[14] = 0f; cf[15] = 0f; cf[16] = 0f; cf[17] = 0f; cf[18] = 0f;
+            cf[19] = prior;
+        }
+
+        public static void BuildTacticCand(int maxHp, int ci, bool isHold, float keepVal, float gainJ,
+            float netAdv, float supAdv, int cntJ, bool isBoss, bool isElite, bool shopAhead, float[] cf)
+        {
+            float mhp = (float)(maxHp > 1 ? maxHp : 1);
+            float pScale = PriorScale(Scope);
+            cf[0] = -3f;
+            cf[1] = ci == 0 ? 1f : 0f;
+            cf[2] = keepVal / mhp;
+            cf[3] = isHold ? 0f : (gainJ / mhp);
+            cf[4] = netAdv / mhp;
+            cf[5] = isHold ? 0f : ((float)cntJ / 4f);
+            cf[6] = isBoss ? 1f : 0f;
+            cf[7] = isElite ? 1f : 0f;
+            cf[8] = shopAhead ? 1f : 0f;
+            for (int k = 9; k <= 18; k++) cf[k] = 0f;
+            if (ci == 0)
+            {
+                cf[19] = 0f;
+            }
+            else
+            {
+                float diff = netAdv - supAdv;
+                float absD = diff < 0f ? -diff : diff;
+                float denom = MaxF(4f, 0.08f * mhp);
+                float rawP = (-absD) / denom;
+                float clampedP = rawP < -6f ? -6f : (rawP > -0.15f ? -0.15f : rawP);
+                cf[19] = clampedP * pScale;
             }
         }
 

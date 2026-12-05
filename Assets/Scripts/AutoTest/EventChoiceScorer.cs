@@ -151,7 +151,16 @@ namespace AutoTest
             return hit > 0 && PredictWorstHp(choice, run) <= hit * 2;
         }
 
-        /// <summary>この選択肢を取った直後の HP を、 **最悪分岐**で見積もる。
+        /// <summary>嵐の中で N ターンを過ごすことで受ける待機ダメージ (Batch B)。 嵐の外・航行マップなしなら 0。</summary>
+        public static int StormWaitDamage(int turns)
+        {
+            if (turns <= 0) return 0;
+            var sim = Sim;
+            if (sim == null || !sim.StormMode || !sim.InStorm(sim.Me)) return 0;
+            return MapSystem.FreeMove.FreeMapParams.StormHpAt(sim.Floor) * turns;
+        }
+
+        /// <summary>この選択肢を取った直後の HP を、 **最悪分岐**で見積もる (嵐の中ならターン待機ダメージも差し引く)。
         /// Probability は期待値ではなく最悪枝を取る ── 生存判定は平均ではなく下振れで決まるため。</summary>
         private static int PredictWorstHp(EventChoice choice, RunState run)
         {
@@ -159,6 +168,8 @@ namespace AutoTest
             int maxHp = UnityEngine.Mathf.Max(1, run.playerMaxHP);
             int prov = run.provision;
             foreach (var e in choice.effects) ApplyWorst(e, ref hp, ref maxHp, ref prov);
+            int stormDmg = StormWaitDamage(choice.TurnCost);
+            if (stormDmg > 0) hp -= stormDmg;
             return UnityEngine.Mathf.Clamp(hp, 0, maxHp);
         }
 
@@ -328,7 +339,7 @@ namespace AutoTest
                 }
 
                 case EventEffectType.TurnsPass:
-                    return ScoreTurns(e.amount);
+                    return ScoreTurns(e.amount, run);
 
                 case EventEffectType.MaterialDelta:
                     return e.amount * PRICE_MATERIAL;
@@ -596,13 +607,14 @@ namespace AutoTest
             return -steps * per;   // 遠ざける (負) が得、 近づける (正) が損
         }
 
-        /// <summary>その場で N ターンを使う値段 (2026-11-11・issue #17)。 本体と同じ見込み (<see cref="EventEncounter.CatchEtaNow"/>・
-        /// 捕捉中に「留まったら何ターンで捕まるか」) を読む。 **捕まるなら戦闘 1 回ぶん**、 捕まらないなら 1 ターンごとの小さな値段。</summary>
-        private static float ScoreTurns(int turns)
+        /// <summary>その場で N ターンを使う値段 (2026-11-11・issue #17 + Batch B 嵐の待機ダメージ)。 本体と同じ見込み (<see cref="EventEncounter.CatchEtaNow"/>・
+        /// 捕捉中に「留まったら何ターンで捕まるか」) を読む。 **捕まるなら戦闘 1 回ぶん**、 捕まらないなら 1 ターンごとの小さな値段。 嵐の中なら待機 HP 損失も加算する。</summary>
+        private static float ScoreTurns(int turns, RunState run)
         {
             if (turns <= 0) return 0f;
             var sim = GameManager.Instance != null ? GameManager.Instance.FreeMap : null;
             if (sim == null) return 0f;   // 航行マップの外では時間は何も動かさない
+            float turnScore;
             var eta = EventEncounter.CatchEtaNow();
             // 同じ選択肢で撒く・遠ざけるなら、 ターンはその後に過ぎる (2026-11-12)
             if (_turnShaken) eta = MapSystem.FreeMove.CatchEta.None;
@@ -611,15 +623,31 @@ namespace AutoTest
             {
                 if (eta.turns <= turns)
                 {
-                    var run = GameManager.Instance.Run;
-                    float hpPct = run != null ? (float)run.playerHP / UnityEngine.Mathf.Max(1, run.playerMaxHP) : 1f;
+                    float hpPct0 = run != null ? (float)run.playerHP / UnityEngine.Mathf.Max(1, run.playerMaxHP) : 1f;
                     float caught = eta.who == 2 ? V_CAUGHT_FAMILIAR : V_CAUGHT_BODY;
-                    return caught * (hpPct < 0.65f ? 1.8f : 1f) + V_TURN_CHASED * (eta.turns - 1);
+                    turnScore = caught * (hpPct0 < 0.65f ? 1.8f : 1f) + V_TURN_CHASED * (eta.turns - 1);
                 }
-                return V_TURN_CHASED * turns;
+                else
+                    turnScore = V_TURN_CHASED * turns;
             }
-            // 縄張りの外に居れば、 巡回の番人は通りかからない ── 追跡者なしと同じ値 (2026-11-13・縄張りの番人)
-            return (sim.FoeAlive && !sim.OutsideFoeReach ? V_TURN_FOE_PATROL : V_TURN_NO_FOE) * turns;
+            else
+            {
+                // 縄張りの外に居れば、 巡回の番人は通りかからない ── 追跡者なしと同じ値 (2026-11-13・縄張りの番人)
+                turnScore = (sim.FoeAlive && !sim.OutsideFoeReach ? V_TURN_FOE_PATROL : V_TURN_NO_FOE) * turns;
+            }
+            int stormDmg = StormWaitDamage(turns);
+            if (stormDmg > 0)
+            {
+                int hp = run != null ? run.playerHP : 30;
+                int maxHP = run != null ? UnityEngine.Mathf.Max(1, run.playerMaxHP) : 30;
+                float hpPct = (float)hp / maxHP;
+                float w = HpPrice(run) * HP_LOSS_PREMIUM;
+                if (hpPct < 0.35f) w *= 2.5f;
+                if (hp - stormDmg <= 0) w *= 6.0f;
+                else if (hp - stormDmg <= maxHP * 0.15f) w *= 3.0f;
+                turnScore += -stormDmg * w;
+            }
+            return turnScore;
         }
 
         /// <summary>賽ロールの成功の確率 (今の装備の賽・本体の判定と同じ EventEffectRoles.DieRollChance)。</summary>

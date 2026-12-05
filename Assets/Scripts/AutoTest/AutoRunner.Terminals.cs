@@ -368,6 +368,8 @@ namespace AutoTest
                 bool hot = sg.overheated || hf.burstsWired > 0;
                 if (o.attackHits.Count > 0)
                 {
+                    int red = HeatCore.RedHeatAtk(hf.meterAfter, hot);
+                    if (red > 0) sightFlat += red * o.attackHits.Count;
                     if (sg.secondStrike && (hot || sg.burstLastTurn)) sightFlat += ItemSystem.PassiveSkills.Effects.SecondStrike.Atk * o.attackHits.Count;
                     if (sg.fierceBlade && hot)
                         sightFlat += ItemSystem.PassiveSkills.Effects.FierceBlade.PctForBursts(sg.heat.burstsTotal + hf.burstsWired) / 100f
@@ -487,7 +489,7 @@ namespace AutoTest
             }
             if (lookahead && mayMistake && n > 1 && UltraWirePolicy.IsLoaded && IsUltraMacroActive)
             {
-                best = UltraChooseWireTurn(in ev, rolls, cm.CurrentEnemy?.id, cm.CurrentCombatTurn,
+                best = ChooseDeckWiringUltra(in ev, rolls, cm.CurrentEnemy?.id, cm.CurrentCombatTurn,
                     us, outs, touts, isCanon, n, best);
             }
 
@@ -522,6 +524,41 @@ namespace AutoTest
             if (mayMistake) NoteDownBreakDiag(in ev, tele, k, outs, best);                                // [診断 2026-11-14] 目盛りの割り時 (方策に関係なく数える)
             if (mayMistake) NoteInstantDownDiag(in ev, tele, k, outs, us, best);                          // [診断 2026-11-26] Instant の大ダウンの取り逃し
             return cands[best];
+        }
+
+        private readonly int[] _ultraWireTopCands = new int[UltraWirePolicy.MaxWireCands];
+
+        private int ChooseDeckWiringUltra(in DeckEval ev, int[] rolls, string enemyId, int turn,
+            float[] us, OptimalTurnOutcome[] outs, TerminalOutcome[] touts, bool[] isCanon, int n, int best)
+        {
+            if (!UltraWirePolicy.ShouldActivate(ev.run, enemyId)) return best;
+            int kCap = UltraWirePolicy.ActiveMaxCands(UltraWirePolicy.Scope);
+            int nc = UltraWirePolicy.SelectTopK(us, isCanon, n, best, _ultraWireTopCands, kCap, touts);
+            if (nc < 2) return best;
+
+            bool isBoss = BossIds.IsBoss(enemyId);
+            bool isVesca = enemyId.StartsWith(BossIds.Layer7Prefix, StringComparison.Ordinal);
+            ref readonly var st = ref ev.st;
+            UltraWirePolicy.BuildState(in ev.env, ev.deck, ev.run.Depth, rolls,
+                st.critP, st.eDefNow, st.myPen, isBoss, isVesca, turn,
+                st.enemyDown, st.downGauge, st.downGaugeMax, st.downToHeavy, st.downHeavyAtk, st.dFull,
+                UltraWirePolicy.StateBuffer);
+
+            var owned = UltraWirePolicy.CombatOwnedIds(ev.run);
+            float u0 = us[_ultraWireTopCands[0]];
+            var candIds = new List<int>(nc);
+            var cands = new List<float[]>(nc);
+            for (int ci = 0; ci < nc; ci++)
+            {
+                int idx = _ultraWireTopCands[ci];
+                var cf = UltraWirePolicy.CandBuffer(ci);
+                UltraWirePolicy.BuildCand(in ev.env, ev.deck.board, touts[idx],
+                    st.downGauge, st.downGaugeMax, outs[idx].gaugePips, us[idx], u0, ci, out int cid, cf);
+                candIds.Add(cid);
+                cands.Add(cf);
+            }
+            int pick = UltraWirePolicy.Choose(owned, candIds, cands, nc);
+            return _ultraWireTopCands[pick];
         }
 
         /// <summary>出目に同じ目があって、 挿し方の鍵 (<see cref="WiringSignature"/>) で畳めるか (3 個まで・目と場の添字が鍵に収まる時だけ)。</summary>
@@ -1688,10 +1725,13 @@ namespace AutoTest
         //      1 ターン 0.45 個 (main 0.82 個) まで減り、 6 層到達が 80% → 54% に落ちた (各 100 ラン・山札を変えない腕は 80%)。
         //      手札 5 枚では攻撃の種類を引けないターンは少ないので、 攻撃の下限を緩め、 防御にも下限を置く。
         //   4. 同じ端子をもう持っていれば 1 枚ごとに −1 (手札がそろって条件や連鎖が噛み合わなくなる)。
-        //   5. 最良でも足切り (1.2 + 山札 10 枚を超えた 1 枚ごとに +0.1) に届かなければ受け取らない ── 弱い端子は、
-        //      引くたびに強い端子を引く機会を削る (山札を弱くする)。 基本の端子 (攻撃・防御・充電) の価値を 1 前後と見た足切り。
-        private const float RewardRejectBelow = 1.2f, RewardThresholdPerCard = 0.1f;
-        private const int RewardThresholdFreeSize = 10;
+        //   5. 最良でも足切り (Super: 2.2 + 山札 6 枚を超えた 1 枚ごとに +0.15 / Ultra 特徴互換: 旧 1.2 + 10 枚超 +0.1) に届かなければ受け取らない ──
+        //      弱い端子は引くたびに強い端子を引く機会を削る (山札圧縮)。 10,000 シード paired McNemar 検証済み (2026-12-05)。
+        private const float RewardRejectBelow = 2.2f, RewardThresholdPerCard = 0.15f;
+        private const int RewardThresholdFreeSize = 6;
+        // Ultra (学習済み UMAC+UATT) の入力特徴・事前知識の 1-bit 互換を維持するための旧足切り定数
+        private const float UltraTermRejectBelow = 1.2f, UltraTermThresholdPerCard = 0.1f;
+        private const int UltraTermThresholdFreeSize = 10;
         private const float RewardPersonaBonus = 2f, RewardMinAttackShare = 0.3f, RewardMinBlockShare = 0.2f, RewardAttackNeedBonus = 1.25f, RewardDilutePenalty = 0.75f, RewardDupPenalty = 1f;
 
         /// <summary>診断: 山札を初めの形のまま変えない (報酬を受け取らない・店で買わない・抜かない)。
@@ -1718,7 +1758,9 @@ namespace AutoTest
                 foreach (var a in buyAxisFocus.Split(',', '、')) add.AddRange(AxisTerminals(a.Trim()));
                 want = add.ToArray();
             }
-            float threshold = RewardRejectBelow + RewardThresholdPerCard * Math.Max(0, total - RewardThresholdFreeSize);
+            float threshold = IsUltraMacroActive
+                ? UltraTermRejectBelow + UltraTermThresholdPerCard * Math.Max(0, total - UltraTermThresholdFreeSize)
+                : RewardRejectBelow + RewardThresholdPerCard * Math.Max(0, total - RewardThresholdFreeSize);
 
             int best = -1; float bestScore = float.NegativeInfinity;
             var diagSc = new float[offer.Count];   // [計装 #106] 候補ごとの点 (判断には使わない)
@@ -1781,10 +1823,11 @@ namespace AutoTest
         //         店: 抜いた後に TerminalShopReserve G 残るなら 1 店 1 回。 休憩: HP が満ちていて回復が無駄になる時だけ (回復と択一)。
         private const int TerminalShopReserve = 40, TerminalPruneBasicMin = 3, TerminalPruneNonBasicMin = 2, TerminalPruneAttackKeep = 3, TerminalPruneBlockKeep = 2;
 
-        /// <summary>店に入った時の端子の買い物と抜くサービス。 棚の品の買い物より先に呼ぶ。</summary>
-        private void DoShopTerminals(GameManager gm)
+        /// <summary>店の端子の買い物と抜くサービス。 <paramref name="minReserve"/> で残金の下限 (深さ 7 の門転移 300G 等) を上乗せできる。</summary>
+        private void DoShopTerminals(GameManager gm, int minReserve = TerminalShopReserve)
         {
             var run = gm?.Run; if (run == null || terminalsLeaveDeck) return;
+            int reserve = Math.Max(TerminalShopReserve, minReserve);
             // 買う
             for (int guard = 0; guard < GameManager.TerminalShopSlots; guard++)
             {
@@ -1792,7 +1835,7 @@ namespace AutoTest
                 for (int i = 0; i < gm.TerminalShop.Count; i++)
                 {
                     var s = gm.TerminalShop[i];
-                    if (!s.sold && run.coins - s.price >= TerminalShopReserve) { idx.Add(i); ids.Add(s.id); }
+                    if (!s.sold && run.coins - s.price >= reserve) { idx.Add(i); ids.Add(s.id); }
                 }
                 if (ids.Count == 0) break;
                 int pick = ChooseTerminalReward(ids, true);
@@ -1800,7 +1843,7 @@ namespace AutoTest
             }
             // 抜く
             int at = PruneTarget(run);
-            if (at >= 0 && gm.CanRemoveTerminal && run.coins - gm.TerminalRemovePrice >= TerminalShopReserve) gm.ShopRemoveTerminal(at);
+            if (at >= 0 && gm.CanRemoveTerminal && run.coins - gm.TerminalRemovePrice >= reserve) gm.ShopRemoveTerminal(at);
         }
 
         /// <summary>休憩: 回復が無駄になる時に、 基本が多ければ 1 枚抜く (休憩の行動を使う)。 抜いたら true。</summary>

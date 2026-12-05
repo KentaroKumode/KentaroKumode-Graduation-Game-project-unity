@@ -136,8 +136,10 @@ namespace AutoTest
         }
         [Tooltip("配線方策の技量。同一シードで Naive/Optimal/Super/Ultra を比較すると技量帯が測れる")]
         public WiringSkill wiringSkill = WiringSkill.Optimal;
-        [Tooltip("Ultra の用途別プロファイル (Max=対ヴェスカ最強勝率 / HighMax=最高難易度対ヴェスカ / Low=3層ボス用)")]
+        [Tooltip("Ultra の用途別プロファイル (Max=難易度帯自動切替 / HighMax=難易度10 / Low=3層ボス / Band*=固定帯 / ForceMax=max固定)")]
         public UltraProfile ultraProfile = UltraProfile.Max;
+        /// <summary>現在ロード中の Ultra 重みリソース名 (未ロード時は空)。</summary>
+        public string UltraLoadedResource => UltraMacroPolicy.IsLoaded ? (UltraMacroPolicy.LoadedResourceName ?? "") : "";
 
         /// <summary>判断に使う技量。 旧 Ultra (4) は <see cref="Begin"/> が Super に読み替えるので、 ここでも Super として読む。</summary>
         public WiringSkill EffectiveWiringSkill
@@ -168,6 +170,8 @@ namespace AutoTest
         /// <summary>[測定 2026-11-12・#35] 追跡者の戦闘と報酬の差し替え。 本体の GameHooks.Pursuer* へ流す (ラン終了で既定へ)。
         /// 攻撃倍率 0 以下・物資 負 = 差し替えない。</summary>
         public bool pursuerNoReward = false;
+        /// <summary>[測定 2026-12-06] true = 追跡者の戦闘で HP が少なくても逃げない (逃げる腕との同じシードの対で、 逃げたことの効き目を見る)。 既定 false = 今までどおり逃げる。</summary>
+        public bool neverFlee = false;
         public float pursuerAtkMul = 0f, pursuerHpAdd = 0f;
         public int pursuerSupply = -1;
         /// <summary>[測定 2026-11-12] 縄張りの作り。 本体の GameHooks.PursuerLeavesTerritory / TerritoryTreasure へ流す (ラン終了で既定へ)。
@@ -660,10 +664,10 @@ namespace AutoTest
         public int simBaseHP = 50;
         [Tooltip("スイープ対象武器(種別+Tier＋ユニーク)。存在しないIDは自動スキップ")]
         public string[] simWeapons = {
-            "銀の長剣","デュランダル","血塗りの戦斧","血帝廻天","処刑人の曲刀","ノクタリア",
-            "聖騎士の盾","ドーンブリンガー",
+            ItemIds.WeaponSwordT3, ItemIds.WeaponSwordT4, ItemIds.WeaponAxeT3, ItemIds.WeaponAxeT4,
+            ItemIds.WeaponDaggerT3, ItemIds.WeaponDaggerT4, ItemIds.WeaponShieldT3, ItemIds.WeaponShieldT4,
             // ユニーク/特殊武器（非進行）
-            "竜閃"
+            ItemIds.Ryusen
         };
         // [削除 2026-11-12] simDice ── スイープ対象のダイス。 ダイスの品は 2026-08-17 に廃止 (items.json に 0 件) で、
         //   有効な ID が 0 本になり、 スイープ全体が「有効な武器/ダイスIDがありません」で止まっていた。
@@ -891,6 +895,7 @@ namespace AutoTest
             var st = MetaProgression.MetaProgressManager.Instance?.State;
             if (st == null) return "[実効状態] MetaProgressState が null";
             return $"[実効状態] 挑戦の難易度 {st.challengeDifficulty} "
+                 + (wiringSkill == WiringSkill.Ultra ? $"/ Ultra {ultraProfile} ({(UltraMacroPolicy.IsLoaded ? UltraMacroPolicy.LoadedResourceName : "未読込")}) " : "")
                  + $"/ 学習の帯 {(string.IsNullOrEmpty(LearnedPriorityProvider.LoadedRoot) ? "(未読み込み)" : BandFolderName(LearnedPriorityProvider.LoadedRoot))}"
                  + $"{(LearnedPriorityProvider.UsingFallback ? " **手書きの序列 (学習データなし)**" : "")} "
                  + $"/ 山札の先読み {(deckLookahead && EffectiveWiringSkill != WiringSkill.Naive ? "ON" : "OFF")} (deckLookahead={deckLookahead}) "
@@ -1310,8 +1315,8 @@ namespace AutoTest
         /// 最初の学習の回は空から始めるので、 そこを止めると学習が作れない。 止めない時もサマリーと実効状態の行には必ず出す。</para></summary>
         public bool failOnMissingLearning = true;
 
-        /// <summary>BOT が読む学習の帯の点数 (<see cref="botLearningBandOverride"/> があればそれ・無ければ今の挑戦の点数)。</summary>
-        private int BotLearningBandScore => botLearningBandOverride >= 0 ? botLearningBandOverride : CurrentChallengeScore();
+        /// <summary>BOT が読む学習の帯の点数 (<see cref="botLearningBandOverride"/> があればそれ・Ultra は常に帯 0 の正本 ITT 基準・それ以外は今の挑戦の点数)。</summary>
+        private int BotLearningBandScore => botLearningBandOverride >= 0 ? botLearningBandOverride : (wiringSkill == WiringSkill.Ultra ? 0 : CurrentChallengeScore());
 
         /// <summary>学習を作る経路か (学習データが空でも止めない)。 <see cref="failOnMissingLearning"/> の対象外。</summary>
         private bool ProducesLearning
@@ -1709,10 +1714,6 @@ namespace AutoTest
         private static readonly string[] LeaveKeywords =
             { "立ち去", "去る", "無視", "帰", "やめ", "見送", "通り過ぎ", "何もしない", "断る", "拒" };
 
-        // 危険を示唆する選択肢（生存重視のため可能なら回避）
-        private static readonly string[] DangerKeywords =
-            { "戦", "挑", "賭", "呪", "捧", "食らう", "奪わ", "盗", "襲", "犠牲", "毒", "燃" };
-
         // ============================================================
         //  ペアテスト (PolicyExplorer 経由で外部からセット)
         // ============================================================
@@ -1765,18 +1766,6 @@ namespace AutoTest
 
         public void Begin()
         {
-            // Ultra (4): 学習済みマクロ RL 推論器 (Ultra[MAX] / 将来の HIGH-MAX・LOW)。 戦闘配線と航行は Super と同じ。
-            if (wiringSkill == WiringSkill.Ultra)
-            {
-                if (UltraMacroPolicy.EnsureLoaded(ultraProfile))
-                    Debug.Log($"[AutoRunner] 配線技量 Ultra[{UltraMacroPolicy.LoadedProfile}] (純 C# マクロ RL 推論) を有効化");
-                else
-                {
-                    Debug.LogWarning("[AutoRunner] Ultra 重み未配置のため Super として走る");
-                    wiringSkill = WiringSkill.Super;
-                }
-            }
-
             // 2026-07-28: 依存の向きを反転した。 旧はプロファイルが metaPattern / enableAllDebuffs を
             // 上書きしていたが、 いまは **metaBuffMode + enableAllDebuffs からプロファイルを導出**する。
             // これで「プロファイルを変えたつもりが配分も勝手に変わる」二重管理が消える。
@@ -1875,6 +1864,21 @@ namespace AutoTest
             {
                 var stBegin = MetaProgression.MetaProgressManager.Instance?.State;
                 if (stBegin != null) stBegin.challengeDifficulty = IntendedChallengeDifficulty();
+            }
+
+            // Ultra (4): 難易度解決後に帯別モデル (d0 / d1_3 / d4_6 / d7_9 / d10 → max フォールバック) をロードする。
+            if (wiringSkill == WiringSkill.Ultra)
+            {
+                int initDiff = _ascensionPersonaLock
+                    ? (MetaProgression.MetaProgressManager.Instance?.State?.challengeDifficulty ?? 0)
+                    : IntendedChallengeDifficulty();
+                if (UltraMacroPolicy.EnsureLoadedForDifficulty(ultraProfile, initDiff))
+                    Debug.Log($"[AutoRunner] 配線技量 Ultra[{UltraMacroPolicy.LoadedProfile}/{UltraMacroPolicy.LoadedResourceName}] (diff={initDiff}, 純 C# 多難度 RL 推論) を有効化");
+                else
+                {
+                    Debug.LogWarning("[AutoRunner] Ultra 重み未配置のため Super として走る");
+                    wiringSkill = WiringSkill.Super;
+                }
             }
 
             AutoTest.LearnedPriorityProvider.IttMode = ittRawPt
