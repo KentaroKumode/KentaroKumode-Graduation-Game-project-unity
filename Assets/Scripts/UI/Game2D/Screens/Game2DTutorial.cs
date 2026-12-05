@@ -713,7 +713,7 @@ namespace UI.Game2D
                 Game2DJpFont.Draw(p, labels[i], r.x + (r.width - Game2DJpFont.Width(labels[i])) / 2, r.y + (BtnH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Ink);
             }
             // 足元の操作の案内 (ボタンの左)
-            const string hint = "Space で次へ・Esc で閉じる";
+            const string hint = KeyGlyph.Space + " で次へ・" + KeyGlyph.Esc + " で閉じる";
             if (Game2DJpFont.Width(hint) < bx - x0) Game2DJpFont.Draw(p, hint, x0 + 2, by + (BtnH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Dim);
             // 入り: 網目 (4×4 Bayer) で出る
             if (_t < InDur)

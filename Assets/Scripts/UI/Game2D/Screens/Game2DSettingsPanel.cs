@@ -138,7 +138,7 @@ namespace UI.Game2D
             if (canSuspendHere) d.buttons.Add(new ModalBtn { label = "中断して終える", action = "suspend" });
             d.buttons.Add(new ModalBtn { label = "手引きをもう一度", action = "tutorial" });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
-            d.footer = "バーを押す・引く / ← → で 1 ずつ (Shift で 10 ずつ) / Esc で閉じる";
+            d.footer = "バーを押す・引く / " + KeyGlyph.Left + KeyGlyph.Right + " で 1 ずつ (Shift で 10 ずつ) / " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, sel) =>
             {
                 switch (a)

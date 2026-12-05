@@ -39,7 +39,7 @@ namespace UI.Game2D
         private const int SlotSize = 20, SlotPitch = 25;
         /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので、 設計 (Q / W / E) から V / B / N に変えた (2026-11-11: Q / E も視点の移動の隣で紛らわしいので下の段へ) (F は測量・L は囮罠・数字は移動)。</summary>
         private static readonly KeyCode[] SlotKeys = { KeyCode.V, KeyCode.B, KeyCode.N };
-        private static readonly string[] SlotKeyNames = { "V", "B", "N" };
+        private static readonly string[] SlotKeyNames = { KeyGlyph.V, KeyGlyph.B, KeyGlyph.N };
         private static readonly string[] BtnNames = { "測量", "囮罠", "待つ" };
         private int _hash = int.MinValue; private float _next; private float _e;
         private static bool _shown;
@@ -202,8 +202,9 @@ namespace UI.Game2D
             {
                 int x0 = StatusX;
                 Plate(p, x0, 0, StatusW, TopR.height);
-                p.Text("ターン", x0 + 5, 2, Game2DKit.Dim);
-                string tn = Mathf.Min(9999, sim.Turn).ToString(); int tx = x0 + 5 + Game2DJpFont.Width("ターン") + 4;
+                const string tl0 = KeyGlyph.Hourglass + "ターン";
+                p.Text(tl0, x0 + 5, 2, Game2DKit.Dim);
+                string tn = Mathf.Min(9999, sim.Turn).ToString(); int tx = x0 + 5 + Game2DJpFont.Width(tl0) + 4;
                 p.Text(tn, tx, 2, Game2DKit.Ink);
                 if (Time.unscaledTime < _jumpUntil) p.Text("+" + _jumpN, tx + Game2DJpFont.Width(tn) + 4, 2, Game2DKit.Amber);      // まとめて進んだ分
                 if (sim.FreeMovesLeft > 0) p.TextR("近道 " + sim.FreeMovesLeft + "回", x0 + StatusW - 5, 2, Game2DKit.Amber);      // 時限バフ「近道」の残り (時限バフの「(N回)」と同じ数え方)
@@ -214,7 +215,7 @@ namespace UI.Game2D
                 {
                     // 見つかっている: こちらが動かなかった場合に最短で何ターンで捕まるか (§5-9・FreeMapSim.Eta)。 誰が来るかは出さない (性質は明かさない)
                     var eta = sim.Eta();
-                    line = eta.Valid ? "見つかった あと" + eta.turns + "ターンで捕まる" : "見つかった";
+                    line = KeyGlyph.Bang + (eta.Valid ? "見つかった あと" + eta.turns + "ターンで捕まる" : "見つかった");
                     col = blinkOn ? Game2DKit.Red : Game2DKit.Off;
                 }
                 if (string.IsNullOrEmpty(line))
@@ -295,9 +296,9 @@ namespace UI.Game2D
         {
             switch (i)
             {
-                case 0: return "測量 1ターンで" + FreeMapParams.SurveyRange + "歩先までを地図に書き込む (F)";
-                case 1: return "囮罠 今いる点に置く 残り" + CountLures(run) + "個 (L)";
-                default: return "待つ その場で1ターン (Space)";
+                case 0: return "測量 1ターンで" + FreeMapParams.SurveyRange + "歩先までを地図に書き込む " + KeyGlyph.F;
+                case 1: return "囮罠 今いる点に置く 残り" + CountLures(run) + "個 " + KeyGlyph.L;
+                default: return "待つ その場で1ターン " + KeyGlyph.Space;
             }
         }
 
@@ -382,11 +383,12 @@ namespace UI.Game2D
             {
                 var r = SlotRect(i); int x = r.x - RightR.x, y = r.y - RightR.y;
                 bool has = i < items.Count, ready = has && SlotReady(gm, sim, items[i]), hv = i == _hoverSlot;
-                p.Text(SlotKeyNames[i], 4, y + (SlotSize - Game2DJpFont.Cell) / 2 + 1, hv ? Game2DKit.Ink : Game2DKit.Dim);
+                p.Text(SlotKeyNames[i], 1, y + (SlotSize - Game2DJpFont.Cell) / 2 + 1, hv ? Game2DKit.Ink : Game2DKit.Dim);      // キーの絵 (幅 13) が枠 (x 16〜) にかからない所
                 p.Box(x, y, SlotSize, SlotSize, Game2DKit.Off, hv ? Game2DKit.Amber : has ? Game2DKit.Dim : Game2DKit.Faint);
                 if (!has) continue;
-                string g = items[i].Substring(items[i].Length - 1);      // 名前の最後の 1 字 (旗・玉)。 id の綴りから効果は読まない ── 字を出すだけ
-                p.TextC(g, new RectInt(x, y, SlotSize, SlotSize), ready ? Game2DKit.Ink : Game2DKit.Faint);
+                var icon = Game2DKit.ItemIcon(items[i]);      // 品のアイコン (16×16・所持品の枠と同じ絵)
+                if (icon != null && icon.px != null) p.Sprite(icon, x + (SlotSize - 16) / 2, y + (SlotSize - 16) / 2, 16, 16);
+                else p.TextC(items[i].Substring(items[i].Length - 1), new RectInt(x, y, SlotSize, SlotSize), ready ? Game2DKit.Ink : Game2DKit.Faint);      // 絵が無い時だけ名前の最後の 1 字
                 if (ready) p.Rect(x + SlotSize - 4, y + SlotSize - 4, 2, 2, Game2DKit.Amber);      // 使える印
             }
             p.Apply(_tr);
@@ -537,7 +539,7 @@ namespace UI.Game2D
             if (f != null && f.usable) d.buttons.Add(new ModalBtn { label = "使う", action = "use", primary = true });
             d.buttons.Add(new ModalBtn { label = "ステータス", action = "tab" });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.footer = "矢印で選ぶ  Space で詳細を送る  Esc で閉じる";
+            d.footer = KeyGlyph.Up + KeyGlyph.Down + KeyGlyph.Left + KeyGlyph.Right + " で選ぶ  " + KeyGlyph.Space + " で詳細を送る  " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, _) =>
             {
                 switch (a)

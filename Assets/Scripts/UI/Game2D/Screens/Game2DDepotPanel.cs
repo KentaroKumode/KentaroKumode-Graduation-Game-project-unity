@@ -70,7 +70,7 @@ namespace UI.Game2D
             bool canBuy = run != null && run.coins >= ProvisionSystem.DepotPrice && run.provision < run.provisionCap;
             if (canBuy) d.buttons.Add(new ModalBtn { label = "物資を買う " + ProvisionSystem.DepotPrice + "G", action = "buy", primary = true });
             d.buttons.Add(new ModalBtn { label = "出発", action = "close", primary = !canBuy });
-            d.footer = "行を選ぶと説明が出る / Esc で閉じる";
+            d.footer = "行を選ぶと説明が出る / " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, _) =>
             {
                 if (a == "close") { Close(); return; }

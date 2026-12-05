@@ -71,6 +71,17 @@ namespace UI.Game2D
             return s;
         }
 
+        private static readonly Dictionary<string, KitSrc> _mono = new Dictionary<string, KitSrc>();
+        /// <summary>1 色の絵 (Resources/Game2DIcons/mono/&lt;name&gt;.png.bytes・Kenney の 1-bit 素材・Tools/kenney/bake_kenney.py)。 描く時に色を乗せる。 無ければ null。</summary>
+        public static KitSrc MonoIcon(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (_mono.TryGetValue(name, out var s)) return s;
+            var a = Resources.Load<TextAsset>("Game2DIcons/mono/" + name + ".png");
+            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
+            return _mono[name] = s;
+        }
+
         /// <summary>テクスチャを KitSrc にする。 取り込みで読み出し不可でも、 一度描き写して読む。 null なら null。</summary>
         private static KitSrc LoadReadable(Texture2D t)
         {
@@ -217,8 +228,15 @@ namespace UI.Game2D
         /// </summary>
         public void AnyIcon(string name, int x, int y, int size, Color32 col)
         {
-            if (Game2DKit.Plain)          // 長方形 + 名前の頭文字
+            if (Game2DKit.Plain)          // 1 色の絵 (Kenney・あれば) か、 長方形 + 名前の頭文字
             {
+                var m = Game2DKit.MonoIcon(name);
+                if (m != null && m.w <= size && m.h <= size)
+                {
+                    int ox = x + (size - m.w) / 2, oy = y + (size - m.h) / 2;
+                    for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Set(ox + i, oy + j, col);
+                    return;
+                }
                 Box(x, y, size, size, Game2DKit.Off, col);
                 if (!string.IsNullOrEmpty(name)) { string t = name.Substring(0, Mathf.Min(name.Length, size >= 16 ? 3 : 2)); Text(t, x + (size - Game2DKit.TextWidth(t)) / 2, y + (size - 5) / 2, col); }
                 return;

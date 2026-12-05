@@ -1055,7 +1055,14 @@ namespace UI.Game2D.Battle
             int dy = fe - 50, dx = x0 + 60;      // デバフ: 体の右下
             if (m.poison > 0) { MarkItem("poison", m.poison, dx, dy, MarkPoison); dy -= 14; }
             if (m.bleed > 0) { MarkItem("bleed", m.bleed, dx, dy, MarkBleed); dy -= 14; }
-            if (m.guard) { const string g = "構え"; int gw = Game2DJpFont.Width(g); if (BattleReadability.Outline) TextRim(g, x0 - 54 - gw, fe - 50); Text35(g, x0 - 54 - gw, fe - 50, 1, MarkBuff, 0); }      // バフ: 体の左下 (構えは絵が無いので字)
+            if (m.guard)      // バフ: 体の左下。 「構え」の真上に盾の絵 (Kenney・guard)。 左に並べると戦闘のダイスの絵に隠れる
+            {
+                const string g = "構え"; int gw = Game2DJpFont.Width(g), gx = x0 - 54 - gw, gy = fe - 50;
+                var gi = Icon("guard"); int ix = gi != null ? gx + (gw - gi.w) / 2 : gx, iy = gi != null ? gy - gi.h - 1 : gy;
+                if (BattleReadability.Outline) { StampRim(gi, ix, iy); TextRim(g, gx, gy); }
+                Stamp(gi, ix, iy);
+                Text35(g, gx, gy, 1, MarkBuff, 0);
+            }
         }
 
         // ── 読みやすさの A (2026-11-16・見比べ用・BattleReadability.Outline): 頭上の印の後ろに、 形に沿った 2 ドットの暗い縁 ──

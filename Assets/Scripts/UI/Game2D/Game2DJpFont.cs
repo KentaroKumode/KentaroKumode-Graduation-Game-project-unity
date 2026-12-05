@@ -36,19 +36,30 @@ namespace UI.Game2D
                 _map = new Dictionary<int, Glyph>();
                 var ta = Resources.Load<TextAsset>(GameFont.DotPath);
                 if (ta == null) { Debug.LogError("[Game2DJpFont] Resources/" + GameFont.DotPath + ".bytes が無い (Tools/bake_jpfont.py で焼く)"); return _map; }
-                var b = ta.bytes;
-                if (b.Length < 9 || b[0] != 'M' || b[1] != 'J' || b[2] != 'F' || b[3] != '2') { Debug.LogError("[Game2DJpFont] 形式が違う (Tools/bake_jpfont.py で焼き直す)"); return _map; }
-                _cell = b[4];
-                int n = System.BitConverter.ToInt32(b, 5), o = 9, rec = 5 + 2 * _cell;
-                for (int i = 0; i < n && o + rec <= b.Length; i++)
-                {
-                    int cp = (int)System.BitConverter.ToUInt32(b, o); byte adv = b[o + 4]; o += 5;
-                    var rows = new ushort[_cell];
-                    for (int r = 0; r < _cell; r++) { rows[r] = System.BitConverter.ToUInt16(b, o); o += 2; }
-                    _map[cp] = new Glyph { adv = adv, rows = rows };
-                }
+                if (!Load(ta.bytes, true)) { Debug.LogError("[Game2DJpFont] 形式が違う (Tools/bake_jpfont.py で焼き直す)"); return _map; }
+                // キーの絵と小さい印 (KeyGlyph・私用領域 U+E000〜・Tools/kenney/bake_kenney.py)。 字の高さが違えば混ぜない
+                var kg = Resources.Load<TextAsset>(KeyGlyphPath);
+                if (kg != null && !Load(kg.bytes, false)) Debug.LogWarning("[Game2DJpFont] Resources/" + KeyGlyphPath + " の字の高さが本体と違う (bake_kenney.py の CELL を合わせる)");
                 return _map;
             }
+        }
+
+        private const string KeyGlyphPath = "Fonts/kenney_glyphs";
+
+        /// <summary>MJF2 の字を _map へ足す。 main = 本体 (字の高さを決める)。 形式か高さが合わなければ false。</summary>
+        private static bool Load(byte[] b, bool main)
+        {
+            if (b.Length < 9 || b[0] != 'M' || b[1] != 'J' || b[2] != 'F' || b[3] != '2') return false;
+            if (main) _cell = b[4]; else if (b[4] != _cell) return false;
+            int n = System.BitConverter.ToInt32(b, 5), o = 9, rec = 5 + 2 * _cell;
+            for (int i = 0; i < n && o + rec <= b.Length; i++)
+            {
+                int cp = (int)System.BitConverter.ToUInt32(b, o); byte adv = b[o + 4]; o += 5;
+                var rows = new ushort[_cell];
+                for (int r = 0; r < _cell; r++) { rows[r] = System.BitConverter.ToUInt16(b, o); o += 2; }
+                _map[cp] = new Glyph { adv = adv, rows = rows };
+            }
+            return true;
         }
 
         public static int Advance(char ch) => (Map.TryGetValue(ch, out var g) ? g.adv : _cell / 2) + CharGap;

@@ -101,7 +101,7 @@ namespace UI.Game2D
                 d.buttons.Add(new ModalBtn { label = "続きから", action = "resume", primary = true });
                 d.buttons.Add(new ModalBtn { label = "新しく始める", action = "new" });
                 d.buttons.Add(new ModalBtn { label = "やめる", action = "close" });
-                d.footer = "Esc で閉じる";
+                d.footer = KeyGlyph.Esc + " で閉じる";
             }
             else
             {
@@ -110,7 +110,7 @@ namespace UI.Game2D
                 d.bodyLines = 3;
                 d.buttons.Add(new ModalBtn { label = "消して始める", action = "new_ok", primary = true });
                 d.buttons.Add(new ModalBtn { label = "戻る", action = "back" });
-                d.footer = "Esc で戻る";
+                d.footer = KeyGlyph.Esc + " で戻る";
             }
             d.onAction = (a, _) =>
             {

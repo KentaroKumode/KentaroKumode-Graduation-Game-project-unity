@@ -250,7 +250,7 @@ namespace UI.Game2D
                 TextC(p, counts[k], x + TileW / 2, y + 83, on ? Dim : Off);
                 _hits.Add(new Hit { r = new RectInt(x, y, TileW, TileH), kind = HitKind.Tile, idx = k });
             }
-            string hint = "1〜3 で選ぶ";
+            string hint = KeyGlyph.D1 + "〜" + KeyGlyph.D3 + " で選ぶ";
             int hw = Game2DJpFont.Width(hint);
             Shade(p, L, B - 21, hw + 12, 21, PlateCol, 220, Edge);
             Text(p, hint, L + 6, B - 17, Dim);
@@ -499,7 +499,7 @@ namespace UI.Game2D
             for (int i = 0; i < nl && _bookScroll + i < ls.Count; i++) Text(p, ls[_bookScroll + i], rx + Pad, top + i * LH, Ink);
             Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _bookScroll);
             p.Rect(rx + Pad, B - 21, rw - 2 * Pad, 1, Edge);
-            Text(p, _bookBody ? "↑ ↓ でスクロール  ← 一覧へ" : "↑ ↓ で選ぶ  → 本文へ", rx + Pad, B - 17, Dim);
+            Text(p, _bookBody ? KeyGlyph.Up + KeyGlyph.Down + " でスクロール  " + KeyGlyph.Left + " 一覧へ" : KeyGlyph.Up + KeyGlyph.Down + " で選ぶ  " + KeyGlyph.Right + " 本文へ", rx + Pad, B - 17, Dim);
         }
 
         // 本文の折り返しは本と幅で決まるので、 最後に作った物を持っておく (スクロールのたびに折り返し直さない)。 字間・行間の設定が変わったら作り直す
@@ -554,7 +554,7 @@ namespace UI.Game2D
             }
             Scrollbar(p, L + AchListW - 6, Y0 + 5, Y0 + 4 + n * RowH - 2, _achRows.Count, n, _achTop);
             p.Rect(L + Pad, B - 21, AchListW - 2 * Pad, 1, Edge);
-            Text(p, "↑ ↓ で選ぶ", L + Pad, B - 17, Dim);
+            Text(p, KeyGlyph.Up + KeyGlyph.Down + " で選ぶ", L + Pad, B - 17, Dim);
             // 右: 中身
             int rx = L + AchListW + 4, rw = R - rx, w = rw - 2 * Pad, LH = Game2DJpFont.LineH;
             Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, Edge);

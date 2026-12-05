@@ -840,7 +840,7 @@ namespace UI.Game2D
                 }
                 if (_evSelFor != key) { _evSelFor = key; v.ResetSelection(Mathf.Max(0, first)); }      // 選択肢が初めて出た時に、 最初の選べる箱を選んでおく
                 v.buttons.Add(new EventScreenView.Btn { label = "選ぶ", action = "pick", primary = true });
-                v.hint = ev.choices.Count > 1 ? "1〜" + Mathf.Min(9, ev.choices.Count) + " で選ぶ" : "1 で選ぶ";
+                v.hint = ev.choices.Count > 1 ? KeyGlyph.D1 + "〜" + KeyGlyph.Digit(Mathf.Min(9, ev.choices.Count)) + " で選ぶ" : KeyGlyph.D1 + " で選ぶ";
             }
             if (fresh && v.choices == null) v.ResetSelection(0);
             v.onAction = (a, sel) =>

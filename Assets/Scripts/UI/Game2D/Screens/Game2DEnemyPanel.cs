@@ -143,7 +143,7 @@ namespace UI.Game2D
             if (d.Items.Count == 0) d.Items.Add(new ModalItem { name = "パッシブなし", desc = "この敵は特別な力を持たない。", disabled = true });
             if (d.Items.Count > 3) d.cols = 2;      // 多い敵は 2 列 (窓の高さに収める)
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
-            d.footer = "パッシブを選ぶと説明が出る / Tab か Esc で閉じる";
+            d.footer = "パッシブを選ぶと説明が出る / Tab か " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, _) => { if (a == "close") Close(); };
             return d;
         }
