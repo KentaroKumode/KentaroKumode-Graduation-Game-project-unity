@@ -86,7 +86,7 @@ namespace GameLoop
             if (!ShopManager.Instance.TryRobbery(Run)) return;
 
             // 戦闘準備: 怪しい商人を取得
-            var data = CombatSystem.EnemyDatabase.Get("shady_merchant");
+            var data = CombatSystem.EnemyDatabase.Get(BossIds.ShadyMerchant);
             if (data == null)
             {
                 Debug.LogError("[GameManager] shady_merchant が enemies.json に見つかりません");
@@ -96,9 +96,7 @@ namespace GameLoop
             }
             CurrentEnemy = data;
             OnEnemyEncountered?.Invoke(CurrentEnemy);
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(CurrentEnemy);
             Log("値下げ交渉 → 怪しい商人が刃を抜いた");
         }
 

@@ -151,7 +151,7 @@ namespace GameLoop
         public static readonly Dictionary<string, string> SoloTitles = new Dictionary<string, string>
         {
             // ── 1 層 ──
-            { "farm_crate",     "朽ちた木箱" },
+            { BossIds.FarmCrate,     "朽ちた木箱" },
             { "slime",          "湿った段差" },
             { "goblin",         "先客" },
             // ── 2 層 ──
@@ -205,18 +205,18 @@ namespace GameLoop
 
             // ── ボス ──
             //   **層で確定するので抽選には乗らない。** 表示のためだけの対応。
-            { "boss_layer0",    "古い宝箱" },
-            { "boss_layer1",    "持ち逃げ" },
-            { "boss_layer2",    "王の威信" },          // 3 層プール: ゴブリン王
-            { "boss_layer3",    "絡みつく死" },        // 3 層プール: 毒沼の主
-            { "boss_layer4",    "こちら側とあちら側" },// 3 層プール: 鏡の双子
-            { "boss_layer5",    "執行" },
-            { "boss_layer6",    "玉座" },
-            { "boss_layer7",    "学者" },              // p2〜p4 は同じ戦闘なので段別の名は持たせない
+            { BossIds.FarmBoss,       "古い宝箱" },
+            { BossIds.Layer1Goblin,   "持ち逃げ" },
+            { BossIds.Layer3Goblin,   "王の威信" },          // 3 層プール: ゴブリン王
+            { BossIds.Layer3Marsh,    "絡みつく死" },        // 3 層プール: 毒沼の主
+            { BossIds.Layer3Mirror,   "こちら側とあちら側" },// 3 層プール: 鏡の双子
+            { BossIds.Layer5Judgment, "執行" },
+            { BossIds.Layer6Ash,      "玉座" },
+            { BossIds.VescaP1,        "学者" },              // p2〜p4 は同じ戦闘なので段別の名は持たせない
 
             // ── 特殊エンカウント (floor 99・通常抽選に乗らない) ──
-            { "shady_merchant", "値下げ交渉の続き" },
-            { "false_merchant", "釣り銭" },
+            { BossIds.ShadyMerchant,  "値下げ交渉の続き" },
+            { BossIds.FalseMerchant,  "釣り銭" },
         };
 
         /// <summary><b>5 層裏ボスは意図的に載せない。</b> 出現条件で分岐する相手なので、

@@ -68,11 +68,11 @@ namespace GameLoop
         {
             switch (cls)
             {
-                case ClassType.Swordsman: return "鍛鉄の剣";
-                case ClassType.Knight:    return "鉄盾";
-                case ClassType.Berserker: return "猛斧";
-                case ClassType.Assassin:  return "盗賊の短刀";
-                default:                  return "鍛鉄の剣";
+                case ClassType.Swordsman: return ItemIds.WeaponSwordT2;
+                case ClassType.Knight:    return ItemIds.WeaponShieldT2;
+                case ClassType.Berserker: return ItemIds.WeaponAxeT2;
+                case ClassType.Assassin:  return ItemIds.WeaponDaggerT2;
+                default:                  return ItemIds.WeaponSwordT2;
             }
         }
     }
@@ -177,8 +177,12 @@ namespace GameLoop
         // === 状態 ===
         public bool isRunActive;
 
-        // === 7層〈門〉の不完全起動による欠陥（門をくぐった後の戦闘でのみ参照される） ===
+        // === 5層 (深さ 7)〈門〉の調律バフと不完全起動による欠陥（門をくぐった後のヴェスカ戦でのみ参照される） ===
         public GateFlaw gateFlaws;
+        /// <summary>〈門〉で代償を捧げて得た決戦バフの 32-bit パック (<see cref="GateBoons"/>)。 0 = バフなし。</summary>
+        public int gateBoon;
+        /// <summary>〈門〉の②起動で焚いた秘宝の ID (ログ・記録用・無ければ "")。</summary>
+        public string gateRelicId = "";
         public bool HasFlaw(GateFlaw f) => (gateFlaws & f) != 0;
         public void AddFlaw(GateFlaw f) => gateFlaws |= f;
 
@@ -529,6 +533,8 @@ namespace GameLoop
             coins = StartingCoins;
             isRunActive = true;
             gateFlaws = GateFlaw.None;
+            gateBoon = 0;
+            gateRelicId = "";
 
             weaponMaterials = 0;
             ownedFlags = new HashSet<string>();

@@ -21,14 +21,21 @@ namespace GameLoop
             if (CurrentPhase != GamePhase.RestStop) return;
             float ratio = (ActiveModifier?.restHealMultiplier ?? 0.3f) + TakeRestHealBonus();
             // 〈遅い回復〉: **あらゆる回復に掛かる**ので休憩地点にも適用する。
-                int heal = Mathf.CeilToInt(Run.playerMaxHP * ratio
-                                           * MetaProgression.MetaDebuffApplicator.GetHealMultiplier()
-                                           * (1f + MetaProgression.MetaBuffApplicator.GetRestHealPct() / 100f));   // 整備盤〈補給ユニット〉 (2026-11-23)
-            int beforeRestHP = Run.playerHP;
-            Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + heal);
-            RunChronicle.Rest(Run, Run.playerHP - beforeRestHP, beforeRestHP, Run.playerMaxHP);
-            Log($"休憩回復: +{Run.playerHP - beforeRestHP}HP ({(int)(ratio*100)}%) (現在: {Run.playerHP}/{Run.playerMaxHP})");
+            int heal = Mathf.CeilToInt(Run.playerMaxHP * ratio
+                                       * MetaProgression.MetaDebuffApplicator.GetHealMultiplier()
+                                       * (1f + MetaProgression.MetaBuffApplicator.GetRestHealPct() / 100f));   // 整備盤〈補給ユニット〉 (2026-11-23)
+            int gained = ApplyRestHealAndChronicle(heal);
+            Log($"休憩回復: +{gained}HP ({(int)(ratio*100)}%) (現在: {Run.playerHP}/{Run.playerMaxHP})");
             ReturnToMapOrClearFloor();
+        }
+
+        private int ApplyRestHealAndChronicle(int healAmount)
+        {
+            int beforeHP = Run.playerHP;
+            Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + healAmount);
+            int gained = Run.playerHP - beforeHP;
+            RunChronicle.Rest(Run, gained, beforeHP, Run.playerMaxHP);
+            return gained;
         }
 
         /// <summary>イベント「次の休憩の回復+N%」(2026-11-12) で積んだ上乗せ (最大 HP に対する割合) を取り出して 0 に戻す。
@@ -255,10 +262,17 @@ namespace GameLoop
             else
             {
                 int before = Run.weaponMaterials;
-                if (TryUpgradeWeapon(Run))
+                int steps = 0;
+                for (int k = 0; k < 2; k++)
+                {
+                    int wc = WeaponUpgradeCost(Run);
+                    if (wc == int.MaxValue || Run.weaponMaterials < wc || !TryUpgradeWeapon(Run)) break;
+                    steps++;
+                }
+                if (steps > 0)
                 {
                     int used = before - Run.weaponMaterials;
-                    Log($"武器強化 ×1: {Run.equippedWeaponId}{(Run.weaponPlus > 0 ? "+" : "")} 業物Lv{Run.limitBreakStage} (素材-{used}, 残{Run.weaponMaterials})");
+                    Log($"武器強化 ×{steps}: {Run.equippedWeaponId}{(Run.weaponPlus > 0 ? "+" : "")} 業物Lv{Run.limitBreakStage} (素材-{used}, 残{Run.weaponMaterials})");
                 }
             }
             SetPhase(GamePhase.MapNavigation);

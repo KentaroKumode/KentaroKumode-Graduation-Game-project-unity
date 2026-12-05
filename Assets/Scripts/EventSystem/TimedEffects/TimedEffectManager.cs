@@ -92,11 +92,7 @@ namespace EventSystem.TimedEffects
 
                 effect.Apply(ctx, run, combat);
 
-                if (decrement)
-                {
-                    store[id] = charges - 1;
-                    if (store[id] <= 0) store.Remove(id);
-                }
+                if (decrement) ConsumeOneCharge(store, id);
             }
         }
 
@@ -113,11 +109,16 @@ namespace EventSystem.TimedEffects
             foreach (var id in keys)
             {
                 var effect = TimedEffectRegistry.Get(id);
-                if (effect == null) continue;
-                if (effect.Trigger != trigger) continue;
-                store[id] = store[id] - 1;
-                if (store[id] <= 0) store.Remove(id);
+                if (effect == null || effect.Trigger != trigger) continue;
+                ConsumeOneCharge(store, id);
             }
+        }
+
+        private static void ConsumeOneCharge(Dictionary<string, int> store, string id)
+        {
+            int next = store[id] - 1;
+            if (next <= 0) store.Remove(id);
+            else store[id] = next;
         }
     }
 }

@@ -74,9 +74,9 @@ namespace MapSystem
                     isFixedEvent = i == L.fixedEvent,
                     freeMap = true,
                     band = L.storm ? L.BandOf(i) : -1,   // 嵐の層は始点からの距離で決めた帯 (2026-11-13)
-                    // 種別が最初から分かっている点: 始点・終点 (ボス / 門)・深さ 6 の固定のイベントの点 (イベントなしの測定の層だけ)。
+                    // 種別が最初から分かっている点: 始点・終点 (ボス / 門)・5層ボス手前の〈門〉・深さ 6 の固定のイベントの点 (イベントなしの測定の層だけ)。
                     //   他は視界 (距離 1)・測量で見えるまで伏せる。 嵐の層 (2026-11-13) の終点は伏せる (測量・隣・嵐のフェーズ 3 で見える)。
-                    revealed = i == L.start || (i == L.goal && !L.storm) || i == L.fixedEvent,
+                    revealed = i == L.start || (i == L.goal && !L.storm) || i == L.fixedEvent || i == L.gate,
                 };
                 ApplyEliteUpgrade(L.floor, node);
                 map.AddNode(node);

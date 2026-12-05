@@ -28,6 +28,13 @@ namespace Codex
         /// <summary>一覧の指紋 (数と末尾の品。 使って買い直した時も拾う)。</summary>
         private static int Sig(List<string> l) { unchecked { return l == null || l.Count == 0 ? 0 : l.Count * 7919 + (l[l.Count - 1] ?? "").GetHashCode(); } }
 
+        private void Awake()
+        {
+            if (_instance != null && _instance != this) { Destroy(gameObject); return; }
+            _shuttingDown = false;
+            _instance = this;
+        }
+
         private void OnApplicationQuit() { _shuttingDown = true; }
         private void OnDestroy() { if (_instance == this) _instance = null; }
 

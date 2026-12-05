@@ -75,8 +75,9 @@ namespace EventSystem
             return sb.Length > 0 ? sb.ToString() : null;
         }
 
-        /// <summary>選択肢の箱の右端の札 1 枚 (2026-11-16・イベントの画面)。 turns = ターンの札 (画面が砂時計の絵を前に付け、 text は数だけ)。</summary>
-        public struct CostChip { public bool turns; public string text; }
+        /// <summary>選択肢の箱の右端の札 1 枚 (2026-11-16・イベントの画面)。 turns = ターンの札 (画面が砂時計の絵を前に付け、 text は数だけ)。
+        /// storm / lethal = Batch B 嵐の待機ダメージ警告札 (-N HP (嵐))。</summary>
+        public struct CostChip { public bool turns; public bool storm; public bool lethal; public string text; }
 
         /// <summary>選択肢の箱の右端に並べる「見せる代償」の札 (2026-11-16・効果の並びの順)。 どれを見せるかは <see cref="EventEffectRoles.IsShownCost"/>・
         /// 札の文は <see cref="EventEffectRoles.ShownCostChip"/>。 得る物は出さない。 選べない時も全部並べる (画面が赤くする・理由は箱の下の説明が言う)。</summary>
@@ -93,18 +94,89 @@ namespace EventSystem
             return list;
         }
 
+        /// <summary>見せる代償の札に、 嵐の中でのターン待機ダメージ札 (-N HP (嵐)) を付けた一覧。</summary>
+        public List<CostChip> CostChips(int stormDmg, bool stormLethal)
+        {
+            var list = CostChips();
+            if (stormDmg > 0)
+                list.Add(new CostChip { storm = true, lethal = stormLethal, text = $"-{stormDmg}HP(嵐)" });
+            return list;
+        }
+
+        /// <summary>この選択肢の効果だけで起こり得る最悪 HP (嵐の待機ダメージは含まない)。 UI の致死警告用。</summary>
+        public int EstimateWorstHpAfter(int currentHp, int maxHp)
+        {
+            int hp = currentHp;
+            int cap = maxHp > 1 ? maxHp : 1;
+            if (effects != null)
+                foreach (var e in effects) ApplyWorstHpEffect(e, ref hp, ref cap);
+            return hp < 0 ? 0 : (hp > cap ? cap : hp);
+        }
+
+        private static void ApplyWorstHpEffect(EventEffect e, ref int hp, ref int maxHp)
+        {
+            if (e == null) return;
+            switch (e.type)
+            {
+                case EventEffectType.HpDelta:
+                    hp += e.amount;
+                    if (hp < 0) hp = 0; else if (hp > maxHp) hp = maxHp;
+                    break;
+                case EventEffectType.HpFullHeal: hp = maxHp; break;
+                case EventEffectType.HpSetTo:
+                    hp = e.amount;
+                    if (hp < 0) hp = 0; else if (hp > maxHp) hp = maxHp;
+                    break;
+                case EventEffectType.HpHalve:
+                    hp = (hp + 1) / 2;
+                    if (hp < 1) hp = 1;
+                    break;
+                case EventEffectType.MaxHpDelta:
+                    maxHp += e.amount;
+                    if (maxHp < 1) maxHp = 1;
+                    if (hp > maxHp) hp = maxHp;
+                    break;
+                case EventEffectType.Probability:
+                case EventEffectType.DieRoll:
+                    if (e.branches == null || e.branches.Count == 0) return;
+                    int worst = int.MaxValue, worstMax = maxHp;
+                    for (int bi = 0; bi < e.branches.Count; bi++)
+                    {
+                        int h = hp, m = maxHp;
+                        if (e.branches[bi] != null)
+                            foreach (var c in e.branches[bi]) ApplyWorstHpEffect(c, ref h, ref m);
+                        if (h < worst) { worst = h; worstMax = m; }
+                    }
+                    if (worst != int.MaxValue) { hp = worst; maxHp = worstMax; }
+                    break;
+            }
+        }
+
         /// <summary>選んでいる箱の下に出す説明 (2026-11-16・イベントの画面・行は改行で分ける)。 何も無ければ null。
         /// why = 選べない理由 (選べる箱は null を渡す)・etaTurns = 捕捉されている時の捕まるまでのターン (-1 = 捕捉されていない)。
         /// 捕捉中の見込みはターンを使う選択肢だけに付ける。 札が言う代償 (ターン・ゴールド …) はここに繰り返さない。
         /// 箱の下の 2 行に収まるかは検算 Tools/event_page_check が見る。</summary>
-        public string NoteText(string why, int etaTurns)
+        public string NoteText(string why, int etaTurns) => NoteText(why, etaTurns, 0, false);
+
+        /// <summary>嵐の待機ダメージ警告 (<paramref name="stormDmg"/> / <paramref name="stormLethal"/>) を含む説明 (最大 2 行に収める)。</summary>
+        public string NoteText(string why, int etaTurns, int stormDmg, bool stormLethal)
         {
             string eta = null;
+            string storm = null;
             int turns = TurnCost;
             if (turns > 0 && etaTurns >= 0)
                 eta = etaTurns <= turns ? $"捕捉されている。{etaTurns} ターンで捕まる" : $"捕捉中。最短 {etaTurns} ターンで捕まる";      // 「捕捉されている。最短 99 ターン…」は箱の下の 1 行 (156 dot) に入らない
-            if (why == null) return eta;
-            return eta == null ? why : why + "\n" + eta;
+            if (turns > 0 && stormDmg > 0)
+                storm = stormLethal ? $"嵐で-{stormDmg}HP（致死警告！）" : $"嵐の中：-{stormDmg}HP (嵐)";
+            if (why == null)
+            {
+                if (eta != null && storm != null) return eta + "\n" + storm;
+                return storm ?? eta;
+            }
+            if (eta != null && storm != null)
+                return why + "\n" + (stormLethal ? $"捕捉{etaTurns}T・嵐-{stormDmg}HP【致死】" : $"捕捉{etaTurns}T・嵐-{stormDmg}HP");
+            string sub = storm ?? eta;
+            return sub == null ? why : why + "\n" + sub;
         }
 
         /// <summary>この選択肢が使うターン (効果「ターン+N」の合計・確率分岐の中は数えない)。 0 なら時間を使わない。</summary>
@@ -121,43 +193,24 @@ namespace EventSystem
         }
 
         /// <summary>この選択肢で払うゴールド (効果「ゴールド-N」の合計・確率分岐の中は数えない)。</summary>
-        public int GoldCost
-        {
-            get
-            {
-                int n = 0;
-                if (effects != null)
-                    foreach (var e in effects)
-                        if (e != null && !e.postCombat && e.type == EventEffectType.GoldDelta && e.amount < 0) n -= e.amount;
-                return n;
-            }
-        }
+        public int GoldCost => SumNegativeCost(EventEffectType.GoldDelta);
 
         /// <summary>この選択肢で払う強化素材 (効果「武器強化素材-N」の合計・確率分岐の中は数えない)。 2026-11-12。</summary>
-        public int MaterialCost
-        {
-            get
-            {
-                int n = 0;
-                if (effects != null)
-                    foreach (var e in effects)
-                        if (e != null && !e.postCombat && e.type == EventEffectType.MaterialDelta && e.amount < 0) n -= e.amount;
-                return n;
-            }
-        }
+        public int MaterialCost => SumNegativeCost(EventEffectType.MaterialDelta);
 
         /// <summary>この選択肢で払う物資 (効果「物資-N」の合計・確率分岐の中と「勝利後」は数えない)。 2026-11-13。
         /// 確率分岐の中の物資-N は支払いでなく結果として失う物なので、 ここには入れない。 選べるかの判定は見せる支払いだけを数える (<see cref="BlockingPayment"/>・2026-11-16)。</summary>
-        public int ProvisionCost
+        public int ProvisionCost => SumNegativeCost(EventEffectType.ProvisionDelta, EventEffectType.HungerDelta);
+
+        private int SumNegativeCost(EventEffectType type, EventEffectType? altType = null)
         {
-            get
-            {
-                int n = 0;
-                if (effects != null)
-                    foreach (var e in effects)
-                        if (e != null && !e.postCombat && (e.type == EventEffectType.ProvisionDelta || e.type == EventEffectType.HungerDelta) && e.amount < 0) n -= e.amount;
-                return n;
-            }
+            int n = 0;
+            if (effects != null)
+                foreach (var e in effects)
+                    if (e != null && !e.postCombat && e.amount < 0
+                        && (e.type == type || (altType.HasValue && e.type == altType.Value)))
+                        n -= e.amount;
+            return n;
         }
 
         /// <summary>足りなければ選べなくする支払いの合計 (2026-11-16)。 確率分岐の外・「勝利後」でない -N のうち、 <see cref="EventEffectRoles.BlocksWhenShort"/> の物だけ

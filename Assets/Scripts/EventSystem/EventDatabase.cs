@@ -144,9 +144,7 @@ namespace EventSystem
         {
             if (string.IsNullOrEmpty(eventName)) return 0.6f;
             // 確信チェーン3段は全て確定優先 (踏めば必ず次段が出る)
-            if (eventName == "預言者の石板") return 1.0f;
-            if (eventName == "啓示") return 1.0f;
-            if (eventName == "災厄の予兆") return 1.0f;
+            if (GameLoop.ConvictionSystem.IsChainEvent(eventName)) return 1.0f;
             return 0.6f;
         }
 
@@ -157,7 +155,7 @@ namespace EventSystem
             // 召喚専用は名指しでしか出ない。 **抽選プールの門で落とす** ので、
             //   Pick を通る経路すべて (イベントマス / RandomEvent 効果) から一律に消える。
             if (ev.condition.summonOnly) return false;
-            if (GameLoop.GameManager.SuppressConvictionChain && (ev.name == "預言者の石板" || ev.name == "啓示" || ev.name == "災厄の予兆")) return false;
+            if (GameLoop.GameManager.SuppressConvictionChain && GameLoop.ConvictionSystem.IsChainEvent(ev.name)) return false;
             if (!ev.condition.MatchesFloor(floor)) return false;
 
             // 一度のみイベントが既出ならスキップ

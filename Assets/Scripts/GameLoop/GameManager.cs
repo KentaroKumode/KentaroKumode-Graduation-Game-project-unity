@@ -47,7 +47,12 @@ namespace GameLoop
         {
             _instance = null;
             _shuttingDown = false;
+            CombatInputByScreen = false;
+            ScreenUsedSpaceFrame = -1;
+            InputBlockedByScreen = false;
             EventKeysByScreen = false;
+            BattleResultHeldByScreen = false;
+            NavOnly = false;
         }
 
         /// <summary>2026-06-28: 次ラン開始時に適用する職業。 UI / BOT が StartNewRun 前に書き込む。 デフォルト = 剣士。</summary>
@@ -149,9 +154,6 @@ namespace GameLoop
         [SerializeField] private bool autoStartRun = false;
         [SerializeField] private bool logPhaseChanges = true;
 
-        // === 内部参照 ===
-        private EnemyData firstEliteEnemy;
-
         // === GateRitual 状態 (門の 3 工程それぞれが既に決まったか) ===
         private bool gateBloodResolved;
         private bool gateRelicResolved;
@@ -205,11 +207,18 @@ namespace GameLoop
             //   StartNewRun も同じ購読を張るので、 Start より先にランが始まる起動順 (並列ワーカー: 起動直後に
             //   ブートストラップが最初のランを始める) だと += が 2 回になり、 戦闘終了処理 (素材・物資・戦闘数・
             //   終了イベント) が 1 戦に 2 回走っていた。 エディタでは Start が先に済むので起きなかった。
-            CombatManager.Instance.OnCombatEnd -= HandleCombatEnd;
-            CombatManager.Instance.OnCombatEnd += HandleCombatEnd;
+            RebindCombatEnd();
 
             if (autoStartRun)
                 StartNewRun();
+        }
+
+        private void RebindCombatEnd()
+        {
+            var cm = CombatManager.Instance;
+            if (cm == null) return;
+            cm.OnCombatEnd -= HandleCombatEnd;
+            cm.OnCombatEnd += HandleCombatEnd;
         }
 
         void OnDestroy()
@@ -238,12 +247,7 @@ namespace GameLoop
             //   勝っているのに**誰も聞いていない**のでフェーズが Combat のまま止まった。
             //   ラン開始ごとに張り直せば、 起動順に依存しなくなる。
             //   `-=` を先に呼ぶので二重購読にはならない (未購読への -= は無害)。
-            var cmForEvents = CombatManager.Instance;
-            if (cmForEvents != null)
-            {
-                cmForEvents.OnCombatEnd -= HandleCombatEnd;
-                cmForEvents.OnCombatEnd += HandleCombatEnd;
-            }
+            RebindCombatEnd();
 
             RunSpec.Begin(spec);     // 前の指定を外し、 指定のシードがあれば乱数をそのシードで始める (挑戦カード・整備盤を読む前)
             Run = new RunState();
@@ -269,6 +273,8 @@ namespace GameLoop
             //   増え続け、 同一シードでも「そのランがバッチの何番目か」で戦闘の乱数列が
             //   変わる。 決定性の前提が崩れ、 ペア比較と McNemar が成立しなくなる。
             CombatSystem.CombatManager.Instance?.ResetRunCombatSequence();
+            CombatSystem.Escalation.BossFight = false;
+            CombatSystem.Escalation.PhaseStartTurn = 1;
 
             // 2026-08-17: **初期ダイスの配布を廃止。** ダイスというアイテム種別自体が無くなり、
             //   面は DiceFaceParts.BaseFaces + 出目パーツ から組む (GatherPlayerCombatStats)。
@@ -437,13 +443,18 @@ namespace GameLoop
             if (ProvisionSystem.ApplyArrival(Run))
             {
                 Log("燃え尽き: 佯狂者の冠で最大HPが尽きてラン終了");
-                Run.EndRun();
-                SetPhase(GamePhase.GameOver);
-                OnGameOver?.Invoke(Run);
+                EndRunAsGameOver();
                 return;
             }
 
             ActivateTile(mm.CurrentNode);
+        }
+
+        private void EndRunAsGameOver()
+        {
+            Run.EndRun();
+            SetPhase(GamePhase.GameOver);
+            OnGameOver?.Invoke(Run);
         }
 
         private void SetPhase(GamePhase newPhase)

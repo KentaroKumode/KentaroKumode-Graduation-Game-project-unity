@@ -43,6 +43,7 @@ namespace MetaProgression
         void Awake()
         {
             if (_instance != null && _instance != this) { Destroy(gameObject); return; }
+            _shuttingDown = false;
             _instance = this;
             Load();
         }

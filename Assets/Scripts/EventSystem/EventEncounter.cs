@@ -52,6 +52,7 @@ namespace EventSystem
                 Destroy(gameObject);
                 return;
             }
+            _shuttingDown = false;
             _instance = this;
         }
 
@@ -219,6 +220,23 @@ namespace EventSystem
             return eta.Valid && eta.turns <= turns;
         }
 
+        /// <summary>嵐の中で N ターンを過ごすことで受ける待機ダメージ (Batch B)。 嵐の外・航行マップなしなら 0。</summary>
+        public static int StormWaitDamageNow(int turns)
+        {
+            if (turns <= 0) return 0;
+            var sim = GameManager.Instance != null ? GameManager.Instance.FreeMap : null;
+            if (sim == null || !sim.StormMode || !sim.InStorm(sim.Me)) return 0;
+            return MapSystem.FreeMove.FreeMapParams.StormHpAt(sim.Floor) * turns;
+        }
+
+        /// <summary>選択肢が嵐の待機ダメージで致死圏 (最悪 HP ≦ 待機ダメージ) になるか。</summary>
+        public static bool IsStormWaitLethal(EventChoice choice, RunState run)
+        {
+            if (choice == null || run == null) return false;
+            int dmg = StormWaitDamageNow(choice.TurnCost);
+            return dmg > 0 && choice.EstimateWorstHpAfter(run.playerHP, run.playerMaxHP) <= dmg;
+        }
+
         /// <summary>選択肢の「代償」の短い説明 (イベントの画面の選択肢の下に出す)。 何も無ければ null。
         /// 得るものは書かない (見出しの文が語る)。 書くのは選べない理由 (必ず) と、 見せる代償 (2026-11-16・作者の決定「自分から差し出す物は見せる・
         /// ハプニングは見せない」・<see cref="EventEffectRoles.IsShownCost"/>)。 組み立ては <see cref="EventChoice.CostText"/>。</summary>
@@ -228,22 +246,26 @@ namespace EventSystem
         {
             if (choice == null) return null;
             string why = choice.UnavailableReason(run);   // 払えないゴールド・素材・差し出せる品が無い・鍛えられない (2026-11-12)
-            int t = choice.TurnCost;
-            int etaTurns = -1;
-            if (t > 0) { var eta = CatchEtaNow(); if (eta.Valid) etaTurns = eta.turns; }
-            return choice.CostText(why, etaTurns);
+            return choice.CostText(why, EtaTurnsForChoice(choice));
         }
 
-        /// <summary>イベントの画面で、 選んでいる箱の下に出す説明 (2026-11-16)。 選べない理由 (暗くした箱だけ) と捕捉中の見込み (ターンを使う選択肢だけ)。
+        /// <summary>イベントの画面で、 選んでいる箱の下に出す説明 (2026-11-16)。 選べない理由 (暗くした箱だけ) と捕捉中の見込み・嵐の待機ダメージ警告 (ターンを使う選択肢だけ)。
         /// 何も無ければ null (画面は説明の板ごと出さない)。 文は <see cref="EventChoice.NoteText"/>。</summary>
         public static string DescribeNote(EventDefinition ev, int index, RunState run)
         {
             if (ev?.choices == null || index < 0 || index >= ev.choices.Count || ev.choices[index] == null) return null;
             var c = ev.choices[index];
             string why = IsChoiceSelectable(ev, index, run) ? null : c.UnavailableReason(run);
-            int etaTurns = -1;
-            if (c.TurnCost > 0) { var eta = CatchEtaNow(); if (eta.Valid) etaTurns = eta.turns; }
-            return c.NoteText(why, etaTurns);
+            int stormDmg = StormWaitDamageNow(c.TurnCost);
+            bool stormLethal = stormDmg > 0 && run != null && c.EstimateWorstHpAfter(run.playerHP, run.playerMaxHP) <= stormDmg;
+            return c.NoteText(why, EtaTurnsForChoice(c), stormDmg, stormLethal);
+        }
+
+        private static int EtaTurnsForChoice(EventChoice choice)
+        {
+            if (choice.TurnCost <= 0) return -1;
+            var eta = CatchEtaNow();
+            return eta.Valid ? eta.turns : -1;
         }
     }
 }

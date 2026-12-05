@@ -192,9 +192,7 @@ namespace GameLoop
             if ((ev & FreeMapEvent.Died) != 0)
             {
                 Log(sim.HpPayReason == FreeMapSim.HpReasonStorm ? "嵐の中で力尽きた" : "物資が尽き、歩き続けた末に倒れた");
-                Run.EndRun();
-                SetPhase(GamePhase.GameOver);
-                OnGameOver?.Invoke(Run);
+                EndRunAsGameOver();
                 return;
             }
             if (NavOnly)
@@ -220,8 +218,8 @@ namespace GameLoop
                 {
                     var arrived = MapManager.Instance.NoteFreeArrival(sim.LastArrived);
                     if (arrived != null) Log($"（航行のみ）到着: {arrived.type}");
-                    // 終点 (ボス / 〈門〉) に着いたら、 戦闘・エンディングを省いて次の層へ進む
-                    if (arrived != null && (arrived.type == TileType.Boss || arrived.type == TileType.Gate)) AdvanceFloorNavOnly();
+                    // 終点 (ボス / 終端の〈門〉) に着いたら、 戦闘・エンディングを省いて次の層へ進む (途中の〈門〉では止めない)
+                    if (arrived != null && sim.LastArrived == sim.Layout.goal && (arrived.type == TileType.Boss || arrived.type == TileType.Gate)) AdvanceFloorNavOnly();
                 }
                 return;
             }
@@ -336,22 +334,31 @@ namespace GameLoop
         }
 
         // =====================================================================
-        //  休憩 (多めに回復 = +1 ターン)
+        //  休憩 (多めに回復 = +2 ターン・物資 1・物資 0 不可)
         // =====================================================================
 
+        /// <summary>休憩の「多めに回復」を選べるか (物資が <see cref="FreeMapParams.RestMoreProvision"/> 以上あること・HP での肩代わりは不可)。</summary>
+        public bool CanRestHealMore => Run != null && Run.provision >= FreeMapParams.RestMoreProvision;
+
         /// <summary>休憩で多めに回復する: 最大 HP の <see cref="FreeMapParams.RestMoreRatio"/>、 代わりに
-        /// <see cref="FreeMapParams.RestMoreTurns"/> ターンが進む (追跡者が動く)。 通常の回復 (<see cref="RestHeal"/>) は 0 ターン。</summary>
+        /// 物資 <see cref="FreeMapParams.RestMoreProvision"/> と <see cref="FreeMapParams.RestMoreTurns"/> ターンが進む (追跡者が動き、 嵐の中なら嵐の待機 HP も払う)。
+        /// 物資不足時は HP で肩代わりせず通常の回復 (<see cref="RestHeal"/>) に切り替える。 通常の回復は 0 ターン・物資 0。</summary>
         public void RestHealMore()
         {
             if (CurrentPhase != GamePhase.RestStop) return;
+            if (Run.provision < FreeMapParams.RestMoreProvision)
+            {
+                Log($"休憩（多めに回復）: 物資不足 ({Run.provision}/{FreeMapParams.RestMoreProvision}) → 通常の休憩へ切替");
+                RestHeal();
+                return;
+            }
+            ProvisionSystem.Reduce(Run, FreeMapParams.RestMoreProvision);
             int heal = Mathf.CeilToInt(Run.playerMaxHP * (FreeMapParams.RestMoreRatio + TakeRestHealBonus())
                                        * MetaProgression.MetaDebuffApplicator.GetHealMultiplier());
-            int before = Run.playerHP;
-            Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + heal);
-            RunChronicle.Rest(Run, Run.playerHP - before, before, Run.playerMaxHP);
-            Log($"休憩（多めに回復）: +{Run.playerHP - before}HP（{FreeMapParams.RestMoreTurns}ターン）");
+            int gained = ApplyRestHealAndChronicle(heal);
+            Log($"休憩（多めに回復）: +{gained}HP（物資-{FreeMapParams.RestMoreProvision}・{FreeMapParams.RestMoreTurns}ターン）");
 
-            // 休憩の画面を閉じてからターンを進める。 捕まれば戦闘へ、 そうでなければ地図 (ボス撃破後は層クリア) へ戻る。
+            // 休憩の画面を閉じてからターンを進める。 捕まれば戦闘へ、 嵐で倒れれば GameOver、 そうでなければ地図 (ボス撃破後は層クリア) へ戻る。
             ReturnToMapOrClearFloor();
             if (CurrentPhase == GamePhase.MapNavigation && FreeMap != null)
                 RunFreeMapOp(s => s.PassTurnsExternal(FreeMapParams.RestMoreTurns));
@@ -474,9 +481,7 @@ namespace GameLoop
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             Log($"追跡者に捕まった ── {CurrentEnemy.displayName}" + (CurrentEnemySecondary != null ? $" ＋ {CurrentEnemySecondary.displayName}" : ""));
 
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_, CurrentEnemySecondary);
+            StartCombatWithPlayerStats(CurrentEnemy, enterCombatPhase: true, CurrentEnemySecondary);
             CombatManager.Instance.FleeAllowed = true;
         }
 
@@ -546,9 +551,7 @@ namespace GameLoop
             CurrentEncounterRewardMultiplier = 1f;
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             Log($"使い魔に捕捉された: {CurrentEnemy.displayName}");
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(CurrentEnemy);
             CombatManager.Instance.FleeAllowed = true;
         }
 

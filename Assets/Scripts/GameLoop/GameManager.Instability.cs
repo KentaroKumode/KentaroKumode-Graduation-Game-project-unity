@@ -55,6 +55,7 @@ namespace GameLoop
             Log($"不安定 {delta:+0;-0}（{what ?? Instability.NameOf(src)}・累計 {sim.Instability}）");
             if (ev != FreeMapEvent.None)
             {
+                MapSystem.MapManager.Instance?.SyncFreeKnowledge();
                 OnFreeMapEvent?.Invoke(ev);
                 LogStormAdvanced(sim);
             }

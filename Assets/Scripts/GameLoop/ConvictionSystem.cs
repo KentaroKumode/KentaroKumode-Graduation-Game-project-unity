@@ -13,6 +13,15 @@ namespace GameLoop
         public const string IdResolve    = "決意";
         public const string IdTruth      = "真理";
 
+        // 確信チェーンのイベント名 (Resources/Events/event_list.txt の見出しと一致)
+        public const string EventProphetTablet = "預言者の石板";
+        public const string EventRevelation    = "啓示";
+        public const string EventCalamityOmen  = "災厄の予兆";
+
+        /// <summary>確信チェーン 3 段のいずれかのイベント名か。</summary>
+        public static bool IsChainEvent(string eventName)
+            => eventName == EventProphetTablet || eventName == EventRevelation || eventName == EventCalamityOmen;
+
         public const int StageResolve = 2;
         public const int StageTruth   = 4;
 

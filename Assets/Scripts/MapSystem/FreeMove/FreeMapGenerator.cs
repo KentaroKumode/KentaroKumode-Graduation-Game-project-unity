@@ -77,15 +77,15 @@ namespace MapSystem.FreeMove
             throw new InvalidOperationException($"[FreeMapGenerator] {floor}層の生成に失敗した");
         }
 
-        /// <summary>5 層 (深さ 7) の直線のマップ (2026-10-20)。 乱数を使わない固定の 1 本道:
-        /// 前哨基地 → 補給拠点 → ショップ → 秘宝 → イベント (〈門〉) → エリート戦闘 → 休憩 → ボス。
-        /// 点の添字は始点 = 0・終点 = 1 の約束なので、 道の順とは並びが違う (0, 2, 3, 4, 5, 6, 7, 1)。
+        /// <summary>5 層 (深さ 7) の直線のマップ (2026-10-20・2026-12-02 に〈門〉をボス直前へ接続)。 乱数を使わない固定の 1 本道:
+        /// 前哨基地 → 補給拠点 → ショップ → 秘宝 → イベント → エリート戦闘 → 休憩 → 〈門〉 → ボス (ヴェスカ)。
+        /// 点の添字は始点 = 0・終点 = 1 の約束なので、 道の順とは並びが違う (0, 2, 3, 4, 5, 6, 7, 8, 1)。
         /// 山岳・追跡者・天候は無い (道が 1 本なので、 崩れたり沈んだりすると進めなくなる)。</summary>
         private static FreeMapLayout GenerateLinear(int floor)
         {
             var L = Line(floor, new[] { TileType.Outpost, TileType.SupplyDepot, TileType.Shop, TileType.Treasure,
-                                        TileType.Event, TileType.EliteBattle, TileType.Rest, FloorPlan.GoalType(floor) });
-            L.gate = LineIndex(4, L.Count);
+                                        TileType.Event, TileType.EliteBattle, TileType.Rest, TileType.Gate, FloorPlan.GoalType(floor) });
+            L.gate = LineIndex(7, L.Count);
             return L;
         }
 

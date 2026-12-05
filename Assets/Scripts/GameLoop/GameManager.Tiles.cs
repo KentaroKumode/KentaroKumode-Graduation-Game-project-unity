@@ -48,7 +48,6 @@ namespace GameLoop
                     break;
                 case TileType.EliteBattle:
                     IsEliteSecondFight = false;
-                    firstEliteEnemy = null;
                     StartBattleTile();
                     break;
                 case TileType.Boss:
@@ -149,8 +148,17 @@ namespace GameLoop
         private bool TradeLowestPassiveCore(out string givenId, out string resultId)
         {
             givenId = resultId = null;
-            int idx = FindLowestTierOwnedPassiveIndex();
-            if (idx < 0) return false;
+            var cands = ExchangeGiveCandidates();
+            if (cands.Count == 0) return false;
+            int pick = 0;
+            if (cands.Count >= 2 && GameHooks.ChooseTradeAway != null)
+            {
+                var ids = new List<string>(cands.Count);
+                foreach (int ci in cands) ids.Add(Run.ownedPassiveItems[ci]);
+                pick = GameHooks.ChooseTradeAway(ids);
+                if (pick < 0 || pick >= cands.Count) pick = 0;
+            }
+            int idx = cands[pick];
             var db = ItemDatabase.Instance;
             givenId = Run.ownedPassiveItems[idx];
             var given = db?.GetItem(givenId);
@@ -287,36 +295,13 @@ namespace GameLoop
         /// <summary>given より上のレア度 (given が LEGENDARY なら LEGENDARY) の秘宝のプール。 未所持が枯渇したら重複許可。 無ければ null。</summary>
         private List<CompleteItemData> HigherTierPassivePool(ItemRarity givenRarity)
         {
-            var db = ItemDatabase.Instance;
-            var all = db?.GetAllItems();
-            if (all == null || all.Count == 0) return null;
-
             bool atCap = givenRarity >= ItemRarity.LEGENDARY;
-            System.Func<ItemRarity, bool> tierOk = atCap
-                ? (System.Func<ItemRarity, bool>)(r => r == ItemRarity.LEGENDARY)
+            Func<ItemRarity, bool> tierOk = atCap
+                ? (Func<ItemRarity, bool>)(r => r == ItemRarity.LEGENDARY)
                 : (r => r > givenRarity && r <= ItemRarity.LEGENDARY);
 
-            var excl = BuildDedupExclude();
-            var pool = new System.Collections.Generic.List<CompleteItemData>();
-            foreach (var it in all)
-            {
-                if (it == null || it.category != ItemCategory.Passive) continue;
-                if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                if (!tierOk(it.rarity)) continue;
-                if (excl.Contains(it.internalName)) continue;
-                pool.Add(it);
-            }
-            if (pool.Count == 0) // 枯渇 → 重複許可で再構築
-            {
-                foreach (var it in all)
-                {
-                    if (it == null || it.category != ItemCategory.Passive) continue;
-                    if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                    if (!tierOk(it.rarity)) continue;
-                    pool.Add(it);
-                }
-            }
-            return pool.Count == 0 ? null : pool;
+            return BuildAllowedPassivePool(excludeDedup: true, rarityFilter: tierOk)
+                ?? BuildAllowedPassivePool(excludeDedup: false, rarityFilter: tierOk);
         }
 
         /// <summary>所持パッシブからランダムに1つ除去（刻印も同期）。除去した index を返す。無ければ -1。</summary>

@@ -40,6 +40,9 @@ namespace MetaProgression.Achievements
         }
 
         private static RunProgress run;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { run = null; }
         /// <summary>解除した時に鳴る (画面のお知らせ用)。 BOT が動かしている間は解除しないので鳴らない。</summary>
         public static event Action<AchievementDefinition> OnUnlocked;
         /// <summary>解除しない間: 遺物の付与を止めた測定 (<see cref="MetaBuffApplicator.SuppressMetaRewards"/>) と、 BOT がランを動かしている間 (<see cref="GameHooks.BotDriving"/>・2026-11-17)。
@@ -126,6 +129,20 @@ namespace MetaProgression.Achievements
             list.Add(v);
             MetaProgressManager.Instance?.Save();
             return true;
+        }
+
+        private static bool EnsureAndAddMeta(ref List<string> list, string v)
+        {
+            if (list == null) list = new List<string>();
+            return AddMeta(list, v);
+        }
+
+        private static void IncrementMilestone(MetaProgressManager mgr, ref int counter, int goal, string achievementId)
+        {
+            if (mgr?.State == null) return;
+            counter++;
+            if (counter >= goal) Unlock(achievementId);
+            else mgr.Save();
         }
 
         // ============================================================
@@ -275,16 +292,9 @@ namespace MetaProgression.Achievements
             var mgr = MetaProgressManager.Instance;
             if (mgr?.State != null)
             {
-                mgr.State.achievementCombatWins++;
-                if (mgr.State.achievementCombatWins >= Cat.CombatWinsGoal) Unlock(Cat.CombatWins100);
-                else mgr.Save();
-            }
-
-            if (result.enemyElite && mgr?.State != null)
-            {
-                mgr.State.achievementEliteKills++;
-                if (mgr.State.achievementEliteKills >= Cat.EliteGoal) Unlock(Cat.Elite20);
-                else mgr.Save();
+                IncrementMilestone(mgr, ref mgr.State.achievementCombatWins, Cat.CombatWinsGoal, Cat.CombatWins100);
+                if (result.enemyElite)
+                    IncrementMilestone(mgr, ref mgr.State.achievementEliteKills, Cat.EliteGoal, Cat.Elite20);
             }
             if (run.combatMaxEscStage >= Escalation.Thresholds.Length) Unlock(Cat.Escalation4);   // 段は 0〜4 (閾値の数が最大)
             NoteCoins(state.coins);
@@ -314,8 +324,7 @@ namespace MetaProgression.Achievements
                 Unlock(Cat.Boss3);
                 if (mgr?.State != null)
                 {
-                    if (mgr.State.achievementLayer2Bosses == null) mgr.State.achievementLayer2Bosses = new List<string>();
-                    AddMeta(mgr.State.achievementLayer2Bosses, result.enemyId);
+                    EnsureAndAddMeta(ref mgr.State.achievementLayer2Bosses, result.enemyId);
                     if (mgr.State.achievementLayer2Bosses.Contains(BossIds.Layer3Marsh)
                         && mgr.State.achievementLayer2Bosses.Contains(BossIds.Layer3Goblin)
                         && mgr.State.achievementLayer2Bosses.Contains(BossIds.Layer3Mirror))
@@ -333,7 +342,7 @@ namespace MetaProgression.Achievements
                 if (blaze <= 0f) Unlock(Cat.HiddenNoBlazeBoss6);
                 if (run.difficulty >= ChallengeCards.MaxDifficulty) Unlock(Cat.ChallengeKingD10);
             }
-            if (BossIds.VescaStageOf(result.enemyId) > 0)
+            if (BossIds.IsVesca(result.enemyId))
             {
                 Unlock(Cat.Clear7);
                 if (VescaClock.Held(state)) Unlock(Cat.VescaClock);
@@ -379,12 +388,12 @@ namespace MetaProgression.Achievements
             var meta = Meta;
             if (meta != null && state.challengePicks != null)
             {
-                if (meta.achievementSinsCarried == null) meta.achievementSinsCarried = new List<string>();
                 foreach (var p in state.challengePicks)
                 {
                     ChallengeCards.Split(p, out var deb, out _);
-                    if (deb != null && ChallengeCards.IsSin(deb.kind)) AddMeta(meta.achievementSinsCarried, deb.kind);
+                    if (deb != null && ChallengeCards.IsSin(deb.kind)) EnsureAndAddMeta(ref meta.achievementSinsCarried, deb.kind);
                 }
+                if (meta.achievementSinsCarried == null) meta.achievementSinsCarried = new List<string>();
                 bool all = true;
                 foreach (var kind in SinKinds()) if (!meta.achievementSinsCarried.Contains(kind)) { all = false; break; }
                 if (all) Unlock(Cat.SinsAll);
@@ -404,18 +413,25 @@ namespace MetaProgression.Achievements
         /// 2026-11-17 までは「倒した後の HP + 与ダメ」で攻撃前を戻していたが、 敵の HP は 0 で止まるので「残り 1」と「100 以上」が同時に立たなかった。</summary>
         private static void CheckOverkill(CombatResult result)
         {
-            if (result.turnLog == null || result.turnLog.Count == 0) return;
-            var t = result.turnLog[result.turnLog.Count - 1];
-            int dealt = Math.Max(0, t.totalDamage) + Math.Max(0, t.fixedDamage);
-            if (t.enemyHPAfter <= 0 && t.enemyHPBeforeAttack == 1 && dealt >= Cat.OverkillGoal) Unlock(Cat.HiddenOverkill);
+            if (TryGetKillingBlowDamage(result, out var t, out int dealt) && t.enemyHPBeforeAttack == 1 && dealt >= Cat.OverkillGoal)
+                Unlock(Cat.HiddenOverkill);
         }
 
         private static void CheckThirteenthEnd(RunState state, CombatResult result)
         {
-            if (state.totalCombatTurns != Cat.ThirteenTurn || result.turnLog == null || result.turnLog.Count == 0) return;
-            var t = result.turnLog[result.turnLog.Count - 1];
-            int dealt = Math.Max(0, t.totalDamage) + Math.Max(0, t.fixedDamage);
-            if (t.enemyHPAfter <= 0 && dealt == Cat.ThirteenDamage) Unlock(Cat.HiddenThirteenthEnd);
+            if (state.totalCombatTurns == Cat.ThirteenTurn && TryGetKillingBlowDamage(result, out _, out int dealt) && dealt == Cat.ThirteenDamage)
+                Unlock(Cat.HiddenThirteenthEnd);
+        }
+
+        private static bool TryGetKillingBlowDamage(CombatResult result, out TurnResult lastTurn, out int dealt)
+        {
+            lastTurn = default;
+            dealt = 0;
+            if (result.turnLog == null || result.turnLog.Count == 0) return false;
+            lastTurn = result.turnLog[result.turnLog.Count - 1];
+            if (lastTurn.enemyHPAfter > 0) return false;
+            dealt = Math.Max(0, lastTurn.totalDamage) + Math.Max(0, lastTurn.fixedDamage);
+            return true;
         }
 
         // ============================================================
@@ -469,8 +485,7 @@ namespace MetaProgression.Achievements
             Unlock(Cat.WeaponTop);
             var meta = Meta;
             if (meta == null || string.IsNullOrEmpty(family)) return;
-            if (meta.achievementWeaponFamiliesMaxed == null) meta.achievementWeaponFamiliesMaxed = new List<string>();
-            AddMeta(meta.achievementWeaponFamiliesMaxed, family);
+            EnsureAndAddMeta(ref meta.achievementWeaponFamiliesMaxed, family);
             foreach (var f in ItemIds.WeaponFamilies) if (!meta.achievementWeaponFamiliesMaxed.Contains(f)) return;
             Unlock(Cat.WeaponAllTop);
         }
@@ -481,8 +496,7 @@ namespace MetaProgression.Achievements
             if (!Ready || buff == null) return;
             var meta = Meta;
             if (meta == null) return;
-            if (meta.achievementBuffsTaken == null) meta.achievementBuffsTaken = new List<string>();
-            AddMeta(meta.achievementBuffsTaken, buff.kind);
+            EnsureAndAddMeta(ref meta.achievementBuffsTaken, buff.kind);
             foreach (var c in ChallengeCards.All)
                 if (c.isBuff && !meta.achievementBuffsTaken.Contains(c.kind)) return;
             Unlock(Cat.BuffsAll);
@@ -504,8 +518,7 @@ namespace MetaProgression.Achievements
             if (!Ready || string.IsNullOrEmpty(eventName)) return;
             var meta = Meta;
             if (meta == null) return;
-            if (meta.achievementEventsSeen == null) meta.achievementEventsSeen = new List<string>();
-            if (!AddMeta(meta.achievementEventsSeen, eventName)) return;
+            if (!EnsureAndAddMeta(ref meta.achievementEventsSeen, eventName)) return;
             // 旅の目録: 召喚専用 (名指しでしか出ない) を除いた全部
             var all = EventSystem.EventDatabase.All;
             if (all == null || all.Count == 0) return;
@@ -520,9 +533,7 @@ namespace MetaProgression.Achievements
             if (!Ready) return;
             var mgr = MetaProgressManager.Instance;
             if (mgr?.State == null) return;
-            mgr.State.achievementEventsDone++;
-            if (mgr.State.achievementEventsDone >= Cat.EventsGoal) Unlock(Cat.Events50);
-            else mgr.Save();
+            IncrementMilestone(mgr, ref mgr.State.achievementEventsDone, Cat.EventsGoal, Cat.Events50);
         }
 
         /// <summary>〈さびれた観測所〉が出た (博士に会った)。</summary>

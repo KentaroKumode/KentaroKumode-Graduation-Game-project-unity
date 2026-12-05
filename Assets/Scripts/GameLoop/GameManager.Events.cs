@@ -14,22 +14,6 @@ namespace GameLoop
     /// <summary>GameManager: イベントマス・空虚の利・イベント戦闘。</summary>
     public partial class GameManager
     {
-        /// <summary>〈破綻〉の空白化で失う物資。 4 種の文面すべてに一律で掛かる。</summary>
-        private const int VoidTileProvisionCost = 1;   // 2026-11-09 デノミ (旧 30)
-
-        /// <summary>〈破綻〉の空白化で呼ぶ召喚専用イベントの名前 (event_list.txt と一致させる)。
-        ///
-        /// **1 ラン に何度も出る**ので 1 種類では飽きる。 4 種を用意し、 空白の理由を
-        /// 毎回変えてある (自然に還った / 先客に取られた / 地図の方が古い)。
-        /// 同じ絵の描き直しにすると、 種類を増やしても繰り返し感は減らない。</summary>
-        private static readonly string[] VoidTileEventNames =
-        {
-            "国破れて山河あり",
-            "兵どもが夢の跡",
-            "先客",
-            "間違いのない地図",
-        };
-
         /// <summary>〈さびれた観測所〉のイベント名。 EventDatabase の定義名と一致させる。
         /// 遭遇回数 (メタ・ラン跨ぎ) で初対面と再訪を切り替える。</summary>
         public const string ObservatoryEventName = "さびれた観測所";
@@ -396,9 +380,7 @@ namespace GameLoop
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             Log($"イベント戦闘: {CurrentEnemy.displayName} (elite={elite})");
 
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(CurrentEnemy);
         }
     }
 }

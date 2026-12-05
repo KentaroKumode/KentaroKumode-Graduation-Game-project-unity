@@ -40,8 +40,11 @@ namespace GameLoop
         public const string GoldenKingSword = "溶金の領主剣";
         /// <summary>金の品 (2026-11-21・full-item-rework-ledger §⑨・GoldEffects.cs)。 銭皿 = AxisPool.SkipGoldFor / 天秤 = GameManager.Rewards。</summary>
         public const string GoldCoinDish = "銭皿", GoldScale = "戦果の天秤", GoldLuckyCoin = "幸運の硬貨", GoldBlastPrize = "爆破祭の小切手";
+        public const string GoldWaxSeal = "黄金色の封蝋";
         /// <summary>天工開物: GameManager の強化フックが参照。</summary>
         public const string HeavenlyCraft = "天工開物";
+        /// <summary>相棒の魂: 使い魔の復活・同行判定が参照。</summary>
+        public const string CompanionSoul = "相棒の魂";
         /// <summary>竜閃: items.json に family / tier を持たない特殊武器。 戦闘演出 (Game2DBattleSim) が竜閃の絵とモーションを選ぶ判定に使う。</summary>
         public const string Ryusen = "竜閃";
         /// <summary>シュヴァリエのレイピア: コントラタック切替 (Consumables.TryUseRapier)。</summary>
@@ -216,6 +219,7 @@ namespace GameLoop
 
         // === 充電の軸の品で、 端子の解決の中で効く 4 品 (2026-11-21・full-item-rework-ledger §①) = CombatSystem.ChargeCore の ChargeItems の旗 ===
         public const string ChargeFork = "二股の導線", ChargeRod = "逆さ避雷針", ChargeWhip = "灼線鞭", ChargeDrum = "雷鳴の太鼓";
+        public const string ChargeScorchedWire = "焦げ導線", ChargeFourthCoil = "溜め撃ちの誘導コイル";
         // === 毒の軸の品で、 端子の解決・起爆の式に効く 10 品 (2026-11-21・full-item-rework-ledger §②) = CombatSystem.PoisonCore の PoisonItems の旗 ===
         public const string PoisonGreenKnife = "緑染みの小刀", PoisonSerpent = "蛇血瓶", PoisonTaster = "毒見役の小匙", PoisonThorn = "毒棘の小盾",
             PoisonMantle = "瘴気の外套", PoisonBlowpipe = "麻痺の吹き矢", PoisonRing = "蓋付きの毒指輪", PoisonMagazine = "劇毒の火薬庫",
@@ -274,6 +278,12 @@ namespace GameLoop
             NavNightRing, NavSupplyTally, NavBirdCompass, NavFleetCharm, NavHunterBlade, NavOutpostFlag,
         };
 
+        // === 段階式の武器 (T2〜T4) ===
+        public const string WeaponSwordT2  = "鍛鉄の剣",   WeaponSwordT3  = "銀の長剣",     WeaponSwordT4  = "デュランダル";
+        public const string WeaponShieldT2 = "鉄盾",       WeaponShieldT3 = "聖騎士の盾",   WeaponShieldT4 = "ドーンブリンガー";
+        public const string WeaponAxeT2    = "猛斧",       WeaponAxeT3    = "血塗りの戦斧", WeaponAxeT4    = "血帝廻天";
+        public const string WeaponDaggerT2 = "盗賊の短刀", WeaponDaggerT3 = "処刑人の曲刀", WeaponDaggerT4 = "ノクタリア";
+
         // === 進行用の品 ===
         /// <summary>**進行用の品**: 強さではなく進行度や配布条件を表す品。 〈門〉で秘宝として捧げられない
         /// (<see cref="CanOfferAtGate"/>)。 (旧: 大罪の強欲・色欲が奪う・封じる対象から外す ── 2026-11-22 に秘宝を奪う効果ごと撤去)
@@ -294,10 +304,10 @@ namespace GameLoop
             // フラグ系武器 (進路条件で配布)
             ChevalierRapier,
             // 武器階梯 T2/T3 (職業配布と進化の途中段)。 T4 は終端なので含めない
-            "鍛鉄の剣",   "銀の長剣",
-            "鉄盾",  "聖騎士の盾",
-            "猛斧",     "血塗りの戦斧",
-            "盗賊の短刀",  "処刑人の曲刀",
+            WeaponSwordT2,  WeaponSwordT3,
+            WeaponShieldT2, WeaponShieldT3,
+            WeaponAxeT2,    WeaponAxeT3,
+            WeaponDaggerT2, WeaponDaggerT3,
         };
 
         /// <summary>**回復は毎回並ぶ。** 消費枠は 3 で、 1 枠目を回復で固定する。
@@ -388,8 +398,19 @@ namespace GameLoop
 
         /// <summary>0 層 (ファーム層・2026-11-05) のボス: 古い宝箱 (HP100・攻撃なし)。 <see cref="IsBoss"/> に掛かるよう prefix を揃えた。</summary>
         public const string FarmBoss = "boss_layer0";
+        /// <summary>1 層ボス: トレジャーゴブリン。</summary>
+        public const string Layer1Goblin = "boss_layer1";
+        /// <summary>チュートリアル用ボス: 穴持たず。</summary>
+        public const string TutorialBoss = "boss_layer_tut";
         /// <summary>0 層の雑魚: 古いクレート (HP1・攻撃なし)。</summary>
         public const string FarmCrate = "farm_crate";
+        /// <summary>特殊エンカウント (floor 99): 怪しい商人 (値下げ交渉)。</summary>
+        public const string ShadyMerchant = "shady_merchant";
+        /// <summary>特殊エンカウント (floor 99): 偽の商人。</summary>
+        public const string FalseMerchant = "false_merchant";
+
+        /// <summary>ヴェスカ戦 (段 1〜4 のいずれか) か (null 安全)。 綴りの prefix ではなく <see cref="VescaStageOf"/> で引く。</summary>
+        public static bool IsVesca(string id) => VescaStageOf(id) > 0;
 
         /// <summary>ヴェスカの段の番号 (1〜4)。 ヴェスカでない id (null を含む) は 0。
         /// <b>id → 段の表を引く。 綴り (末尾の _p2 など) で切らない</b> (issue #116)。</summary>

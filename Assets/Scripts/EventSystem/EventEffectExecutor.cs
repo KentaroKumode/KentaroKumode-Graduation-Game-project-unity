@@ -333,29 +333,8 @@ namespace EventSystem
                     break;
 
                 case EventEffectType.OfferPassives:
-                {
-                    var cands = new List<string>();
-                    for (int k = 0; k < Mathf.Max(1, eff.amount); k++)
-                    {
-                        string id = PickRandomItemId(ItemCategory.Passive, run, cands);
-                        if (!string.IsNullOrEmpty(id) && !cands.Contains(id)) cands.Add(id);
-                    }
-                    if (cands.Count == 0) break;
-                    result.relicsGained++;   // 不安定化: 人が後で選ぶ時も、 提示した時点で 1 つ得たと数える
-                    var gm = GameLoop.GameManager.Instance;
-                    if (gm != null)
-                    {
-                        // 人が遊んでいる時は地図へ戻ってからの選択画面へ預ける。 BOT は GameHooks で今選ぶ (乱数の消費は同じ)
-                        string got = gm.OfferPassiveChoice(cands);
-                        result.log.Add(got == null ? $"秘宝を {cands.Count} つから 1 つ選ぶ" : got == "" ? "秘宝を見送った" : $"秘宝獲得: {ResolveLabel(got)}");
-                    }
-                    else
-                    {
-                        ItemSystem.Helpers.PassiveAddHelper.AddPassiveItem(run, cands[0]);
-                        result.log.Add($"秘宝獲得: {ResolveLabel(cands[0])}");
-                    }
+                    ExecuteOfferPassives(eff.amount, run, result);
                     break;
-                }
 
                 case EventEffectType.TradePassive:
                 {
@@ -424,29 +403,8 @@ namespace EventSystem
                 }
 
                 case EventEffectType.OfferAxisPassives:
-                {
-                    string axis = TopAxis(run);
-                    var cands = new List<string>();
-                    for (int k = 0; k < Mathf.Max(1, eff.amount); k++)
-                    {
-                        string id = PickRandomItemId(ItemCategory.Passive, run, cands, axis);
-                        if (!string.IsNullOrEmpty(id) && !cands.Contains(id)) cands.Add(id);
-                    }
-                    if (cands.Count == 0) { result.log.Add($"{axis}の秘宝は見つからなかった"); break; }
-                    result.relicsGained++;   // 不安定化: 「パッシブアイテムをNつから選ぶ」と同じく、 提示した時点で 1 つ得たと数える
-                    var gm = GameLoop.GameManager.Instance;
-                    if (gm != null)
-                    {
-                        string got = gm.OfferPassiveChoice(cands);
-                        result.log.Add(got == null ? $"{axis}の秘宝を {cands.Count} つから 1 つ選ぶ" : got == "" ? "秘宝を見送った" : $"秘宝獲得: {ResolveLabel(got)}");
-                    }
-                    else
-                    {
-                        ItemSystem.Helpers.PassiveAddHelper.AddPassiveItem(run, cands[0]);
-                        result.log.Add($"秘宝獲得: {ResolveLabel(cands[0])}");
-                    }
+                    ExecuteOfferPassives(eff.amount, run, result, TopAxis(run));
                     break;
-                }
 
                 // ── 2026-11-21: 端子の山札とつながる汎用の動詞 ──
 
@@ -534,10 +492,44 @@ namespace EventSystem
 
             int pct = Mathf.RoundToInt(eff.branchWeights[picked] * 100f);
             result.log.Add($"確率分岐: {pct}% 抽選");
-            if (result.pickedBranch < 0) result.pickedBranch = picked;   // 引き方はそのまま、 どれを引いたかを渡すだけ
+            ExecutePickedBranch(eff, picked, run, result);
+        }
 
-            foreach (var sub in eff.branches[picked])
-                ExecuteOne(sub, run, result);
+        private static void ExecuteOfferPassives(int count, RunState run, ExecutionResult result, string axis = null)
+        {
+            var cands = new List<string>();
+            for (int k = 0; k < Mathf.Max(1, count); k++)
+            {
+                string id = PickRandomItemId(ItemCategory.Passive, run, cands, axis);
+                if (!string.IsNullOrEmpty(id) && !cands.Contains(id)) cands.Add(id);
+            }
+            if (cands.Count == 0)
+            {
+                if (axis != null) result.log.Add($"{axis}の秘宝は見つからなかった");
+                return;
+            }
+            result.relicsGained++;   // 不安定化: 人が後で選ぶ時も、 提示した時点で 1 つ得たと数える
+            var gm = GameLoop.GameManager.Instance;
+            if (gm != null)
+            {
+                // 人が遊んでいる時は地図へ戻ってからの選択画面へ預ける。 BOT は GameHooks で今選ぶ (乱数の消費は同じ)
+                string got = gm.OfferPassiveChoice(cands);
+                string what = axis != null ? $"{axis}の秘宝" : "秘宝";
+                result.log.Add(got == null ? $"{what}を {cands.Count} つから 1 つ選ぶ" : got == "" ? "秘宝を見送った" : $"秘宝獲得: {ResolveLabel(got)}");
+            }
+            else
+            {
+                ItemSystem.Helpers.PassiveAddHelper.AddPassiveItem(run, cands[0]);
+                result.log.Add($"秘宝獲得: {ResolveLabel(cands[0])}");
+            }
+        }
+
+        private static void ExecutePickedBranch(EventEffect eff, int picked, RunState run, ExecutionResult result)
+        {
+            if (result.pickedBranch < 0) result.pickedBranch = picked;   // 引き方はそのまま、 どれを引いたかを渡すだけ
+            if (picked < eff.branches.Count)
+                foreach (var sub in eff.branches[picked])
+                    ExecuteOne(sub, run, result);
         }
 
         /// <summary>「賽を提示して交換」で見せる賽の数。</summary>
@@ -565,10 +557,7 @@ namespace EventSystem
             int face = faces[GameLoop.GameRng.Range(0, faces.Length, "event.dieRoll")];
             int picked = face >= eff.amount ? 0 : 1;
             result.log.Add($"〈{GameLoop.EquippedDie.Label(GameLoop.EquippedDie.IdOf(run))}〉を振った: {face}（{eff.amount} 以上で成功）→ {(picked == 0 ? "成功" : "失敗")}");
-            if (result.pickedBranch < 0) result.pickedBranch = picked;
-            if (picked < eff.branches.Count)
-                foreach (var sub in eff.branches[picked])
-                    ExecuteOne(sub, run, result);
+            ExecutePickedBranch(eff, picked, run, result);
         }
 
         private static void AddOrIncrement(Dictionary<string, int> dict, string key, int delta)
@@ -600,12 +589,12 @@ namespace EventSystem
                 ItemSystem.Helpers.PassiveAddHelper.AddPassiveItem(run, id);
                 ApplyPassiveAcquisitionBonus(run, id, result);
             }
-            run.weaponMaterials += 8;
+            run.weaponMaterials += 3;
             GameLoop.GoldIncome.Gain(run, 60, "観測所の写し");
             run.playerHP = run.playerMaxHP;
 
             if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[観測所] 写しの上乗せ: パッシブ{(string.IsNullOrEmpty(id) ? "なし" : ResolveLabel(id))}"
-                                + " / 素材+8 / ゴールド+60 / 全回復");
+                                + " / 素材+3 / ゴールド+60 / 全回復");
         }
 
         /// <summary>イベントの品の抽選 (秘宝は持った・見た品を除く)。 0 層の支給の秘宝 (GameManager.OpenFarmSupply) も使う。</summary>

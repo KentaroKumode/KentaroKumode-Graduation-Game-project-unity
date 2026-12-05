@@ -86,12 +86,7 @@ namespace GameLoop
             if (CurrentPhase != GamePhase.Title) { why = "タイトルからだけ再開できる"; return false; }
             if (!RunSave.TryRead(out var data, out why)) return false;
 
-            var cm = CombatManager.Instance;
-            if (cm != null)
-            {
-                cm.OnCombatEnd -= HandleCombatEnd;
-                cm.OnCombatEnd += HandleCombatEnd;
-            }
+            RebindCombatEnd();
 
             RunState run;
             FloorMap map;
@@ -120,13 +115,12 @@ namespace GameLoop
             SelectedClass = Run.playerClass;
             ItemSystem.PassiveSkills.PassiveSkillRegistry.ResetAllRunState();
             ItemSystem.PassiveSkills.PassiveSkillRegistry.RestoreAllRunState(data.skillIds, data.skillStates);
-            cm?.RestoreRunCombatSequence(data.combatSeq);
+            CombatManager.Instance?.RestoreRunCombatSequence(data.combatSeq);
 
             LastCombatResult = null;
             CurrentEnemy = null;
             CurrentEnemySecondary = null;
             IsEliteSecondFight = false;
-            firstEliteEnemy = null;
             inFalseMerchantCombat = false;
             returnToMapAfterEventCombat = false;
             eventChoiceResolved = false;

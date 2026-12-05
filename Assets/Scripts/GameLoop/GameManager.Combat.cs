@@ -35,11 +35,17 @@ namespace GameLoop
                 //   極点が未解禁でも数える ── 参照側 (GetBattleSpiritPct) が解禁を見る。
                 Run.battleSpiritWins++;
 
-                bool elite = MapSystem.MapManager.Instance?.CurrentNode != null
-                             && MapSystem.MapManager.Instance.CurrentNode.EffectiveType == MapSystem.TileType.EliteBattle;
-                int mat = ScaleByBattleBoon(elite ? 2 : 1);   // 〈徒労〉0 (別の形 LayerLong はそのまま) /〈開眼〉2 倍 (通常の戦闘だけ・エリートには掛からない)
-                Run.weaponMaterials += mat;
-                Log($"[戦闘報酬] 強化素材+{mat}{BattleBoonTag()}");
+                bool elite = IsCurrentNodeElite();
+                bool bossNode = MapSystem.MapManager.Instance?.CurrentNode != null
+                    && MapSystem.MapManager.Instance.CurrentNode.type == MapSystem.TileType.Boss;
+                // 2026-12-05: 素材排出絞り込み（通常戦 0 / エリート +1 / 層ボス +2・徒労/開眼は通常戦のみ対象のため実質そのまま）
+                int matBase = bossNode ? 2 : (elite ? 1 : 0);
+                int mat = ScaleByBattleBoon(matBase);
+                if (mat > 0)
+                {
+                    Run.weaponMaterials += mat;
+                    Log($"[戦闘報酬] 強化素材+{mat}{BattleBoonTag()}");
+                }
 
                 // 強奪トラック (2026-09-13): 通常エネミー撃破で確率パッシブドロップ。
                 //   **ボス戦は対象外** ── ボスは同トラックの追加ゴールドが担当する。
@@ -68,10 +74,7 @@ namespace GameLoop
 
                 // 整備パネル〈剛胆〉: **エリート撃破時だけ**追加のパッシブドロップ。
                 //   強奪 (道中の通常戦) とは対象が排他なので二重取りにならない。
-                bool eliteForValorDrop = MapSystem.MapManager.Instance?.CurrentNode != null
-                    && MapSystem.MapManager.Instance.CurrentNode.EffectiveType.ToEnemyKind()
-                       == CombatSystem.EnemyKind.Elite;
-                float valorDropPct = eliteForValorDrop
+                float valorDropPct = elite
                     ? MetaProgression.MetaBuffApplicator.GetElitePassiveDropPct() : 0f;
                 if (valorDropPct > 0f
                     && GameLoop.GameRng.Value("valor.eliteDrop") * 100f < valorDropPct)
@@ -224,9 +227,6 @@ namespace GameLoop
                 }
             }
 
-            if (firstEliteEnemy == null && MapManager.Instance.CurrentNode.EffectiveType == TileType.EliteBattle)
-                firstEliteEnemy = CurrentEnemy;
-
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             // 単体もペアも必ず戦闘名が付く (名前の有無で構成を漏らさないため)。
             string title = FloorManager.EncounterTitle(node, floor);
@@ -235,10 +235,7 @@ namespace GameLoop
                 ? $"エンカウント: 〈{title}〉 {CurrentEnemy.displayName} ＋ {CurrentEnemySecondary.displayName} (報酬 ×{CurrentEncounterRewardMultiplier:0.#})"
                 : $"エンカウント: 〈{title}〉 {CurrentEnemy.displayName}");
 
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_,
-                                               CurrentEnemySecondary);
+            StartCombatWithPlayerStats(CurrentEnemy, enterCombatPhase: true, CurrentEnemySecondary);
             // 逃げる (2026-09-28): 自由移動の層の戦闘・エリートだけ。
             CombatManager.Instance.FleeAllowed = MapManager.Instance != null && MapManager.Instance.IsFreeMap && !RunSpec.Hides(RunSpec.HideFlee);   // ラン指定で止められる (チュートリアル)
         }
@@ -247,7 +244,7 @@ namespace GameLoop
         /// 3ターン以内に倒せば勝利報酬(レア恒久アイテム)、倒せず逃走されると恒久アイテム1喪失。</summary>
         private void StartFalseMerchantCombat()
         {
-            var baseEnemy = EnemyDatabase.Get("false_merchant");
+            var baseEnemy = EnemyDatabase.Get(BossIds.FalseMerchant);
             if (baseEnemy == null)
             {
                 Debug.LogError("[GameManager] false_merchant 敵データが無いため通常ショップへフォールバック");
@@ -270,9 +267,7 @@ namespace GameLoop
             OnEnemyEncountered?.Invoke(enemy);
             Log("ショップに見えたが――偽の商人だ！(3ターン以内に討て)");
 
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(enemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(enemy);
             CombatManager.Instance.SetFleeAfterTurns(3);
             CombatManager.Instance.AddEnemyDiceTotalBonus(diceTotalBonus);
         }
@@ -329,9 +324,7 @@ namespace GameLoop
             // (旧: 5層ボス戦の前に清算デバフ〈血の負債〉(最大HP-15) を払う分岐があったが、 〈血の負債〉を
             //  permanentDebuffs に足す所がどこにも無かった (カルマ系統の廃止の残り)。 2026-11-12 削除)
 
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(CurrentEnemy);
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -368,9 +361,7 @@ namespace GameLoop
             if (enemy == null) { Debug.LogWarning($"[QaBattle] 敵 '{enemyId}' が無い"); return false; }
             CurrentEnemy = enemy; CurrentEnemySecondary = null;
             OnEnemyEncountered?.Invoke(CurrentEnemy);
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            SetPhase(GamePhase.Combat);
-            CombatManager.Instance.StartCombat(CurrentEnemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(CurrentEnemy);
             return true;
         }
 #endif
@@ -380,12 +371,21 @@ namespace GameLoop
         /// CombatManager を直接駆動する（GameManager の集計イベントを発火しない）。</summary>
         public CombatResult SimulateBossFight(int floor)
         {
-            var enemy = CombatSystem.EnemyDatabase.Get($"boss_layer{floor}");
+            var enemy = CombatSystem.EnemyDatabase.Get(BossIds.LayerPrefix + floor);
             if (enemy == null || Run == null) return default;
             CurrentEnemy = enemy;
-            var (dc, dm, cr, df, ft_, str_) = GatherPlayerCombatStats();
-            CombatManager.Instance.StartCombat(enemy, Run.playerHP, dc, dm, cr, df, str_, ft_);
+            StartCombatWithPlayerStats(enemy, enterCombatPhase: false);
             return CombatManager.Instance.ExecuteFullCombat();
+        }
+
+        private static bool IsCurrentNodeElite()
+            => MapManager.Instance?.CurrentNode?.EffectiveType == TileType.EliteBattle;
+
+        private void StartCombatWithPlayerStats(EnemyData enemy, bool enterCombatPhase = true, EnemyData secondary = null)
+        {
+            var (dc, dm, cr, df, ft, str) = GatherPlayerCombatStats();
+            if (enterCombatPhase) SetPhase(GamePhase.Combat);
+            CombatManager.Instance.StartCombat(enemy, Run.playerHP, dc, dm, cr, df, str, ft, secondary);
         }
 
         /// <summary>ADR-0011 〈富〉(目 9) の報酬加算を適用して使い切る。 戦闘開始時にも 0 へ戻す。</summary>
@@ -399,7 +399,7 @@ namespace GameLoop
         }
 
 
-        /// <summary>装備中の武器・ダイスからステータスを取得</summary>
+        /// <summary>装備中の武器・ダイスからステータスを取得 (GpuSim がリフレクションで 6 要素タプルとして呼ぶため戻り値型を維持)</summary>
         private (int diceCount, int diceMax, float critRate, int[] diceFaces,
                  DiceFaceParts.Tier[] faceTiers, bool suppressTerminalRoles)
             GatherPlayerCombatStats()
@@ -411,8 +411,6 @@ namespace GameLoop
             int[] diceFaces = null;
             // 面添字ごとの Tier。 diceFaces と 1 対 1 で対応する (EquippedDie.Build)。
             DiceFaceParts.Tier[] faceTiers = null;
-            // ADR-0010〈無銘の賽〉: 端子役を成立させないダイスか。 面と同じ経路で解決する。
-            bool suppressTerminalRoles = false;
 
             // 武器はダイスの「個数」と会心のみ定義する（面/最大値は出目パーツが供給）。
             //   装備は RunState.equippedWeaponId だけが持つ (旧 ItemEquipHandler は 2026-10-28 削除・
@@ -424,6 +422,9 @@ namespace GameLoop
                 {
                     diceCount = w.weaponDice.count;
                     critRatePct = w.critRatePct;
+                    // 2026-12-05: 短剣家系は防御 0 のため、+ 段階で貫通増に加えて会心率 +5% を付与（特にノクタリア+の無効果解消）
+                    if (Run.weaponPlus > 0 && w.family == ItemIds.FamilyDagger)
+                        critRatePct += 5f;
                 }
             }
             // --- サイコロの面 (ADR-0015・2026-11-18: 賽を 1 個装備して 3 回振る) ---
@@ -449,7 +450,7 @@ namespace GameLoop
                     critRatePct = Mathf.Max(0f, critRatePct + ActiveModifier.critRatePctBonus);   // 上限 50% は 2026-11-23 に撤去 (〈竜閃〉の 100% が層の補正で 50% に切られないように)
             }
 
-            return (diceCount, diceMax, critRatePct / 100f, diceFaces, faceTiers, suppressTerminalRoles);
+            return (diceCount, diceMax, critRatePct / 100f, diceFaces, faceTiers, false);
         }
     }
 }

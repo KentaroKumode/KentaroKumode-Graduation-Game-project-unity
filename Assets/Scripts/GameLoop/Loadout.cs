@@ -161,10 +161,8 @@ namespace GameLoop
                 string curFam = WeaponFamily(run.equippedWeaponId);
                 string newFam = WeaponFamily(itemId);
                 bool sameFamily = SameLineage(curFam, newFam);
-                if (sameFamily && WeaponStage(itemId, 0) > WeaponStage(run.equippedWeaponId, run.weaponPlus))
-                    return true;
-                // 家系未確定 (デフォルト武器のまま) なら従来どおり段だけで拾ってよい
-                if (curFam == null && WeaponStage(itemId, 0) > WeaponStage(run.equippedWeaponId, run.weaponPlus))
+                // 同家系、または家系未確定 (デフォルト武器のまま) なら段だけで拾ってよい
+                if ((sameFamily || curFam == null) && WeaponStage(itemId, 0) > WeaponStage(run.equippedWeaponId, run.weaponPlus))
                     return true;
                 // 計測モード: 家系の乗り換えを一切させない (4 家系を同じ厚みで測るため)
                 if (LockWeaponFamily && curFam != null && !sameFamily) return false;

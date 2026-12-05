@@ -295,11 +295,11 @@ namespace MapSystem.FreeMove
         /// <summary><see cref="AddInstability(InstabilitySource, int, out int)"/> の量を捨てる版。</summary>
         public FreeMapEvent AddInstability(InstabilitySource src, int n = 1) => AddInstability(src, n, out _);
 
-        /// <summary>点 j へ 1 歩動いた時に「歩く」で溜まるポイント (崩れ始めた後だけ・近道の 1 歩は 0・朱の雪の嵐の中への 1 歩は手番の数)。 表示の見積もりも読む。</summary>
-        public int InstabilityForStep(int j) => Collapsing && FreeMovesLeft <= 0 ? MapSystem.FreeMove.Instability.PointsOf(InstabilitySource.Walk, TurnsFor(j)) : 0;
+        /// <summary>点 j へ 1 歩動いた時に「歩く」で溜まるポイント (Batch B: 全ターン +手番・Phase 0 を含む・近道の 1 歩は 0・朱の雪の嵐の中への 1 歩は手番の数)。 表示の見積もりも読む。</summary>
+        public int InstabilityForStep(int j) => InstabilityMode && FreeMovesLeft <= 0 ? MapSystem.FreeMove.Instability.PointsOf(InstabilitySource.Walk, TurnsFor(j)) : 0;
 
-        /// <summary>待つで溜まるポイント (崩れ始めた後だけ)。</summary>
-        public int InstabilityForWait => Collapsing ? MapSystem.FreeMove.Instability.PointsOf(InstabilitySource.Walk, 1) : 0;
+        /// <summary>待つ / 測量で溜まるポイント (Batch B: 全ターン +1・Phase 0 を含む)。</summary>
+        public int InstabilityForWait => InstabilityMode ? MapSystem.FreeMove.Instability.PointsOf(InstabilitySource.Walk, 1) : 0;
         /// <summary>点 j へ 1 歩動いた時に払う嵐の HP (嵐の中の点へなら <see cref="FreeMapParams.StormHp"/>、 雹の嵐はさらに <see cref="FreeMapParams.StormHailHp"/>)。
         /// 近道の残りがある間も払う (近道が消すのは手番と物資だけ)。 嵐の層でなければ 0。</summary>
         public int StormHpFor(int j) => !InStorm(j) ? 0 : Weather != WeatherKind.Hail ? FreeMapParams.StormHpAt(Floor)
@@ -421,7 +421,7 @@ namespace MapSystem.FreeMove
                 // 中心を移した (③): 最初の操作の前なので、 追跡者と猟犬を新しい中心へ置き直す (中断セーブから戻す時は、 この後の LoadState が写しの位置で上書きする)
                 Home = home;
                 FoeNode = home;
-                for (int i = 0; i < Familiars.Count; i++) { var f = Familiars[i]; f.pos = home; Familiars[i] = f; }
+                ReturnHoundsToFoeNode(resetTarget: false);
             }
             TreasureNode = treasure && HasFoe ? point : -1;
             Version++;
@@ -847,17 +847,26 @@ namespace MapSystem.FreeMove
         /// <summary>待つ (1 ターン)。 嵐の中で待つと <see cref="StormWaitHp"/> を払う (2026-11-13)。</summary>
         public FreeMapEvent Wait()
         {
-            if (Dead || InFight) return FreeMapEvent.None;
-            int walk = InstabilityForWait;
-            if (PayStormWait()) return FreeMapEvent.Died;
-            var ev = walk > 0 ? AddInstability(InstabilitySource.Walk, walk) : FreeMapEvent.None;   // 崩れ始めた後に待つ (2026-11-13)
+            if (!TryBeginInPlaceTurn(out var ev)) return ev;
             return ev | PassTurns(1);
         }
 
-        /// <summary>嵐の中で 1 手番を過ごす (待つ) HP を払う。 尽きたら true (Dead を立てる)。 嵐の層でなければ何もしない。</summary>
-        private bool PayStormWait()
+        /// <summary>その場で 1 手番を使う操作 (待つ・測量) の共通前処理: 嵐の HP と崩れ始め後の歩行不安定化を処理する。</summary>
+        private bool TryBeginInPlaceTurn(out FreeMapEvent ev)
         {
-            int hp = StormWaitHp;
+            ev = FreeMapEvent.None;
+            if (Dead || InFight) return false;
+            int walk = InstabilityForWait;
+            if (PayStormWait()) { ev = FreeMapEvent.Died; return false; }
+            if (walk > 0) ev = AddInstability(InstabilitySource.Walk, walk);   // 崩れ始めた後に待つ (2026-11-13)
+            return true;
+        }
+
+        /// <summary>嵐の中で <paramref name="turns"/> 手番を過ごす (待つ・測量・多めに休む・イベントのターン) HP を払う。 尽きたら true (Dead を立てる)。 嵐の層でなければ何もしない。</summary>
+        private bool PayStormWait(int turns = 1)
+        {
+            if (turns <= 0) return false;
+            int hp = StormWaitHp * turns;
             if (hp <= 0) return false;
             HpPayReason = HpReasonStorm;
             StormHpPaid += hp;   // [計装]
@@ -869,13 +878,10 @@ namespace MapSystem.FreeMove
 
         /// <summary>測量 (2026-11-24・旧い照明と偵察を 1 つにまとめた・作者の決定): <b>1 手番</b> (物資は使わない・2026-11-25 に物資 1・手番 0 から変更)。
         /// 今いる点から道で <see cref="FreeMapParams.SurveyRange"/> 歩先までの点の種別と戦闘名を地図に書き込む (<see cref="Scouted"/>・その層の間ずっと消えない)。
-        /// 手番の払いは待つのと同じ (嵐の中なら待つのと同じ HP・崩れ始めた後は歩く分の不安定化・追跡者も動く)。 追跡者に見つかりやすくはならない。</summary>
+        /// 手番の払いは待つのと同じ (嵐の中なら待つのと同じ HP・全ターン歩く分の不安定化・追跡者も動く)。 追跡者に見つかりやすくはならない。</summary>
         public FreeMapEvent Survey()
         {
-            if (Dead || InFight) return FreeMapEvent.None;
-            int walk = InstabilityForWait;
-            if (PayStormWait()) return FreeMapEvent.Died;
-            var ev = walk > 0 ? AddInstability(InstabilitySource.Walk, walk) : FreeMapEvent.None;
+            if (!TryBeginInPlaceTurn(out var ev)) return ev;
             Reveal(Me, FreeMapParams.SurveyRange, true);
             Version++;
             return ev | PassTurns(1);
@@ -885,19 +891,27 @@ namespace MapSystem.FreeMove
         public void FleeToPrevious()
         {
             Version++;
-            if (Me != PrevNode && _adj[Me].Contains(PrevNode)) Me = PrevNode;
-            PendingArrival = -1;
-            RevealView();
+            StepBackToPrevAndReveal();
         }
 
-        /// <summary>多めに回復する休憩など、 ターンだけを進める。</summary>
-        public FreeMapEvent PassTurnsExternal(int n) => Dead || InFight ? FreeMapEvent.None : PassTurns(n);
+        /// <summary>多めに回復する休憩など、 外部から N ターンを進める (Batch B: 嵐の中なら不安定化加算の前に StormHpAt×N を払い、 不安定化 Walk +N を足してから N 手番進める)。</summary>
+        public FreeMapEvent PassTurnsExternal(int n)
+        {
+            if (Dead || InFight || n <= 0) return FreeMapEvent.None;
+            var ev = FreeMapEvent.None;
+            if (InstabilityMode)
+            {
+                if (PayStormWait(n)) return FreeMapEvent.Died;
+                ev |= AddInstability(InstabilitySource.Walk, n);
+            }
+            return ev | PassTurns(n);
+        }
 
-        /// <summary>イベントの「ターン+N」(2026-11-13 二版): 不安定化ポイント +N (<see cref="InstabilitySource.EventTurns"/>・不安定化の時計の時だけ) の後に N 手番を進める。
-        /// 休憩の「多めに回復」は <see cref="PassTurnsExternal"/> (不安定化 0)。</summary>
+        /// <summary>イベントの「ターン+N」(Batch B: 嵐の中なら不安定化加算の前に StormHpAt×N を払い、 不安定化 EventTurns +N を 1 度だけ足してから N 手番進める)。</summary>
         public FreeMapEvent PassEventTurns(int n)
         {
             if (Dead || InFight || n <= 0) return FreeMapEvent.None;
+            if (InstabilityMode && PayStormWait(n)) return FreeMapEvent.Died;
             var ev = AddInstability(InstabilitySource.EventTurns, n);
             return ev | PassTurns(n);
         }
@@ -960,7 +974,7 @@ namespace MapSystem.FreeMove
             FoeMode = FoeMode.Patrol; _lose = 0; _chaseTurns = 0; _alertLure = -1;
             _chaseRest = Math.Max(_chaseRest, FreeMapParams.ChaseRest);
             Familiars.RemoveAll(f => !f.hound);
-            for (int i = 0; i < Familiars.Count; i++) { var f = Familiars[i]; f.pos = FoeNode; f.target = -1; Familiars[i] = f; }
+            ReturnHoundsToFoeNode(resetTarget: true);
             Version++;
             return was ? FreeMapEvent.FoeLost : FreeMapEvent.None;
         }
@@ -983,10 +997,21 @@ namespace MapSystem.FreeMove
                 if (best == FoeNode) break;
                 FoeNode = best;
             }
-            for (int i = 0; i < Familiars.Count; i++)
-                if (Familiars[i].hound) { var f = Familiars[i]; f.pos = FoeNode; Familiars[i] = f; }
+            ReturnHoundsToFoeNode(resetTarget: false);
             Version++;
             return FreeMapEvent.None;
+        }
+
+        private void ReturnHoundsToFoeNode(bool resetTarget)
+        {
+            for (int i = 0; i < Familiars.Count; i++)
+            {
+                if (!Familiars[i].hound) continue;
+                var f = Familiars[i];
+                f.pos = FoeNode;
+                if (resetTarget) f.target = -1;
+                Familiars[i] = f;
+            }
         }
 
         /// <summary>追跡者の本体を道で steps 歩、 自分へ近づける (代償の効果)。 自分の隣で止まる (この効果では捕まらない)。
@@ -1096,10 +1121,8 @@ namespace MapSystem.FreeMove
         {
             Version++;
             Contact = ContactKind.None;
-            PendingArrival = -1;
-            if (Me != PrevNode && _adj[Me].Contains(PrevNode)) Me = PrevNode;
             FoeFreezeTurns = Math.Max(FoeFreezeTurns, FreeMapParams.FleeFreezeTurns);
-            RevealView();
+            StepBackToPrevAndReveal();
         }
 
         /// <summary>使い魔との戦闘が終わった (勝っても逃げても使い魔は消える。 猟犬は本体の元へ戻る)。</summary>
@@ -1114,12 +1137,14 @@ namespace MapSystem.FreeMove
                 if (f.hound) { f.pos = FoeNode; f.target = -1; Familiars[i] = f; }
                 else Familiars.RemoveAt(i);
             }
-            if (fled)
-            {
-                PendingArrival = -1;
-                if (Me != PrevNode && _adj[Me].Contains(PrevNode)) Me = PrevNode;
-                RevealView();
-            }
+            if (fled) StepBackToPrevAndReveal();
+        }
+
+        private void StepBackToPrevAndReveal()
+        {
+            PendingArrival = -1;
+            if (Me != PrevNode && _adj[Me].Contains(PrevNode)) Me = PrevNode;
+            RevealView();
         }
 
         // =====================================================================

@@ -32,15 +32,7 @@ namespace GameLoop
         {
             // 候補を直近フロア [floor-2, floor] に限定（低層雑魚が後半まで居座って
             // 道中を無風化する問題への対処。ボス専用敵 boss_layer* は通常戦闘から除外）
-            int minFloor = Mathf.Max(1, floor - 2);
-            var candidates = EnemyDatabase.GetByFloorRange(minFloor, floor);
-            candidates?.RemoveAll(e => IsBossOnly(e) || e.elite);
-            if (candidates == null || candidates.Count == 0)
-            {
-                // 窓内に候補が無い低層フォールバック: 従来通り floor 以下全敵から
-                candidates = EnemyDatabase.GetByFloor(floor);
-                candidates?.RemoveAll(e => IsBossOnly(e) || e.elite);
-            }
+            var candidates = GetFloorWindowCandidates(floor, elite: false);
             if (candidates == null || candidates.Count == 0)
             {
                 Debug.LogWarning($"[FloorManager] フロア{floor}の敵が見つかりません。全敵からランダム選出");
@@ -184,11 +176,12 @@ namespace GameLoop
             //   7 層からボスを外して門の転移先へ移したが、 <b>ID は据え置く</b> ──
             //   学習ファイル・Tier 表・boss_tuning.json のキーが ID 基準で、
             //   改名すると過去データと切れる (3 層プールの boss_layer2/4 と同じ扱い)。
-            if (floor == 7) return BossIds.Layer7Prefix;     // 最終層 (深さ 7 = 5 層) の終点
+            if (floor == 7) return BossIds.VescaP1;          // 最終層 (深さ 7 = 5 層) の終点
             if (floor == MapSystem.FreeMove.FloorPlan.FarmFloor) return BossIds.FarmBoss;
-            if (floor == 1 || floor == 5 || floor == 6)
-                return BossIds.LayerPrefix + floor;
-            return null;   // 2 層 / 4 層 / 7 層 にボスマスは無い
+            if (floor == 1) return BossIds.Layer1Goblin;
+            if (floor == 5) return BossIds.Layer5Judgment;
+            if (floor == 6) return BossIds.Layer6Ash;
+            return null;   // 2 層 / 4 層 にボスマスは無い
         }
 
         private static readonly string[] Layer3Pool = { BossIds.Layer3Marsh, BossIds.Layer3Goblin, BossIds.Layer3Mirror };
@@ -266,6 +259,11 @@ namespace GameLoop
             byScale?.RemoveAll(e => e == null || e.scale < 0f || IsBossOnly(e) || e.elite != elite || e.scale < lo - 1e-4f || e.scale > hi + 1e-4f);
             if (byScale != null && byScale.Count > 0) return byScale;
 
+            return GetFloorWindowCandidates(floor, elite);
+        }
+
+        private static List<EnemyData> GetFloorWindowCandidates(int floor, bool elite)
+        {
             int minFloor = Mathf.Max(1, floor - 2);
             var candidates = EnemyDatabase.GetByFloorRange(minFloor, floor);
             candidates?.RemoveAll(e => IsBossOnly(e) || e.elite != elite);

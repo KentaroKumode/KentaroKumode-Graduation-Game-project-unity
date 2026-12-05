@@ -90,12 +90,7 @@ namespace MapSystem
 
             if (CurrentMap.IsFreeMap)
             {
-                bool withFoe = FloorPlan.HasWanderer(floor);
-                // 航行アイテムの係数 (2026-11-11): 層に入る時の持ち物で作る (〈地図売りの走り書き〉はこの時の 1 回だけ効く)
-                Sim = new FreeMapSim(CurrentMap.layout, new RunWallet(), withFoe,
-                                     withFoe ? FoeProfile.ForFloor(floor) : null, null,
-                                     GameLoop.NavItems.PerksFor(GameLoop.GameManager.Instance?.Run));
-                ConfigureTerritory(Sim);
+                Sim = CreateConfiguredSim(CurrentMap.layout, floor, out _);
                 // 〈補給線〉: 層の開始点 (前哨基地) は「着いた」処理を通らないので、 ここで中継点にする
                 if (IsRelayType(CurrentMap.layout.types[CurrentMap.layout.start])) Sim.AddRelayPoint(CurrentMap.layout.start);
                 SyncFreeKnowledge();
@@ -119,10 +114,7 @@ namespace MapSystem
             if (map.IsFreeMap)
             {
                 if (simState == null) throw new System.InvalidOperationException("航行マップの層なのに、 動く中身の写しが無い");
-                bool withFoe = FloorPlan.HasWanderer(depth);
-                var perks = GameLoop.NavItems.PerksFor(GameLoop.GameManager.Instance?.Run);
-                Sim = new FreeMapSim(map.layout, new RunWallet(), withFoe, withFoe ? FoeProfile.ForFloor(depth) : null, null, perks);
-                ConfigureTerritory(Sim);
+                Sim = CreateConfiguredSim(map.layout, depth, out var perks);
                 Sim.LoadState(simState, perks);
             }
             else Sim = null;
@@ -133,6 +125,16 @@ namespace MapSystem
                 throw new System.InvalidOperationException("restored map has neither the requested node nor a start node");
 
             OnMapGenerated?.Invoke(CurrentMap);
+        }
+
+        private static FreeMapSim CreateConfiguredSim(FreeMapLayout layout, int depth, out FreeMapPerks perks)
+        {
+            bool withFoe = FloorPlan.HasWanderer(depth);
+            // 航行アイテムの係数 (2026-11-11): 層に入る時の持ち物で作る (〈地図売りの走り書き〉はこの時の 1 回だけ効く)
+            perks = GameLoop.NavItems.PerksFor(GameLoop.GameManager.Instance?.Run);
+            var sim = new FreeMapSim(layout, new RunWallet(), withFoe, withFoe ? FoeProfile.ForFloor(depth) : null, null, perks);
+            ConfigureTerritory(sim);
+            return sim;
         }
 
         /// <summary>縄張りの作り (2026-11-12): 追跡者が縄張りの外へ出るか・縄張りの宝を置くか。 既定は「出ない・宝あり」で、
@@ -271,9 +273,11 @@ namespace MapSystem
                 if (run == null) return false;
                 int before = run.playerHP;
                 run.playerHP = Mathf.Max(0, run.playerHP - amount);
-                MetaProgression.Achievements.AchievementService.NoteExternalHpDamage(before - run.playerHP);
-                GameLoop.HpOutsideDiag.Add(Instance?.Sim?.HpPayReason ?? "移動", before - run.playerHP);   // [計装 2026-11-05]
-                GameLoop.GameManager.Instance?.NoteNavHpPaid(before - run.playerHP, Instance?.Sim?.HpPayReason ?? "移動");   // 合図 (#318・音の係が hurt を鳴らす)
+                int paid = before - run.playerHP;
+                string reason = Instance?.Sim?.HpPayReason ?? "移動";
+                MetaProgression.Achievements.AchievementService.NoteExternalHpDamage(paid);
+                GameLoop.HpOutsideDiag.Add(reason, paid);   // [計装 2026-11-05]
+                GameLoop.GameManager.Instance?.NoteNavHpPaid(paid, reason);   // 合図 (#318・音の係が hurt を鳴らす)
                 return run.playerHP <= 0;
             }
         }

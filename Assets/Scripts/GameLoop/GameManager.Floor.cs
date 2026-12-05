@@ -144,12 +144,9 @@ namespace GameLoop
             {
                 // 6層前哨基地: HP全回復 + MaxHP+5
                 Run.playerMaxHP += ActiveModifier.maxHPBonusFlat;
-                int beforeHP = Run.playerHP;
                 int missing = Mathf.Max(0, Run.playerMaxHP - Run.playerHP);
-                int healAmount = Mathf.CeilToInt(missing * healMult);
-                Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + healAmount);
-                RunChronicle.Rest(Run, Run.playerHP - beforeHP, beforeHP, Run.playerMaxHP);
-                Log($"前哨基地: MaxHP+{ActiveModifier.maxHPBonusFlat} → {Run.playerMaxHP}, HP+{Run.playerHP - beforeHP} → {Run.playerHP}");
+                int gained = ApplyRestHealAndChronicle(Mathf.CeilToInt(missing * healMult));
+                Log($"前哨基地: MaxHP+{ActiveModifier.maxHPBonusFlat} → {Run.playerMaxHP}, HP+{gained} → {Run.playerHP}");
             }
             else if (Run.Depth == 8)
             {
@@ -162,12 +159,9 @@ namespace GameLoop
             else if (Run.Depth == 7)
             {
                 // 7層前哨基地: 最終戦に挑む者への餞別。HP全回復（挑戦デバフの倍率は乗る）
-                int beforeHP = Run.playerHP;
                 int missing = Mathf.Max(0, Run.playerMaxHP - Run.playerHP);
-                int healAmount = Mathf.CeilToInt(missing * healMult);
-                Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + healAmount);
-                RunChronicle.Rest(Run, Run.playerHP - beforeHP, beforeHP, Run.playerMaxHP);
-                Log($"前哨基地(7F): HP+{Run.playerHP - beforeHP} → {Run.playerHP}/{Run.playerMaxHP}");
+                int gained = ApplyRestHealAndChronicle(Mathf.CeilToInt(missing * healMult));
+                Log($"前哨基地(7F): HP+{gained} → {Run.playerHP}/{Run.playerMaxHP}");
             }
             else
             {
@@ -178,11 +172,8 @@ namespace GameLoop
                 //   1 ラン 6.4 回も寄って合計 39 HP ── 消耗品 9.96 個の前では誤差だった。
                 //   最大HP 基準なら 28 HP 前後になり、 経路として意味を持つ。
                 //   6F/7F の特殊前哨基地 (全回復+MaxHP+5 / 全回復) は別経路。
-                int healAmount = Mathf.CeilToInt(Run.playerMaxHP * 0.30f * healMult);
-                int beforeHP = Run.playerHP;
-                Run.playerHP = Mathf.Min(Run.playerMaxHP, Run.playerHP + healAmount);
-                RunChronicle.Rest(Run, Run.playerHP - beforeHP, beforeHP, Run.playerMaxHP);
-                Log($"前哨基地: 不足HPの30%回復 +{Run.playerHP - beforeHP} → {Run.playerHP}/{Run.playerMaxHP}");
+                int gained = ApplyRestHealAndChronicle(Mathf.CeilToInt(Run.playerMaxHP * 0.30f * healMult));
+                Log($"前哨基地: 不足HPの30%回復 +{gained} → {Run.playerHP}/{Run.playerMaxHP}");
             }
 
             // [撤回] 前哨基地の物資回復 (減少分の20%)。 2026-08-05 に試して即日撤回。
@@ -229,8 +220,7 @@ namespace GameLoop
             int floor = map.floor > 0 ? map.floor : Run.Depth;
 
             // 現在地そのものも解いておく (踏んだ瞬間に StartBattleTile が読む)。
-            FloorManager.EnsureEncounter(floor, here);
-            here.encounterRevealed = true;
+            RevealNodeEncounter(floor, here);
 
             // 自由移動の層 (2026-09-28): 道の隣ではなく「マスの種別が見えている点」を開く
             //   (何もしない時の視界 1・照明 5・偵察 3)。 道の隣は遠いことがあるので 1 ホップの規則は使えない。
@@ -239,12 +229,7 @@ namespace GameLoop
             if (reachable != null)
             {
                 for (int i = 0; i < reachable.Count; i++)
-                {
-                    var n = reachable[i];
-                    if (n == null) continue;
-                    FloorManager.EnsureEncounter(floor, n);
-                    n.encounterRevealed = true;
-                }
+                    RevealNodeEncounter(floor, reachable[i]);
             }
 
             // ── ボスだけは層に入った時点で開示する (1 マス前の規則の唯一の例外) ──
@@ -254,11 +239,14 @@ namespace GameLoop
             //   ボスマスはもともと盤の端に見えているので、 名前だけ先に出しても隠蔽は壊れない。
             //   (裏ボスは FloorManager 側で対象外 ── 到着時に差し替わるので事前には出せない)
             var boss = !string.IsNullOrEmpty(map.bossNodeId) ? map.GetNode(map.bossNodeId) : null;
-            if (boss != null)
-            {
-                FloorManager.EnsureEncounter(floor, boss);
-                boss.encounterRevealed = true;
-            }
+            RevealNodeEncounter(floor, boss);
+        }
+
+        private static void RevealNodeEncounter(int floor, MapNode node)
+        {
+            if (node == null) return;
+            FloorManager.EnsureEncounter(floor, node);
+            node.encounterRevealed = true;
         }
 
         /// <summary>2 体戦のときの 2 体目。 単体戦では null。 報酬計算と UI が読む。</summary>
@@ -371,14 +359,7 @@ namespace GameLoop
 
                 if (!ConvictionSystem.HasResolveOrBetter(Run))
                 {
-                    MetaProgression.Achievements.AchievementService.CompleteRun(Run);
-                    Run.EndRun();
-                    SetPhase(GamePhase.RunClear);
-                    OnRunCleared?.Invoke(Run);
-                    Log("=== 3層クリア === 〈決意〉が無いためここで運命に背を向けた");
-                    var ending5f = Endings.Resolve(Run);
-                    Log(ending5f.Display);
-                    VignetteUnlockState.OnRunClear(Run, ending5f.id, VignetteUnlockState.IsMaxDifficultyRun(Run));
+                    CompleteRunClear("=== 3層クリア === 〈決意〉が無いためここで運命に背を向けた");
                     return;
                 }
                 // 〈決意〉以上所持 → 6 層へ降りる。
@@ -406,20 +387,25 @@ namespace GameLoop
                 // 6層 → 7層: 〈真理〉未所持なら 6層クリアエンディングで終了
                 if (Run.Depth == 6 && !ConvictionSystem.HasTruth(Run))
                 {
-                    MetaProgression.Achievements.AchievementService.CompleteRun(Run);
-                    Run.EndRun();
-                    SetPhase(GamePhase.RunClear);
-                    OnRunCleared?.Invoke(Run);
-                    Log("=== 4層クリア === 〈真理〉が無いためここで〈門〉への道は閉ざされた");
-                    var ending6f = Endings.Resolve(Run);
-                    Log(ending6f.Display);
-                    VignetteUnlockState.OnRunClear(Run, ending6f.id, VignetteUnlockState.IsMaxDifficultyRun(Run));
+                    CompleteRunClear("=== 4層クリア === 〈真理〉が無いためここで〈門〉への道は閉ざされた");
                     return;
                 }
                 SetPhase(GamePhase.FloorClear);
                 OnFloorAdvanced?.Invoke(MapSystem.FreeMove.FloorPlan.Next(Run.Depth));
                 Log($"フロア{Run.currentFloor}クリア → 次へ");
             }
+        }
+
+        private void CompleteRunClear(string clearLog)
+        {
+            MetaProgression.Achievements.AchievementService.CompleteRun(Run);
+            Run.EndRun();
+            SetPhase(GamePhase.RunClear);
+            OnRunCleared?.Invoke(Run);
+            Log(clearLog);
+            var ending = Endings.Resolve(Run);
+            Log(ending.Display);
+            VignetteUnlockState.OnRunClear(Run, ending.id, VignetteUnlockState.IsMaxDifficultyRun(Run));
         }
 
         /// <summary>フェーズ遷移</summary>

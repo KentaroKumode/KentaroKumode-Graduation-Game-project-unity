@@ -131,19 +131,16 @@ namespace MapSystem.FreeMove
         public const int InstabilityWin = 1;
         /// <summary>戦闘の中で、 エスカレーションの段が 1 つ上がるごと (ボス戦では溜めない)。</summary>
         public const int InstabilityEscalation = 1;
-        /// <summary>崩れ始めた後 (累計が <see cref="InstabilityPhase1At"/> 以上) の 1 歩・待つ。 朱の雪の嵐の中への 1 歩は手番の数 (2) だけ。</summary>
+        /// <summary>1 歩・待つ・測量・休憩の多めに休む (全ターン・Phase 0 を含む)。 近道は 0、 朱の雪の嵐の中への 1 歩は手番の数 (2) だけ。</summary>
         public const int InstabilityWalk = 1;
-        /// <summary>フェーズの境目 (累計)。 0〜14 = 静か・15〜 = フェーズ 1 (崩れ始める)・30〜 = 2・45〜 = 3・50〜 = 4。
-        /// 2026-11-13 作者の決定で 10/20/30/35 → 15/30/45/50 (2 度目の置き値・輪の中で粘っても 1 層に 12〜19 点しか踏めなかったため)。
+        /// <summary>フェーズの境目 (累計)。 0〜29 = 静か・30〜 = フェーズ 1 (崩れ始める)・45〜 = 2・60〜 = 3・65〜 = 4。
+        /// 2026-12-05 (Batch B): 全ターン +1 不安定化に合わせて平均保存シフト (D1:+20, D3/D5:+15, D6:+5)。 段の長さ (15・15・5) は維持。
         /// 手番の時計 (stormClock = Turns) の段の長さは上の <see cref="StormQuietTurns"/> / <see cref="StormPhase1Turns"/> ほかで、 これとは共有しない。</summary>
-        public const int InstabilityPhase1At = 15, InstabilityPhase2At = 30, InstabilityPhase3At = 45, InstabilityPhase4At = 50;
-        /// <summary>深さ 6 (画面の第 4 層) の累計の始まり。 2026-11-18 (作者の指示「4 層は嵐の開始を 3 ターン遅らせ」) で 15 (= <see cref="InstabilityPhase1At"/>・入った時から崩れ始めている) → 12。
-        /// 換算: 崩れ始める前は歩く・待つで溜まらないので、 静かな間に溜まるのは歩く以外 (取る・激化・イベントのターン・嵐を動かす) だけ。
-        /// 深さ 6 のその増え方は 1 手番あたり 1.04 (案 B の測定・Super・ボスに着いた 6,199 層・層ごとの中央 1.06) → 3 手番 ≈ 3 ポイント。
-        /// 崩れ始めた後の動きは前と同じで、 嵐の全体が約 3 手番遅れる (GAME.md §5-12)。 手番の時計 (stormClock = Turns・測定の口) の <see cref="Storm.QuietTurns"/> は変えていない。</summary>
-        public const int InstabilityDepth6Start = 12;
-        /// <summary>深さ 1 (画面の第 1 層) だけの崩れ始める境目 (2026-11-20・docs/system-overhaul-spec.md §4-3・15 → 20)。 段の長さ (15・15・5) は変えないので、 後の境目も 5 ずつ遅れる (35・50・55)。</summary>
-        public const int InstabilityDepth1Phase1At = 20;
+        public const int InstabilityPhase1At = 30, InstabilityPhase2At = 45, InstabilityPhase3At = 60, InstabilityPhase4At = 65;
+        /// <summary>深さ 6 (画面の第 4 層) の累計の始まり。 2026-12-05 (Batch B): 12 + 15 − 5 = 22 (崩れ始め 30 までの余裕 8)。</summary>
+        public const int InstabilityDepth6Start = 22;
+        /// <summary>深さ 1 (画面の第 1 層) だけの崩れ始める境目 (2026-12-05 Batch B: 20 + 20 = 40)。 段の長さ (15・15・5) は変えないので、 後の境目も 10 ずつ遅れる (55・70・75)。</summary>
+        public const int InstabilityDepth1Phase1At = 40;
         /// <summary>深さ <paramref name="depth"/> の崩れ始める境目 (累計)。</summary>
         public static int InstabilityPhase1AtOf(int depth) => depth == 1 ? InstabilityDepth1Phase1At : InstabilityPhase1At;
 
@@ -162,9 +159,10 @@ namespace MapSystem.FreeMove
         public const int TerritoryHardMin = 3;
 
         // ── 休憩 ───────────────────────────────────────────────
-        /// <summary>多めに回復する休憩 (+1 ターン) の回復割合。 通常は層の修飾 (restHealMultiplier・既定 0.3) で 0 ターン。</summary>
+        /// <summary>多めに回復する休憩 (+2 ターン・物資 1) の回復割合と代償。 通常は層の修飾 (restHealMultiplier・既定 0.3) で 0 ターン・物資 0。</summary>
         public const float RestMoreRatio = 0.6f;
-        public const int RestMoreTurns = 1;
+        public const int RestMoreTurns = 2;
+        public const int RestMoreProvision = 1;
 
         // ── 逃げる ─────────────────────────────────────────────
         public const int FleeProvision = 2;

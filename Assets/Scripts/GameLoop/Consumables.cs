@@ -42,10 +42,12 @@ namespace GameLoop
         /// 解除: 次のターン 手札 +2 枚・そのターンの攻撃は会心確定 (剣聖撃破済みなら会心倍率 +1.0・<see cref="ApplyRapierRelease"/>)。
         /// 旧: 発動中 1d1 強制 (実装は振り直しを止めるだけ)・被ダメ 50% 軽減・軽減 ×2 反射 / 解除 次のターン ダイス +1 (未実装)・剣聖撃破済みなら会心率 +50%。
         /// パッシブアイテム所持が条件。</summary>
+        private static bool OwnsRapier(RunState run)
+            => run?.ownedPassiveItems != null && run.ownedPassiveItems.Contains(ItemIds.ChevalierRapier);
+
         public static bool TryUseRapier(RunState run)
         {
-            if (run == null || run.ownedPassiveItems == null
-                || !run.ownedPassiveItems.Contains(ItemIds.ChevalierRapier)) return false;
+            if (!OwnsRapier(run)) return false;
             var ctx = ActiveCtx();
             if (ctx == null) { Debug.Log("[レイピア] 戦闘外では使用不可"); return false; }
             if (ctx.consumablesLocked) { Debug.Log("[レイピア] 死翔により使用不可"); return false; }
@@ -89,11 +91,9 @@ namespace GameLoop
 
         private static void NoteVescaPhaseUse()
         {
-            var c = ActiveCtx();
-            string b = c != null ? c.bossId : null;
-            if (string.IsNullOrEmpty(b) || !b.StartsWith(BossIds.Layer7Prefix)) return;
-            int i = System.Math.Max(1, BossIds.VescaStageOf(b)) - 1;
-            VescaPhaseConsumables[i]++;
+            int stage = BossIds.VescaStageOf(ActiveCtx()?.bossId);
+            if (stage <= 0) return;
+            VescaPhaseConsumables[stage - 1]++;
         }
 
         /// <summary>所持から id を1つ消費し効果適用。意味があった場合 true。
@@ -198,7 +198,7 @@ namespace GameLoop
         /// <summary>〈シュヴァリエのレイピア〉を今 <see cref="TryUseRapier"/> で切り替えられるか (持っていて・戦闘中で・死翔で封じられていない)。</summary>
         public static bool CanUseRapier(RunState run)
         {
-            if (run?.ownedPassiveItems == null || !run.ownedPassiveItems.Contains(ItemIds.ChevalierRapier)) return false;
+            if (!OwnsRapier(run)) return false;
             var ctx = ActiveCtx();
             return ctx != null && !ctx.consumablesLocked;
         }
@@ -408,7 +408,6 @@ namespace GameLoop
             }
             if (run.playerHP >= run.playerMaxHP) return false;
             int a = Mathf.CeilToInt(run.playerMaxHP * pct);
-            int before = run.playerHP;
             run.playerHP = Mathf.Min(run.playerMaxHP, run.playerHP + a);
             return true;
         }

@@ -130,18 +130,14 @@ namespace GameLoop
                 //   フラグだけは残す ── 「7 層まで行って落ちた」は計測にも codex 条件にも使う。
                 //   <b>ここで Endings.Resolve を呼んではいけない</b>: Resolve は lastBossId しか見ないので、
                 //   7 層で敗北しても TRUE END を返してしまう (エンド分岐は撃破後の一択に一本化した)。
-                if (isBossFight && CombatSystem.CombatManager.Instance?.CurrentEnemy != null
-                    && CombatSystem.CombatManager.Instance.CurrentEnemy.id
-                       .StartsWith(BossIds.Layer7Prefix))
+                if (isBossFight && BossIds.IsVesca(CombatSystem.CombatManager.Instance?.CurrentEnemy?.id))
                 {
                     Run.lostAtLayer7 = true;
                     Log("7層で敗北 ── エンディング無し");
                 }
 
                 if (InPursuerCombat) NavDiag.End(NavDiag.Died, Run);   // [計装 2026-11-12・#35]
-                Run.EndRun();
-                SetPhase(GamePhase.GameOver);
-                OnGameOver?.Invoke(Run);
+                EndRunAsGameOver();
                 return;
             }
 
@@ -224,7 +220,7 @@ namespace GameLoop
                 //   旧 1 層ボス (トレジャーゴブリン) の単発の品 (武器か秘宝・SILVER 以上) はこれへ統合した
                 pendingRewardChoices.Clear();
                 rewardChoiceIndex = 0;
-                if (!MapSystem.FreeMove.FloorPlan.IsFarm(Run.currentFloor) && (CurrentEnemy == null || !CurrentEnemy.id.StartsWith(BossIds.Layer7Prefix)))
+                if (!MapSystem.FreeMove.FloorPlan.IsFarm(Run.currentFloor) && !BossIds.IsVesca(CurrentEnemy?.id))
                 {
                     var bossOffer = PickRewardOffer(passiveOnly: true, ItemRarity.GOLD, "reward.boss");
                     if (bossOffer.Count > 0) pendingRewardChoices.Add(bossOffer);
@@ -254,18 +250,12 @@ namespace GameLoop
             // 精鋭戦の報酬割増 (2026-09-14)。 2 体戦の ×2 より少し下 ── 単体だが危険、 の対価。
             //   [撤去] IsEliteSecondFight による ×1.5 ── **どこからも true にならない死にフラグ**
             //   だった (docs §5-2 の「連続 2 戦」は実装されていなかった)。
-            bool eliteNodeReward = MapManager.Instance?.CurrentNode != null
-                && MapManager.Instance.CurrentNode.EffectiveType.ToEnemyKind()
-                   == CombatSystem.EnemyKind.Elite;
-            if (eliteNodeReward)
-                coins = Mathf.RoundToInt(coins * CombatRewards.EliteRewardMul);
-            // 整備パネル〈剛胆〉: **エリート戦だけ**報酬ゴールドを割増。
-            //   通常戦に乗せると「強敵を選ぶ」という軸の性格が消えて単なる金庫になる。
-            bool eliteNodeForValor = MapManager.Instance?.CurrentNode != null
-                && MapManager.Instance.CurrentNode.EffectiveType.ToEnemyKind()
-                   == CombatSystem.EnemyKind.Elite;
-            if (eliteNodeForValor)
+            bool eliteWin = node != null && node.EffectiveType == TileType.EliteBattle;
+            if (eliteWin)
             {
+                coins = Mathf.RoundToInt(coins * CombatRewards.EliteRewardMul);
+                // 整備パネル〈剛胆〉: **エリート戦だけ**報酬ゴールドを割増。
+                //   通常戦に乗せると「強敵を選ぶ」という軸の性格が消えて単なる金庫になる。
                 RunStats.ValorEliteFights++;   // [計装] 格上げが効いているかを見る
                 float valorGoldPct = MetaProgression.MetaBuffApplicator.GetEliteGoldPct();
                 if (valorGoldPct > 0f)
@@ -274,20 +264,20 @@ namespace GameLoop
 
             // ADR-0011 〈富〉(目 9): 戦闘中に積んだ報酬加算 (%)。 割合先 (メタの定額 +N の前)。
             coins = ApplyRoleGoldBonus(coins);
-            coins = ItemSystem.PassiveSkills.Effects.SpoilsScale.Apply(Run, coins, strong: eliteNodeReward);   // 〈戦果の天秤〉
+            coins = ItemSystem.PassiveSkills.Effects.SpoilsScale.Apply(Run, coins, strong: eliteWin);   // 〈戦果の天秤〉
             coins += metaWinGold;
             // 〈徒労〉0 (別の形 LayerLong はそのまま) /〈開眼〉2 倍 (2026-11-13・通常の戦闘だけ・判定は TakeNormalBattleBoon)。 挑戦デバフの収入減より前 (GoldIncome.Gain の中) に掛ける
             coins = ScaleByBattleBoon(coins);
             coins = GoldIncome.Gain(Run, coins, "戦闘報酬");
             IsEliteSecondFight = false;
             // 不安定化 (2026-11-13・GAME.md §5-12): エリート +2 / 通常の戦闘 +1 (ボスは上で抜けている)。 報酬の秘宝は GrantRewardItem で +3 ずつ
-            AddBattleWinInstability(eliteNodeReward, pursuer: false);
+            AddBattleWinInstability(eliteWin, pursuer: false);
 
             // 物資の補給 (2026-09-28): 通常 +30 / エリート +80。 払底したら戦って奪うしかない
             //   (Highfleet の「追ってきた敵から燃料を奪う」)。
             //   〈徒労〉の戦闘は 0 (別の形 LayerLong は止めない) (〈開眼〉は物資を増やさない ── 倍にするのはゴールド・ドロップ・強化素材だけ)。
             if (EventSystem.TimedEffects.BattleBoonRule.GrantsProvision(LastBattleBoon, GameHooks.ToilMode))
-                ProvisionSystem.Supply(Run, eliteNodeReward
+                ProvisionSystem.Supply(Run, eliteWin
                     ? MapSystem.FreeMove.FreeMapParams.RewardElite : MapSystem.FreeMove.FreeMapParams.RewardBattle);
             // (ターン制の航行マップでは戦闘はターンを使わず、 物音も立てない。)
 
@@ -304,7 +294,6 @@ namespace GameLoop
             // 新: **エリートは期待値そのまま・分散ゼロ** (0.5+0.5 = 期待1.0 → 確定1.0)。
             //   減らすのは通常戦だけ (0.5 → 0.15)。 代わりに戦闘報酬ゴールドを微増して
             //   「戦闘が経済の主軸」という筋は残す ── 現物ではなく金で払う形に寄せる。
-            bool eliteWin = node != null && node.EffectiveType == TileType.EliteBattle;
 
             // 確信進化: エリート戦勝利時に〈根拠のない確信〉→〈決意〉→〈真理〉と進化
             if (eliteWin)
@@ -439,23 +428,8 @@ namespace GameLoop
 
         private string PickStartingPassive(System.Collections.Generic.ICollection<string> alsoExclude = null)
         {
-            var db = ItemDatabase.Instance;
-            if (db == null) return null;
-            var all = db.GetAllItems();
-            if (all == null || all.Count == 0) return null;
-
-            var dedup = BuildDedupExclude();
-            var pool = new System.Collections.Generic.List<CompleteItemData>();
-            foreach (var it in all)
-            {
-                if (it == null) continue;
-                if (it.category != ItemCategory.Passive) continue;
-                if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                if (dedup.Contains(it.internalName)) continue;
-                if (alsoExclude != null && alsoExclude.Contains(it.internalName)) continue;
-                pool.Add(it);
-            }
-            if (pool.Count == 0) return null;
+            var pool = BuildAllowedPassivePool(excludeDedup: true, alsoExclude: alsoExclude);
+            if (pool == null) return null;
 
             var basePool = pool;
             pool = AxisPool.Narrow(Run, pool, "start.axis");   // 出現の枠と軸均等の抽選 (full-item-rework-spec §1-2)
@@ -466,22 +440,8 @@ namespace GameLoop
 
         private string PickPassiveItemForBossExtra(bool wantRare)
         {
-            var db = ItemDatabase.Instance;
-            if (db == null) return null;
-            var all = db.GetAllItems();
-            if (all == null || all.Count == 0) return null;
-
-            var dedup = BuildDedupExclude();
-            var pool = new System.Collections.Generic.List<CompleteItemData>();
-            foreach (var it in all)
-            {
-                if (it == null) continue;
-                if (it.category != ItemCategory.Passive) continue;
-                if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                if (dedup.Contains(it.internalName)) continue;   // ラン重複排除
-                pool.Add(it);
-            }
-            if (pool.Count == 0) return null;
+            var pool = BuildAllowedPassivePool();
+            if (pool == null) return null;
 
             var basePool = pool;
             if (wantRare) { var hi = pool.FindAll(it => it.rarity >= ItemRarity.GOLD); if (hi.Count > 0) pool = hi; }   // 軸で絞る前にレア度を決める (絞った軸に GOLD 以上が無いと素の抽選へ落ちるため)
@@ -496,6 +456,45 @@ namespace GameLoop
             // 呪物の賽: 出やすさは引いた時の縛り (wantRare = GOLD 以上) で数える
             return CombatSystem.DiePassives.MaybeCurse(Run, picked?.internalName, basePool,
                 ItemSystem.RarityWeightedPicker.LegendaryChance(basePool, minRarity), "bonus");
+        }
+
+        private List<CompleteItemData> BuildAllowedPassivePool(
+            bool excludeDedup = true,
+            ICollection<string> alsoExclude = null,
+            Func<ItemRarity, bool> rarityFilter = null)
+        {
+            var all = ItemDatabase.Instance?.GetAllItems();
+            if (all == null || all.Count == 0) return null;
+            var dedup = excludeDedup ? BuildDedupExclude() : null;
+            var pool = new List<CompleteItemData>();
+            foreach (var it in all)
+            {
+                if (it == null || it.category != ItemCategory.Passive) continue;
+                if (!EventOnlyItemFilter.IsAllowed(it)) continue;
+                if (rarityFilter != null && !rarityFilter(it.rarity)) continue;
+                if (dedup != null && dedup.Contains(it.internalName)) continue;
+                if (alsoExclude != null && alsoExclude.Contains(it.internalName)) continue;
+                pool.Add(it);
+            }
+            return pool.Count == 0 ? null : pool;
+        }
+
+        private List<CompleteItemData> BuildAllowedLootPool(bool passiveOnly)
+        {
+            var all = ItemDatabase.Instance?.GetAllItems();
+            if (all == null || all.Count == 0) return null;
+            var dedup = BuildDedupExclude();
+            var pool = new List<CompleteItemData>();
+            foreach (var it in all)
+            {
+                if (it == null) continue;
+                if (it.category == ItemCategory.Weapon || it.category == ItemCategory.Quest || it.category == ItemCategory.Dice) continue;   // 賽は店とイベントの交換で装備する物 (所持の一覧に入れても働かない)
+                if (passiveOnly && !it.IsPassive) continue;
+                if (!EventOnlyItemFilter.IsAllowed(it)) continue;
+                if (dedup.Contains(it.internalName)) continue;   // ラン重複排除
+                pool.Add(it);
+            }
+            return pool.Count == 0 ? null : pool;
         }
 
         /// <summary>報酬確認→マップに戻る or フロアクリア</summary>
@@ -551,12 +550,9 @@ namespace GameLoop
             }
             gold = GoldIncome.Gain(Run, gold, "宝箱");
 
-            const bool dropMaterial = true, dropItem = true;
+            // 2026-12-05: 素材排出絞り込みに伴い宝箱からの無条件素材+1を撤廃（素材源はエリート+1・層ボス+2・イベント・店に集約）
 
-            // 2026-06-04: 宝箱でも強化素材+1（素材経済の潤沢化）
-            if (dropMaterial) Run.weaponMaterials += 1;
-
-            string itemId = dropItem ? PickRandomTreasureItem() : null;
+            string itemId = PickRandomTreasureItem();
             string itemLabel = "（なし）";
             if (!string.IsNullOrEmpty(itemId))
             {
@@ -595,24 +591,8 @@ namespace GameLoop
         /// <summary>宝箱から獲得するアイテムを ItemDatabase からレア度重み付きで1個選出。武器・クエスト・イベント限定は除外。</summary>
         private string PickRandomTreasureItem()
         {
-            var db = ItemDatabase.Instance;
-            if (db == null) return null;
-            var all = db.GetAllItems();
-            if (all == null || all.Count == 0) return null;
-
-            var dedup = BuildDedupExclude();
-            var pool = new System.Collections.Generic.List<CompleteItemData>();
-            foreach (var it in all)
-            {
-                if (it == null) continue;
-                if (it.category == ItemCategory.Weapon) continue;
-                if (it.category == ItemCategory.Quest) continue;
-                if (it.category == ItemCategory.Dice) continue;   // 賽は店とイベントの交換で装備する物 (所持の一覧に入れても働かない)
-                if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                if (dedup.Contains(it.internalName)) continue;   // ラン重複排除
-                pool.Add(it);
-            }
-            if (pool.Count == 0) return null;
+            var pool = BuildAllowedLootPool(passiveOnly: false);
+            if (pool == null) return null;
 
             // 宝箱の中身の種類 (2026-11-06): パッシブは半分だけ。 取得数を 40 個以内へ抑えるため (消耗品へ置き換える)
             bool wantPassive = GameLoop.GameRng.Value("treasure.kind") < CombatRewards.TreasurePassiveRate;
@@ -650,24 +630,8 @@ namespace GameLoop
         private System.Collections.Generic.List<string> PickRewardOffer(bool passiveOnly, ItemRarity? minRarity, string key)
         {
             var offer = new System.Collections.Generic.List<string>();
-            var db = ItemDatabase.Instance;
-            var all = db?.GetAllItems();
-            if (all == null || all.Count == 0) return offer;
-
-            var dedup = BuildDedupExclude();
-            var pool = new System.Collections.Generic.List<CompleteItemData>();
-            foreach (var it in all)
-            {
-                if (it == null) continue;
-                if (it.category == ItemCategory.Weapon) continue;
-                if (it.category == ItemCategory.Quest) continue;
-                if (it.category == ItemCategory.Dice) continue;   // 賽は店とイベントの交換で装備する物 (所持の一覧に入れても働かない)
-                if (passiveOnly && !it.IsPassive) continue;
-                if (!ItemSystem.Shop.EventOnlyItemFilter.IsAllowed(it)) continue;
-                if (dedup.Contains(it.internalName)) continue;   // ラン重複排除
-                pool.Add(it);
-            }
-            if (pool.Count == 0) return offer;
+            var pool = BuildAllowedLootPool(passiveOnly);
+            if (pool == null) return offer;
 
             ItemRarity? minR = minRarity;
             if (Run != null && Run.nextLootMinRarity >= 0)
