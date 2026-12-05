@@ -236,6 +236,8 @@ namespace GpuSim
             }
             s.recallNext = -1;
             s.hand = keep;
+            bool gateDeckStop = GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindDeck;
+            int gateStopNegated = 0;
             for (int g = 0; g < 64 && PN(s.hand) < size; g++)
             {
                 if (PN(s.draw) == 0)
@@ -251,6 +253,7 @@ namespace GpuSim
                 int c = PG(s.draw, n - 1);
                 s.draw = PRemoveAt(s.draw, n - 1);
                 bool stop = stopThr > 0 && (int)(SimKernel.Draw(s.salt, K[TI.K_Stop], s.cStop++) >> 40) < stopThr;
+                if (stop && gateDeckStop && gateStopNegated < PN(s.perm)) { stop = false; gateStopNegated++; }
                 if (stop) { if (s.tRing >= 0 && s.turn == s.tRing) s.vFired2 |= VescaFx.F2RingStop; else s.vFired |= VescaFx.ST; }
                 if (Perm(T, ref s, c)) { if (stop) stopP |= 1u << PN(s.perm); s.perm = PPush(s.perm, c); continue; }   // 常設は場へ (手札の枠を使わない・止まった常設はこのターンだけ挿せない)
                 if (stop) { stopH |= 1u << PN(s.hand); s.vStopCodes = PPush(s.vStopCodes, c); }
@@ -468,7 +471,7 @@ namespace GpuSim
             if (s.rlNow > 0) o.roleNow = AxRole.IsBig(s.rlNow - 1) ? 2 : 1;
             bool doubler = st.dbl != 0;   // 〈永久機関の主軸〉(BeforeShuffle) の doubleAll (TerminalCards.cs:1000)
             for (int pi = 0; pi < np; pi++) { int sl = PS(pi, p0, p1, p2); if (Plugged(ref o, sl) && CFL(T, ref s, PG(ref board, sl), CF_Eff) == E_Doubler) doubler = true; }
-            if (AxRole.Doubler(nd, v0, v1, v2, T)) { doubler = true; o.dieHit = 1; }   // [rest-c] 連なりの賽 (TerminalCards.cs:999・〈号令の剣〉の後の目で連番)
+            if (AxRole.Doubler(ref s, nd, v0, v1, v2)) { doubler = true; o.dieHit = 1; }   // [rest-c] 連なりの賽 (TerminalCards.cs:999・〈号令の剣〉の後の目で連番)
             int pipMul = 1;
             for (int pi = 0; pi < np; pi++) { int sl = PS(pi, p0, p1, p2); if (Plugged(ref o, sl) && CFL(T, ref s, PG(ref board, sl), CF_Eff) == E_Transformer) pipMul *= doubler ? 4 : 2; }
             int foundryNow = 0;
@@ -710,13 +713,13 @@ namespace GpuSim
             {
                 case E_Attack: o.attackAdd += sum + p1; break;
                 case E_Relay: case E_Grinder: case E_Counter: o.attackAdd += sum; break;
-                case E_Twin: o.attackAdd += sum + (up && num >= 2 ? TerminalCards.TwinPairBonusUp : 0); break;
+                case E_Twin: o.attackAdd += sum + (num >= 2 ? (up ? TerminalCards.TwinPairBonusUp : TerminalCards.TwinPairBonus) : 0); break;
                 case E_Harvester: o.attackAdd += sum; o.killMaxHp += up ? TerminalCards.HarvesterMaxHpUp : TerminalCards.HarvesterMaxHp; break;
                 case E_LootBox: o.attackAdd += sum; o.killGold += up ? TerminalCards.LootGoldUp : TerminalCards.LootGold; break;
                 case E_Stripper: o.attackAdd += sum; o.killChoices += up ? TerminalCards.StripperChoicesUp : TerminalCards.StripperChoices; break;
                 case E_Block: o.blockAdd += sum + p1; break;
                 case E_Charge: o.chargeAdd += sum + p1; break;
-                case E_Igniter: o.attackAdd += TerminalCards.IgniterAttack; break;
+                case E_Igniter: o.attackAdd += up ? TerminalCards.IgniterAttackUp : TerminalCards.IgniterAttack; break;
                 case E_Detector: o.attackAdd += sum * TerminalCards.DetectorMul + (up ? TerminalCards.DetectorBonusUp : 0); break;
                 case E_DischargeTube: o.attackAdd += sum * TerminalCards.DischargeMul; break;
                 case E_Deathwish: o.attackAdd += sum * TerminalCards.DeathwishMul; break;
@@ -744,18 +747,19 @@ namespace GpuSim
                     st.storedNext += est; o.parryStore += est; break;
                 }
                 case E_Breaker: o.enemyAtkMul = FX.Mul(o.enemyAtkMul, 1f - TerminalCards.BreakerCutPct / 100f); break;
-                case E_Rectifier: o.chargeAdd += sum * TerminalCards.RectifierMul + (up ? TerminalCards.RectifierBonusUp : 0); break;
-                case E_Battery: o.chargeAdd += sum + (up ? TerminalCards.BatteryBonusUp : TerminalCards.BatteryBonus); break;
+                case E_Rectifier: o.blockAdd += sum; o.chargeAdd += sum * TerminalCards.RectifierMul + (up ? TerminalCards.RectifierBonusUp : TerminalCards.RectifierBonus); break;
+                case E_Battery: o.blockAdd += sum; o.chargeAdd += sum + (up ? TerminalCards.BatteryBonusUp : TerminalCards.BatteryBonus); break;
                 case E_Heal: o.heal += sum * TerminalCards.HealMul; if (up) o.shield += TerminalCards.HealShieldUp; break;   // HealMulNow = HealMul (測定の口なし・CPU の見張り)
-                case E_Capacitor: st.stored += TerminalCards.CapacitorAttack * GaugeOf(T, ref st, g, sum, 0x7FFFFFFF); break;
-                case E_Arrester: o.blockAdd += (sum + 1) / 2; if (GaugeOf(T, ref st, g, sum, 0x7FFFFFFF) > 0) o.takenMul = FX.Mul(o.takenMul, 0.5f); break;
-                case E_Transformer: o.attackAdd += sum + p2; break;
+                case E_Capacitor: o.blockAdd += sum; st.stored += TerminalCards.CapacitorAttack * GaugeOf(T, ref st, g, sum, 0x7FFFFFFF); break;
+                case E_Arrester: o.blockAdd += sum + p1; if (GaugeOf(T, ref st, g, sum, 0x7FFFFFFF) > 0) o.takenMul = FX.Mul(o.takenMul, 0.5f); break;
+                case E_Transformer: o.attackAdd += sum + p2; o.blockAdd += sum * TerminalCards.TransformerBlockMul; break;
                 case E_Switchboard: o.blockAdd += sum + p2; st.extraNext += up ? TerminalCards.SwitchboardDrawUp : TerminalCards.SwitchboardDraw; break;
                 case E_Amplifier: o.damageMul = FX.Mul(o.damageMul, FX.Add(1f, FX.Mul(TerminalCards.AmplifierPerPip, (float)sum))); break;
                 case E_VacuumTube: o.forceCrit = 1; o.critAdd = FX.Add(o.critAdd, up ? TerminalCards.VacuumCritMultUp : TerminalCards.VacuumCritMult); break;
                 case E_Resonator: o.damageMul = FX.Mul(o.damageMul, TerminalCards.ResonatorMul); break;
                 case E_Foundry:
                 {
+                    o.blockAdd += sum;
                     int got = GaugeOf(T, ref st, g, sum, TerminalCards.FoundryMaxPerTurn - st.foundryTurn);
                     st.foundryTurn += got; st.foundry += got; break;
                 }
@@ -774,13 +778,13 @@ namespace GpuSim
                 case E_Fork: o.attackAdd += sum; o.blockAdd += sum + p1; break;
                 case E_Sight: o.attackAdd += sum; o.critAdd = FX.Add(o.critAdd, FX.Mul(up ? TerminalCards.SightPerCritUp : TerminalCards.SightPerCrit, (float)env.crits)); break;
                 case E_VitalRead: o.forceCrit = 1; o.critAdd = FX.Add(o.critAdd, FX.Mul(up ? TerminalCards.VitalPerCritUp : TerminalCards.VitalPerCrit, (float)env.crits)); break;
-                case E_Barb: { int b = env.eBleed / TerminalCards.BarbDiv, mn = up ? TerminalCards.BarbMinUp : TerminalCards.BarbMin; o.attackAdd += sum; o.bleedOnHit += b > mn ? b : mn; break; }
-                case E_BloodTap: o.outPct = FX.Add(o.outPct, FX.Mul(TerminalCards.BloodTapPct, (float)(env.eBleed / TerminalCards.BloodTapPer))); break;
-                case E_Mister: o.poison += sum + (env.ePoison > 0 ? TerminalCards.MisterPoisoned : TerminalCards.MisterBase) + (up ? TerminalCards.MisterBonusUp : 0); break;
+                case E_Barb: { int b = env.eBleed / TerminalCards.BarbDiv, mn = up ? TerminalCards.BarbMinUp : TerminalCards.BarbMin, mx = up ? TerminalCards.BarbMaxUp : TerminalCards.BarbMax; if (b < mn) b = mn; if (b > mx) b = mx; o.attackAdd += sum; o.bleedOnHit += b; break; }
+                case E_BloodTap: { int stacks = env.eBleed / TerminalCards.BloodTapPer, hm = up ? TerminalCards.BloodTapHealMaxUp : TerminalCards.BloodTapHealMax, h = stacks * TerminalCards.BloodTapHealPer; o.outPct = FX.Add(o.outPct, FX.Mul(TerminalCards.BloodTapPct, (float)stacks)); o.heal += h < hm ? h : hm; break; }
+                case E_Mister: o.blockAdd += sum; o.poison += sum + (env.ePoison > 0 ? TerminalCards.MisterPoisoned : TerminalCards.MisterBase) + (up ? TerminalCards.MisterBonusUp : 0); break;
                 case E_PoisonScale: o.attackAdd += sum + (up ? TerminalCards.PoisonScaleAttackUp : TerminalCards.PoisonScaleAttack) * (env.ePoison / TerminalCards.PoisonScalePer); break;
                 case E_Stoker: o.heat += sum + (env.heatHot != 0 ? TerminalCards.StokerHot : TerminalCards.StokerBase) + (up ? TerminalCards.StokerBonusUp : 0); break;   // 第 3 波: 臨界 (AddWiredHeat が足す)
                 case E_AfterHeat: o.attackAdd += sum + (up ? TerminalCards.AfterHeatPerBurstUp : TerminalCards.AfterHeatPerBurst) * env.bursts; break;   // 第 3 波: 爆発の回数 (Kw.BurstTotalKey)
-                case E_Leak: o.chargeAdd += sum + (env.charge >= ChargeCore.OverchargeAt ? TerminalCards.LeakOver : TerminalCards.LeakBase) + (up ? TerminalCards.LeakBonusUp : 0); break;
+                case E_Leak: o.blockAdd += sum; o.chargeAdd += sum + (env.charge >= ChargeCore.OverchargeAt ? TerminalCards.LeakOver : TerminalCards.LeakBase) + (up ? TerminalCards.LeakBonusUp : 0); break;
                 case E_BigDischarge:
                 {
                     int k = env.spendsTurn + o.nPays - 1; if (k < 0) k = 0;   // env.chargeSpendsTurn (配線より前の支払い) + このターンの支払い − 1
@@ -794,7 +798,7 @@ namespace GpuSim
                     o.attackAdd += sum + push; o.shieldSpend += push; break;
                 }
                 case E_Detonator: o.attackAdd += sum * (up ? TerminalCards.DetonatorMulUp : TerminalCards.DetonatorMul); break;
-                case E_Piercer: o.attackAdd += sum * (up ? TerminalCards.PiercerMulUp : 1); o.ignoreDef = 1; break;
+                case E_Piercer: o.attackAdd += sum * (up ? TerminalCards.PiercerMulUp : TerminalCards.PiercerMul); o.ignoreDef = 1; break;
                 case E_ReliefValve: o.takenMul = FX.Mul(o.takenMul, 1f - TerminalCards.ReliefCutPct / 100f); if (up) o.shield += TerminalCards.ReliefShieldUp; break;
                 case E_FirstAid: { int h = sum * TerminalCards.FirstAidMul + (up ? TerminalCards.FirstAidBonusUp : 0); o.heal += h; if (up) o.overheal += h; break; }
                 case E_FullCharge: o.chargeFill = 1; if (up) o.capAdd += TerminalCards.FullChargeCapUp; break;
@@ -805,12 +809,12 @@ namespace GpuSim
                 case E_Reload: o.chargeAdd += sum + p2; break;
                 case E_OneCut: o.attackAdd += sum * (up ? TerminalCards.OneCutMulUp : TerminalCards.OneCutMul); o.ignoreDef = 1; break;
                 case E_Bell: st.bells++; o.chargeAdd += sum + p2; break;
-                case E_Mikiri: o.blockAdd += sum * (env.heavy != 0 ? 2 : 1); break;   // 大技のターンは ×2 (TerminalCards.cs:1572)
-                case E_Crush: o.attackAdd += sum + p1; break;   // 混乱の満ちたターンの追加は通常の敵に無い
+                case E_Mikiri: o.blockAdd += (sum + TerminalCards.MikiriBonus) * (env.heavy != 0 ? 2 : 1); break;   // 大技のターンは ×2 (TerminalCards.cs:1572)
+                case E_Crush: o.attackAdd += sum * TerminalCards.CrushMul + p2; break;   // 混乱の満ちたターンの追加は通常の敵に無い
                 case E_DiceTable:
                 {
                     int cap = up ? TerminalCards.DiceTableCapUp : TerminalCards.DiceTableCap, n = st.roleCount + (o.roleNow > 0 ? 1 : 0);
-                    o.chargeAdd += sum; o.rerollDisc += n < cap ? n : cap; break;   // 振り直しの値引き (AxTerm.Turn が nbDisc へ・第 4 波)
+                    o.blockAdd += (sum + 1) / 2; o.chargeAdd += sum; o.rerollDisc += n < cap ? n : cap; break;   // 振り直しの値引き (AxTerm.Turn が nbDisc へ・第 4 波)
                 }
                 case E_RoleDrop:
                     o.attackAdd += sum + (o.roleNow > 0 ? (st.roleCount + 1) * (up ? TerminalCards.RoleDropPerUp : TerminalCards.RoleDropPer) * (o.roleNow >= 2 ? 2 : 1) : 0);

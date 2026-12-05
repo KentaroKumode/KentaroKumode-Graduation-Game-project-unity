@@ -31,7 +31,7 @@ namespace GpuSim
     /// <summary>HeatCore.State の写し (本体は St から Load・BOT は写しで Forecast)。 bool は int。</summary>
     public struct HS
     {
-        public int items, meter, thr, kiln, coal, bTurn, bTotal, stack, flat, eDef, doubled, down;   // down = 第 3 波 (BossDown.ActiveNow・〈柱折りの発破筒〉× 3)
+        public int items, meter, thr, kiln, coal, bTurn, bTotal, stack, flat, eDef, doubled, down, boon;   // down = 第 3 波 (BossDown.ActiveNow・〈柱折りの発破筒〉× 3)
     }
 
     /// <summary>GPU の側 (カーネルが呼ぶ)。 CPU の側 (登録・表・見張り) は AxHeat.Tables.cs。</summary>
@@ -92,8 +92,13 @@ namespace GpuSim
             excess = chain ? 0 : h.meter - h.thr;
             h.meter = chain ? h.meter - h.thr : 0;
             if ((h.items & FOven) != 0 && h.meter < HeatCore.OvenRestart) h.meter = HeatCore.OvenRestart;
+            bool gateHeat = GameLoop.GateBoons.RelicKind(h.boon) == GameLoop.GateBoons.KindHeat;
+            int gateTier = gateHeat ? GameLoop.GateBoons.RelicTier(h.boon) : 0;
+            if (gateHeat) h.meter += GameLoop.GateBoons.HeatRefund(gateTier);
             h.bTurn++; h.bTotal++;
-            landed = VsDefense(Damage(ref h, excess, meterAt, super), h.eDef, h.items);
+            int dmg = Damage(ref h, excess, meterAt, super);
+            if (gateHeat) dmg = (int)((long)dmg * (100 + GameLoop.GateBoons.HeatBurstPct(gateTier)) / 100);
+            landed = VsDefense(dmg, h.eDef, h.items);
             if ((h.items & FPrimer) != 0) h.stack = h.stack + HeatCore.PrimerAdd < HeatCore.PrimerMax ? h.stack + HeatCore.PrimerAdd : HeatCore.PrimerMax;
             if (super != 0 && (h.items & FKiln) != 0 && h.kiln < HeatCore.KilnMax)
             {
@@ -154,6 +159,7 @@ namespace GpuSim
             h.bTotal = s.hTotal; h.stack = s.hStack; h.flat = s.hFlat; h.eDef = s.enemyDef;
             h.doubled = s.turn > 0 && s.hDoubleT == s.turn ? 1 : 0;
             h.down = s.bActive;
+            h.boon = s.cx.boon;
             return h;
         }
 
@@ -269,6 +275,8 @@ namespace GpuSim
             if (h.coal != c0) Fx.Mark(ref s, Coal);
             Store(ref s, ref h);
             if (added > 0) Bursts(ref s, ref h, T);
+            int red = HeatCore.RedHeatAtk(s.hMeter, Overheated(ref s));
+            if (red > 0) s.atkBonus += red;
         }
 
         static bool LampReady(ref St s) => s.hLampHeld > 0 && s.hMeter >= HarmlessLamp.MinHeat && s.hLampT != s.turn && s.hLampN < HarmlessLamp.MaxPerBattle;
@@ -324,8 +332,13 @@ namespace GpuSim
         {
             switch (code)
             {
-                case Arsenal:                                                                              // OnTurnStart: 防御は毎ターン組み直されるので積み直す
+                case Arsenal:                                                                              // OnBattleStart: 臨界 +10 / OnTurnStart: 防御は毎ターン組み直されるので積み直す
+                    if (trig == Fx.TBattleStart) { if (s.hThr > 0) Fx.Mark(ref s, Arsenal); AddHeat(ref s, ArsenalCrate.StartHeat, T); return; }
                     s.defAdd += s.hArs;
+                    return;
+                case Wall:                                                                                 // 余熱の炉壁 (OnBattleStart: 臨界 +10)
+                    if (s.hThr > 0) Fx.Mark(ref s, Wall);
+                    AddHeat(ref s, HeatWall.StartHeat, T);
                     return;
                 case Tinder:                                                                               // 乾き火口箱 (OnBattleStart: Fire は数えないのでここで数える)
                     if (s.hThr > 0) Fx.Mark(ref s, Tinder);
@@ -339,7 +352,7 @@ namespace GpuSim
                 }
                 case Boots:                                                                                // 火打ち底の旅靴 (OnBattleStart・歩数は Loadout.Steps)
                 {
-                    int n = s.steps * PatchedBoots.PerStep; if (n > PatchedBoots.Max) n = PatchedBoots.Max;
+                    int n = PatchedBoots.BaseHeat + s.steps * PatchedBoots.PerStep; if (n > PatchedBoots.Max) n = PatchedBoots.Max;
                     if (n > 0 && s.hThr > 0) Fx.Mark(ref s, Boots);
                     AddHeat(ref s, n, T);
                     return;
@@ -439,6 +452,8 @@ namespace GpuSim
             bool last = s.turn > 1 && s.hBurstT == s.turn - 1;
             if (hits > 0)
             {
+                int red = HeatCore.RedHeatAtk(meterAfter, hot);
+                if (red > 0) sightFlat = FX.Add(sightFlat, (float)(red * hits));
                 if (Fx.Owns(ref s, Second) && (hot || last)) sightFlat = FX.Add(sightFlat, (float)(SecondStrike.Atk * hits));
                 if (Fx.Owns(ref s, Fierce) && hot) sightFlat = FX.Add(sightFlat, FX.Mul(FX.Div((float)FiercePct(s.hTotal + bursts), 100f), per));
             }

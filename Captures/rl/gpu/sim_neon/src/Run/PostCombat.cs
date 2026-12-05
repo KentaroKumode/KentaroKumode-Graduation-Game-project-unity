@@ -108,7 +108,7 @@ namespace GpuSim
             foreach (var n in RunTables.BuffIdByName.Keys) CheckTimed(n);
             foreach (var n in RunTables.DebuffIdByName.Keys) CheckTimed(n);
             // 見送りの額 (MetaDebuffApplicator.ApplySkipGold) が整備盤の切り上げだけか
-            foreach (int g in new[] { 15, 22, 35, 50, 30, 44, 70, 100 })
+            foreach (int g in new[] { 8, 12, 18, 25, 16, 24, 36, 50 })
             {
                 int want = g; if (c[PCI.SkipCashPct] > 0) want = FX.Ceil(g * (1f + c[PCI.SkipCashPct] / 100f));
                 if (MetaProgression.MetaDebuffApplicator.ApplySkipGold(g) != want) throw new Exception("PostTables: 見送りの額に挑戦カードが掛かっている (移していない)");

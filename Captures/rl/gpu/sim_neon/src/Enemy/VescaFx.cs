@@ -91,7 +91,7 @@ namespace GpuSim
                 if (s.bleed > 0 || s.poison > 0 || s.hMeter > 0) s.vFired |= RT;
                 if (s.bleed > 0) s.bleed /= 2;
                 if (s.poison > 0) s.poison = s.poison * ItemSystem.PassiveSkills.CombatContext.RecurrentTruthPoisonKeepPct / 100;
-                if (s.hMeter > 0) s.hMeter = s.hMeter - RecurrentTruth.RinkaiDrainPerTurn > 0 ? s.hMeter - RecurrentTruth.RinkaiDrainPerTurn : 0;
+                if (s.hMeter > 0) s.hMeter = s.hMeter * RecurrentTruth.RinkaiKeepPct / 100;
             }
             if ((f & RS) != 0 && !down) Scholar(ref s, T, K, eb, ref atkPenalty);
             if ((f & Rift) != 0)
@@ -302,7 +302,17 @@ namespace GpuSim
             int eb = TI.EnemyBase + ni * TI.EnemyStride;
             s.eIdx = ni;
             s.emax = T[eb + TI.E_MaxHp]; s.ehp = s.emax;
-            if (s.poison > 0) s.poison = s.pCrown != 0 ? s.poison / 2 : 0;
+            if (s.poison > 0)
+            {
+                int keep = s.pCrown != 0 ? 50 : 0;
+                if (GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindPoison)
+                {
+                    int gk = GameLoop.GateBoons.PoisonKeepPct(GameLoop.GateBoons.RelicTier(s.cx.boon));
+                    if (gk > keep) keep = gk;
+                }
+                s.poison = s.poison * keep / 100;
+            }
+            s.cx.stageStart = 1;
             s.eBonus = 0; s.enemyDef = T[eb + TI.E_Def]; s.berserkHad = 0; s.eExtra = 0;
             Tac.ReapplyAcid(ref s);   // [F-tac] ReapplyTacticAcid (CombatManager.cs:906)
             // ResetBossDown (newCombat: false): BossDownState.ResetGauge → Reset・ActiveNow ほか・_gaugeFullTurn / _crushTurn / 預かり

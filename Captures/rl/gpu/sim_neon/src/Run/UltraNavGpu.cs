@@ -12,12 +12,13 @@ namespace GpuSim
         public ArrayView<int> UT, NS, RunIdx, BR, PL;
         public ArrayView<ulong> PC;
         public long plCap;
-        public int mode, wver;
+        public int mode, scope, wver;
     }
 
     public static class UltraNavGpu
     {
-        public const int MaxNavCands = 11;
+        public const int MaxNavCands = 22;
+        public static int ActiveMaxCands(int scope) => (scope & 1) != 0 ? 22 : 11;
         public const int PortNav = 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -240,7 +241,11 @@ namespace GpuSim
                         nu.PL[w++] = (a0 & 0xFFFF) | (a1 << 16);
                     }
                 }
-                else fl |= UltraGpu.FlagDecOver;
+                else
+                {
+                    if (uoff < (ulong)nu.plCap) nu.PL[(long)uoff + UltraGpu.PL_Run] = -1;
+                    fl |= UltraGpu.FlagDecOver;
+                }
                 nu.NS[so + UltraGpu.SS_Flags] = fl;
             }
             nu.NS[so + UltraGpu.SS_Dec] = decSeq + 1;

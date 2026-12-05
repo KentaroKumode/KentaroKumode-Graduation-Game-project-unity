@@ -49,7 +49,7 @@ namespace GpuSim
             if (EventEffectExecutor.DieSwapChoices != 2) throw new Exception("[F-ev] DieSwapChoices != 2");
             if (MetaProgression.MetaDebuffApplicator.GetConsumableCarryCap() > 0) throw new Exception("[F-ev] 消耗品の持てる数の上限 (〈浅い鞄〉) は移していない");
             int skipPct = MetaProgression.MetaBuffApplicator.GetSkipCashPct();
-            foreach (int g in new[] { 15, 22, 35, 50, 30, 44, 70, 100 })
+            foreach (int g in new[] { 8, 12, 18, 25, 16, 24, 36, 50 })
             {
                 int want = g; if (skipPct > 0) want = FX.Ceil(g * (1f + skipPct / 100f));
                 if (MetaProgression.MetaDebuffApplicator.ApplySkipGold(g) != want) throw new Exception("[F-ev] 見送りの額に挑戦カードが掛かっている");

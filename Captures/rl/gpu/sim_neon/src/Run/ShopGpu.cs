@@ -33,6 +33,7 @@ namespace GpuSim
         public const int TallyDiscount = 10;
         public const int OldLetterShopChancePct = 50;
         public const int ProvisionPackStock = 60;
+        public const int ShopLurePrice = 8;
         public const int AxisRerollSurcharge = 6;
         public const int AxisRerollGuaranteed = 3;
         public const int LetterAxisDiscount = 3;
@@ -189,9 +190,12 @@ namespace GpuSim
                 ref shelfItems, ref shelfDice, RT, RKTable));
 
             // 賽 ×2
+            int diceSilverLeft = d >= 5 ? 1 : 0;
             for (int i = 0; i < 2; i++)
             {
-                ulong sl = BuildItemSlot(ref s, KindDice, mul, apprMin, ref passUpLeft, 0, ref focusForceLeft,
+                int minD = apprMin;
+                if (diceSilverLeft > 0) { diceSilverLeft--; if (minD < 1) minD = 1; }
+                ulong sl = BuildItemSlot(ref s, KindDice, mul, minD, ref passUpLeft, 0, ref focusForceLeft,
                     ref shelfItems, ref shelfDice, RT, RKTable);
                 if (SlotId(sl) >= 0) SetSlotRaw(ref s.shop, cnt++, sl);
             }
@@ -771,6 +775,7 @@ namespace GpuSim
 
             int focusForceLeft = focusAxis != 0 ? AxisRerollGuaranteed : 0;
             int passUpLeft = RunStOps.Owns(ref s, RT[RTI.ID_MacroPass]) ? PassUpgradeSlots : 0;
+            int diceSilverLeft = s.depth >= 5 ? 1 : 0;
             float mul = s.shop.priceMul;
 
             for (int i = 0; i < s.shop.slotCount; i++)
@@ -792,7 +797,9 @@ namespace GpuSim
                 }
                 else
                 {
-                    fresh = BuildItemSlot(ref s, k, mul, -1, ref passUpLeft, focusAxis, ref focusForceLeft,
+                    int minR = -1;
+                    if (k == KindDice && diceSilverLeft > 0) { diceSilverLeft--; minR = 1; }
+                    fresh = BuildItemSlot(ref s, k, mul, minR, ref passUpLeft, focusAxis, ref focusForceLeft,
                         ref shelfItems, ref shelfDice, RT, RKTable);
                 }
                 SetSlotRaw(ref s.shop, i, fresh);
@@ -830,28 +837,43 @@ namespace GpuSim
             return true;
         }
 
+        public static int ProvisionPackPrice(ref RunSt s, ArrayView<int> RT)
+            => (RunStOps.Owns(ref s, RT[RTI.ID_NavNightRing]) || RunStOps.Owns(ref s, RT[RTI.ID_NavSupplyTally])) ? 1 : 2;
+
         public static bool TryBuyProvisionPack(ref RunSt s, ArrayView<int> RT)
         {
             if (s.shop.isOpen == 0 || s.shop.provLeft <= 0 || s.provision >= s.provisionCap) return false;
-            int price = (RunStOps.Owns(ref s, RT[RTI.ID_NavNightRing]) || RunStOps.Owns(ref s, RT[RTI.ID_NavSupplyTally])) ? 1 : 2;
+            int price = ProvisionPackPrice(ref s, RT);
             if (s.coins < price) return false;
             s.coins -= price;
             s.coinsSpent += price;
             s.shop.provLeft--;
-            s.provision += 1;
-            if (s.provision > s.provisionCap) s.provision = s.provisionCap;
+            RunFlow.SupplyProvision(ref s, 1);
             return true;
         }
 
         public static bool TryBuyLure(ref RunSt s, ArrayView<int> RT)
         {
-            const int lurePrice = 8;
-            if (s.shop.isOpen == 0 || s.coins < lurePrice) return false;
+            if (s.shop.isOpen == 0 || s.coins < ShopLurePrice) return false;
             int cid = RT[RTI.ID_LureCons];
             if (cid < 0) return false;
-            s.coins -= lurePrice;
-            s.coinsSpent += lurePrice;
+            s.coins -= ShopLurePrice;
+            s.coinsSpent += ShopLurePrice;
             RunStOps.AddCons(ref s, cid, 1);
+            return true;
+        }
+
+        public static bool TrySellPassive(ref RunSt s, int fxIdx, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> ST)
+        {
+            if (s.shop.isOpen == 0 || fxIdx < 0 || fxIdx >= s.nfx) return false;
+            int id = RunStOps.GetFx(ref s, fxIdx);
+            if (id <= 0 || id == s.equippedWeaponId) return false;
+            int fl = ST[ST[SBI.H_OItems] + id * SBI.IStride + SBI.I_Fl];
+            if ((fl & SBI.F_CanSell) == 0) return false;
+            int io = RT[RTI.O_Items] + id * RTI.ItemStride;
+            int price = RunRng.Range(ref s.rng, RK, GpuSim.RK.ShopSellPrice, RT[io + RTI.IF_SellMin], RT[io + RTI.IF_SellMax] + 1);
+            RunFlow.RemovePassiveAt(ref s, fxIdx);
+            if (price > 0) s.coins += price;
             return true;
         }
 

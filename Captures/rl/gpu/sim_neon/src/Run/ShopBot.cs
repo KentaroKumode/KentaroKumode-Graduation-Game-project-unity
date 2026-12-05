@@ -759,69 +759,494 @@ namespace GpuSim
         /// <summary>[まとめ 9] 口 1: DoShopRl (AutoRunner.Rl.cs:138) の最大 25 手。 寄せる軸・禁止の品は無い (見張り)・_shopReserve は 0 (Super の道でしか書かれない)。</summary>
         static void UltraShop(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> ST, UltraCtx u)
         {
-            UltraEssentials(ref s, RT, ST);
+            bool attOn = u.attLoaded != 0;
+            bool unshackled = attOn && (u.attFlags & AWI.FlagShop) != 0;
+            bool unshackledFull = attOn && (u.attFlags & AWI.FlagShopFull) != 0;
+            bool unshackledTermExch = attOn && (u.attFlags & AWI.FlagShopTermExch) != 0;
+            if (!unshackled) UltraEssentials(ref s, RT, ST);
             int i = u.i, fo = i * UltraGpu.FStride;
-            int oItems = RT[RTI.O_Items], oCons = RT[RTI.O_Cons], oPassIdx = u.UT[UTI.O_ItemPassIdx];
+            int oItems = RT[RTI.O_Items], oCons = RT[RTI.O_Cons], oDice = RT[RTI.O_Dice];
+            int nCons = RT[RTI.N_Cons];
+            int oPassIdx = u.UT[UTI.O_ItemPassIdx], oConsTok = u.UT[UTI.O_ConsTokIdx], oDieTok = u.UT[UTI.O_DieTokIdx];
             int rrCap = u.UT[UTI.C_RerollCap];
-            for (int step = 0; step < 25; step++)
+            int maxSteps = unshackled ? 32 : 25;
+            int matBuys = 0;
+            bool termRemoved = false;
+
+            for (int step = 0; step < maxSteps; step++)
             {
                 int over = 0;
                 int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
                 int affordable = s.coins;
+                float affDen = affordable > 1 ? (float)affordable : 1f;
                 float rrNorm = s.shop.rerollCount / 5f;
+
+                int healCount = 0;
+                if (unshackled)
+                {
+                    for (int c = 0; c < nCons; c++)
+                        if (RT[oCons + c * RTI.ConsStride + RTI.CF_Fam] == 1) healCount += RunStOps.GetCons(ref s, c);
+                }
+                int wantHeals = s.depth >= 5 ? 3 : 2;
+                int upgCost = unshackled ? RunFlow.WeaponUpgradeCost(ref s, RT) : int.MaxValue;
+                bool canSpendMat = unshackled && CanSpendMaterials(ref s, RT);
+
                 int nc = 0, bestIdx = -1; float bestH = float.NegativeInfinity;
                 for (int k = 0; k < s.shop.slotCount; k++)
                 {
                     ulong v = ShopGpu.GetSlotRaw(ref s.shop, k);
                     if (ShopGpu.SlotSold(v) || ShopGpu.SlotPrice(v) > affordable) continue;
                     int kind = ShopGpu.SlotKind(v);
-                    if (kind != ShopGpu.KindPassive && kind != ShopGpu.KindCons) continue;
                     int id = ShopGpu.SlotId(v);
-                    if (id < 0) continue;
-                    if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
                     int price = ShopGpu.SlotPrice(v);
-                    bool isPass = kind == ShopGpu.KindPassive;
-                    bool isHeal = false, isTactic = false, ranked = false, inLock = false, newSlot = false;
-                    float rarity = 0f, axisCnt = 0f, scoreFeat = 0f, wants = 0f, bs = 0f;
-                    int tier = 0;
-                    if (isPass)
+
+                    if (kind == ShopGpu.KindPassive || kind == ShopGpu.KindCons)
                     {
-                        int io = oItems + id * RTI.ItemStride;
-                        int ax = RT[io + RTI.IF_Axis];
-                        ranked = ax >= 1 && ax <= 8;
-                        inLock = ranked && UltraGpu.IsAxisLocked(ref s, ax);
-                        newSlot = ranked && !inLock && s.lockCount < ItemSystem.AxisPool.LockSlots;
-                        rarity = (RT[io + RTI.IF_Rarity] + 1) / 4f;
-                        if (ranked) axisCnt = LootPool.CountAxisOwned(ref s, ax, RT) / 10f;
-                        bs = PassBot.BuyScore(ref s, id, RT, PT);
-                        scoreFeat = FX.Div(bs, 10f);
-                        wants = PassBot.WantsPassive(ref s, id, RT) ? 1f : 0f;
+                        if (id < 0) continue;
+                        if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                        bool isPass = kind == ShopGpu.KindPassive;
+                        bool isHeal = false, isTactic = false, ranked = false, inLock = false, newSlot = false;
+                        float rarity = 0f, axisCnt = 0f, scoreFeat = 0f, wants = 0f, bs = 0f;
+                        int tier = 0;
+                        if (isPass)
+                        {
+                            int io = oItems + id * RTI.ItemStride;
+                            int ax = RT[io + RTI.IF_Axis];
+                            ranked = ax >= 1 && ax <= 8;
+                            inLock = ranked && UltraGpu.IsAxisLocked(ref s, ax);
+                            newSlot = ranked && !inLock && s.lockCount < ItemSystem.AxisPool.LockSlots;
+                            rarity = (RT[io + RTI.IF_Rarity] + 1) / 4f;
+                            if (ranked) axisCnt = LootPool.CountAxisOwned(ref s, ax, RT) / 10f;
+                            bs = PassBot.BuyScore(ref s, id, RT, PT);
+                            scoreFeat = FX.Div(bs, 10f);
+                            wants = PassBot.WantsPassive(ref s, id, RT) ? 1f : 0f;
+                        }
+                        else
+                        {
+                            int cbo = oCons + id * RTI.ConsStride;
+                            int fam = RT[cbo + RTI.CF_Fam];
+                            isHeal = fam == 1; isTactic = fam == 4;
+                            rarity = (RT[cbo + RTI.CF_Rarity] + 1) / 4f;
+                            tier = RT[cbo + RTI.CF_Tier];
+                            scoreFeat = tier / 4f;
+                        }
+                        bool essHeal = unshackled && isHeal && healCount < wantHeals;
+                        u.I[i * UltraGpu.MaxCands + nc] = k;
+                        u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)(isPass ? u.UT[oPassIdx + id] : (attOn ? u.UT[oConsTok + id] : 0));
+                        int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                        u.F[f + 0] = 0.25f; u.F[f + 1] = rarity; u.F[f + 2] = -price / 50f; u.F[f + 3] = ranked ? 1f : 0f; u.F[f + 4] = axisCnt;
+                        u.F[f + 5] = inLock ? 1f : 0f; u.F[f + 6] = newSlot ? 1f : 0f; u.F[f + 7] = (isPass && !ranked) ? 1f : 0f; u.F[f + 8] = scoreFeat; u.F[f + 9] = 0f; u.F[f + 10] = wants;
+                        u.F[f + 11] = isPass ? 0f : 0.25f; u.F[f + 12] = isHeal ? 1f : 0f; u.F[f + 13] = rrNorm;
+                        u.F[f + 14] = unshackled ? (price / affDen) : 0f;
+                        u.F[f + 15] = unshackled ? (s.coins - price >= 60 ? 1f : 0f) : 0f;
+                        u.F[f + 16] = (unshackled && !isPass && isTactic) ? 1f : 0f;
+                        u.F[f + 17] = (unshackled && !isPass) ? (healCount / 4f) : 0f;
+                        u.F[f + 18] = essHeal ? 1f : 0f;
+                        u.F[f + 19] = essHeal ? 4.0f : 0f;
+                        float h = -100f;
+                        if (essHeal) h = 50f;
+                        else if (isPass && wants > 0.5f) h = FX.Add(FX.Sub(bs, FX.Mul((float)price, 0.02f)), 10f);
+                        else if (!isPass && !isHeal && !isTactic && s.coins >= price + 12) h = 1f + tier;
+                        if (h > bestH) { bestH = h; bestIdx = nc; }
+                        nc++;
                     }
-                    else
+                    else if (unshackled && kind == ShopGpu.KindDice)
                     {
-                        int cbo = oCons + id * RTI.ConsStride;
-                        int fam = RT[cbo + RTI.CF_Fam];
-                        isHeal = fam == 1; isTactic = fam == 4;
-                        rarity = (RT[cbo + RTI.CF_Rarity] + 1) / 4f;
-                        tier = RT[cbo + RTI.CF_Tier];
-                        scoreFeat = tier / 4f;
+                        if (id < 0 || id == s.equippedDiceId) continue;
+                        if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                        int synAx = ST[ST[SBI.H_ODice] + id * SBI.DStride + SBI.D_SynAx];
+                        bool ranked = synAx >= 1 && synAx <= 8;
+                        bool inLock = ranked && UltraGpu.IsAxisLocked(ref s, synAx);
+                        float rarity = (RT[oDice + id * RTI.DieStride + RTI.DF_Rarity] + 1) / 4f;
+                        float axisCnt = ranked ? LootPool.CountAxisOwned(ref s, synAx, RT) / 10f : 0f;
+                        int dDelta = DieDelta(ref s, id, RT, ST);
+                        float dClamped = dDelta / 3f;
+                        if (dClamped < -2f) dClamped = -2f; else if (dClamped > 2f) dClamped = 2f;
+
+                        u.I[i * UltraGpu.MaxCands + nc] = k;
+                        u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)u.UT[oDieTok + id];
+                        int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                        u.F[f + 0] = 0.125f; u.F[f + 1] = rarity; u.F[f + 2] = -price / 50f; u.F[f + 3] = ranked ? 1f : 0f; u.F[f + 4] = axisCnt;
+                        u.F[f + 5] = inLock ? 1f : 0f; u.F[f + 6] = 0f; u.F[f + 7] = 0f; u.F[f + 8] = dClamped; u.F[f + 9] = 0f; u.F[f + 10] = dDelta > 0 ? 1f : 0f;
+                        u.F[f + 11] = 0.50f; u.F[f + 12] = 0f; u.F[f + 13] = rrNorm;
+                        u.F[f + 14] = price / affDen; u.F[f + 15] = s.coins - price >= 60 ? 1f : 0f;
+                        u.F[f + 16] = 0f; u.F[f + 17] = 0f; u.F[f + 18] = 0f;
+                        u.F[f + 19] = dDelta > 0 ? 3.8f : -1.2f;
+                        float h = dDelta > 0 ? (40f + dDelta) : -100f;
+                        if (h > bestH) { bestH = h; bestIdx = nc; }
+                        nc++;
                     }
-                    u.I[i * UltraGpu.MaxCands + nc] = k;
-                    u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)(isPass ? u.UT[oPassIdx + id] : 0);
-                    int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
-                    u.F[f + 0] = 0.25f; u.F[f + 1] = rarity; u.F[f + 2] = -price / 50f; u.F[f + 3] = ranked ? 1f : 0f; u.F[f + 4] = axisCnt;
-                    u.F[f + 5] = inLock ? 1f : 0f; u.F[f + 6] = newSlot ? 1f : 0f; u.F[f + 7] = (isPass && !ranked) ? 1f : 0f; u.F[f + 8] = scoreFeat; u.F[f + 9] = 0f; u.F[f + 10] = wants;
-                    u.F[f + 11] = isPass ? 0f : 0.25f; u.F[f + 12] = isHeal ? 1f : 0f; u.F[f + 13] = rrNorm;
-                    for (int j = 14; j < UWI.Mcd; j++) u.F[f + j] = 0f;
-                    float h = -100f;
-                    if (isPass && wants > 0.5f) h = FX.Add(FX.Sub(bs, FX.Mul((float)price, 0.02f)), 10f);
-                    else if (!isPass && !isHeal && !isTactic && s.coins >= price + 12) h = 1f + tier;
-                    if (h > bestH) { bestH = h; bestIdx = nc; }
-                    nc++;
+                    else if (unshackled && kind == ShopGpu.KindMaterial)
+                    {
+                        if (!canSpendMat) continue;
+                        if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                        int need1 = (upgCost > 0 && upgCost != int.MaxValue) ? (upgCost > s.weaponMaterials ? upgCost - s.weaponMaterials : 0) : 0;
+                        bool essMat = need1 > 0 && matBuys < 6;
+                        float needF = need1 / 5f; if (needF > 2f) needF = 2f;
+                        float matF = s.weaponMaterials / 10f; if (matF > 2f) matF = 2f;
+
+                        u.I[i * UltraGpu.MaxCands + nc] = k;
+                        u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = AWI.TokShopMaterial;
+                        int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                        u.F[f + 0] = 0.125f; u.F[f + 1] = 0.25f; u.F[f + 2] = -price / 50f;
+                        u.F[f + 3] = 0f; u.F[f + 4] = 0f; u.F[f + 5] = 0f; u.F[f + 6] = 0f; u.F[f + 7] = 0f;
+                        u.F[f + 8] = needF; u.F[f + 9] = matBuys / 6f; u.F[f + 10] = essMat ? 1f : 0f;
+                        u.F[f + 11] = 0.75f; u.F[f + 12] = 0f; u.F[f + 13] = rrNorm;
+                        u.F[f + 14] = price / affDen; u.F[f + 15] = s.coins - price >= 60 ? 1f : 0f;
+                        u.F[f + 16] = upgCost != int.MaxValue ? 1f : 0f; u.F[f + 17] = matF; u.F[f + 18] = 0f;
+                        u.F[f + 19] = essMat ? 3.9f : -1.5f;
+                        float h = essMat ? 45f : -100f;
+                        if (h > bestH) { bestH = h; bestIdx = nc; }
+                        nc++;
+                    }
+                }
+                if (unshackledFull)
+                {
+                    int dDepth = s.depth < 0 ? 0 : s.depth > 8 ? 8 : s.depth;
+                    int packPrice = ShopGpu.ProvisionPackPrice(ref s, RT);
+                    if (s.shop.provLeft > 0 && s.provision < s.provisionCap && packPrice <= affordable)
+                    {
+                        if (nc >= UltraGpu.MaxCands - 2) over |= UltraGpu.FlagCandsOver;
+                        else
+                        {
+                            float floorEff = Sf(ST, ST[SBI.H_OProvFloor] + dDepth);
+                            bool lowProv = (float)s.provision <= floorEff;
+                            float provRatio = s.provisionCap > 0 ? FX.Div((float)s.provision, (float)s.provisionCap) : 1f;
+                            u.I[i * UltraGpu.MaxCands + nc] = -3;
+                            u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = AWI.TokShopProvPack;
+                            int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                            u.F[f + 0] = 0.125f; u.F[f + 1] = 0.50f; u.F[f + 2] = -packPrice / 50f;
+                            u.F[f + 3] = 0f; u.F[f + 4] = 0f; u.F[f + 5] = 0f; u.F[f + 6] = 0f; u.F[f + 7] = 0f;
+                            u.F[f + 8] = provRatio; u.F[f + 9] = FX.Div(floorEff, 15f); u.F[f + 10] = lowProv ? 1f : 0f;
+                            u.F[f + 11] = 0.875f; u.F[f + 12] = 0f; u.F[f + 13] = rrNorm;
+                            u.F[f + 14] = packPrice / affDen; u.F[f + 15] = s.coins - packPrice >= 60 ? 1f : 0f;
+                            u.F[f + 16] = 0f; u.F[f + 17] = 0f; u.F[f + 18] = 0f;
+                            u.F[f + 19] = lowProv ? 4.2f : -0.8f;
+                            float h = lowProv ? 55f : -100f;
+                            if (h > bestH) { bestH = h; bestIdx = nc; }
+                            nc++;
+                        }
+                    }
+
+                    int lureCid = RT[RTI.ID_LureCons];
+                    if (lureCid >= 0 && s.depth >= 0 && s.depth <= 8 && (ST[SBI.H_Wanderer] & (1 << dDepth)) != 0)
+                    {
+                        int lurePrice = ShopGpu.ShopLurePrice;
+                        int ownedLures = RunStOps.GetCons(ref s, lureCid);
+                        if (ownedLures < 2 && s.coins >= lurePrice && u.UT[u.UT[UTI.O_ConsBanned] + lureCid] == 0)
+                        {
+                            if (nc >= UltraGpu.MaxCands - 2) over |= UltraGpu.FlagCandsOver;
+                            else
+                            {
+                                u.I[i * UltraGpu.MaxCands + nc] = -4;
+                                u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = AWI.TokShopLure;
+                                int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                                u.F[f + 0] = 0.125f; u.F[f + 1] = 0.25f; u.F[f + 2] = -lurePrice / 50f;
+                                u.F[f + 3] = 0f; u.F[f + 4] = 0f; u.F[f + 5] = 0f; u.F[f + 6] = 0f; u.F[f + 7] = 0f;
+                                u.F[f + 8] = ownedLures / 2f; u.F[f + 9] = 0f; u.F[f + 10] = 1f;
+                                u.F[f + 11] = 1.0f; u.F[f + 12] = 0f; u.F[f + 13] = rrNorm;
+                                u.F[f + 14] = lurePrice / affDen; u.F[f + 15] = s.coins - lurePrice >= 60 ? 1f : 0f;
+                                u.F[f + 16] = 0f; u.F[f + 17] = 0f; u.F[f + 18] = 0f;
+                                u.F[f + 19] = 1.4f;
+                                float h = 5f;
+                                if (h > bestH) { bestH = h; bestIdx = nc; }
+                                nc++;
+                            }
+                        }
+                    }
+
+                    if (s.nfx > 0)
+                    {
+                        int minGap = 0;
+                        for (int k = 0; k < s.shop.slotCount; k++)
+                        {
+                            ulong sl = ShopGpu.GetSlotRaw(ref s.shop, k);
+                            if (ShopGpu.SlotSold(sl)) continue;
+                            int gap = ShopGpu.SlotPrice(sl) - affordable;
+                            if (gap > 0 && (minGap == 0 || gap < minGap)) minGap = gap;
+                        }
+
+                        BitSet512 seenSell = default;
+                        int sCnt = 0, sIdx0 = -1, sIdx1 = -1, sIdx2 = -1;
+                        float sBs0 = float.PositiveInfinity, sBs1 = float.PositiveInfinity, sBs2 = float.PositiveInfinity;
+                        for (int fxIdx = 0; fxIdx < s.nfx; fxIdx++)
+                        {
+                            int pid = RunStOps.GetFx(ref s, fxIdx);
+                            if (pid <= 0 || pid == s.equippedWeaponId) continue;
+                            int io = oItems + pid * RTI.ItemStride;
+                            if (RT[io + RTI.IF_Cat] == 1) continue;
+                            if (BitSet512.Get(ref seenSell, pid)) continue;
+                            BitSet512.Set(ref seenSell, pid);
+                            int pfl = ST[ST[SBI.H_OItems] + pid * SBI.IStride + SBI.I_Fl];
+                            if ((pfl & SBI.F_CanSell) == 0 || (pfl & SBI.F_SellNothing) != 0) continue;
+                            float bs = PassBot.BuyScore(ref s, pid, RT, PT);
+                            if (bs < sBs0)
+                            {
+                                sIdx2 = sIdx1; sBs2 = sBs1;
+                                sIdx1 = sIdx0; sBs1 = sBs0;
+                                sIdx0 = fxIdx; sBs0 = bs;
+                                if (sCnt < 3) sCnt++;
+                            }
+                            else if (bs < sBs1)
+                            {
+                                sIdx2 = sIdx1; sBs2 = sBs1;
+                                sIdx1 = fxIdx; sBs1 = bs;
+                                if (sCnt < 3) sCnt++;
+                            }
+                            else if (bs < sBs2)
+                            {
+                                sIdx2 = fxIdx; sBs2 = bs;
+                                if (sCnt < 3) sCnt++;
+                            }
+                        }
+
+                        for (int q = 0; q < sCnt; q++)
+                        {
+                            if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                            int fxIdx = sIdx0; float bs = sBs0;
+                            if (q == 1) { fxIdx = sIdx1; bs = sBs1; }
+                            else if (q == 2) { fxIdx = sIdx2; bs = sBs2; }
+                            int pid = RunStOps.GetFx(ref s, fxIdx);
+                            int io = oItems + pid * RTI.ItemStride;
+                            int sellPrice = (RT[io + RTI.IF_SellMin] + RT[io + RTI.IF_SellMax]) / 2;
+                            int ax = RT[io + RTI.IF_Axis];
+                            bool inLock = ax >= 1 && ax <= 8 && UltraGpu.IsAxisLocked(ref s, ax);
+                            float gapF = 0f;
+                            if (minGap > 0)
+                            {
+                                gapF = FX.Div((float)sellPrice, (float)minGap);
+                                if (gapF < 0f) gapF = 0f;
+                                else if (gapF > 2f) gapF = 2f;
+                            }
+
+                            u.I[i * UltraGpu.MaxCands + nc] = 100 + fxIdx;
+                            u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)u.UT[oPassIdx + pid];
+                            int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                            u.F[f + 0] = -1.25f; u.F[f + 1] = -0.5f; u.F[f + 2] = sellPrice / 50f;
+                            u.F[f + 3] = gapF; u.F[f + 4] = inLock ? 1f : 0f;
+                            for (int j = 5; j < 8; j++) u.F[f + j] = 0f;
+                            u.F[f + 8] = FX.Div(bs, 10f);
+                            for (int j = 9; j < 13; j++) u.F[f + j] = 0f;
+                            u.F[f + 13] = rrNorm;
+                            for (int j = 14; j < 19; j++) u.F[f + j] = 0f;
+                            u.F[f + 19] = -2.2f;
+                            float h = -100f;
+                            if (h > bestH) { bestH = h; bestIdx = nc; }
+                            nc++;
+                        }
+                    }
+                }
+                if (unshackledTermExch)
+                {
+                    int oTerms = RT[RTI.O_Terms], oTermFull = u.UT[UTI.O_TermFullIdx];
+                    int deckTotal = s.deckCount, deckAtk = 0, deckBlk = 0;
+                    for (int k = 0; k < deckTotal; k++)
+                    {
+                        int tfl = RT[oTerms + RunStOps.GetDeck(ref s, k) * RTI.TermStride + RTI.TF_Flags];
+                        if ((tfl & RTI.TFlagAtk) != 0) deckAtk++;
+                        else if ((tfl & RTI.TFlagBlk) != 0) deckBlk++;
+                    }
+                    float shareNow = deckTotal > 0 ? FX.Div((float)deckAtk, (float)deckTotal) : 0f;
+                    float blkShareNow = deckTotal > 0 ? FX.Div((float)deckBlk, (float)deckTotal) : 0f;
+                    float atkAfter = FX.Div((float)deckAtk, (float)(deckTotal + 1));
+                    float blkAfter = FX.Div((float)deckBlk, (float)(deckTotal + 1));
+                    int extraCards = deckTotal > 10 ? deckTotal - 10 : 0;
+                    float termThresh = FX.Add(1.2f, FX.Mul(0.1f, (float)extraCards));
+
+                    int tCnt = s.shop.termCount;
+                    float bestTermSc = float.NegativeInfinity;
+                    float tSc0 = 0f, tSc1 = 0f, tSc2 = 0f;
+                    for (int tsIdx = 0; tsIdx < tCnt && tsIdx < 3; tsIdx++)
+                    {
+                        int tsRaw = ShopGpu.GetTermRaw(ref s.shop, tsIdx);
+                        if (ShopGpu.TermSold(tsRaw)) continue;
+                        int tid = ShopGpu.TermTid(tsRaw);
+                        int tPrice = ShopGpu.TermPrice(tsRaw);
+                        int tfl = RT[oTerms + tid * RTI.TermStride + RTI.TF_Flags];
+                        float sc = TermBot.BaseScore(ref s, tid, RT);
+                        bool isAtk = (tfl & RTI.TFlagAtk) != 0;
+                        if (shareNow < 0.3f && isAtk) sc = FX.Add(sc, 1.25f);
+                        if (!isAtk && atkAfter < 0.3f) sc = FX.Sub(sc, 0.75f);
+                        bool isBlk = (tfl & RTI.TFlagBlk) != 0;
+                        if (blkShareNow < 0.2f && isBlk) sc = FX.Add(sc, 1.25f);
+                        if (!isBlk && blkAfter < 0.2f) sc = FX.Sub(sc, 0.75f);
+                        int copies = 0;
+                        for (int k = 0; k < deckTotal; k++) if (RunStOps.GetDeck(ref s, k) == tid) copies++;
+                        sc = FX.Sub(sc, FX.Mul(1f, (float)copies));
+                        if (tsIdx == 0) tSc0 = sc; else if (tsIdx == 1) tSc1 = sc; else tSc2 = sc;
+                        if (s.coins - tPrice >= 40 && sc >= termThresh && sc > bestTermSc)
+                            bestTermSc = sc;
+                    }
+
+                    for (int tsIdx = 0; tsIdx < tCnt && tsIdx < 3; tsIdx++)
+                    {
+                        int tsRaw = ShopGpu.GetTermRaw(ref s.shop, tsIdx);
+                        if (ShopGpu.TermSold(tsRaw)) continue;
+                        int tPrice = ShopGpu.TermPrice(tsRaw);
+                        if (tPrice > affordable) continue;
+                        if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                        int tid = ShopGpu.TermTid(tsRaw);
+                        int to = oTerms + tid * RTI.TermStride;
+                        int tfl = RT[to + RTI.TF_Flags];
+                        int tax = RT[to + RTI.TF_Axis];
+                        float sc = tsIdx == 0 ? tSc0 : (tsIdx == 1 ? tSc1 : tSc2);
+                        float rar = (tfl & RTI.TFlagRare) != 0 ? 1f : (tfl & RTI.TFlagBasic) != 0 ? 0.25f : 0.5f;
+                        bool hasAxis = tax > 0;
+                        bool rankedAx = tax >= 1 && tax <= 8;
+                        bool inLock = rankedAx && UltraGpu.IsAxisLocked(ref s, tax);
+                        float axCnt = hasAxis ? LootPool.CountAxisOwned(ref s, tax, RT) / 10f : 0f;
+                        bool supBuy = (s.coins - tPrice >= 40) && (sc >= termThresh);
+                        float h = supBuy ? FX.Add(25f, sc) : -100f;
+                        float prior;
+                        if (supBuy) prior = FX.Mul(0.125f, FX.Sub(sc, bestTermSc));
+                        else
+                        {
+                            prior = FX.Add(-1.5f, FX.Mul(0.25f, FX.Sub(sc, termThresh)));
+                            if (prior < -3.0f) prior = -3.0f;
+                            else if (prior > -0.5f) prior = -0.5f;
+                        }
+                        float scF = sc / 5f;
+                        if (scF < -2f) scF = -2f;
+                        else if (scF > 2f) scF = 2f;
+
+                        u.I[i * UltraGpu.MaxCands + nc] = 200 + tsIdx;
+                        u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)u.UT[oTermFull + tid];
+                        int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                        u.F[f + 0] = 0.25f; u.F[f + 1] = rar; u.F[f + 2] = -tPrice / 50f;
+                        u.F[f + 3] = hasAxis ? 1f : 0f; u.F[f + 4] = axCnt; u.F[f + 5] = inLock ? 1f : 0f;
+                        u.F[f + 6] = (tfl & RTI.TFlagAtk) != 0 ? 1f : 0f; u.F[f + 7] = (tfl & RTI.TFlagBlk) != 0 ? 1f : 0f;
+                        u.F[f + 8] = 1f / 15f; u.F[f + 9] = scF; u.F[f + 10] = supBuy ? 1f : 0f;
+                        u.F[f + 11] = 0.125f; u.F[f + 12] = (tfl & RTI.TFlagDisp) != 0 ? 1f : 0f; u.F[f + 13] = rrNorm;
+                        u.F[f + 14] = tPrice / affDen; u.F[f + 15] = s.coins - tPrice >= 60 ? 1f : 0f;
+                        u.F[f + 16] = s.coins - tPrice >= 40 ? 1f : 0f; u.F[f + 17] = shareNow; u.F[f + 18] = blkShareNow;
+                        u.F[f + 19] = prior;
+                        if (h > bestH) { bestH = h; bestIdx = nc; }
+                        nc++;
+                    }
+
+                    int remPrice = ShopGpu.TerminalRemovePrice(ref s, RT);
+                    if (!termRemoved && deckTotal > RT[RTI.C_MinDeckSize] && remPrice <= affordable)
+                    {
+                        int pruneTargetIdx = TermBot.PruneTarget(ref s, RT);
+                        bool ownsReceipt = RunStOps.Owns(ref s, RT[RTI.ID_MacroReceipt]);
+                        BitSet512 seenRem = default;
+                        int rCnt = 0;
+                        int rIdx0 = -1, rIdx1 = -1, rIdx2 = -1, rIdx3 = -1, rIdx4 = -1, rIdx5 = -1;
+                        float rKey0 = float.PositiveInfinity, rKey1 = float.PositiveInfinity, rKey2 = float.PositiveInfinity,
+                              rKey3 = float.PositiveInfinity, rKey4 = float.PositiveInfinity, rKey5 = float.PositiveInfinity;
+                        float rBs0 = 0f, rBs1 = 0f, rBs2 = 0f, rBs3 = 0f, rBs4 = 0f, rBs5 = 0f;
+
+                        for (int k = 0; k < deckTotal; k++)
+                        {
+                            int tid = RunStOps.GetDeck(ref s, k);
+                            if (!RunFlow.CanRemoveTerminalAt(ref s, k, RT) || BitSet512.Get(ref seenRem, tid + 1)) continue;
+                            BitSet512.Set(ref seenRem, tid + 1);
+                            int tfl = RT[oTerms + tid * RTI.TermStride + RTI.TF_Flags];
+                            float baseSc = TermBot.BaseScore(ref s, tid, RT);
+                            float rKey = baseSc;
+                            if (k == pruneTargetIdx) rKey = -1000f;
+                            else if ((tfl & RTI.TFlagBasic) != 0) rKey = FX.Sub(baseSc, 10f);
+
+                            if (rKey < rKey0)
+                            {
+                                rIdx5 = rIdx4; rKey5 = rKey4; rBs5 = rBs4;
+                                rIdx4 = rIdx3; rKey4 = rKey3; rBs4 = rBs3;
+                                rIdx3 = rIdx2; rKey3 = rKey2; rBs3 = rBs2;
+                                rIdx2 = rIdx1; rKey2 = rKey1; rBs2 = rBs1;
+                                rIdx1 = rIdx0; rKey1 = rKey0; rBs1 = rBs0;
+                                rIdx0 = k;     rKey0 = rKey;  rBs0 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                            else if (rKey < rKey1)
+                            {
+                                rIdx5 = rIdx4; rKey5 = rKey4; rBs5 = rBs4;
+                                rIdx4 = rIdx3; rKey4 = rKey3; rBs4 = rBs3;
+                                rIdx3 = rIdx2; rKey3 = rKey2; rBs3 = rBs2;
+                                rIdx2 = rIdx1; rKey2 = rKey1; rBs2 = rBs1;
+                                rIdx1 = k;     rKey1 = rKey;  rBs1 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                            else if (rKey < rKey2)
+                            {
+                                rIdx5 = rIdx4; rKey5 = rKey4; rBs5 = rBs4;
+                                rIdx4 = rIdx3; rKey4 = rKey3; rBs4 = rBs3;
+                                rIdx3 = rIdx2; rKey3 = rKey2; rBs3 = rBs2;
+                                rIdx2 = k;     rKey2 = rKey;  rBs2 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                            else if (rKey < rKey3)
+                            {
+                                rIdx5 = rIdx4; rKey5 = rKey4; rBs5 = rBs4;
+                                rIdx4 = rIdx3; rKey4 = rKey3; rBs4 = rBs3;
+                                rIdx3 = k;     rKey3 = rKey;  rBs3 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                            else if (rKey < rKey4)
+                            {
+                                rIdx5 = rIdx4; rKey5 = rKey4; rBs5 = rBs4;
+                                rIdx4 = k;     rKey4 = rKey;  rBs4 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                            else if (rKey < rKey5)
+                            {
+                                rIdx5 = k;     rKey5 = rKey;  rBs5 = baseSc;
+                                if (rCnt < 6) rCnt++;
+                            }
+                        }
+
+                        float deckF = deckTotal / 15f;
+                        if (deckF > 2f) deckF = 2f;
+                        for (int q = 0; q < rCnt; q++)
+                        {
+                            if (nc >= UltraGpu.MaxCands - 2) { over |= UltraGpu.FlagCandsOver; break; }
+                            int dIdx = rIdx0; float baseSc = rBs0;
+                            if (q == 1) { dIdx = rIdx1; baseSc = rBs1; }
+                            else if (q == 2) { dIdx = rIdx2; baseSc = rBs2; }
+                            else if (q == 3) { dIdx = rIdx3; baseSc = rBs3; }
+                            else if (q == 4) { dIdx = rIdx4; baseSc = rBs4; }
+                            else if (q == 5) { dIdx = rIdx5; baseSc = rBs5; }
+
+                            int tid = RunStOps.GetDeck(ref s, dIdx);
+                            int tfl = RT[oTerms + tid * RTI.TermStride + RTI.TF_Flags];
+                            float rar = (tfl & RTI.TFlagRare) != 0 ? 1f : (tfl & RTI.TFlagBasic) != 0 ? 0.25f : 0.5f;
+                            int copies = 0;
+                            for (int m = 0; m < deckTotal; m++) if (RunStOps.GetDeck(ref s, m) == tid) copies++;
+                            float copF = copies / 4f;
+                            if (copF > 2f) copF = 2f;
+                            bool isPrune = dIdx == pruneTargetIdx;
+                            bool supPrune = isPrune && (s.coins - remPrice >= 40);
+                            float h = supPrune ? 22f : -100f;
+                            float prior = 1.0f;
+                            if (!supPrune)
+                            {
+                                prior = FX.Sub(-0.5f, FX.Mul(0.15f, baseSc));
+                                if (prior < -4f) prior = -4f;
+                                else if (prior > -0.15f) prior = -0.15f;
+                            }
+                            float bsF = baseSc / 5f;
+                            if (bsF < -2f) bsF = -2f;
+                            else if (bsF > 2f) bsF = 2f;
+
+                            u.I[i * UltraGpu.MaxCands + nc] = 300 + dIdx;
+                            u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)u.UT[oTermFull + tid];
+                            int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                            u.F[f + 0] = -0.75f; u.F[f + 1] = rar; u.F[f + 2] = -remPrice / 50f;
+                            u.F[f + 3] = (tfl & RTI.TFlagBasic) != 0 ? 1f : 0f; u.F[f + 4] = copF; u.F[f + 5] = deckF;
+                            u.F[f + 6] = (tfl & RTI.TFlagAtk) != 0 ? 1f : 0f; u.F[f + 7] = (tfl & RTI.TFlagBlk) != 0 ? 1f : 0f;
+                            u.F[f + 8] = -1f / 15f; u.F[f + 9] = bsF; u.F[f + 10] = isPrune ? 1f : 0f;
+                            u.F[f + 11] = ownsReceipt ? 1f : 0f; u.F[f + 12] = shareNow; u.F[f + 13] = rrNorm;
+                            u.F[f + 14] = remPrice / affDen; u.F[f + 15] = s.coins - remPrice >= 60 ? 1f : 0f;
+                            u.F[f + 16] = s.coins - remPrice >= 40 ? 1f : 0f; u.F[f + 17] = blkShareNow;
+                            u.F[f + 18] = (tfl & RTI.TFlagCharge) != 0 ? 1f : 0f; u.F[f + 19] = prior;
+                            if (h > bestH) { bestH = h; bestIdx = nc; }
+                            nc++;
+                        }
+                    }
                 }
                 // リロール (5 回まで): 軸指定は AxisRerollFocus(run, AxisRerollPrice)・通常の値段は ShopManager.RerollPrice (〈目利きの紹介状〉の無料は 0)
                 int cur = ShopGpu.CurrentRerollPrice(ref s.shop);
                 bool letterFree = s.shop.freeRerollUsed == 0 && RunStOps.Owns(ref s, RT[RTI.ID_MacroLetter]);
+                bool abacusGain = RunStOps.Owns(ref s, RT[RTI.ID_MacroAbacus]) && s.abacusStacks < 10;
                 int rrPrice = cur; if (letterFree) rrPrice = 0;
                 int axisPrice = cur + ShopGpu.AxisRerollSurchargeFor(ref s, RT);
                 int focus = AxisFocus(ref s, axisPrice, RT);
@@ -829,24 +1254,32 @@ namespace GpuSim
                 if (s.shop.rerollCount < 5 && effRr <= s.coins && (rrCap < 0 || s.shop.rerollCount < rrCap))
                 {
                     u.I[i * UltraGpu.MaxCands + nc] = -1;
-                    u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = 0;
+                    u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)(attOn ? (focus != 0 ? AWI.TokShopAxisReroll : AWI.TokShopReroll) : 0);
                     int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
+                    float coinDen = s.coins > 1 ? (float)s.coins : 1f;
                     u.F[f + 0] = 0.5f; u.F[f + 1] = 0f; u.F[f + 2] = -effRr / 50f;
                     for (int j = 3; j < 13; j++) u.F[f + j] = 0f;
                     u.F[f + 13] = rrNorm;
-                    for (int j = 14; j < UWI.Mcd; j++) u.F[f + j] = 0f;
+                    u.F[f + 14] = unshackled ? (effRr / coinDen) : 0f;
+                    u.F[f + 15] = unshackled ? (s.coins - effRr >= 60 ? 1f : 0f) : 0f;
+                    u.F[f + 16] = (unshackled && focus != 0) ? 1f : 0f;
+                    u.F[f + 17] = (unshackledFull && letterFree) ? 1f : 0f;
+                    u.F[f + 18] = (unshackledFull && abacusGain) ? 1f : 0f;
+                    u.F[f + 19] = 0f;
                     if (bestIdx < 0 && s.shop.rerollCount < 3 && s.coins >= effRr + 15) { bestH = 0.5f; bestIdx = nc; }
                     nc++;
                 }
                 {
                     int exitIdx = nc;
                     u.I[i * UltraGpu.MaxCands + nc] = -2;
-                    u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = 0;
+                    u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + nc] = (ushort)(attOn ? AWI.TokShopExit : 0);
                     int f = fo + UltraGpu.FS_Cf + nc * UWI.Mcd;
                     u.F[f + 0] = 1.0f;
                     for (int j = 1; j < 13; j++) u.F[f + j] = 0f;
                     u.F[f + 13] = rrNorm;
-                    for (int j = 14; j < UWI.Mcd; j++) u.F[f + j] = 0f;
+                    u.F[f + 14] = 0f;
+                    u.F[f + 15] = unshackled ? (s.coins >= 60 ? 1f : 0f) : 0f;
+                    u.F[f + 16] = 0f; u.F[f + 17] = 0f; u.F[f + 18] = 0f; u.F[f + 19] = 0f;
                     if (bestIdx < 0 || bestH < 0f) bestIdx = exitIdx;
                     nc++;
                 }
@@ -856,10 +1289,37 @@ namespace GpuSim
                 if (act == -2) break;
                 if (act == -1)
                 {
-                    if (!ShopGpu.TryRerollCore(ref s, focus, RT, RK, false)) break;   // sm.TryReroll (gm.ShopReroll ではない = 軸指定でも端子の棚は振り直さない)
-                    UltraEssentials(ref s, RT, ST);
+                    if (!ShopGpu.TryRerollCore(ref s, focus, RT, RK, unshackledTermExch)) break;
+                    matBuys = 0;
+                    if (!unshackled) UltraEssentials(ref s, RT, ST);
                 }
-                else if (!Buy(ref s, act, RT, ST)) break;
+                else if (act == -3)
+                {
+                    if (!ShopGpu.TryBuyProvisionPack(ref s, RT)) break;
+                }
+                else if (act == -4)
+                {
+                    if (!ShopGpu.TryBuyLure(ref s, RT)) break;
+                }
+                else if (act >= 300)
+                {
+                    if (!ShopGpu.ShopRemoveTerminal(ref s, act - 300, RT)) break;
+                    termRemoved = true;
+                }
+                else if (act >= 200)
+                {
+                    if (!ShopGpu.ShopBuyTerminal(ref s, act - 200)) break;
+                }
+                else if (act >= 100)
+                {
+                    if (!ShopGpu.TrySellPassive(ref s, act - 100, RT, RK, ST)) break;
+                }
+                else
+                {
+                    bool wasMat = ShopGpu.SlotKind(ShopGpu.GetSlotRaw(ref s.shop, act)) == ShopGpu.KindMaterial;
+                    if (!Buy(ref s, act, RT, ST)) break;
+                    if (wasMat) matBuys++;
+                }
             }
         }
 
@@ -868,10 +1328,12 @@ namespace GpuSim
 
         public static void VisitUltra(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> ST, UltraCtx u)
         {
-            float floorEff;
+            bool unshackledFull = u.attLoaded != 0 && (u.attFlags & AWI.FlagShopFull) != 0;
+            bool unshackledTermExch = u.attLoaded != 0 && (u.attFlags & AWI.FlagShopTermExch) != 0;
+            if (!unshackledFull)
             {
                 int d = s.depth < 0 ? 0 : s.depth > 8 ? 8 : s.depth;
-                floorEff = Sf(ST, ST[SBI.H_OProvFloor] + d);
+                float floorEff = Sf(ST, ST[SBI.H_OProvFloor] + d);
                 int guardPack = 0;
                 while (((float)s.provision <= floorEff || s.provision < s.provisionCap) && guardPack++ < ShopGpu.ProvisionPackStock && ShopGpu.TryBuyProvisionPack(ref s, RT)) { }
                 if ((ST[SBI.H_Wanderer] & (1 << d)) != 0 && s.depth >= 0 && s.depth <= 8)
@@ -881,9 +1343,9 @@ namespace GpuSim
                     while (have < 2 && s.coins >= 20 && guardLure++ < 2 && ShopGpu.TryBuyLure(ref s, RT)) have++;
                 }
             }
-            Terminals(ref s, RT, u);
+            if (!unshackledTermExch) Terminals(ref s, RT, u);
             Mark(1, ref s, ST);
-            if (s.shop.rerollCount == 0)
+            if (!unshackledFull && s.shop.rerollCount == 0)
             {
                 bool letterFree = s.shop.freeRerollUsed == 0 && RunStOps.Owns(ref s, RT[RTI.ID_MacroLetter]);
                 int rp0 = ShopGpu.CurrentRerollPrice(ref s.shop);

@@ -69,6 +69,11 @@ namespace GpuSim
             ulong tMask = 0;
             foreach (int t in sim.Territory) if (t >= 0 && t < 64) tMask |= 1UL << t;
             WriteU64(ml, b + MLI.TerrLo, tMask);
+            ulong initRev = 0;
+            for (int i = 0; i < L.Count && i < 64; i++)
+                if (i == L.start || (i == L.goal && !L.storm) || i == L.fixedEvent || i == L.gate)
+                    initRev |= 1UL << i;
+            WriteU64(ml, b + MLI.InitRevLo, initRev);
             WriteF64(ml, b + MLI.StormOffXLo, L.stormOffset.x);
             WriteF64(ml, b + MLI.StormOffYLo, L.stormOffset.y);
             WriteF64(ml, b + MLI.FullRadLo, L.storm ? Storm.FullRadius(L) : 0.0);

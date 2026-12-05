@@ -117,12 +117,27 @@ namespace AutoTest
         /// <summary>買いの点 (<see cref="LearnedPriorityProvider.BuyScore"/>) が一番低い品の添字 (同点は先頭)。 軸に寄せる方策の加点も同じく足して比べる。</summary>
         private static int ChooseLowestBuyScore(IReadOnlyList<string> offers)
         {
+            var gm = GameManager.Instance;
+            var run = gm?.Run;
+            bool isExchTile = gm != null && gm.CurrentPhase == GameManager.GamePhase.ExchangeTile;
+            bool rlUnshackled = RlBridge.MacroActive && !RlBridge.Dead && RlBridge.Local && RlLocalPolicy.IsLoaded && UltraMacroPolicy.UnshackledShopTermExch;
+            bool ultraUnshackled = UltraMacroPolicy.Active && UltraMacroPolicy.UnshackledShopTermExch;
+            if (!isExchTile && !rlUnshackled && !ultraUnshackled) return 0;
+
             int best = 0; float bestScore = float.PositiveInfinity;
-            for (int i = 0; i < offers.Count; i++)
+            if (isExchTile)
             {
-                float sc = LearnedPriorityProvider.BuyScore(offers[i]);
-                if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
-                if (sc < bestScore) { bestScore = sc; best = i; }
+                for (int i = 0; i < offers.Count; i++)
+                {
+                    float sc = LearnedPriorityProvider.BuyScore(offers[i]);
+                    if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
+                    if (sc < bestScore) { bestScore = sc; best = i; }
+                }
+            }
+            if (offers.Count >= 2)
+            {
+                if (rlUnshackled) return AutoRunner.ExecuteUltraTradeAway(run, offers, best, RlBridge.ChooseMacro);
+                if (ultraUnshackled) return AutoRunner.UltraChooseTradeAway(run, offers, best);
             }
             return best;
         }

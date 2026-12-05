@@ -3,8 +3,15 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using ILGPU;
+using ILGPU.Backends.EntryPoints;
+using ILGPU.Backends.PTX;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
 
@@ -44,9 +51,9 @@ namespace GpuSim
             if (!Super) _k = _acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<int>, ulong, int, int, int, int>(SimKernel.Kernel);
             else
             {
-                _ks = _acc.LoadStreamKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<int>, ArrayView<int>, ulong, int, int, int, int>(AxTerm.Mode != 0 ? SimKernel.KernelSuperTerm : SimKernel.KernelSuper);
                 if (Environment.GetEnvironmentVariable("GPUSIM_MAXREG") is string mr && mr.Length > 0) MaxRegs = int.Parse(mr);   // [診断] 上限を変えて測る (0 = 付けない)
-                if (MaxRegs > 0) LimitRegisters(_ks, MaxRegs);
+                _ks = LoadCachedStreamKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<int>, ArrayView<int>, ulong, int, int, int, int>(
+                    _acc, AxTerm.Mode != 0 ? SimKernel.KernelSuperTerm : SimKernel.KernelSuper, MaxRegs, out _);
             }
             _t = _acc.Allocate1D(SimTables.T);
             _kk = _acc.Allocate1D(SimTables.K);
@@ -58,12 +65,680 @@ namespace GpuSim
         /// 80 は RTX 4080 で測って決めた値 (72〜96 が同じくらい・64 以下は遅くなる)。 ほかの GPU では GPUSIM_MAXREG で測り直す。 結果は変わらない (同じ PTX)。</summary>
         public static int MaxRegs = 80;
 
+        public sealed class PreparedCubinKernel
+        {
+            public MethodInfo Method { get; internal set; }
+            public int MaxRegs { get; internal set; }
+            public int OptLevel { get; internal set; }
+            public string CudaArch { get; internal set; }
+            internal PTXCompiledKernel Compiled;
+            internal string RealPtx;
+            internal string EntryName;
+            internal string CacheKey;
+            internal string CacheFile;
+            internal string FastIdxFile;
+            internal byte[] CubinBytes;
+            public bool CacheHit { get; internal set; }
+        }
+
+        static readonly FieldInfo sPtxBackingField = typeof(PTXCompiledKernel).GetField("<PTXAssembly>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
+        static readonly FieldInfo sCudaModField = typeof(CudaKernel).GetField("modulePtr", BindingFlags.NonPublic | BindingFlags.Instance);
+        static readonly FieldInfo sCudaFnField = typeof(CudaKernel).GetField("functionPtr", BindingFlags.NonPublic | BindingFlags.Instance);
+        static readonly object sPtxasLock = new object();
+        static bool sPtxasChecked;
+        static string sPtxasPath;
+        static volatile bool sPtxasIncompatible;
+        static bool sAsmHashChecked;
+        static string sAsmHash;
+
+        static void EmptyStub0() { }
+        static void EmptyStub1<T1>(T1 a1) { }
+        static void EmptyStub2<T1, T2>(T1 a1, T2 a2) { }
+        static void EmptyStub3<T1, T2, T3>(T1 a1, T2 a2, T3 a3) { }
+        static void EmptyStub4<T1, T2, T3, T4>(T1 a1, T2 a2, T3 a3, T4 a4) { }
+        static void EmptyStub5<T1, T2, T3, T4, T5>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5) { }
+        static void EmptyStub6<T1, T2, T3, T4, T5, T6>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6) { }
+        static void EmptyStub7<T1, T2, T3, T4, T5, T6, T7>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7) { }
+        static void EmptyStub8<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8) { }
+        static void EmptyStub9<T1, T2, T3, T4, T5, T6, T7, T8, T9>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9) { }
+        static void EmptyStub10<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10) { }
+        static void EmptyStub11<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11) { }
+        static void EmptyStub12<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12) { }
+        static void EmptyStub13<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12, T13 a13) { }
+        static void EmptyStub14<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12, T13 a13, T14 a14) { }
+        static void EmptyStub15<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12, T13 a13, T14 a14, T15 a15) { }
+
+        static MethodInfo BuildEmptyStubMethod(MethodInfo target)
+        {
+            var ps = target.GetParameters();
+            if (ps.Length > 15) return null;
+            var def = typeof(Gpu).GetMethod("EmptyStub" + ps.Length, BindingFlags.NonPublic | BindingFlags.Static);
+            if (def == null) return null;
+            if (ps.Length == 0) return def;
+            var types = new Type[ps.Length];
+            for (int i = 0; i < ps.Length; i++) types[i] = ps[i].ParameterType;
+            return def.MakeGenericMethod(types);
+        }
+
+        static string GetAssembliesHash()
+        {
+            lock (sPtxasLock)
+            {
+                if (sAsmHashChecked) return sAsmHash;
+                sAsmHashChecked = true;
+                try
+                {
+                    string loc1 = typeof(Gpu).Assembly.Location;
+                    string loc2 = typeof(Context).Assembly.Location;
+                    if (string.IsNullOrEmpty(loc1) || !File.Exists(loc1) || string.IsNullOrEmpty(loc2) || !File.Exists(loc2))
+                        return sAsmHash = null;
+                    using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    sha.AppendData(File.ReadAllBytes(loc1));
+                    sha.AppendData(File.ReadAllBytes(loc2));
+                    return sAsmHash = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+                }
+                catch { return sAsmHash = null; }
+            }
+        }
+
+        static string GetFastIdxFile(string cacheDir, string cudaArch, int maxRegs, int optLevel, MethodInfo method)
+        {
+            if (cacheDir == null) return null;
+            string asmHash = GetAssembliesHash();
+            if (asmHash == null) return null;
+            string sig = $"{asmHash}|{cudaArch}|regs={maxRegs}|opt={optLevel}|{method.DeclaringType?.FullName}|{method.MetadataToken}|{method}";
+            using var sha = SHA256.Create();
+            string h = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sig))).ToLowerInvariant();
+            return Path.Combine(cacheDir, "idx_" + h + ".txt");
+        }
+
+        static void SaveFastIdx(PreparedCubinKernel spec)
+        {
+            if (spec.FastIdxFile == null || string.IsNullOrEmpty(spec.CacheKey) || string.IsNullOrEmpty(spec.EntryName)) return;
+            string tmp = $"{spec.FastIdxFile}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(tmp, spec.CacheKey + "\n" + spec.EntryName, Encoding.ASCII);
+                File.Move(tmp, spec.FastIdxFile, overwrite: true);
+            }
+            catch { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        }
+
+        static int GetJitOptLevel() => Environment.GetEnvironmentVariable("GPUSIM_FAST_JIT") == "1" ? 1 : 4;
+
+        public static string GetCubinCacheDir()
+        {
+            if (Environment.GetEnvironmentVariable("GPUSIM_NO_CUBIN_CACHE") == "1") return null;
+            string env = Environment.GetEnvironmentVariable("GPUSIM_CUBIN_CACHE");
+            string dir = !string.IsNullOrWhiteSpace(env)
+                ? env.Trim()
+                : OperatingSystem.IsWindows()
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GpuSim", "CubinCache")
+                    : "/tmp/gpusim_cubin_cache";
+            try { Directory.CreateDirectory(dir); return dir; }
+            catch { return null; }
+        }
+
+        static string FindPtxas()
+        {
+            lock (sPtxasLock)
+            {
+                if (sPtxasChecked) return sPtxasPath;
+                sPtxasChecked = true;
+                string exe = OperatingSystem.IsWindows() ? "ptxas.exe" : "ptxas";
+                string envPtxas = Environment.GetEnvironmentVariable("GPUSIM_PTXAS");
+                if (!string.IsNullOrWhiteSpace(envPtxas) && File.Exists(envPtxas.Trim())) return sPtxasPath = envPtxas.Trim();
+
+                string pathEnv = Environment.GetEnvironmentVariable("PATH");
+                if (!string.IsNullOrEmpty(pathEnv))
+                {
+                    foreach (var raw in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        try { string cand = Path.Combine(raw.Trim(), exe); if (File.Exists(cand)) return sPtxasPath = cand; }
+                        catch { }
+                    }
+                }
+
+                string cudaPath = Environment.GetEnvironmentVariable("CUDA_PATH");
+                if (!string.IsNullOrWhiteSpace(cudaPath))
+                {
+                    try { string cand = Path.Combine(cudaPath.Trim(), "bin", exe); if (File.Exists(cand)) return sPtxasPath = cand; }
+                    catch { }
+                }
+
+                if (OperatingSystem.IsWindows())
+                {
+                    const string root = @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA";
+                    if (Directory.Exists(root))
+                    {
+                        try
+                        {
+                            var dirs = Directory.GetDirectories(root, "v*")
+                                .OrderByDescending(d => Version.TryParse(Path.GetFileName(d).TrimStart('v', 'V'), out var v) ? v : new Version(0, 0))
+                                .ThenByDescending(d => d, StringComparer.OrdinalIgnoreCase);
+                            foreach (var d in dirs)
+                            {
+                                string cand = Path.Combine(d, "bin", "ptxas.exe");
+                                if (File.Exists(cand)) return sPtxasPath = cand;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                else
+                {
+                    if (File.Exists("/usr/local/cuda/bin/ptxas")) return sPtxasPath = "/usr/local/cuda/bin/ptxas";
+                    try
+                    {
+                        if (Directory.Exists("/usr/local"))
+                        {
+                            var dirs = Directory.GetDirectories("/usr/local", "cuda-*")
+                                .OrderByDescending(d => Version.TryParse(Path.GetFileName(d).Substring(5), out var v) ? v : new Version(0, 0))
+                                .ThenByDescending(d => d, StringComparer.Ordinal);
+                            foreach (var d in dirs)
+                            {
+                                string cand = Path.Combine(d, "bin", "ptxas");
+                                if (File.Exists(cand)) return sPtxasPath = cand;
+                            }
+                        }
+                    }
+                    catch { }
+                    if (File.Exists("/usr/bin/ptxas")) return sPtxasPath = "/usr/bin/ptxas";
+                }
+                return sPtxasPath = null;
+            }
+        }
+
+        static bool IsIdentStart(char c) => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+        static bool IsIdentPart(char c) => IsIdentStart(c) || (c >= '0' && c <= '9');
+
+        /// <summary>ILGPU はプロセス共通の通し番号を局所識別子 (_3037684, L_30377560 等) に振るため、 出現順の正規化を施した上で SHA-256 を取る。
+        /// これにより別カーネルの編集や起動順の違いでも未変更カーネルは 100% キャッシュに当たり、 命令・定数・型・上限・SM が 1 ビットでも変われば別鍵になる。</summary>
+        static string ComputeCubinCacheKey(string cudaArch, int maxRegs, int optLevel, string realPtx, string entryName)
+        {
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] hdr = Encoding.UTF8.GetBytes($"{cudaArch}|regs={maxRegs}|opt={optLevel}|{entryName}|");
+            sha.AppendData(hdr);
+
+            var map = new Dictionary<string, string>(4096, StringComparer.Ordinal);
+            int n = realPtx.Length;
+            byte[] buf = new byte[65536];
+            int bPos = 0;
+            void Flush() { if (bPos > 0) { sha.AppendData(buf, 0, bPos); bPos = 0; } }
+            void PutStr(string s, int start, int len)
+            {
+                for (int k = 0; k < len; k++)
+                {
+                    char ch = s[start + k];
+                    if (ch <= 0x7F)
+                    {
+                        if (bPos >= buf.Length) Flush();
+                        buf[bPos++] = (byte)ch;
+                    }
+                    else
+                    {
+                        if (bPos + 2 > buf.Length) Flush();
+                        buf[bPos++] = (byte)(ch & 0xFF);
+                        buf[bPos++] = (byte)(ch >> 8);
+                    }
+                }
+            }
+
+            int lastEmit = 0, i = 0;
+            while (i < n)
+            {
+                char c = realPtx[i];
+                if (IsIdentStart(c) && (i == 0 || (realPtx[i - 1] != '.' && realPtx[i - 1] != '%' && realPtx[i - 1] != '$' && !IsIdentPart(realPtx[i - 1]))))
+                {
+                    int start = i;
+                    i++;
+                    while (i < n && IsIdentPart(realPtx[i])) i++;
+                    if (i < n && realPtx[i] == '.') continue;
+                    int lastDigit = i - 1;
+                    if (realPtx[lastDigit] >= '0' && realPtx[lastDigit] <= '9')
+                    {
+                        int u = lastDigit;
+                        while (u > start && realPtx[u] >= '0' && realPtx[u] <= '9') u--;
+                        if (u > start && realPtx[u] == '_')
+                        {
+                            if (u - start == 2 && realPtx[start] == 's' && realPtx[start + 1] == 'm') continue;   // .target sm_80 等はそのまま残す
+                            string tok = realPtx.Substring(start, i - start);
+                            if (tok != entryName)
+                            {
+                                if (!map.TryGetValue(tok, out string rep))
+                                {
+                                    rep = realPtx.Substring(start, u - start) + "#" + map.Count.ToString();
+                                    map[tok] = rep;
+                                }
+                                if (start > lastEmit) PutStr(realPtx, lastEmit, start - lastEmit);
+                                PutStr(rep, 0, rep.Length);
+                                lastEmit = i;
+                            }
+                        }
+                    }
+                }
+                else i++;
+            }
+            if (lastEmit < n) PutStr(realPtx, lastEmit, n - lastEmit);
+            Flush();
+            return Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+        }
+
+        static bool IsValidCubin(byte[] b) => b != null && b.Length >= 16 && b[0] == 0x7F && b[1] == (byte)'E' && b[2] == (byte)'L' && b[3] == (byte)'F';
+
+        static string BuildStubPtx(string realPtx, string entryName)
+        {
+            string marker = ".visible .entry " + entryName + "(";
+            int idx = realPtx.IndexOf(marker, StringComparison.Ordinal);
+            if (idx < 0) { marker = ".entry " + entryName + "("; idx = realPtx.IndexOf(marker, StringComparison.Ordinal); }
+            if (idx < 0) return null;
+            int openBrace = realPtx.IndexOf('{', idx);
+            if (openBrace < 0) return null;
+
+            var sb = new StringBuilder(openBrace - idx + 128);
+            using (var sr = new StringReader(realPtx))
+            {
+                string ln;
+                while ((ln = sr.ReadLine()) != null)
+                {
+                    string t = ln.TrimStart();
+                    if (t.StartsWith(".version ", StringComparison.Ordinal) || t.StartsWith(".target ", StringComparison.Ordinal) || t.StartsWith(".address_size ", StringComparison.Ordinal))
+                        sb.AppendLine(ln);
+                    else if (t.StartsWith(".visible ", StringComparison.Ordinal) || t.StartsWith(".func ", StringComparison.Ordinal) || t.StartsWith(".entry ", StringComparison.Ordinal) || t.StartsWith(".const ", StringComparison.Ordinal) || t.StartsWith(".global ", StringComparison.Ordinal))
+                        break;
+                }
+            }
+            sb.Append(realPtx, idx, openBrace - idx);
+            sb.AppendLine("{\n\tret;\n}");
+            return sb.ToString();
+        }
+
+        static PreparedCubinKernel TryPrepareFromFastIdx(string cacheDir, string arch, int mr, int opt, MethodInfo method, out string idxFile)
+        {
+            idxFile = GetFastIdxFile(cacheDir, arch, mr, opt, method);
+            if (idxFile == null || !File.Exists(idxFile)) return null;
+            try
+            {
+                var lines = File.ReadAllLines(idxFile, Encoding.ASCII);
+                if (lines.Length < 2) return null;
+                string key = lines[0].Trim();
+                string entryName = lines[1].Trim();
+                if (key.Length == 0 || entryName.Length == 0) return null;
+                string cacheFile = Path.Combine(cacheDir, key + ".cubin");
+                if (!File.Exists(cacheFile)) return null;
+                byte[] bytes = File.ReadAllBytes(cacheFile);
+                if (!IsValidCubin(bytes)) return null;
+                return new PreparedCubinKernel
+                {
+                    Method = method,
+                    MaxRegs = mr,
+                    OptLevel = opt,
+                    CudaArch = arch,
+                    Compiled = null,
+                    RealPtx = null,
+                    EntryName = entryName,
+                    CacheKey = key,
+                    CacheFile = cacheFile,
+                    FastIdxFile = idxFile,
+                    CubinBytes = bytes,
+                    CacheHit = true,
+                };
+            }
+            catch { return null; }
+        }
+
+        static PreparedCubinKernel FinishPreparedFromCompiled(PTXCompiledKernel ck, bool keepCompiledOnMainCtx, string cacheDir, string idxFile, string arch, int mr, int opt, MethodInfo method)
+        {
+            string realPtx = ck.PTXAssembly;
+            string entryName = ck.Name;
+            string key = ComputeCubinCacheKey(arch, mr, opt, realPtx, entryName);
+            string cacheFile = cacheDir != null ? Path.Combine(cacheDir, key + ".cubin") : null;
+            byte[] cubin = null;
+            bool hit = false;
+            if (cacheFile != null && File.Exists(cacheFile))
+            {
+                try
+                {
+                    var bytes = File.ReadAllBytes(cacheFile);
+                    if (IsValidCubin(bytes)) { cubin = bytes; hit = true; }
+                }
+                catch { }
+            }
+            var spec = new PreparedCubinKernel
+            {
+                Method = method,
+                MaxRegs = mr,
+                OptLevel = opt,
+                CudaArch = arch,
+                Compiled = keepCompiledOnMainCtx ? ck : null,
+                RealPtx = realPtx,
+                EntryName = entryName,
+                CacheKey = key,
+                CacheFile = cacheFile,
+                FastIdxFile = idxFile,
+                CubinBytes = cubin,
+                CacheHit = hit,
+            };
+            if (hit) SaveFastIdx(spec);
+            return spec;
+        }
+
+        public static PreparedCubinKernel[] PrepareExplicitKernelsParallel(CudaAccelerator cudaAcc, IReadOnlyList<(MethodInfo method, int maxRegs)> items)
+        {
+            if (items == null || items.Count == 0) return Array.Empty<PreparedCubinKernel>();
+            var res = new PreparedCubinKernel[items.Count];
+            string cacheDir = GetCubinCacheDir();
+            int opt = GetJitOptLevel();
+            var archObj = cudaAcc.Architecture;
+            string arch = $"sm_{archObj.Major}{archObj.Minor}";
+            var idxFiles = new string[items.Count];
+            var misses = new List<int>(items.Count);
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                int mr = items[i].maxRegs > 0 ? items[i].maxRegs : 0;
+                var hitSpec = TryPrepareFromFastIdx(cacheDir, arch, mr, opt, items[i].method, out string idxF);
+                idxFiles[i] = idxF;
+                if (hitSpec != null) res[i] = hitSpec;
+                else misses.Add(i);
+            }
+            if (misses.Count == 0) return res;
+
+            for (int m = 0; m < misses.Count; m++)
+            {
+                int idx = misses[m];
+                var item = items[idx];
+                int mr = item.maxRegs > 0 ? item.maxRegs : 0;
+                var ep = EntryPointDescription.FromExplicitlyGroupedKernel(item.method);
+                var ck = (PTXCompiledKernel)cudaAcc.Backend.Compile(ep, KernelSpecialization.Empty);
+                res[idx] = FinishPreparedFromCompiled(ck, true, cacheDir, idxFiles[idx], arch, mr, opt, item.method);
+            }
+            return res;
+        }
+
+        public static PreparedCubinKernel PrepareExplicitKernel(CudaAccelerator cudaAcc, MethodInfo method, int maxRegs)
+            => PrepareExplicitKernelsParallel(cudaAcc, new[] { (method, maxRegs) })[0];
+
+        static byte[] TryCompileViaPtxas(string ptxasPath, PreparedCubinKernel spec)
+        {
+            if (string.IsNullOrEmpty(ptxasPath) || sPtxasIncompatible || string.IsNullOrEmpty(spec.RealPtx)) return null;
+            string dir = spec.CacheFile != null ? Path.GetDirectoryName(spec.CacheFile) : Path.GetTempPath();
+            string tag = $"{spec.CacheKey}.{Environment.ProcessId}.{Guid.NewGuid():N}";
+            string tmpPtx = Path.Combine(dir, tag + ".ptx");
+            string tmpCubin = Path.Combine(dir, tag + ".cubin");
+            try
+            {
+                File.WriteAllText(tmpPtx, spec.RealPtx, Encoding.ASCII);
+                var psi = new ProcessStartInfo(ptxasPath)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                psi.ArgumentList.Add("-arch=" + spec.CudaArch);
+                psi.ArgumentList.Add("-O" + spec.OptLevel);
+                if (spec.MaxRegs > 0) psi.ArgumentList.Add("--maxrregcount=" + spec.MaxRegs);
+                psi.ArgumentList.Add("-o");
+                psi.ArgumentList.Add(tmpCubin);
+                psi.ArgumentList.Add(tmpPtx);
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return null;
+                var outTask = proc.StandardOutput.ReadToEndAsync();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                proc.WaitForExit();
+                string stderr = errTask.GetAwaiter().GetResult();
+                outTask.GetAwaiter().GetResult();
+                if (proc.ExitCode != 0 || !File.Exists(tmpCubin))
+                {
+                    if (stderr != null && (stderr.Contains("Unsupported .version") || stderr.Contains("not defined for option 'gpu-name'")))
+                        sPtxasIncompatible = true;
+                    return null;
+                }
+                byte[] cubin = File.ReadAllBytes(tmpCubin);
+                if (!IsValidCubin(cubin)) return null;
+                if (spec.CacheFile != null)
+                {
+                    try { File.Move(tmpCubin, spec.CacheFile, overwrite: true); }
+                    catch { }
+                }
+                return cubin;
+            }
+            catch { return null; }
+            finally
+            {
+                try { if (File.Exists(tmpPtx)) File.Delete(tmpPtx); } catch { }
+                try { if (File.Exists(tmpCubin)) File.Delete(tmpCubin); } catch { }
+            }
+        }
+
+        static byte[] TryCompileViaCuLink(IntPtr cudaCtxPtr, PreparedCubinKernel spec)
+        {
+            if (string.IsNullOrEmpty(spec.RealPtx)) return null;
+            try
+            {
+                cuCtxSetCurrent(cudaCtxPtr);
+                var optList = new List<int>(2);
+                var valList = new List<IntPtr>(2);
+                if (spec.MaxRegs > 0) { optList.Add(0 /* CU_JIT_MAX_REGISTERS */); valList.Add((IntPtr)spec.MaxRegs); }
+                if (spec.OptLevel != 4) { optList.Add(7 /* CU_JIT_OPTIMIZATION_LEVEL */); valList.Add((IntPtr)spec.OptLevel); }
+                int e1 = cuLinkCreate_v2(optList.Count, optList.Count > 0 ? optList.ToArray() : null, valList.Count > 0 ? valList.ToArray() : null, out IntPtr state);
+                if (e1 != 0 || state == IntPtr.Zero) return null;
+                try
+                {
+                    byte[] ptxBytes = Encoding.ASCII.GetBytes(spec.RealPtx + (char)0);
+                    int e2 = cuLinkAddData_v2(state, 1 /* CU_JIT_INPUT_PTX */, ptxBytes, (nuint)ptxBytes.Length, spec.EntryName, 0, null, null);
+                    if (e2 != 0) return null;
+                    int e3 = cuLinkComplete(state, out IntPtr cubinPtr, out nuint cubinSize);
+                    if (e3 != 0 || cubinPtr == IntPtr.Zero || cubinSize == 0) return null;
+                    var cubin = new byte[(int)cubinSize];
+                    Marshal.Copy(cubinPtr, cubin, 0, cubin.Length);
+                    if (!IsValidCubin(cubin)) return null;
+                    if (spec.CacheFile != null)
+                    {
+                        string tmp = $"{spec.CacheFile}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                        try
+                        {
+                            File.WriteAllBytes(tmp, cubin);
+                            File.Move(tmp, spec.CacheFile, overwrite: true);
+                        }
+                        catch { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+                    }
+                    return cubin;
+                }
+                finally { cuLinkDestroy(state); }
+            }
+            catch { return null; }
+        }
+
+        static void CompileCubinMiss(IntPtr cudaCtxPtr, string ptxasPath, PreparedCubinKernel spec)
+        {
+            byte[] cubin = TryCompileViaPtxas(ptxasPath, spec) ?? TryCompileViaCuLink(cudaCtxPtr, spec);
+            spec.CubinBytes = cubin;
+            if (cubin != null) SaveFastIdx(spec);
+        }
+
+        public static void PrecompileCubinsParallel(CudaAccelerator cudaAcc, IReadOnlyList<PreparedCubinKernel> specs)
+        {
+            if (specs == null || specs.Count == 0) return;
+            var groups = specs.Where(s => s != null && s.CubinBytes == null).GroupBy(s => s.CacheKey, StringComparer.Ordinal).ToList();
+            if (groups.Count == 0) return;
+            string ptxasPath = FindPtxas();
+            IntPtr ctxPtr = cudaAcc.NativePtr;
+            if (groups.Count == 1)
+            {
+                var rep = groups[0].First();
+                CompileCubinMiss(ctxPtr, ptxasPath, rep);
+                foreach (var dup in groups[0]) { dup.CubinBytes = rep.CubinBytes; if (dup.CubinBytes != null) SaveFastIdx(dup); }
+            }
+            else
+            {
+                int dop = Math.Max(1, Math.Min(groups.Count, Environment.ProcessorCount));
+                Parallel.ForEach(groups, new ParallelOptions { MaxDegreeOfParallelism = dop }, grp =>
+                {
+                    var rep = grp.First();
+                    CompileCubinMiss(ctxPtr, ptxasPath, rep);
+                    foreach (var dup in grp) { dup.CubinBytes = rep.CubinBytes; if (dup.CubinBytes != null) SaveFastIdx(dup); }
+                });
+                cuCtxSetCurrent(ctxPtr);
+            }
+        }
+
+        static void EnsureRealPtx(CudaAccelerator cudaAcc, PreparedCubinKernel spec)
+        {
+            if (!string.IsNullOrEmpty(spec.RealPtx)) return;
+            var ep = EntryPointDescription.FromExplicitlyGroupedKernel(spec.Method);
+            var ck = (PTXCompiledKernel)cudaAcc.Backend.Compile(ep, KernelSpecialization.Empty);
+            spec.Compiled = ck;
+            spec.RealPtx = ck.PTXAssembly;
+            spec.EntryName = ck.Name;
+        }
+
+        public static Kernel LoadPreparedKernel(CudaAccelerator cudaAcc, PreparedCubinKernel spec)
+        {
+            cuCtxSetCurrent(cudaAcc.NativePtr);
+            if (sCudaModField == null || sCudaFnField == null)
+            {
+                EnsureRealPtx(cudaAcc, spec);
+                return cudaAcc.LoadKernel(spec.Compiled);
+            }
+
+            Kernel k = null;
+            var emptyMi = BuildEmptyStubMethod(spec.Method);
+            if (emptyMi != null)
+            {
+                var stubCk = cudaAcc.CompileKernel(EntryPointDescription.FromExplicitlyGroupedKernel(emptyMi));
+                k = cudaAcc.LoadKernel(stubCk);
+            }
+            else
+            {
+                EnsureRealPtx(cudaAcc, spec);
+                if (spec.Compiled == null)
+                    spec.Compiled = (PTXCompiledKernel)cudaAcc.Backend.Compile(EntryPointDescription.FromExplicitlyGroupedKernel(spec.Method), KernelSpecialization.Empty);
+                string stubPtx = sPtxBackingField != null ? BuildStubPtx(spec.RealPtx, spec.EntryName) : null;
+                if (stubPtx == null)
+                {
+                    var kDirect = cudaAcc.LoadKernel(spec.Compiled);
+                    if (spec.MaxRegs > 0 || spec.OptLevel != 4)
+                        ReplaceModuleViaJit(kDirect, spec.RealPtx, spec.EntryName, spec.MaxRegs, spec.OptLevel);
+                    return kDirect;
+                }
+                sPtxBackingField.SetValue(spec.Compiled, stubPtx);
+                try { k = cudaAcc.LoadKernel(spec.Compiled); }
+                finally { sPtxBackingField.SetValue(spec.Compiled, spec.RealPtx); }
+            }
+
+            IntPtr mod = IntPtr.Zero, fn = IntPtr.Zero;
+            bool loaded = false;
+            if (spec.CubinBytes != null)
+            {
+                int e1 = cuModuleLoadData(out mod, spec.CubinBytes);
+                if (e1 == 0 && mod != IntPtr.Zero)
+                {
+                    int e2 = cuModuleGetFunction(out fn, mod, spec.EntryName);
+                    if (e2 == 0 && fn != IntPtr.Zero) loaded = true;
+                    else { cuModuleUnload(mod); mod = IntPtr.Zero; }
+                }
+                if (!loaded && spec.CacheHit)
+                {
+                    if (spec.CacheFile != null) { try { File.Delete(spec.CacheFile); } catch { } }
+                    if (spec.FastIdxFile != null) { try { File.Delete(spec.FastIdxFile); } catch { } }
+                    spec.CacheHit = false;
+                    spec.CubinBytes = null;
+                    EnsureRealPtx(cudaAcc, spec);
+                    CompileCubinMiss(cudaAcc.NativePtr, FindPtxas(), spec);
+                    if (spec.CubinBytes != null)
+                    {
+                        int r1 = cuModuleLoadData(out mod, spec.CubinBytes);
+                        if (r1 == 0 && mod != IntPtr.Zero)
+                        {
+                            int r2 = cuModuleGetFunction(out fn, mod, spec.EntryName);
+                            if (r2 == 0 && fn != IntPtr.Zero) loaded = true;
+                            else { cuModuleUnload(mod); mod = IntPtr.Zero; }
+                        }
+                    }
+                }
+            }
+
+            if (loaded)
+            {
+                cuModuleUnload((IntPtr)sCudaModField.GetValue(k));
+                sCudaModField.SetValue(k, mod);
+                sCudaFnField.SetValue(k, fn);
+            }
+            else
+            {
+                EnsureRealPtx(cudaAcc, spec);
+                ReplaceModuleViaJit(k, spec.RealPtx, spec.EntryName, spec.MaxRegs, spec.OptLevel);
+            }
+            return k;
+        }
+
+        static void ReplaceModuleViaJit(Kernel k, string realPtx, string entryName, int maxRegs, int optLevel)
+        {
+            if (sCudaModField == null || sCudaFnField == null) throw new Exception("ILGPU の CudaKernel の欄が見つからない");
+            var optList = new List<int>(2);
+            var valList = new List<IntPtr>(2);
+            if (maxRegs > 0) { optList.Add(0 /* CU_JIT_MAX_REGISTERS */); valList.Add((IntPtr)maxRegs); }
+            if (optLevel != 4) { optList.Add(7 /* CU_JIT_OPTIMIZATION_LEVEL */); valList.Add((IntPtr)optLevel); }
+            var img = Encoding.ASCII.GetBytes(realPtx + (char)0);
+            int e = cuModuleLoadDataEx(out IntPtr mod, img, optList.Count, optList.Count > 0 ? optList.ToArray() : null, valList.Count > 0 ? valList.ToArray() : null);
+            if (e != 0) throw new Exception("PTX の JIT に失敗: CUDA の誤り " + e);
+            e = cuModuleGetFunction(out IntPtr fn, mod, entryName);
+            if (e != 0) { cuModuleUnload(mod); throw new Exception("JIT したカーネルの入口が取れない: CUDA の誤り " + e); }
+            cuModuleUnload((IntPtr)sCudaModField.GetValue(k));
+            sCudaModField.SetValue(k, mod);
+            sCudaFnField.SetValue(k, fn);
+        }
+
+        public static TLauncher LoadPreparedExplicitKernel<TLauncher>(CudaAccelerator cudaAcc, PreparedCubinKernel spec) where TLauncher : Delegate
+            => LoadPreparedKernel(cudaAcc, spec).CreateLauncherDelegate<TLauncher>();
+
+        public static Action<KernelConfig, T1, T2, T3, T4> LoadPreparedStreamKernel<T1, T2, T3, T4>(CudaAccelerator cudaAcc, PreparedCubinKernel spec)
+            where T1 : struct where T2 : struct where T3 : struct where T4 : struct
+        {
+            var exp = LoadPreparedKernel(cudaAcc, spec).CreateLauncherDelegate<Action<AcceleratorStream, KernelConfig, T1, T2, T3, T4>>();
+            return (cfg, a1, a2, a3, a4) => exp(cudaAcc.DefaultStream, cfg, a1, a2, a3, a4);
+        }
+
+        public static Action<KernelConfig, T1, T2, T3, T4, T5, T6, T7> LoadPreparedStreamKernel<T1, T2, T3, T4, T5, T6, T7>(CudaAccelerator cudaAcc, PreparedCubinKernel spec)
+            where T1 : struct where T2 : struct where T3 : struct where T4 : struct where T5 : struct where T6 : struct where T7 : struct
+        {
+            var exp = LoadPreparedKernel(cudaAcc, spec).CreateLauncherDelegate<Action<AcceleratorStream, KernelConfig, T1, T2, T3, T4, T5, T6, T7>>();
+            return (cfg, a1, a2, a3, a4, a5, a6, a7) => exp(cudaAcc.DefaultStream, cfg, a1, a2, a3, a4, a5, a6, a7);
+        }
+
+        public static Action<KernelConfig, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10> LoadPreparedStreamKernel<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(CudaAccelerator cudaAcc, PreparedCubinKernel spec)
+            where T1 : struct where T2 : struct where T3 : struct where T4 : struct where T5 : struct where T6 : struct where T7 : struct where T8 : struct where T9 : struct where T10 : struct
+        {
+            var exp = LoadPreparedKernel(cudaAcc, spec).CreateLauncherDelegate<Action<AcceleratorStream, KernelConfig, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>>();
+            return (cfg, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10) => exp(cudaAcc.DefaultStream, cfg, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+        }
+
+        public static Action<KernelConfig, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10> LoadCachedStreamKernel<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(
+            Accelerator acc, Action<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10> action, int maxRegs, out bool cacheHit)
+            where T1 : struct where T2 : struct where T3 : struct where T4 : struct where T5 : struct where T6 : struct where T7 : struct where T8 : struct where T9 : struct where T10 : struct
+        {
+            if (acc is CudaAccelerator cudaAcc && action.Target == null)
+            {
+                var spec = PrepareExplicitKernel(cudaAcc, action.Method, maxRegs);
+                cacheHit = spec.CacheHit;
+                if (spec.CubinBytes == null) PrecompileCubinsParallel(cudaAcc, new[] { spec });
+                return LoadPreparedStreamKernel<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(cudaAcc, spec);
+            }
+            cacheHit = false;
+            var k0 = acc.LoadStreamKernel<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(action);
+            if (acc is CudaAccelerator && maxRegs > 0) LimitRegisters(k0, maxRegs);
+            return k0;
+        }
+
         /// <summary>読み込んだカーネルを、 同じ PTX のままレジスタの上限つきで JIT し直して差し替える。 ILGPU 1.5.3 には JIT の指定を渡す口が無いので、
         /// CudaKernel の private の欄 (modulePtr・functionPtr) を書き換える。 欄が無ければ止まる (ILGPU の版を上げる時はここを見直す)。</summary>
         public static void LimitRegisters(Delegate launcher, int maxRegs)
         {
-            const System.Reflection.BindingFlags fl = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            if (!launcher.TryGetKernel(out Kernel k) || !(k.CompiledKernel is ILGPU.Backends.PTX.PTXCompiledKernel ck)) throw new Exception("カーネルの実体が取れない (Gpu.LimitRegisters)");
+            const BindingFlags fl = BindingFlags.NonPublic | BindingFlags.Instance;
+            if (!launcher.TryGetKernel(out Kernel k) || !(k.CompiledKernel is PTXCompiledKernel ck)) throw new Exception("カーネルの実体が取れない (Gpu.LimitRegisters)");
             var fm = k.GetType().GetField("modulePtr", fl); var ff = k.GetType().GetField("functionPtr", fl);
             if (fm == null || ff == null) throw new Exception("ILGPU の CudaKernel の欄が見つからない (Gpu.LimitRegisters・ILGPU の版を確かめる)");
             var img = Encoding.ASCII.GetBytes(ck.PTXAssembly + (char)0);
@@ -77,7 +752,7 @@ namespace GpuSim
         /// <summary>[計測] 読み込んだカーネルのレジスターの数・静的な共有メモリー・局所メモリー (B)・群の大きさ block で SM に同時に載る群の数。</summary>
         public static (int regs, int shared, int local, int blocksPerSm) KernelInfo(Delegate launcher, int block)
         {
-            const System.Reflection.BindingFlags fl = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            const BindingFlags fl = BindingFlags.NonPublic | BindingFlags.Instance;
             if (!launcher.TryGetKernel(out Kernel k)) return (-1, -1, -1, -1);
             var ff = k.GetType().GetField("functionPtr", fl); if (ff == null) return (-1, -1, -1, -1);
             var fn = (IntPtr)ff.GetValue(k);
@@ -85,11 +760,17 @@ namespace GpuSim
             cuOccupancyMaxActiveBlocksPerMultiprocessor(out int nb, fn, block, IntPtr.Zero);
             return (regs, sh, loc, nb);
         }
-        [System.Runtime.InteropServices.DllImport("nvcuda")] static extern int cuFuncGetAttribute(out int pi, int attrib, IntPtr hfunc);
-        [System.Runtime.InteropServices.DllImport("nvcuda")] static extern int cuOccupancyMaxActiveBlocksPerMultiprocessor(out int numBlocks, IntPtr func, int blockSize, IntPtr dynamicSMemSize);
-        [System.Runtime.InteropServices.DllImport("nvcuda")] static extern int cuModuleLoadDataEx(out IntPtr module, byte[] image, int numOptions, int[] options, IntPtr[] optionValues);
-        [System.Runtime.InteropServices.DllImport("nvcuda")] static extern int cuModuleGetFunction(out IntPtr hfunc, IntPtr hmod, string name);
-        [System.Runtime.InteropServices.DllImport("nvcuda")] static extern int cuModuleUnload(IntPtr hmod);
+        [DllImport("nvcuda")] static extern int cuCtxSetCurrent(IntPtr ctx);
+        [DllImport("nvcuda")] static extern int cuFuncGetAttribute(out int pi, int attrib, IntPtr hfunc);
+        [DllImport("nvcuda")] static extern int cuOccupancyMaxActiveBlocksPerMultiprocessor(out int numBlocks, IntPtr func, int blockSize, IntPtr dynamicSMemSize);
+        [DllImport("nvcuda")] static extern int cuModuleLoadData(out IntPtr module, byte[] image);
+        [DllImport("nvcuda")] static extern int cuModuleLoadDataEx(out IntPtr module, byte[] image, int numOptions, int[] options, IntPtr[] optionValues);
+        [DllImport("nvcuda")] static extern int cuModuleGetFunction(out IntPtr hfunc, IntPtr hmod, string name);
+        [DllImport("nvcuda")] static extern int cuModuleUnload(IntPtr hmod);
+        [DllImport("nvcuda")] static extern int cuLinkCreate_v2(int numOptions, int[] options, IntPtr[] optionValues, out IntPtr state);
+        [DllImport("nvcuda")] static extern int cuLinkAddData_v2(IntPtr state, int type, byte[] data, nuint size, string name, int numOptions, int[] options, IntPtr[] optionValues);
+        [DllImport("nvcuda")] static extern int cuLinkComplete(IntPtr state, out IntPtr cubinOut, out nuint sizeOut);
+        [DllImport("nvcuda")] static extern int cuLinkDestroy(IntPtr state);
 
         /// <summary>次の起動の戦闘数 (起動の大きさを決めていない時 = 手元の既定)。 手元の RTX 4080 (Windows の WDDM) は 1 回の起動が 2 秒を超えるとドライバーがリセットされる (TDR・DESIGN D5')。
         /// GPU をほかの仕事と分け合うと同じ戦闘数でも起動が延びるので、 前の起動の秒数を見て刻み直す: 目安 (Bench.Target・--launch・既定 0.1 秒) を超えたら半分・

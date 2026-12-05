@@ -962,8 +962,64 @@ namespace GpuSim
                 {
                     int idx = EventGpu.LowestTierPassiveIdx(ref s, RT);
                     if (idx < 0) break;
-                    int given = RunStOps.GetFx(ref s, idx);
-                    int got = PickHigher(ref s, RT[RT[RTI.O_Items] + given * RTI.ItemStride + RTI.IF_Rarity], RT, RK);
+                    int oItems = RT[RTI.O_Items];
+                    int firstId = RunStOps.GetFx(ref s, idx);
+                    int lowRar = RT[oItems + firstId * RTI.ItemStride + RTI.IF_Rarity];
+                    if (u.mode != 0 && u.attLoaded != 0 && (u.attFlags & AWI.FlagShopTermExch) != 0)
+                    {
+                        int ui = u.i, over = 0, nc = 0, iOff = ui * UltraGpu.MaxCands;
+                        for (int k = 0; k < s.nfx; k++)
+                        {
+                            int id = RunStOps.GetFx(ref s, k);
+                            if (id <= 0) continue;
+                            int io = oItems + id * RTI.ItemStride;
+                            if (RT[io + RTI.IF_Cat] != 0 || (RT[io + RTI.IF_Flags] & RTI.FlagTrade) == 0 || RT[io + RTI.IF_Rarity] != lowRar) continue;
+                            if (nc >= UltraGpu.MaxCands) break;
+                            u.I[iOff + nc] = k;
+                            nc++;
+                        }
+                        if (nc >= 2)
+                        {
+                            int nOwn = UltraGpu.PutState(ref s, RT, u, ui, ref over);
+                            int oPassIdx = u.UT[UTI.O_ItemPassIdx];
+                            int uoCid = ui * UltraGpu.UStride + UltraGpu.US_Cid;
+                            int foCf = ui * UltraGpu.FStride + UltraGpu.FS_Cf;
+                            float bs0 = PassBot.BuyScore(ref s, firstId, RT, PT);
+                            for (int ci = 0; ci < nc; ci++)
+                            {
+                                int fxIdx = u.I[iOff + ci];
+                                int id = RunStOps.GetFx(ref s, fxIdx);
+                                int io = oItems + id * RTI.ItemStride;
+                                int ax = RT[io + RTI.IF_Axis];
+                                bool ranked = ax >= 1 && ax <= 8;
+                                bool inLock = ranked && UltraGpu.IsAxisLocked(ref s, ax);
+                                float rar = (RT[io + RTI.IF_Rarity] + 1) / 4f;
+                                float axisCnt = ranked ? LootPool.CountAxisOwned(ref s, ax, RT) / 10f : 0f;
+                                float bs = PassBot.BuyScore(ref s, id, RT, PT);
+                                float f1 = FX.Div(-bs, 100f);
+                                if (f1 > 0.04f) f1 = 0.04f;
+                                else if (f1 < -1f) f1 = -1f;
+                                bool dead = (RT[io + RTI.IF_Flags] & RTI.FlagDeadVesca) != 0;
+                                float prior = 0f;
+                                if (ci > 0)
+                                {
+                                    float diff = FX.Sub(bs, bs0);
+                                    prior = FX.Mul(-0.08f, diff);
+                                    if (prior < -4f) prior = -4f;
+                                    else if (prior > -0.05f) prior = -0.05f;
+                                }
+                                u.U16[uoCid + ci] = (ushort)u.UT[oPassIdx + id];
+                                int f = foCf + ci * UWI.Mcd;
+                                u.F[f + 0] = -1.5f; u.F[f + 1] = f1; u.F[f + 2] = rar; u.F[f + 3] = ranked ? 1f : 0f; u.F[f + 4] = axisCnt;
+                                u.F[f + 5] = inLock ? 1f : 0f; u.F[f + 6] = !ranked ? 1f : 0f; u.F[f + 7] = dead ? 1f : 0f; u.F[f + 8] = FX.Div(-bs, 10f); u.F[f + 9] = 0f;
+                                u.F[f + 10] = ci == 0 ? 1f : 0f; u.F[f + 11] = 0f; u.F[f + 12] = 0f; u.F[f + 13] = 0f; u.F[f + 14] = 0f;
+                                u.F[f + 15] = 0f; u.F[f + 16] = 0f; u.F[f + 17] = 0f; u.F[f + 18] = 0f; u.F[f + 19] = prior;
+                            }
+                            int pick = UltraGpu.Decide(u, ui, nOwn, nc, 0, UltraGpu.PortOffer, over);
+                            if (pick >= 0 && pick < nc) idx = u.I[iOff + pick];
+                        }
+                    }
+                    int got = PickHigher(ref s, lowRar, RT, RK);
                     if (got > 0) { RunFlow.RemovePassiveAt(ref s, idx); RunFlow.GainItem(ref s, got, RT); }
                     break;
                 }

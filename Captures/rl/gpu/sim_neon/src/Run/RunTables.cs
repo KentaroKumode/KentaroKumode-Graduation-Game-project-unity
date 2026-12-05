@@ -85,6 +85,7 @@ namespace GpuSim
         public const int ID_LureCons            = 73;
         public const int ID_OldLetterCons       = 74;
         public const int ID_YokyoBell           = 75;
+        public const int ID_LuckyCoin           = 76;
 
         public const int N_Items                = 80;   // パッシブ + 武器の総数 (ID は 1..N_Items)
         public const int N_Cons                 = 81;   // 消耗品の総数 (ID は 0..N_Cons-1)
@@ -119,7 +120,7 @@ namespace GpuSim
         public const int ItemStride = 12;
         public const int IF_Cat = 0, IF_Rarity = 1, IF_Axis = 2, IF_Price = 3, IF_Flags = 4, IF_WpnTier = 5, IF_NextWpn = 6, IF_WpnFam = 7;
         public const int IF_BuyMin = 8, IF_BuyMax = 9, IF_SellMin = 10, IF_SellMax = 11;
-        public const int FlagAllowed = 1, FlagGate = 2, FlagTrade = 4, FlagLost = 8, FlagDance = 16, FlagProgWpn = 32, FlagYokyo = 64, FlagShopWpn = 128;
+        public const int FlagAllowed = 1, FlagGate = 2, FlagTrade = 4, FlagLost = 8, FlagDance = 16, FlagProgWpn = 32, FlagYokyo = 64, FlagShopWpn = 128, FlagDeadVesca = 256;
 
         public const int ConsStride = 8;
         public const int CF_Rarity = 0, CF_Price = 1, CF_Flags = 2, CF_Fam = 3, CF_Tier = 4, CF_BuyMin = 5, CF_BuyMax = 6;
@@ -370,6 +371,7 @@ namespace GpuSim
             buf[RTI.ID_LureCons]           = ConsIdByName.TryGetValue(ItemIds.Lure, out int lureCid) ? lureCid : -1;
             buf[RTI.ID_OldLetterCons]      = ConsIdByName.TryGetValue(ItemIds.OldLetter, out int oldCid) ? oldCid : -1;
             buf[RTI.ID_YokyoBell]          = IdOf(YokyoSet.Bell);
+            buf[RTI.ID_LuckyCoin]          = IdOf(GameLoop.GateBoons.LuckyCoinId);
 
             bool sale99 = ms != null && ms.BoardHas(MetaModule.Sale99);
             var saleTiers = MetaPanel.SaleTiers(sale99);
@@ -430,6 +432,7 @@ namespace GpuSim
                 if (WeaponProgression.IsProgressionWeapon(it.internalName)) fl |= RTI.FlagProgWpn;
                 if (Array.IndexOf(YokyoSet.All, it.internalName) >= 0) fl |= RTI.FlagYokyo;
                 if (it.category == ItemCategory.Weapon && WeaponShopFilter.IsShopAllowed(it)) fl |= RTI.FlagShopWpn;
+                if (GameLoop.GateBoons.IsDeadInVesca(it.internalName)) fl |= RTI.FlagDeadVesca;
                 itArr[o + RTI.IF_Flags]   = fl;
                 itArr[o + RTI.IF_WpnTier] = it.tier;
                 string nextW = GameManager.NextTierWeaponId(it.internalName);
@@ -503,6 +506,7 @@ namespace GpuSim
                 if (td.kind == TerminalKind.Attack) fl |= RTI.TFlagAtk;
                 if (TerminalCards.CanUpgrade(td.id)) fl |= RTI.TFlagCanUp;
                 if (td.kind == TerminalKind.Block) fl |= RTI.TFlagBlk;
+                if (td.kind == TerminalKind.Charge) fl |= RTI.TFlagCharge;
                 tArr[o + RTI.TF_Flags] = fl;
                 tArr[o + RTI.TF_Score] = BitConverter.SingleToInt32Bits(TermBotTables.BaseScoreNoAxis(td));
                 tArr[o + RTI.TF_Axis]  = AxisIdOf(td.axis);

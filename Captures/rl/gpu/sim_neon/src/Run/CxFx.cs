@@ -24,6 +24,7 @@ namespace GpuSim
         public int on;        // 時限の効果の旗 (CxFx.B*)
         public int dm;        // ctx.playerDiceMax (〈啓示〉〈星の加護〉〈時の凝視〉の上限)
         public int flaws;     // run.gateFlaws (GameLoop.GateFlaw の bit)
+        public int boon;      // run.gateBoon (GameLoop.GateBoons の 32-bit パック)
         public int meta;      // 整備盤が効く (1 = 標準の完成盤の効き・CxTables の見張りが他を止める)
         public int ls;        // ラストスタンドが使える (盤にある・まだ使っていない・灯火に譲らない)
         public int lsRunMax;  // run.playerMaxHP (ラストスタンドが半分にする値)
@@ -31,7 +32,7 @@ namespace GpuSim
         public int fled;      // [出力] 逃げて終わった (CombatResult.playerFled)
         public int fRed, fSelf, fHeal;   // 層のデバフ (GameManager.ActiveModifier・深さ 5/6): 敗北時の被ダメ −N・毎ターンの自傷・敵の毎ターンの回復
         // ── 以下は Begin が決める・戦闘の中で動く ──
-        public int toil, card, blockCut, halve, metaBits, perDie, lsUsed, lsRunHp;
+        public int toil, card, blockCut, halve, metaBits, perDie, lsUsed, lsRunHp, stageStart, lastShuf;
     }
 
     public static class CxFx
@@ -79,6 +80,80 @@ namespace GpuSim
             s.cx.metaBits = s.cx.meta != 0 ? T[xb + X_MetaBits] : 0;
             s.cx.perDie = s.cx.meta != 0 ? T[xb + X_PerDie] : 0;
             s.cx.lsUsed = 0; s.cx.lsRunHp = -1; s.cx.fled = 0;
+            s.cx.stageStart = 1; s.cx.lastShuf = 0;
+        }
+
+        /// <summary>CombatContext.BeginNewTurn の〈門〉決戦調律バフ (毎ターン初期値に戻した後・OnTurnStart の前)。</summary>
+        public static void GateBeginNewTurn(ref St s)
+        {
+            int boon = s.cx.boon;
+            if (boon == 0) return;
+            s.atkBonus += GameLoop.GateBoons.BloodAtk(boon);
+            int rk = GameLoop.GateBoons.RelicKind(boon);
+            int rt = GameLoop.GateBoons.RelicTier(boon);
+            if (rk == GameLoop.GateBoons.KindCrit)
+            {
+                if (s.crRenki > 0)
+                {
+                    s.crAdd = FX.Add(s.crAdd, FX.Mul((float)s.crRenki, GameLoop.GateBoons.CritRatePerRenki(rt)));
+                    s.crMul = FX.Add(s.crMul, FX.Mul((float)s.crRenki, GameLoop.GateBoons.CritMultPerRenkiOf(rt)));
+                }
+            }
+            else if (rk == GameLoop.GateBoons.KindCharge)
+            {
+                int steps = s.charge / GameLoop.GateBoons.ChargeStepSize;
+                if (steps > GameLoop.GateBoons.ChargeMaxSteps) steps = GameLoop.GateBoons.ChargeMaxSteps;
+                if (steps > 0) s.outPool = FX.Add(s.outPool, FX.Mul((float)(steps * GameLoop.GateBoons.ChargeOutPct(rt)), 0.01f));
+            }
+            else if (rk == GameLoop.GateBoons.KindGold)
+            {
+                int gCnt = 0;
+                for (int c = Band.Gold; c < Band.General && gCnt < GameLoop.GateBoons.GoldMaxRelics; c++)
+                    if (Fx.Owns(ref s, c)) gCnt++;
+                if (gCnt > 0)
+                {
+                    s.outPool = FX.Add(s.outPool, FX.Mul((float)(gCnt * GameLoop.GateBoons.GoldOutPct(rt)), 0.01f));
+                    s.defAdd += gCnt * GameLoop.GateBoons.GoldDef(rt);
+                }
+            }
+            else if (rk == GameLoop.GateBoons.KindNeutral)
+            {
+                s.atkBonus += GameLoop.GateBoons.NeutralAtkOf(rt);
+                s.defAdd += GameLoop.GateBoons.NeutralDefOf(rt);
+            }
+        }
+
+        /// <summary>CombatManager.ApplyGateTurnStart (psm.BeginTurn の直後 = 減衰・毒 Tick・OnTurnStart の後)。</summary>
+        public static void GateTurnStart(ref St s, ArrayView<int> T)
+        {
+            int boon = s.cx.boon;
+            if (boon == 0) { s.cx.stageStart = 0; return; }
+            int rk = GameLoop.GateBoons.RelicKind(boon);
+            int rt = GameLoop.GateBoons.RelicTier(boon);
+            if (s.cx.stageStart != 0)
+            {
+                s.cx.stageStart = 0;
+                int ss = GameLoop.GateBoons.StageShield(boon);
+                if (ss > 0) AxShield.GainTop(ref s, ss, T);
+                int sc = GameLoop.GateBoons.StageCharge(boon);
+                if (sc > 0) AxCharge.AddCharge(ref s, sc, T);
+            }
+            if (rk == GameLoop.GateBoons.KindCharge)
+            {
+                int sh = s.charge * GameLoop.GateBoons.ChargeShieldPct(rt) / 100;
+                if (sh > 0) AxShield.GainTop(ref s, sh, T);
+            }
+            else if (rk == GameLoop.GateBoons.KindShield)
+            {
+                int atk = (s.shield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkStep(rt);
+                if (atk > 0) s.atkBonus += atk;
+            }
+        }
+
+        public static int BleedDot(int boon, int bleed)
+        {
+            if (bleed <= 0 || GameLoop.GateBoons.RelicKind(boon) != GameLoop.GateBoons.KindBleed) return bleed;
+            return (int)((long)bleed * (100 + GameLoop.GateBoons.BleedDotPct(GameLoop.GateBoons.RelicTier(boon))) / 100);
         }
 
         /// <summary>突き合わせの追跡者の戦闘 (--enemies pursuer): 戦闘の頭の HP (run の HP = CxPursuer.HpOf と同じ式) と逃げるか。 Init の --hp1 の後・hpStart の前。</summary>
@@ -246,6 +321,16 @@ namespace GpuSim
             if (ig == 0) return;
             h0 = Ig(h0, ig); h1 = Ig(h1, ig); h2 = Ig(h2, ig); h3 = Ig(h3, ig); h4 = Ig(h4, ig); h5 = Ig(h5, ig); h6 = Ig(h6, ig);
         }
+        /// <summary>GateFlaws.RepairDrainAmount: floor(pmax × 率) (1 以上)。</summary>
+        public static int RepairDrain(ref St s, ArrayView<int> T)
+        {
+            if ((s.cx.flaws & FRepair) == 0 || s.pmax <= 0) return 0;
+            uint db = (uint)T[XB(T) + X_DrainBits];
+            if ((db & 0x7FFFFFFF) == 0) return 0;
+            int d = SoftF.MulTrunc(db, s.pmax);
+            return d < 1 ? 1 : d;
+        }
+
         /// <summary>GateFlaws.ApplyTransferPierce (FinalBlockSum の最後・錐と狂暴化の後): b − floor(b × 率)。</summary>
         public static int Pierce(ref St s, int b, ArrayView<int> T)
         {
@@ -259,11 +344,11 @@ namespace GpuSim
     /// 値の作り方は CxBridge.FromRun (CPU・本物の RunState から) と NOTES.md の表。</summary>
     public static class CxBridgeGpu
     {
-        public static void Fill(ref St s, int timedBits, int diceMax, int gateFlaws, int metaOn, int lastStandAvail, int runMaxHp, int floorRed, int floorSelf, int floorHeal, int flee)
+        public static void Fill(ref St s, int timedBits, int diceMax, int gateFlaws, int metaOn, int lastStandAvail, int runMaxHp, int floorRed, int floorSelf, int floorHeal, int flee, int gateBoon = 0)
         {
             s.cx.flee = flee;
             s.cx.fRed = floorRed; s.cx.fSelf = floorSelf; s.cx.fHeal = floorHeal;
-            s.cx.on = timedBits; s.cx.dm = diceMax; s.cx.flaws = gateFlaws; s.cx.meta = metaOn; s.cx.ls = lastStandAvail; s.cx.lsRunMax = runMaxHp;
+            s.cx.on = timedBits; s.cx.dm = diceMax; s.cx.flaws = gateFlaws; s.cx.boon = gateBoon; s.cx.meta = metaOn; s.cx.ls = lastStandAvail; s.cx.lsRunMax = runMaxHp;
         }
     }
 }

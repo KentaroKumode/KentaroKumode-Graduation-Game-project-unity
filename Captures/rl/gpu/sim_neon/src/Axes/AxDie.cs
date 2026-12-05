@@ -29,7 +29,8 @@ namespace GpuSim
     public static class AxDie
     {
         public const int K_None = 0, K_Rusty = 1, K_Dull = 2, K_Reverse = 3, K_Scale = 4, K_Ferry = 5, K_Night = 6, K_Heavy = 7, K_Ember = 8,
-                         K_Gamble = 9, K_Appraiser = 10, K_Rewind = 11, K_Grave = 12, K_Clock = 13, K_Link = 14;
+                         K_Gamble = 9, K_Appraiser = 10, K_Rewind = 11, K_Grave = 12, K_Clock = 13, K_Link = 14,
+                         K_OldCoin = 15, K_Straight = 16, K_Scavenger = 17;
         /// <summary>品の表の区間 (T[T[TI.ItemBase] + TI.I_Die + …])。 D_Sur = 振り直しの上乗せ (〈無力感〉+〈重い賽〉)・D_Spark = 種火・役の無料の回数・D_SparkDeck = 種火・山札の 1 ターン目の手札 +N。</summary>
         public const int D_Kind = 0, D_Sur = 1, D_Spark = 2, D_SparkDeck = 3, D_RwPct = 4 /* 4: 段階 −1〜−4 の最終与ダメ % */, Size = 8;
         /// <summary>atkGrowth の表の段階の戻しの組の数 (0〜4・4 以上は全部の段階が 0 で同じ表)。 逆巻きの賽でない起動は 1 組。</summary>
@@ -168,6 +169,30 @@ namespace GpuSim
             s.dieK = K_None;   // 最初の賽へ (面は同じ 2,3,4,5 = AxDie.Tables の見張り)
             s.php = 1; if (s.ctxHpOn != 0) s.ctxHp = 1;
             s.dieN++;
+        }
+
+        /// <summary>DiePassives.OnTurnEnd (CombatManager.Turn.cs:219): 拾い物の賽 (①があれば +2G)・古銭の賽 (⑧の個数 × +2G)。</summary>
+        public static void TurnEnd(ref St s)
+        {
+            if (s.dieK == K_Scavenger)
+            {
+                if (s.pd0 == 1 || (s.nd > 1 && s.pd1 == 1) || (s.nd > 2 && s.pd2 == 1))
+                {
+                    s.gCoins += DiePassives.ScavengerGold;
+                    s.dieN++;
+                }
+            }
+            else if (s.dieK == K_OldCoin)
+            {
+                int eights = (s.pd0 == DiePassives.OldCoinFace ? 1 : 0)
+                           + (s.nd > 1 && s.pd1 == DiePassives.OldCoinFace ? 1 : 0)
+                           + (s.nd > 2 && s.pd2 == DiePassives.OldCoinFace ? 1 : 0);
+                if (eights > 0)
+                {
+                    s.gCoins += DiePassives.OldCoinGold * eights;
+                    s.dieN++;
+                }
+            }
         }
 
         // =====================================================================

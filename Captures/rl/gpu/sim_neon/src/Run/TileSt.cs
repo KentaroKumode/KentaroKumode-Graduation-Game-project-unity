@@ -89,7 +89,7 @@ namespace GpuSim
             var ranked = ItemSystem.PassiveSkills.AxisRules.Ranked;
             if (ranked.Length != 8) throw new Exception("TileTables: 軸が 8 でない");
             for (int a = 0; a < 8; a++) if (RunTables.AxisIdOf(ranked[a]) != a + 1) throw new Exception("TileTables: AxisRules.Ranked の並びが軸の番号と違う");
-            foreach (int sk in new[] { 15, 22, 35, 50 })
+            foreach (int sk in new[] { 8, 12, 18, 25 })
             {
                 int want = sk; if (t[TTI.SkipCash] > 0) want = FX.Ceil(sk * (1f + t[TTI.SkipCash] / 100f));
                 if (MetaProgression.MetaDebuffApplicator.ApplySkipGold(sk) != want) throw new Exception("TileTables: 見送りの額に挑戦カードが掛かっている");

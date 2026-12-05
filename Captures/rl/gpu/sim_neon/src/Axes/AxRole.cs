@@ -83,7 +83,7 @@ namespace GpuSim
         /// <summary>DecideOmniPair (Mechanics.cs:270・振った後・予告の前) とこのターンに立つ役 (s.rlNow)。 役の回数はこのターンの分を足す前。</summary>
         public static void Decide(ref St s, int nd, int d0, int d1, int d2, ArrayView<int> T)
         {
-            bool straight = I(T, R_Straight) != 0;
+            bool straight = s.dieK == AxDie.K_Straight;
             if (Fx.Owns(ref s, Omni))
             {
                 int k = RoleOf(nd, d0, d1, d2, straight, false);
@@ -104,7 +104,7 @@ namespace GpuSim
         }
 
         /// <summary>連なりの賽の倍化 (TerminalCards.cs:999): このターン、 挿した端子がすべて 2 回働く。</summary>
-        public static bool Doubler(int nd, int d0, int d1, int d2, ArrayView<int> T) => I(T, R_Straight) != 0 && IsRun(nd, d0, d1, d2);
+        public static bool Doubler(ref St s, int nd, int d0, int d1, int d2) => s.dieK == AxDie.K_Straight && IsRun(nd, d0, d1, d2);
 
         /// <summary>ApplyRoleItems (6d・TerminalCards.cs:1297)。 rk = 立つ役 (−1 = なし)・dm0 = 掛ける前の o.damageMul・count = この戦闘の役の回数 (このターンの前)・lastFace = 前のターンの役の目。
         /// env.diceRerolled = s.rrTurn > 0 (第 4 波: 〈擦り切れた賽袋〉〈追撃の弾帯〉〈轟きの鉄球〉の振り直しの枝・BOT は判断の時の回数を読む)。 diag = 網羅の印を立てる (本体の道だけ)。</summary>
@@ -163,6 +163,16 @@ namespace GpuSim
             s.ts.roleStreak = lf == 0 ? 0 : lf == s.ts.roleLast ? s.ts.roleStreak + 1 : 1;
             s.ts.roleLast = lf;
             if (fate && formed > 0) s.rlFateLast = s.turn;
+            if (formed > 0 && GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindRole)
+            {
+                int rt = GameLoop.GateBoons.RelicTier(s.cx.boon);
+                int rCnt = s.ts.roleCount < GameLoop.GateBoons.RoleMaxStacks ? s.ts.roleCount : GameLoop.GateBoons.RoleMaxStacks;
+                if (rCnt < 1) rCnt = 1;
+                float pct = FX.Mul((float)(rCnt * GameLoop.GateBoons.RoleOutPct(rt)), 0.01f);
+                if (s.outPool <= 0f) s.outPool = 1f;
+                s.outPool = FX.Add(s.outPool, pct);
+                if (IsBig(s.rlFiredK) || s.ts.roleStreak >= 2) s.nbFree += GameLoop.GateBoons.RoleFreeReroll(rt);
+            }
         }
 
         /// <summary>YachtRoleEffects.ApplyCore (役 k の効果 1 回)。</summary>
@@ -188,7 +198,7 @@ namespace GpuSim
             else if (face == 5) s.rlGuard = 100 - (100 - s.rlGuard) * (100 - I(T, tri ? R_GuardTri : R_GuardPair)) / 100;          // 守り (2 回働けば掛け合わせる)
             else if (face == 6) { int d = tri ? AxTerm.RetreatOneStage(ref s, T) : I(T, R_Delay); if (d > 0) s.escDelay += d; }     // 時間 (AddEscalationDelay)
             else if (face == 7) AxCharge.AddCharge(ref s, tri ? CombatManager.ChargeMax : I(T, R_ChargePair), T);                     // 充電 (上限は ChargeMax + 整備盤 0・起動時に確かめた)
-            else if (face == 8) s.rlHeal += I(T, tri ? R_HealTri : R_HealPair) + I(T, R_HealBonus);                                 // 癒し (古銭の賽 +1)
+            else if (face == 8) s.rlHeal += I(T, tri ? R_HealTri : R_HealPair) + (s.dieK == AxDie.K_OldCoin ? DiePassives.OldCoinHeal : 0);   // 癒し (古銭の賽 +1)
             else if (face == 9) s.rlGold += tri ? 30 : 5;   // [まとめ 9] 富: run.roleGoldBonusPct += 5 / 30 (YachtRoleEffects.cs:153・報酬は戦闘の外の ApplyRoleGold)
         }
 

@@ -67,11 +67,14 @@ namespace GpuSim
             return next > cur ? next - cur : 0;
         }
 
-        /// <summary>DotDamage (最大 HP の万分率・下限 1)。</summary>
-        static int Dot(int stacks, int maxHp, ArrayView<int> T)
+        /// <summary>DotDamage (最大 HP の万分率・下限 1・〈門〉②毒起動の倍率込み)。</summary>
+        static int Dot(ref St s, int stacks, int maxHp, ArrayView<int> T)
         {
             int d = (int)((long)stacks * maxHp * I(T, P_DotPer10k) / 10000);
-            return d > 1 ? d : 1;
+            d = d > 1 ? d : 1;
+            if (GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindPoison)
+                d = (int)((long)d * (100 + GameLoop.GateBoons.PoisonDmgPct(GameLoop.GateBoons.RelicTier(s.cx.boon))) / 100);
+            return d;
         }
 
         /// <summary>TickStatuses の毒 (BeginNewTurn の後・OnTurnStart の前)。 ダメージは固定ダメの枠 (1 撃目) へ。 〈毒溜まりの主〉で 2 回 (2 回目は DecayTickKey = 0)。</summary>
@@ -79,7 +82,7 @@ namespace GpuSim
         {
             int stacks = s.poison;
             if (stacks <= 0) return;
-            int dmg = Dot(stacks, s.emax, T);
+            int dmg = Dot(ref s, stacks, s.emax, T);
             if (s.pDownDouble != 0 && BossFx.PendingLands(ref s)) { dmg *= PoisonCore.OilDownMul; Fx.Mark(ref s, Oil); }   // 第 3 波: 〈骨溶かしの黒油〉このターンがダウン (待ちのダウンが来る) なら ×2 (CombatContext.cs:948)
             int ticks = s.pDouble != 0 && stacks >= PoisonCore.PoolNeed ? 2 : 1;
             if (ticks == 2) Fx.Mark(ref s, Keeper);
@@ -101,13 +104,13 @@ namespace GpuSim
         {
             int stacks = s.poison;
             if (stacks <= 0) return 0;
-            int dmg = Dot(stacks, s.emax, T) * powerPct / 100; if (dmg < 1) dmg = 1;
+            int dmg = Dot(ref s, stacks, s.emax, T) * powerPct / 100; if (dmg < 1) dmg = 1;
             Fx.Fire(ref s, TTick, dmg, true, T);
             return dmg;
         }
 
         /// <summary>PoisonCore.Damage の写し (挑戦カード〈毒仕込み〉0・ダウンなし は起動時に確かめた)。 CPU でも呼べる (起動時に本物と照合する)。</summary>
-        public static int Damage(int spent, int f, int before, bool down, int enemyMaxHp, int powerPct, int turn, int relics)
+        public static int Damage(int spent, int f, int before, bool down, int enemyMaxHp, int powerPct, int turn, int relics, int boon = 0)
         {
             if (spent <= 0) return 0;
             bool mag = (f & FMagazine) != 0;
@@ -122,6 +125,8 @@ namespace GpuSim
                 d = d * (100 + pct) / 100;
             }
             if ((f & FOil) != 0 && down) d *= PoisonCore.OilDownMul;   // 第 3 波: 〈骨溶かしの黒油〉ダウン中 ×2
+            if (GameLoop.GateBoons.RelicKind(boon) == GameLoop.GateBoons.KindPoison)
+                d = d * (100 + GameLoop.GateBoons.PoisonDmgPct(GameLoop.GateBoons.RelicTier(boon))) / 100;
             d = d * powerPct / 100;
             return d > 0x7FFFFFFF ? 0x7FFFFFFF : (int)d;
         }
@@ -134,7 +139,7 @@ namespace GpuSim
             int spent = PoisonCore.Spend(p);
             s.poison = p - spent;
             int before = s.pDet;
-            int dmg = Damage(spent, s.pf, before, s.bActive != 0, s.emax, 100, s.turn, s.pRel);
+            int dmg = Damage(spent, s.pf, before, s.bActive != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon);
             if ((s.pf & FRing) != 0 && s.turn >= 1 && s.turn <= PoisonCore.RingAssassinTurns) Fx.Mark(ref s, Ring);
             if ((s.pf & FSlowBlade) != 0 && before > 0) Fx.Mark(ref s, SlowBlade);
             s.pDet = before + 1;
@@ -203,14 +208,14 @@ namespace GpuSim
             if (mag && Fx.TurnN(s.turn, s.pMagN, s.pMagNT) + added >= PoisonCore.MagazineGiven && pz >= PoisonCore.MagazineMinPoison)
             {
                 int sp = PoisonCore.Spend(pz);
-                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel);
+                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon);
                 takenMul = FX.Mul(takenMul, F(T, P_MagTakenBits));
                 pz -= sp; detN++;
             }
             if (ring && aHits > 0 && pz >= PoisonCore.RingNeed)
             {
                 int sp = PoisonCore.Spend(pz);
-                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel);
+                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon);
                 takenMul = FX.Mul(takenMul, F(T, P_RingTakenBits));
             }
         }

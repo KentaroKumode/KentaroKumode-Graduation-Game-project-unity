@@ -91,57 +91,70 @@ namespace AutoTest
             _fbDecided = _fbTurns = _fbKillTurns = 0;   // [計装] 防ぎ切りの規則の数え直し
             EndCombatMainCorr();   // [V3 mainCorr] 前の戦闘の残りを締めてから、 この戦闘の累計を 0 から
             _fbUnavoidSeen = false; _fbPrevHp = -1; _fbPrevExpTaken = 0;
-            int guard = 0;
-            while (cm.IsCombatActive && guard++ < 250)
+            if (UltraWirePolicy.IsLoaded) UltraWirePolicy.BeginCombat(run);
+            try
             {
-                // シュヴァリエ戦専用: ボス形態に同期してレイピアをトグル
-                AutoToggleRapierVsSaintGeorges(cm, run);
-
-                // 緊急回復: 敵の最大ダイスダメージ(会心なら×2)で落ちそうなら回復
-                var e = cm.CurrentEnemy;
-                if (e != null)
+                int guard = 0;
+                while (cm.IsCombatActive && guard++ < 250)
                 {
-                    // 挑戦デバフとエスカレーションを含む共通推定を使う (2026-08-05)。
-                    // 素ステータスだけだと長期戦で倍率が乗った実被弾を過小評価する。
-                    // ctx を渡す ── 停滞/遺物/溜め打ちの実行時加算を含めないと 4 割過小になり、
-                    //   回復を持ったまま一撃で落ちる死角ができる (EstimateMaxHit の doc 参照)。
-                    int maxHit = EstimateMaxHit(e, cm.CurrentCombatTurn,
-                                                ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context);
-                    // 致死見積り: 主攻撃の最大 + そのターンに確実に入る継続ダメ。
-                    //   大出血は軽減不可・毎ターン確定なので必ず足す (7層 p4 で被ダメの 25〜40%)。
-                    var hctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
-                    int chip = hctx != null
-                             ? hctx.massiveBleedStacks
-                               * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
-                             : 0;
-                    int lethal = maxHit + chip;
-                    int healTrigger = Mathf.RoundToInt(maxHit * polC.emergencyHealRatio);
+                    // シュヴァリエ戦専用: ボス形態に同期してレイピアをトグル
+                    AutoToggleRapierVsSaintGeorges(cm, run);
 
-                    bool isVesca = e.id != null && e.id.StartsWith(GameLoop.BossIds.Layer7Prefix, StringComparison.Ordinal);
-                    if (cm.PlayerHP <= lethal)
+                    // 緊急回復: 敵の最大ダイスダメージ(会心なら×2)で落ちそうなら回復
+                    var e = cm.CurrentEnemy;
+                    if (e != null)
                     {
-                        int prev = cm.PlayerHP;
-                        if (UseBestHeal(run, cm.PlayerHP, lethal) && cm.PlayerHP > prev && cm.PlayerHP <= lethal && cm.PlayerHP < cm.PlayerMaxHP)
-                            UseBestHeal(run, cm.PlayerHP, lethal);
+                        // 挑戦デバフとエスカレーションを含む共通推定を使う (2026-08-05)。
+                        // 素ステータスだけだと長期戦で倍率が乗った実被弾を過小評価する。
+                        // ctx を渡す ── 停滞/遺物/溜め打ちの実行時加算を含めないと 4 割過小になり、
+                        //   回復を持ったまま一撃で落ちる死角ができる (EstimateMaxHit の doc 参照)。
+                        int maxHit = EstimateMaxHit(e, cm.CurrentCombatTurn,
+                                                    ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context);
+                        // 致死見積り: 主攻撃の最大 + そのターンに確実に入る継続ダメ。
+                        //   大出血は軽減不可・毎ターン確定なので必ず足す (7層 p4 で被ダメの 25〜40%)。
+                        bool isVesca = e.id != null && e.id.StartsWith(GameLoop.BossIds.Layer7Prefix, StringComparison.Ordinal);
+                        bool isBoss = GameLoop.BossIds.IsBoss(e.id);
+                        var hctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+                        int chip = (hctx != null
+                                 ? hctx.massiveBleedStacks
+                                   * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                                 : 0)
+                                 + (isVesca ? Mathf.CeilToInt(cm.PlayerMaxHP * ItemSystem.PassiveSkills.Effects.RiftHeldOpen.PlayerLossRate) : 0)
+                                 + GameLoop.GateFlaws.RepairDrainAmount(run, cm.PlayerMaxHP);
+                        int lethal = maxHit + chip;
+                        int healTrigger = Mathf.RoundToInt(maxHit * polC.emergencyHealRatio);
+
+                        if (cm.PlayerHP <= lethal)
+                        {
+                            for (int hg = 0; hg < 6 && cm.PlayerHP <= lethal && cm.PlayerHP < cm.PlayerMaxHP; hg++)
+                            {
+                                int prev = cm.PlayerHP;
+                                if (!UseBestHeal(run, cm.PlayerHP, lethal) || cm.PlayerHP <= prev) break;
+                            }
+                        }
+                        else if (cm.PlayerHP <= healTrigger || (isVesca && cm.PlayerHP * 2 <= cm.PlayerMaxHP))
+                        {
+                            if (isBoss)
+                                UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1, ItemIds.HealPotion3, ItemIds.HealPotion4);
+                            else
+                                UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1);
+                        }
                     }
-                    else if (cm.PlayerHP <= healTrigger || (isVesca && cm.PlayerHP * 2 <= cm.PlayerMaxHP))
-                    {
-                        if (isVesca)
-                            UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1, ItemIds.HealPotion3, ItemIds.HealPotion4);
-                        else
-                            UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1);
-                    }
+                    // 逃げる (2026-09-28): 追跡者の戦闘は、 頭で HP が少なければ逃げる。
+                    if (cm.CurrentCombatTurn <= 1 && ShouldFleePursuer(run, GameManager.Instance) && cm.RequestFlee())
+                        FreeMapPursuerFlees++;
+                    BeginTurnDealt();   // [計装 2026-11-17] 1 ターンの与ダメ
+                    CombatSystem.TurnResult tr;
+                    using (BotTiming.Enter(BotTiming.Cat.Resolve)) tr = cm.ExecuteTurn();
+                    NoteTurnDealt();
+                    if (tr.isDraw) _cwDraw++;
+                    else if (tr.playerWon) _cwWin++;
+                    else { _cwLoss++; if (tr.totalDamage <= 0) _cwLossAbs++; }
                 }
-                // 逃げる (2026-09-28): 追跡者の戦闘は、 頭で HP が少なければ逃げる。
-                if (cm.CurrentCombatTurn <= 1 && ShouldFleePursuer(run, GameManager.Instance) && cm.RequestFlee())
-                    FreeMapPursuerFlees++;
-                BeginTurnDealt();   // [計装 2026-11-17] 1 ターンの与ダメ
-                CombatSystem.TurnResult tr;
-                using (BotTiming.Enter(BotTiming.Cat.Resolve)) tr = cm.ExecuteTurn();
-                NoteTurnDealt();
-                if (tr.isDraw) _cwDraw++;
-                else if (tr.playerWon) _cwWin++;
-                else { _cwLoss++; if (tr.totalDamage <= 0) _cwLossAbs++; }
+            }
+            finally
+            {
+                UltraWirePolicy.EndCombat();
             }
             EndCombatMainCorr();   // [V3 mainCorr] この戦闘の累計をランの累計へ
         }
@@ -210,9 +223,35 @@ namespace AutoTest
             if (v3.superDefense && heavy) _takenMulNow = 3f;
             if (!v3.superConsumables) return;
             int rawSum = 0; foreach (var d in rolls) rawSum += d;
-            int sum = tele.enemyAttackIgnoresGuard ? 0
-                    : tele.playerBlockIgnored ? System.Math.Max(0, rawSum - atk * CombatSystem.CombatManager.PierceAwlPerAttack)
-                    : rawSum;
+            int blkCap = 0;
+            var tdeck = cm.TerminalDeck;
+            if (tdeck?.board != null)
+            {
+                for (int bi = 0; bi < tdeck.board.Count; bi++)
+                {
+                    if (tdeck.state.IsStopped(bi)) continue;
+                    var bd = CombatSystem.TerminalCards.Get(tdeck.board[bi]);
+                    if (bd == null) continue;
+                    if (bd.kind == CombatSystem.TerminalKind.Block || bd.kind == CombatSystem.TerminalKind.Support || bd.baseId == CombatSystem.TerminalIds.Fork)
+                        blkCap += bd.capacity > 0 ? bd.capacity : 1;
+                }
+            }
+            else blkCap = rolls.Length;
+            int nd = rolls.Length;
+            int x0 = nd > 0 ? rolls[0] : 0, x1 = nd > 1 ? rolls[1] : 0, x2 = nd > 2 ? rolls[2] : 0;
+            if (nd > 1 && x1 > x0) { int tmp = x0; x0 = x1; x1 = tmp; }
+            if (nd > 2)
+            {
+                if (x2 > x1) { int tmp = x1; x1 = x2; x2 = tmp; }
+                if (x1 > x0) { int tmp = x0; x0 = x1; x1 = tmp; }
+            }
+            int useN = blkCap < nd ? blkCap : nd;
+            int blkPips = (useN >= 1 ? x0 : 0) + (useN >= 2 ? x1 : 0) + (useN >= 3 ? x2 : 0);
+            int blkRaw = blkPips + (ctx.itemBlockBonus > 0 ? ctx.itemBlockBonus : 0);
+            int sumPrePierce = tele.enemyAttackIgnoresGuard ? 0
+                             : tele.playerBlockIgnored ? System.Math.Max(0, blkRaw - atk * CombatSystem.CombatManager.PierceAwlPerAttack)
+                             : blkRaw;
+            int sum = tele.enemyAttackIgnoresGuard ? 0 : GameLoop.GateFlaws.ApplyTransferPierce(run, sumPrePierce);
             int hitAfterBlock = tele.enemyAttackIgnoresGuard ? atk : System.Math.Max(0, atk - sum);
             bool decOn = ctx.enemyPassivesDisabledTurns <= 0 && ctx.currentBuffs.TryGetValue("decree13th_armed", out float _da0) && _da0 > 0f;
             int decreeDmg = decOn ? 2 * (tele.enemyDiceTotal + rawSum) : 0;
@@ -235,17 +274,20 @@ namespace AutoTest
                 }
             }
             int unblockedAtk = tele.enemyAttackIgnoresGuard ? atk : System.Math.Max(0, shortfall);
-            int chip = ctx.massiveBleedStacks * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
-                     + (ctx.fixedDamageToPlayer > 0 ? ctx.fixedDamageToPlayer : 0);
+            int chip = (ctx.massiveBleedStacks + (unblockedAtk > 0 ? ctx.vescaBleedOnHit : 0)) * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                     + (ctx.fixedDamageToPlayer > 0 ? ctx.fixedDamageToPlayer : 0)
+                     + GameLoop.GateFlaws.RepairDrainAmount(run, cm.PlayerMaxHP);
             int execFloor = tele.executeArmed ? UnityEngine.Mathf.CeilToInt(cm.PlayerMaxHP * CombatSystem.CombatRules.ExecuteHpRatio) : 0;
             int trueLethal = unblockedAtk + chip + execFloor;
             int reflRisk = (tele.enemyShield > 0 && tele.enemyShieldReflectRate > 0f)
                          ? UnityEngine.Mathf.CeilToInt(tele.enemyShield * tele.enemyShieldReflectRate) : 0;
             if (cm.PlayerHP <= trueLethal && cm.PlayerHP < cm.PlayerMaxHP)
             {
-                int prev = cm.PlayerHP;
-                if (UseBestHeal(run, cm.PlayerHP, trueLethal) && cm.PlayerHP > prev && cm.PlayerHP <= trueLethal && cm.PlayerHP < cm.PlayerMaxHP)
-                    UseBestHeal(run, cm.PlayerHP, trueLethal);
+                for (int hg = 0; hg < 6 && cm.PlayerHP <= trueLethal && cm.PlayerHP < cm.PlayerMaxHP; hg++)
+                {
+                    int prev = cm.PlayerHP;
+                    if (!UseBestHeal(run, cm.PlayerHP, trueLethal) || cm.PlayerHP <= prev) break;
+                }
             }
             else if (reflRisk > 0 && cm.PlayerHP <= trueLethal + reflRisk && cm.PlayerHP * 4 <= cm.PlayerMaxHP * 3)
             {
@@ -312,30 +354,6 @@ namespace AutoTest
         /// <summary>true のとき、 Optimal の配線ごとに 1 行を <c>turn_audit.tsv</c> (ワーカーの出力先) に書く。 既定 OFF。</summary>
         public bool turnAudit;
         private System.IO.StreamWriter _turnAuditWriter;
-
-        private void WriteTurnAudit(int[] rolls, CombatSystem.MutualTurnTelegraph tele, CombatSystem.DiceTerminal[] w)
-        {
-            if (rolls == null || string.IsNullOrWhiteSpace(productionOutputRootOverride)) return;
-            if (_turnAuditWriter == null)
-                _turnAuditWriter = new System.IO.StreamWriter(System.IO.Path.Combine(productionOutputRootOverride, "turn_audit.tsv"), true, new System.Text.UTF8Encoding(false));
-            var cm = CombatManager.Instance;
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
-            var e = cm?.CurrentEnemy;
-            int kind = GameLoop.BossIds.IsBoss(e?.id) ? 2
-                     : MapSystem.MapManager.Instance?.CurrentNode?.EffectiveType.ToEnemyKind() == EnemyKind.Elite ? 1 : 0;
-            int sum = 0, a = 0, b = 0, c = 0, nb = 0;
-            for (int i = 0; i < rolls.Length; i++)
-            {
-                sum += rolls[i];
-                var t = w != null && i < w.Length ? w[i] : CombatSystem.DiceTerminal.Attack;
-                if (t == CombatSystem.DiceTerminal.Block) { b += rolls[i]; nb++; }
-                else if (t == CombatSystem.DiceTerminal.Charge) c += rolls[i];
-                else a += rolls[i];
-            }
-            _turnAuditWriter.WriteLine(string.Join("\t", new object[] {
-                GameManager.Instance?.Run?.currentFloor ?? -1, kind, tele.turn, tele.turnsToHeavy == 0 && tele.heavyMul > 1f ? 1 : 0,
-                tele.enemyAttackValue, cm?.PlayerHP ?? 0, cm?.PlayerMaxHP ?? 0, ctx?.consShield ?? 0, sum, a, b, c, nb }));
-        }
 
         // ============================================================
         //  [計装 2026-11-10] 主攻撃の見積もり (配線時点) と実際の主攻撃の照合 (readOutgoingMult)
@@ -541,6 +559,7 @@ namespace AutoTest
             public float enemyHealCut;           // 治癒阻害 (ctx.enemyHealReductionPct)
             public int nextHitOnPlus;            // 収支プラスの次のターン、 敵の攻撃が通った時 +N (〈反撃態勢〉3)
             public float nextAtkOnPlus;          // 収支プラスの次のターン、 敵の攻撃 +N (〈暴走〉3) を次のターンのエスカレーションとプレイヤーの防御に通した被ダメの増分
+            public GameLoop.RunState gateRun;    // 〈不完全な転移〉のブロック 30% 貫通 (GateFlaws.ApplyTransferPierce)
             public int counterPendingNow;        // 前のターンに積まれ、 このターンの enemyHitBonus に入れた〈反撃態勢〉の分 (先読みの次のターンでは外す)
             public float mainCorr;             // [V3 mainCorr] 主攻撃の見積もりに掛ける実績の比 (0 = 掛けない)
             // ---- [V3 readOutgoingMult 2026-11-10] 与ダメの倍率を読む (本体の主攻撃の計算 CombatManager.Turn / Damage / PassiveSkillManager.ProcessDamage に合わせる) ----
@@ -1191,6 +1210,8 @@ namespace AutoTest
             // 〈貫きの錐〉: 敵攻撃値 1 につきブロックを 2 削る (予告済み)。
             if (tele.playerBlockIgnored)
                 block = System.Math.Max(0, block - enemyAtk * CombatSystem.CombatManager.PierceAwlPerAttack);
+            if (!tele.enemyAttackIgnoresGuard)
+                block = GameLoop.GateFlaws.ApplyTransferPierce(s.gateRun, block);
 
             // 端子の山札: このターンに得たシールド (〈二重障壁〉〈装甲板〉) はこのターンの被弾から吸う / 被ダメ −N% (〈受け流し〉〈防御陣〉〈身代わり札〉)
             if (tele.enemyAttackIgnoresGuard) block = 0;      // 〈狂暴化〉: ブロックもシールドも受けない (本体と同じ)
@@ -1718,31 +1739,6 @@ namespace AutoTest
             return ns;
         }
 
-
-        /// <summary>出目 <paramref name="rolls"/> の全配線 (今ターンの列挙と同じ制約) の最大効用。 封印は次ターン分が未知なので考えない。</summary>
-        private float BestUtilityOver(in OptimalTurnState ns, int[] rolls, CombatSystem.DiceTerminal[] assign, NextTurnPlan plan)
-        {
-            int k = rolls.Length;
-            int termKinds = plan.termKinds;
-            int total = 1; for (int i = 0; i < k; i++) total *= termKinds;
-            float best = float.NegativeInfinity;
-            for (int code = 0; code < total; code++)
-            {
-                int t = code;
-                for (int i = 0; i < k; i++)
-                {
-                    assign[i] = (CombatSystem.DiceTerminal)(t % termKinds); t /= termKinds;
-                }
-                bool dup = false;
-                for (int i = 1; i < k && !dup; i++)
-                    if (rolls[i] == rolls[i - 1] && (int)assign[i] < (int)assign[i - 1]) dup = true;
-                if (dup) continue;
-                float u = OptimalUtility(in ns, rolls, assign);
-                if (u > best) best = u;
-            }
-            return best;
-        }
-
         /// <summary>端子の重み (ペルソナ・ボス別プレイブック・予兆ターン込み)。 MutualWiringPolicy の本体と先読み (次ターンの重み) が同じ式を呼ぶ。
         /// <paramref name="bossHpRatio"/> = 敵の現在 HP / 最大 HP (Phase 判定に必要)。</summary>
         private void TerminalWeights(in BossPlaybook play, int turn, float bossHpRatio, out float wAtk, out float wDef, out float wChg)
@@ -2019,12 +2015,14 @@ namespace AutoTest
                 }
                 int rollSum = 0; foreach (var d in rolls) rollSum += d;
                 bool decOn = ctxRoles.currentBuffs.TryGetValue("decree13th_armed", out float _da) && _da > 0f;
-                st.endTurnUnmit = (decOn ? 2 * (tele.enemyDiceTotal + rollSum) : 0) + (ctxRoles.fixedDamageToPlayer > 0 ? ctxRoles.fixedDamageToPlayer : 0);
+                int mBleed = !st.enemyDown ? ctxRoles.massiveBleedStacks * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack : 0;
+                st.endTurnUnmit = (decOn ? 2 * (tele.enemyDiceTotal + rollSum) : 0) + (ctxRoles.fixedDamageToPlayer > 0 ? ctxRoles.fixedDamageToPlayer : 0) + mBleed;
                 st.enemyHealCut = ctxRoles.enemyHealReductionPct;
                 st.shieldAbsorbsChip = ItemSystem.PassiveSkills.CombatContext.ShieldAbsorbsUnmitigable;
                 st.enemyBalanceRead = st.enemyChipOnPlus > 0 || st.enemyChipOnMinus > 0 || st.enemyLifesteal > 0
                                    || st.nextHitOnPlus > 0 || st.nextAtkOnPlus > 0f || st.endTurnUnmit > 0;
             }
+            st.gateRun = runNow;
             // [V3 readOutgoingMult] 主攻撃の見積もりに与ダメの倍率を読む (Super で既定 ON)。 予測の照合 (predTrace) では両方を出す。
             bool readOutNow = ReadOutgoingMultEffective && EffectiveWiringSkill != WiringSkill.Naive;
             if ((readOutNow || predTrace) && ctxRoles != null)
@@ -2113,6 +2111,16 @@ namespace AutoTest
             RefreshMainCorr();   // [V3 mainCorr] リロールの効用 (配線の評価) も同じ比で見る
             var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
             if (ctx == null) return null;
+            var cmUw = CombatManager.Instance;
+            var runUw = GameLoop.GameManager.Instance?.Run;
+            if (cmUw?.TerminalDeck != null && UltraWirePolicy.IsLoaded && (UltraWirePolicy.Scope & 8) != 0
+                && (IsUltraMacroActive || (RlBridge.Local && RlLocalPolicy.IsLoaded))
+                && UltraWirePolicy.ShouldActivate(runUw, cmUw.CurrentEnemy?.id))
+            {
+                bool stoch = RlBridge.Local && RlBridge.WireSampleOnly && !RlBridge.LocalGreedy;
+                bool rec = RlBridge.Local && RlBridge.WireSampleOnly;
+                return MutualRerollPolicyUltra(dice, tele, attempt, cmUw, ctx, runUw, stoch, rec);
+            }
             bool heavyNow = v3.superDefense && IsHeavyAttack(dice, tele.enemyAttackValue + tele.secondaryAttackValue,
                                                              System.Math.Max(1, CombatManager.Instance?.PlayerMaxHP ?? 1));
             // [2026-11-26] 大事なターン (大ダウン・今割れば大技が止まる大技のターン) と、 その手前 (振り直しを温存する)
@@ -2189,6 +2197,130 @@ namespace AutoTest
             return RerollPickForDie(dice, all);
         }
 
+        private int[] MutualRerollPolicyUltra(int[] dice, CombatSystem.MutualTurnTelegraph tele, int attempt,
+            CombatManager cm, ItemSystem.PassiveSkills.CombatContext ctx, GameLoop.RunState run,
+            bool stochastic, bool recordTraj)
+        {
+            int turnAttempt = ctx.rerollsThisTurn + 1;
+            if (turnAttempt > 2) return null;
+            if (CombatSystem.DiePassives.FreeRerollByDie(run) && cm.PlayerHP <= CombatSystem.DiePassives.GambleHpCost) return null;
+
+            int k = dice.Length;
+            int keepI = -1;
+            if (GameLoop.EquippedDie.IdOf(run) == GameLoop.DieIds.Appraiser && k >= 2)
+            {
+                keepI = 0;
+                for (int i = 1; i < k; i++) if (dice[i] > dice[keepI]) keepI = i;
+            }
+            int cost = CombatSystem.CombatManager.RerollCostNow(ctx, keepI >= 0 ? k - 1 : k, attempt);
+            int charge = ctx.GetCharge();
+            if (charge < cost) return null;
+
+            var all = new List<int>(k);
+            int diceSum = 0;
+            for (int i = 0; i < k; i++) { all.Add(i); diceSum += dice[i]; }
+
+            bool supWant = EvalSuperRerollWant(dice, tele, attempt, cm, ctx, all, diceSum, out bool hasEv, out float cur, out float ev);
+            if (!hasEv)
+            {
+                var faces = ctx.equippedDiceFaces;
+                var faceVals = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
+                cur = BestUtilityOf(dice, tele);
+                ev = ExpectedBestUtilityAfterReroll(k, faceVals, tele);
+            }
+
+            float gain = ev - cur;
+            float rChg = (float)charge / (float)CombatSystem.CombatManager.ChargeMax;
+            if (rChg < 0f) rChg = 0f; else if (rChg > 1f) rChg = 1f;
+            float scarcity = 1f - rChg;
+            float costWorth = (1.2f * scarcity) * (float)cost;
+            float margin = gain - costWorth;
+
+            var evState = PrepareDeckEval(dice, tele);
+            string enemyId = cm.CurrentEnemy.id;
+            bool isBoss = GameLoop.BossIds.IsBoss(enemyId);
+            bool isVesca = enemyId.StartsWith(GameLoop.BossIds.Layer7Prefix, StringComparison.Ordinal);
+            ref readonly var st = ref evState.st;
+            UltraWirePolicy.BuildState(in evState.env, evState.deck, run.Depth, dice,
+                st.critP, st.eDefNow, st.myPen, isBoss, isVesca, cm.CurrentCombatTurn,
+                st.enemyDown, st.downGauge, st.downGaugeMax, st.downToHeavy, st.downHeavyAtk, st.dFull,
+                UltraWirePolicy.StateBuffer);
+
+            var cf0 = UltraWirePolicy.CandBuffer(0);
+            var cf1 = UltraWirePolicy.CandBuffer(1);
+            UltraWirePolicy.BuildRerollCands(evState.env.maxHp, turnAttempt, cost, charge, k, diceSum,
+                keepI >= 0, gain, costWorth, margin, supWant, out int cid0, out int cid1, cf0, cf1);
+
+            var owned = UltraWirePolicy.CombatOwnedIds(run);
+            var candIds = new List<int>(2) { cid0, cid1 };
+            var cands = new List<float[]>(2) { cf0, cf1 };
+            int pick = UltraWirePolicy.PickAndRecord(owned, candIds, cands, 2,
+                cm.RunCombatSequence, cm.CurrentCombatTurn, stochastic, recordTraj, 1 + turnAttempt);
+            return candIds[pick] == UltraWirePolicy.TokReroll ? RerollPickForDie(dice, all) : null;
+        }
+
+        private bool EvalSuperRerollWant(int[] dice, CombatSystem.MutualTurnTelegraph tele, int attempt,
+            CombatManager cm, ItemSystem.PassiveSkills.CombatContext ctx, List<int> all, int rerollSum,
+            out bool hasEv, out float curOut, out float evOut)
+        {
+            hasEv = false; curOut = 0f; evOut = 0f;
+            bool heavyNow = v3.superDefense && IsHeavyAttack(dice, tele.enemyAttackValue + tele.secondaryAttackValue,
+                                                             System.Math.Max(1, cm?.PlayerMaxHP ?? 1));
+            bool planDown = downRerollPlan && downTimingAware && GameLoop.GameHooks.DownCancel == CombatSystem.DownCancelRule.Instant && (tele.downNotches != null || tele.downGaugeMax > 0);
+            bool decNow = ctx.enemyPassivesDisabledTurns <= 0 && ctx.currentBuffs.TryGetValue("decree13th_armed", out float _daRr) && _daRr > 0f;
+            bool keyTurn = (planDown && ((tele.enemyDown && !tele.enemyDownWeak)
+                                        || (tele.turnsToHeavy == 0 && tele.downBreakNowKind == (int)CombatSystem.DownKind.Big)))
+                         || decNow;
+            bool saveTurn = planDown && !keyTurn && (tele.downNextNotchHp >= 0 || tele.downGaugeMax > 0) && (tele.turnsToHeavy == 1 || tele.turnsToHeavy == 2);
+            if (ctx.rerollsThisTurn >= (heavyNow || keyTurn ? RerollMaxPerTurn + 1 : RerollMaxPerTurn)) return false;
+
+            int k = dice.Length;
+            var faces = ctx.equippedDiceFaces;
+            float meanFace = 3.5f;
+            if (faces != null && faces.Length > 0)
+            {
+                int sum = 0;
+                for (int i = 0; i < faces.Length; i++) sum += faces[i];
+                meanFace = sum / (float)faces.Length;
+            }
+            var formed = new List<CombatSystem.RoleKind>(2);
+            CombatSystem.YachtRoles.Evaluate(cm != null ? cm.RoleDice(dice) : dice, ctx.playerDiceFaceIdx, ctx.equippedFaceTiers, formed);
+            if (!decNow && formed.Count > 0) return false;
+
+            if (v3.rerollEv)
+            {
+                int costE = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
+                if (ctx.GetCharge() - RerollChargeReserve < costE) return false;
+                var faceVals = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
+                curOut = BestUtilityOf(dice, tele);
+                evOut = ExpectedBestUtilityAfterReroll(k, faceVals, tele);
+                hasEv = true;
+                float scarcity = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
+                return evOut - (1.2f * scarcity) * costE > curOut;
+            }
+            if (keyTurn)
+            {
+                int costK = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
+                if (ctx.GetCharge() < costK) return false;
+                var faceValsK = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
+                curOut = BestUtilityOf(dice, tele);
+                evOut = ExpectedBestUtilityAfterReroll(k, faceValsK, tele);
+                hasEv = true;
+                float scarcityK = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
+                return evOut - (1.2f * scarcityK) * costK > curOut;
+            }
+            if (heavyNow && rerollSum < tele.enemyAttackValue && rerollSum < meanFace * all.Count * 1.15f)
+            {
+                int costH = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
+                return ctx.GetCharge() >= costH;
+            }
+            if (rerollSum >= meanFace * all.Count + RoleRerollPips(ctx, faces, k, tele)) return false;
+
+            int cost = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
+            int reserve = RerollChargeReserve + (saveTurn ? CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt + 1) : 0);
+            return ctx.GetCharge() - reserve >= cost;
+        }
+
         /// <summary>全部振り直した後に立つ役が、 役の軸の品で生む得の期待値 (攻撃相当の量・出目の和と同じ単位)。 持っていなければ 0。
         /// 面の出方を全部数える (<see cref="ExpectedBestUtilityAfterReroll"/> と同じ)。 役は本体と同じ関数 (<see cref="CombatSystem.TerminalCards.RoleOf"/>・封じ・格上げ込み)、
         /// 量は TerminalCards の定数 (Resolve の 6d と同じ値)。 役の回数・前のターンの役の目は本体の TerminalBattleState.roleCount / roleLastFace。
@@ -2255,9 +2387,6 @@ namespace AutoTest
             return false;
         }
 
-        /// <summary>端子上限の判定で使う「その端子を使ったか」のフラグ。 毎回 new しないため使い回す。</summary>
-        private readonly bool[] _termSeen = new bool[4];
-
         /// <summary>Optimal 配線評価のワーカー専用スクラッチ。共有書き込みを完全に避ける。</summary>
         private sealed class OptimalWiringBuffers
         {
@@ -2277,16 +2406,14 @@ namespace AutoTest
         private void AutoToggleRapierVsSaintGeorges(CombatManager cm, GameLoop.RunState run)
         {
             if (cm == null || run == null) return;
-            if (run.ownedPassiveItems == null || !run.ownedPassiveItems.Contains("シュヴァリエのレイピア")) return;
+            if (run.ownedPassiveItems == null || !run.ownedPassiveItems.Contains(ItemIds.ChevalierRapier)) return;
             var enemy = cm.CurrentEnemy;
-            if (enemy == null || enemy.id != "boss_layer5_hidden") return;
+            if (enemy == null || enemy.id != BossIds.Layer5Hidden) return;
             var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
             if (ctx == null) return;
             int bossPhase = (int)ctx.GetAccumulated("sg_phase");
             bool contreActive = ctx.GetAccumulated("player_contre") > 0f;
-            if (bossPhase == 1 && !contreActive)
-                GameLoop.Consumables.TryUseRapier(run);
-            else if (bossPhase == 2 && contreActive)
+            if ((bossPhase == 1 && !contreActive) || (bossPhase == 2 && contreActive))
                 GameLoop.Consumables.TryUseRapier(run);
         }
 

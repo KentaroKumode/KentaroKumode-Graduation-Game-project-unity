@@ -27,20 +27,78 @@ namespace GpuSim
         public const int TotalFloats = O_Sc2B + 1;              // 68097
     }
 
+    public static class AWI
+    {
+        public const int Vocab = 512, D = 64, Heads = 8, HD = 8, Msd = 28, Mcd = 20;
+        public const int HEnc = 192, HCtx = 128, HSc1 = 64;
+        public const int EncIn = Msd + D + Heads;                    // 100
+        public const int CqIn  = D + Mcd;                            // 84
+        public const int ScIn  = HCtx + D + Mcd + D + Heads * 2;     // 292
+        public const float Scale = 0.35355338f;                      // 1 / sqrt(8)
+
+        public const int O_AK    = 0;                                // 32768
+        public const int O_AV    = O_AK    + Vocab * D;              // 65536
+        public const int O_SqW   = O_AV    + Vocab * D;              // 67328
+        public const int O_SqB   = O_SqW   + D * Msd;                // 67392
+        public const int O_Enc0W = O_SqB   + D;                      // 86592
+        public const int O_Enc0B = O_Enc0W + HEnc * EncIn;           // 86784
+        public const int O_Enc1W = O_Enc0B + HEnc;                   // 111360
+        public const int O_Enc1B = O_Enc1W + HCtx * HEnc;            // 111488
+        public const int O_CqW   = O_Enc1B + HCtx;                   // 116864
+        public const int O_CqU   = O_CqW   + D * CqIn;               // 125056
+        public const int O_CqB   = O_CqU   + D * HCtx;               // 125120
+        public const int O_Sc0W  = O_CqB   + D;                      // 181184
+        public const int O_Sc0B  = O_Sc0W  + HEnc * ScIn;            // 181376
+        public const int O_Sc1W  = O_Sc0B  + HEnc;                   // 193664
+        public const int O_Sc1B  = O_Sc1W  + HSc1 * HEnc;            // 193728
+        public const int O_Sc2W  = O_Sc1B  + HSc1;                   // 193792
+        public const int O_Sc2B  = O_Sc2W  + HSc1;                   // 193793
+        public const int TotalFloats = O_Sc2B + 1;                   // 193793
+
+        public const int FlagShop = 1, FlagRest = 2, FlagGate = 4, FlagShopFull = 8, FlagShopTermExch = 16;
+
+        public const int TokOfferSkip          = 280;
+        public const int TokShopReroll         = 281;
+        public const int TokShopAxisReroll     = 282;
+        public const int TokShopExit           = 283;
+        public const int TokShopMaterial       = 284;
+        public const int TokShopProvPack       = 285;
+        public const int TokShopLure           = 286;
+        public const int TokTermSkip           = 287;
+        public const int TokRestHeal           = 288;
+        public const int TokRestHealMore       = 289;
+        public const int TokGatePayBlood       = 292;
+        public const int TokGateRefuseBlood    = 293;
+        public const int TokGateRefuseRelic    = 294;
+        public const int TokGatePayTransfer    = 295;
+        public const int TokGateRefuseTransfer = 296;
+        public const int TokCombatKeepRoll     = 297;
+        public const int TokCombatReroll       = 298;
+        public const int TokCombatHoldTactic   = 299;
+        public const int TokGateBoonBlood      = 510;
+        public const int TokGateBoonTransfer   = 511;
+    }
+
     public static class UTI
     {
         // UT ヘッダ (0..15)
         public const int O_ItemPassIdx = 0;    // (N_Items + 1) ints
         public const int O_ItemBanned  = 1;    // (N_Items + 1) ints (0/1)
         public const int O_ConsBanned  = 2;    // N_Cons ints (0/1)
-        public const int O_TermIdx     = 3;    // N_Terms ints (300..511)
+        public const int O_TermIdx     = 3;    // N_Terms ints (300..369)
         public const int O_TermFlags   = 4;    // N_Terms ints (TF_* bits)
         public const int O_EvChoice    = 5;    // MaxEvents * 8 * EvChStride ints
         public const int C_RerollCap   = 6;    // ShopManager.RerollHardCap
         public const int O_LogTab      = 7;    // [まとめ 9] (float)Math.Log(1 + c) の bits (c = 0..C_LogN-1・局面の 4 番)
         public const int C_LogN        = 8;
         public const int O_AllTermIdx  = 9;    // TerminalCards.All[gc] -> UltraMacroPolicy.TerminalIndex (300..511)
-        public const int HeaderSize    = 16;
+        public const int O_WpnTokIdx   = 10;   // (N_Items + 1) * 2 ints -> 230..255
+        public const int O_DieTokIdx   = 11;   // N_Dice ints -> 256..275
+        public const int O_ConsTokIdx  = 12;   // N_Cons ints -> 440..465
+        public const int O_ConsOrdToId = 13;   // N_Cons ints: Ordinal 0..N_Cons-1 -> RunTables consId
+        public const int O_TermFullIdx    = 14;   // N_Terms ints -> 300..439 (強化＋識別)
+        public const int O_AllTermFullIdx = 15;   // TerminalCards.All[gc] -> UltraMacroPolicy.TerminalFullIndex (300..439)
+        public const int HeaderSize       = 16;
 
         // UFT ヘッダ (float: 0..3)
         public const int OF_ItemBuyScore = 0;  // (N_Items + 1) floats
@@ -95,6 +153,9 @@ namespace GpuSim
         public static float[] NavWeights;
         public static bool NavLoaded;
         public static int NavScope = 0;
+        public static float[] AttWeights;
+        public static bool AttLoaded;
+        public static int AttFlags = 0;
         public static int UFT_BuyScoreOff, UFT_CursePenOff;
 
         public static void LoadWeights(string path, int ver = 0)
@@ -115,24 +176,45 @@ namespace GpuSim
 
             WireWeights = null; WireScope = 1; WireLoaded = false;
             NavWeights = null; NavScope = 0; NavLoaded = false;
+            AttWeights = null; AttFlags = 0; AttLoaded = false;
             int chunkBytes = 32 + UWI.TotalFloats * 4;
+            int uattBytes = 32 + AWI.TotalFloats * 4;
             int off = 24 + UWI.TotalFloats * 4;
-            while (off + chunkBytes <= raw.Length)
+            while (off + 32 <= raw.Length)
             {
                 bool isUwir = raw[off] == (byte)'U' && raw[off + 1] == (byte)'W' && raw[off + 2] == (byte)'I' && raw[off + 3] == (byte)'R';
                 bool isUnav = raw[off] == (byte)'U' && raw[off + 1] == (byte)'N' && raw[off + 2] == (byte)'A' && raw[off + 3] == (byte)'V';
-                if (!isUwir && !isUnav) break;
-                ms.Position = off + 4;
-                int fmtVer = br.ReadInt32();
-                int scope = br.ReadInt32();
-                int wv = br.ReadInt32(), we = br.ReadInt32(), wmsd = br.ReadInt32(), wmcd = br.ReadInt32(), wh = br.ReadInt32();
-                if (fmtVer != 1 || wv != UWI.Vocab || we != UWI.Emb || wmsd != UWI.Msd || wmcd != UWI.Mcd || wh != UWI.H)
-                    throw new Exception($"{(isUwir ? "UWIR" : "UNAV")} 次元不一致: ver={fmtVer} ({wv},{we},{wmsd},{wmcd},{wh})");
-                var cw = new float[UWI.TotalFloats];
-                for (int i = 0; i < cw.Length; i++) cw[i] = br.ReadSingle();
-                if (isUwir) { WireWeights = cw; WireScope = scope; WireLoaded = true; }
-                else { NavWeights = cw; NavScope = scope; NavLoaded = true; }
-                off += chunkBytes;
+                bool isUatt = raw[off] == (byte)'U' && raw[off + 1] == (byte)'A' && raw[off + 2] == (byte)'T' && raw[off + 3] == (byte)'T';
+                if (isUwir || isUnav)
+                {
+                    if (off + chunkBytes > raw.Length) break;
+                    ms.Position = off + 4;
+                    int fmtVer = br.ReadInt32();
+                    int scope = br.ReadInt32();
+                    int wv = br.ReadInt32(), we = br.ReadInt32(), wmsd = br.ReadInt32(), wmcd = br.ReadInt32(), wh = br.ReadInt32();
+                    if (fmtVer != 1 || wv != UWI.Vocab || we != UWI.Emb || wmsd != UWI.Msd || wmcd != UWI.Mcd || wh != UWI.H)
+                        throw new Exception($"{(isUwir ? "UWIR" : "UNAV")} 次元不一致: ver={fmtVer} ({wv},{we},{wmsd},{wmcd},{wh})");
+                    var cw = new float[UWI.TotalFloats];
+                    for (int i = 0; i < cw.Length; i++) cw[i] = br.ReadSingle();
+                    if (isUwir) { WireWeights = cw; WireScope = scope; WireLoaded = true; }
+                    else { NavWeights = cw; NavScope = scope; NavLoaded = true; }
+                    off += chunkBytes;
+                }
+                else if (isUatt)
+                {
+                    if (off + uattBytes > raw.Length) break;
+                    ms.Position = off + 4;
+                    int fmtVer = br.ReadInt32();
+                    int flags = br.ReadInt32();
+                    int av = br.ReadInt32(), ad = br.ReadInt32(), ah = br.ReadInt32(), ahe = br.ReadInt32(), ahc = br.ReadInt32();
+                    if (fmtVer != 1 || av != AWI.Vocab || ad != AWI.D || ah != AWI.Heads || ahe != AWI.HEnc || ahc != AWI.HCtx)
+                        throw new Exception($"UATT 次元不一致: ver={fmtVer} ({av},{ad},{ah},{ahe},{ahc})");
+                    var aw = new float[AWI.TotalFloats];
+                    for (int i = 0; i < aw.Length; i++) aw[i] = br.ReadSingle();
+                    AttWeights = aw; AttFlags = flags; AttLoaded = true;
+                    off += uattBytes;
+                }
+                else break;
             }
         }
 
@@ -303,6 +385,49 @@ namespace GpuSim
             {
                 var td = allTerms[gc];
                 ut.Add(td != null && !string.IsNullOrEmpty(td.id) ? UltraMacroPolicy.TerminalIndex(td.id) : 0);
+            }
+
+            // 5. UATT 拡張語彙テーブル (武器×plus / 賽 / 消耗品・Ordinal逆引き / 端子＋識別)
+            int nDice = RunTables.RT[RTI.N_Dice];
+            ut[UTI.O_WpnTokIdx] = ut.Count;
+            for (int id = 0; id <= nItems; id++)
+            {
+                string name = (id > 0 && id < RunTables.NameByItemId.Length) ? RunTables.NameByItemId[id] : null;
+                ut.Add(string.IsNullOrEmpty(name) ? 0 : UltraMacroPolicy.WeaponTokenIndex(name, 0));
+                ut.Add(string.IsNullOrEmpty(name) ? 0 : UltraMacroPolicy.WeaponTokenIndex(name, 1));
+            }
+            ut[UTI.O_DieTokIdx] = ut.Count;
+            for (int dd = 0; dd < nDice; dd++)
+            {
+                string name = RunTables.NameByDieId[dd];
+                ut.Add(string.IsNullOrEmpty(name) ? 0 : UltraMacroPolicy.DieTokenIndex(name));
+            }
+            ut[UTI.O_ConsTokIdx] = ut.Count;
+            var ordToCid = new int[nCons];
+            for (int i = 0; i < nCons; i++) ordToCid[i] = -1;
+            for (int cid = 0; cid < nCons; cid++)
+            {
+                string name = RunTables.NameByConsId[cid];
+                int tok = string.IsNullOrEmpty(name) ? 0 : UltraMacroPolicy.ConsumableIndex(name);
+                ut.Add(tok);
+                int ord = tok - 440;
+                if (ord >= 0 && ord < nCons) ordToCid[ord] = cid;
+            }
+            ut[UTI.O_ConsOrdToId] = ut.Count;
+            for (int ord = 0; ord < nCons; ord++) ut.Add(ordToCid[ord]);
+
+            ut[UTI.O_TermFullIdx] = ut.Count;
+            for (int tid = 0; tid < nTerms; tid++)
+            {
+                string name = RunTables.NameByTermId[tid];
+                ut.Add(string.IsNullOrEmpty(name) ? 0 : UltraMacroPolicy.TerminalFullIndex(name));
+            }
+
+            ut[UTI.O_AllTermFullIdx] = ut.Count;
+            for (int gc = 0; gc < allTerms.Count; gc++)
+            {
+                var td = allTerms[gc];
+                ut.Add(td != null && !string.IsNullOrEmpty(td.id) ? UltraMacroPolicy.TerminalFullIndex(td.id) : 0);
             }
 
             UT = ut.ToArray();

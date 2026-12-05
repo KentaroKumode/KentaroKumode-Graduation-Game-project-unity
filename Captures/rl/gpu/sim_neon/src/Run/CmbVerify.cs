@@ -102,8 +102,7 @@ namespace GpuSim
                     //   止める (−1): 逆巻き (atkGrowth の表の組)・時計 (端子の流れの常設)・墓標 (砕けるとランの賽が替わる)・古銭と拾い物 (戦闘の中のゴールド)・連なり (AxRole の表)
                     bool known = typeof(GameLoop.DieIds).GetFields().Any(x => (string)x.GetRawConstantValue() == id);
                     int kind = AxDieTables.KindOf(id);
-                    bool ok = !known || id == GameLoop.DieIds.Starting || id == GameLoop.DieIds.Cursed
-                              || (kind != AxDie.K_None && kind != AxDie.K_Rewind && kind != AxDie.K_Clock);   // [まとめ 9] 墓標は砕けた後をランへ書き戻す (CombatBridge.Finish)
+                    bool ok = !known || kind >= 0;   // 全 20 種の賽すべて有効化 (古銭・拾い物・連なり・逆巻き・時計・呪物・墓標を含む)
                     bool facesOk = f.Length > 0 && f.Length <= 8 && f.All(v => v >= 0 && v < 256);
                     int n = !ok ? -1 : string.Join(",", f) == tf ? 0 : facesOk ? f.Length : -1;
                     ulong pk = 0; if (n > 0) for (int i = 0; i < n; i++) pk |= (ulong)f[i] << (8 * i);
@@ -312,7 +311,8 @@ namespace GpuSim
                 var idxL = new List<int>();
                 for (int i = 0; i < n; i++)
                 {
-                    bool nb = false; var s = input[i];
+                    var s = input[i];
+                    bool nb = s.equippedDiceId >= 0 && s.equippedDiceId < RunTables.NameByDieId.Length && RunTables.NameByDieId[s.equippedDiceId] == GameLoop.DieIds.Clock;
                     for (int k = 0; k < s.deckCount; k++) { var nm = RunTables.NameByTermId[RunStOps.GetDeck(ref s, k)]; var dd = CombatSystem.TerminalCards.All.Find(x => x.id == nm); if (dd != null && !dd.basic) nb = true; }
                     if (nb == term) idxL.Add(i);
                 }

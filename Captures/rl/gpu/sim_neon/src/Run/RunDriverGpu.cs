@@ -84,7 +84,7 @@ namespace GpuSim
     /// <summary>カーネルに渡す表の束 (構造体の中の ArrayView)。</summary>
     public struct DrvTabs
     {
-        public ArrayView<int> RT, PT, TT, ML, NE, WS, ET, EV, ST, PC, DT, NEC, FAM, FT, Rows, Stat, RunIdx, SnapAt;
+        public ArrayView<int> RT, PT, TT, ML, NE, WS, ET, EV, ST, PC, DT, NEC, FAM, FT, Rows, Stat, RunIdx, SnapAt, SnapFT;
         public ArrayView<RunSt> Snap;
         public ArrayView<int> NT;   // [計測] GPUSIM_NAV_TIME: ランごとの航行の 1 歩の長さ (µs + 1)・長さ 1 なら測らない
         public ArrayView<int> RowX;   // 行ごとの不安定化の通算 (戦闘・精鋭・番人・エスカレーション・食い違いの道具)   // 行 SnapAt[i] を書いた直後の RunSt (食い違いの道具)
@@ -116,7 +116,8 @@ namespace GpuSim
         public const int TimedTrig = 1492;       // 時限バフの番号 0..15 → TimedEffectTrigger (1 CombatStart・2 CombatEnd・3 OnRoll・4 OnTurnEnd・0 ほか)
         public const int StarIdx = 1508, GazeIdx = 1509;   // 〈星の加護〉・〈時の凝視〉の時限バフの番号 (−1 = 無し)
         public const int SampleN = 1510, SamplePool = 1511;   // 〈行商人の見本箱〉の候補 (Consumables.TacticPool(SILVER)) の数と、 その RunTables の消耗品の番号 (8 まで)
-        public const int N = 1519;
+        public const int ClockDie = 1519;        // 〈時計の賽〉の RunTables の賽の番号 (−1 = 無し)
+        public const int N = 1520;
         public const int EF_Boss = 1, EF_Ash = 2, EF_Hidden5 = 4, EF_Layer7 = 8, EF_Elite = 16;
     }
 
@@ -224,6 +225,20 @@ namespace GpuSim
                 t.Rows[o + 4] = (int)(uint)h; t.Rows[o + 5] = (int)(uint)(h >> 32);
             }
             if (t.SnapAt[i] == s.drv.rows) t.Snap[i] = s;
+            else if (t.SnapAt[i] <= -100 && prev == RunPhase.FloorClear && cur == RunPhase.MapNavigation && s.depth == (-t.SnapAt[i] - 100))
+            {
+                RunSt snap = s;
+                snap.drv.rows = s.drv.rows + 1;
+                snap.drv.prevPhase = cur;
+                snap.drv.navLayout = -1;
+                t.Snap[i] = snap;
+                if (t.SnapFT.Length >= (long)(i + 1) * 36)
+                {
+                    int fto = i * 36;
+                    for (int fk = 0; fk < 36; fk++) t.SnapFT[fto + fk] = t.FT[fto + fk];
+                }
+                t.SnapAt[i] = -99;
+            }
             long ox = ((long)i * t.maxRows + s.drv.rows) * 4; if (ox + 3 < t.RowX.Length) { t.RowX[ox] = s.drv.instB; t.RowX[ox + 1] = s.drv.instE; t.RowX[ox + 2] = s.drv.instP; t.RowX[ox + 3] = s.drv.instEsc; }   // 64 ランより多い時は置き場を取らない (読むのは食い違いの道具だけ)
             s.drv.rows++;
         }
@@ -577,6 +592,7 @@ namespace GpuSim
 
         static bool IsTermDeck(ref RunSt s, ArrayView<int> DT)
         {
+            if (s.equippedDiceId == DT[DTI.ClockDie]) return true;
             for (int k = 0; k < s.deckCount; k++) { int id = RunStOps.GetDeck(ref s, k); if (id >= 0 && id < 256 && DT[DTI.TermBasic + id] == 0) return true; }
             return false;
         }
@@ -868,7 +884,7 @@ namespace GpuSim
                 if (di >= 0) next = i * 6 + di;
             }
             if (s.phase == RunPhase.FloorClear && RunFlow.DepthOf(s.currentFloor + 1) == 8 && s.depth < t.TT[TTI.MaxFloor]) return Depth8(ref s, ref t);
-            int r = TileRoom.Step(ref s, next, t.RT, t.RK, t.PT, t.TT, t.ML);
+            int r = TileRoom.Step(ref s, next, t.RT, t.RK, t.PT, t.TT, t.ML, UC(ref t, i));
             if (r == 0) return ANone;
             if (r == TileRoom.HPursuer) { s.drv.arg = s.map.contact == 2 ? KFamiliar : KPursuer; return ACombat; }   // 休憩の「多めに休む」で捕まった (contact 2 = 使い魔)
             return Stop(ref s, STile, r);

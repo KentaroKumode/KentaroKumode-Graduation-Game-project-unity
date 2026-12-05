@@ -40,6 +40,8 @@ namespace GpuSim
         public static void Add(ref St s, int n)
         {
             if (n <= 0) return;
+            if (s.bleed > 0 && GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindBleed)
+                n += GameLoop.GateBoons.BleedAdd(GameLoop.GateBoons.RelicTier(s.cx.boon));
             if (s.bDouble != 0 && s.bleed >= BleedCore.CrystalNeed) { n *= 2; s.fired |= 1u << Crystal; }
             s.bleed += n;
         }

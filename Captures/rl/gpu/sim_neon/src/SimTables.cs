@@ -101,6 +101,8 @@ namespace GpuSim
         public static string ItemAxis;
         /// <summary>[診断] 品の網羅を数える (突き合わせの時だけ・速さの測定では切る)。</summary>
         public static bool Diag;
+        /// <summary>--build-maps の子プロセス (SimTables.T の ag は使わないので rwGroups = 1 のまま高速起動)。</summary>
+        public static bool MapWorker;
 
         /// <summary>品の表と見張り (軸に依らない所)。 軸ごとの表は Ax*.Tables (登録の表は PORTING.md)。</summary>
         static int[] BuildItems()
@@ -363,7 +365,7 @@ namespace GpuSim
             if (Escalation.Thresholds[Escalation.Thresholds.Length - 1] + 1 > TI.AGHi || Escalation.SpikeTurn >= TI.AGHi || -TI.AGLo != TI.AGLen - 3)
                 throw new Exception("atkGrowth の遅れの詰め方 (AGLo / AGHi) の前提が崩れた");
             var dctxOf = new Dictionary<int, CombatContext>();
-            int rwGroups = AxDieTables.KindOf(AxDieTables.Die) == AxDie.K_Rewind ? AxDie.RwGroups : 1;   // [rest-c] 逆巻きの賽: 段階の戻し 0〜4 の組を外側に (本物の BuildAtkGrowth を StageOffset = 組で呼ぶ)
+            int rwGroups = (CxTables.Bridge && !MapWorker) || AxDieTables.KindOf(AxDieTables.Die) == AxDie.K_Rewind ? AxDie.RwGroups : 1;   // [rest-c] 逆巻きの賽: 段階の戻し 0〜4 の組を外側に (本物の BuildAtkGrowth を StageOffset = 組で呼ぶ)
             for (int ko = 0; ko < rwGroups; ko++)
             {
             Escalation.StageOffset = ko;   // [rest-c]
@@ -420,8 +422,9 @@ namespace GpuSim
             t[RestB.TIdx] = RestBTables.TableValue();   // [rest-b]
             t = CxTables.Append(t, dm);   // 表の一番後ろ (最後の要素 = 区間の先頭)   // [F-cx]
             T = t; K = k.ToArray();
-            File.WriteAllText(Path.Combine(Program.Work, "tables.txt"),
-                "T=" + string.Join(",", T) + "\nK=" + string.Join(",", K) + "\n");
+            if (!CxTables.Bridge)
+                File.WriteAllText(Path.Combine(Program.Work, "tables.txt"),
+                    "T=" + string.Join(",", T) + "\nK=" + string.Join(",", K) + "\n");
         }
     }
 }

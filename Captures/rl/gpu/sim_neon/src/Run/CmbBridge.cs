@@ -139,10 +139,17 @@ namespace GpuSim
             AxPoison.BeginBattle(ref s, T);
             AxCharge.BeginBattle(ref s, T);
             AxShield.BeginBattle(ref s, T);
+            if (GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindShield)
+            {
+                int grt = GameLoop.GateBoons.RelicTier(s.cx.boon);
+                s.shGainPct += GameLoop.GateBoons.ShieldGainPct(grt);
+                s.shKeepBonus += GameLoop.GateBoons.ShieldKeepPct(grt);
+            }
             AxHeat.BeginBattle(ref s, T);
             AxRole.BeginBattle(ref s, T);
             AxGold.BeginBattle(ref s, 0, T);
             if (s.gShopSpent != 0) { s.cmbGold = 1; s.gCoins = rs.coins; s.gShopSpent = rs.swordShopSpent; s.gReceipt = rs.receiptRemovals; s.gAbacus = rs.abacusStacks; }   // お金の品を持つ戦闘だけ (AxGold.BeginBattle と同じ条件)
+            else if (dieKind == AxDie.K_OldCoin || dieKind == AxDie.K_Scavenger) { s.cmbGold = 1; s.gCoins = rs.coins; }   // 古銭・拾い物の賽のターン終了ゴールド
             AxGeneric.BeginBattle(ref s, 0, T);
             if (s.gBlade != 0) s.cmbStop |= S_Blade;
             RestA.Begin(ref s, T);
@@ -152,6 +159,7 @@ namespace GpuSim
             AxDeck.BeginBattle(ref s, T);
             AxDie.BeginBattle(ref s, T);
             s.dieK = dieKind;   // [F-run] ランの賽 (表 T の D_Kind は起動時の賽 = 最初の賽)
+            if (dieKind == AxDie.K_Clock) s.perm = AxTerm.PPush(s.perm, AxDie.ClockLocal);   // 時計の賽の常設〈時計〉(〈常設の作業台〉の後)
             Tac.BattleStart(ref s, 0, T, K);   // [F-cmb2] 戦術の欄を空に (表の持たせ方の分は下で上書き)
             Tac.FromRun(ref s, ref rs, T);     // [F-cmb2] RunSt の消耗品 → s.cons (RestB 16 種)・s.tcn (戦術ほか 10 種)・gConsCnt (〈行商人の見本箱〉の OnBattleStart が読む)
             Tac.SetRunInputs(ref s, T, rs.cmb.tacShopAhead != 0, rs.cmb.tacLayerBoss != 0, rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle, rs.cmb.runIndex);   // [F-cmb2] TacticKeepValue・精鋭・_deckLaRunSeed
@@ -229,7 +237,7 @@ namespace GpuSim
             if (s.fcN > 0) { dm = 0; for (int i = 0; i < s.fcN; i++) if (Face(ref s, T, i) > dm) dm = Face(ref s, T, i); }   // [F-cmb2] 賽の最大の面
             dm += rs.cmb.fmDiceMax; if (dm < 1) dm = 1;   // GatherPlayerCombatStats: Max(1, 賽の最大の面 + 層の加算)
             int flee = rs.cmb.pursuer != 0 && rs.pmax > 0 && FX.Div((float)rs.php, (float)rs.pmax) < Interop.IntAsFloat((uint)T[xb + CxFx.X_FleeBits]) ? 1 : 0;   // ShouldFleePursuer (run の HP)
-            CxBridgeGpu.Fill(ref s, tb, dm, rs.gateFlaws, 1, rs.lastStandActive == 0 ? T[xb + CxFx.X_LsOn] : 0, rs.pmax, 0, rs.cmb.fmSelf, 0, flee);
+            CxBridgeGpu.Fill(ref s, tb, dm, rs.gateFlaws, 1, rs.lastStandActive == 0 ? T[xb + CxFx.X_LsOn] : 0, rs.pmax, 0, rs.cmb.fmSelf, 0, flee, rs.gateBoon);
             CxFx.Begin(ref s, 0, T);
         }
 

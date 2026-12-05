@@ -132,7 +132,7 @@ namespace GpuSim
             o.OutFlags[idx] = oflag | cflag | (rs.runOver != 0 ? UltraGpu.FlagRunOver : 0);
             o.OutBot[idx * 24 + 23] = botIdx;
 
-            UltraGpu.EvalLogits(W, o.OutSt, so, o.OutOwn, oo, nOwned, o.OutCids, co, o.OutCfeats, fo, nc, o.OutLogits, co, o.Work, wo);
+            UltraGpu.EvalLogits(W, W, 0, o.OutSt, so, o.OutOwn, oo, nOwned, o.OutCids, co, o.OutCfeats, fo, nc, o.OutLogits, co, o.Work, wo);
             CompatPrng prng = default;
             CompatPrng.Init(ref prng, unchecked(idx * 7919 + wver * 104729 + 12345));
             o.OutGreedy[idx] = UltraGpu.PickAction(o.OutLogits, co, nc, true, ref prng, o.PrBuf, co, out _);

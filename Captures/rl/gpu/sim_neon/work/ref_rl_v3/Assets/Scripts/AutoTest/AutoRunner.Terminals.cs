@@ -368,6 +368,8 @@ namespace AutoTest
                 bool hot = sg.overheated || hf.burstsWired > 0;
                 if (o.attackHits.Count > 0)
                 {
+                    int red = HeatCore.RedHeatAtk(hf.meterAfter, hot);
+                    if (red > 0) sightFlat += red * o.attackHits.Count;
                     if (sg.secondStrike && (hot || sg.burstLastTurn)) sightFlat += ItemSystem.PassiveSkills.Effects.SecondStrike.Atk * o.attackHits.Count;
                     if (sg.fierceBlade && hot)
                         sightFlat += ItemSystem.PassiveSkills.Effects.FierceBlade.PctForBursts(sg.heat.burstsTotal + hf.burstsWired) / 100f
@@ -490,7 +492,7 @@ namespace AutoTest
             {
                 bool stoch = RlBridge.Local && RlBridge.WireSampleOnly && !RlBridge.LocalGreedy;
                 bool rec = RlBridge.Local && RlBridge.WireSampleOnly;
-                best = UltraChooseWireTurn(in ev, rolls, cm.CurrentEnemy?.id, cm.RunCombatSequence, cm.CurrentCombatTurn,
+                best = ChooseDeckWiringUltra(in ev, rolls, cm.CurrentEnemy?.id, cm.RunCombatSequence, cm.CurrentCombatTurn,
                     us, outs, touts, isCanon, n, best, stoch, rec);
             }
 
@@ -525,6 +527,42 @@ namespace AutoTest
             if (mayMistake) NoteDownBreakDiag(in ev, tele, k, outs, best);                                // [診断 2026-11-14] 目盛りの割り時 (方策に関係なく数える)
             if (mayMistake) NoteInstantDownDiag(in ev, tele, k, outs, us, best);                          // [診断 2026-11-26] Instant の大ダウンの取り逃し
             return cands[best];
+        }
+
+        private readonly int[] _ultraWireTopCands = new int[UltraWirePolicy.MaxWireCands];
+
+        private int ChooseDeckWiringUltra(in DeckEval ev, int[] rolls, string enemyId, int combatSeq, int turn,
+            float[] us, OptimalTurnOutcome[] outs, TerminalOutcome[] touts, bool[] isCanon, int n, int best,
+            bool stochastic, bool recordTraj)
+        {
+            if (!UltraWirePolicy.ShouldActivate(ev.run, enemyId)) return best;
+            int kCap = UltraWirePolicy.ActiveMaxCands(UltraWirePolicy.Scope);
+            int nc = UltraWirePolicy.SelectTopK(us, isCanon, n, best, _ultraWireTopCands, kCap, touts);
+            if (nc < 2) return best;
+
+            bool isBoss = BossIds.IsBoss(enemyId);
+            bool isVesca = enemyId.StartsWith(BossIds.Layer7Prefix, StringComparison.Ordinal);
+            ref readonly var st = ref ev.st;
+            UltraWirePolicy.BuildState(in ev.env, ev.deck, ev.run.Depth, rolls,
+                st.critP, st.eDefNow, st.myPen, isBoss, isVesca, turn,
+                st.enemyDown, st.downGauge, st.downGaugeMax, st.downToHeavy, st.downHeavyAtk, st.dFull,
+                UltraWirePolicy.StateBuffer);
+
+            var owned = UltraWirePolicy.CombatOwnedIds(ev.run);
+            float u0 = us[_ultraWireTopCands[0]];
+            var candIds = new List<int>(nc);
+            var cands = new List<float[]>(nc);
+            for (int ci = 0; ci < nc; ci++)
+            {
+                int idx = _ultraWireTopCands[ci];
+                var cf = UltraWirePolicy.CandBuffer(ci);
+                UltraWirePolicy.BuildCand(in ev.env, ev.deck.board, touts[idx],
+                    st.downGauge, st.downGaugeMax, outs[idx].gaugePips, us[idx], u0, ci, out int cid, cf);
+                candIds.Add(cid);
+                cands.Add(cf);
+            }
+            int pick = UltraWirePolicy.PickAndRecord(owned, candIds, cands, nc, combatSeq, turn, stochastic, recordTraj);
+            return _ultraWireTopCands[pick];
         }
 
         /// <summary>出目に同じ目があって、 挿し方の鍵 (<see cref="WiringSignature"/>) で畳めるか (3 個まで・目と場の添字が鍵に収まる時だけ)。</summary>

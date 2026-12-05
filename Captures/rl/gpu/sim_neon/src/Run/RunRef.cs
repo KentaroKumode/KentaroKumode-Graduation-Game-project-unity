@@ -26,7 +26,7 @@ namespace GpuSim
             h = Fold(h, (ulong)(uint)s.phase); h = Fold(h, (ulong)(uint)s.currentFloor); h = Fold(h, (ulong)(uint)s.depth);
             h = Fold(h, (ulong)(uint)s.php); h = Fold(h, (ulong)(uint)s.pmax); h = Fold(h, (ulong)(uint)s.coins);
             h = Fold(h, (ulong)(uint)s.weaponMaterials); h = Fold(h, (ulong)(uint)s.provision); h = Fold(h, (ulong)(uint)s.provisionCap);
-            h = Fold(h, (ulong)(uint)s.gateFlaws); h = Fold(h, (ulong)(uint)s.equippedWeaponId); h = Fold(h, (ulong)(uint)s.weaponPlus);
+            h = Fold(h, (ulong)(uint)s.gateFlaws); h = Fold(h, (ulong)(uint)s.gateBoon); h = Fold(h, (ulong)(uint)s.equippedWeaponId); h = Fold(h, (ulong)(uint)s.weaponPlus);
             h = Fold(h, (ulong)(uint)s.equippedDiceId); h = Fold(h, (ulong)(uint)s.deckCount);
             h = Fold(h, s.deck0); h = Fold(h, s.deck1); h = Fold(h, s.deck2); h = Fold(h, s.deck3); h = Fold(h, s.deck4); h = Fold(h, s.deck5);
             if ((s.deck6 | s.deck7 | s.deck8 | s.deck9) != 0UL) { h = Fold(h, s.deck6); h = Fold(h, s.deck7); h = Fold(h, s.deck8); h = Fold(h, s.deck9); }   // [まとめ 9] 49 枚目から (48 枚までの記録のハッシュは前と同じ)
@@ -342,7 +342,7 @@ namespace GpuSim
             int ver = (int)lp.GetField("Version").GetValue(null);
             var gr = new List<UltraGpu.GtrjRun>(); var st = new List<float>(); var nOwn = new List<ushort>(); var nCand = new List<ushort>(); var act = new List<int>(); var bot = new List<int>(); var lps = new List<float>();
             var own = new List<ushort>(); var cid = new List<ushort>(); var cf = new List<float>();
-            int noTraj = 0, zeroDec = 0; long decs = 0; var port = new long[4];
+            int noTraj = 0, zeroDec = 0; long decs = 0; var port = new long[6];
             foreach (var r in runs)
             {
                 if (r.traj == null) { noTraj++; gr.Add(new UltraGpu.GtrjRun { seed = r.index, decOffset = (uint)act.Count, flags = (byte)UltraGpu.FlagRunOver, weightsVer = ver }); continue; }
@@ -368,8 +368,8 @@ namespace GpuSim
                     for (int k = 0; k < UltraGpu.MaxOwned; k++) own.Add((ushort)(k < no ? o[k] : 0));
                     for (int k = 0; k < UltraGpu.MaxCands; k++) cid.Add((ushort)(k < n ? ci[k] : 0));
                     for (int k = 0; k < UltraGpu.MaxCands; k++) for (int j = 0; j < UWI.Mcd; j++) cf.Add(k < n && j < cl ? fv[k * cl + j] : 0f);
-                    float f0 = n > 0 ? fv[0] : 0f;   // 口: 最初の候補の 0 番 (提示 0・店 0.25/0.5/1・イベント -0.5・端子 -0.75/-1)
-                    int pt = f0 == 0f || f0 == 0.75f ? 0 : f0 > 0f ? 1 : f0 == -0.5f ? 2 : 3; port[pt]++;
+                    float f0 = n > 0 ? fv[0] : 0f;   // 口: 最初の候補の 0 番 (提示 0・店 0.125/0.25/0.5/1・イベント -0.5・端子 -0.75/-1・休憩 -1.25・門 -1.5)
+                    int pt = f0 == 0f || f0 == 0.75f ? 0 : f0 > 0f ? 1 : f0 == -0.5f ? 2 : f0 >= -1.0f ? 3 : f0 == -1.25f ? 4 : 5; port[pt]++;
                 }
                 decs += nd;
                 gr.Add(new UltraGpu.GtrjRun { seed = r.index, decOffset = (uint)off, decCount = (uint)(act.Count - off), depth = depth, weightsVer = wv, c3 = c3, c5 = c5, won = won, flags = (byte)fl });
@@ -377,7 +377,7 @@ namespace GpuSim
             if (Environment.GetEnvironmentVariable("GPUSIM_NO_GTRJ") != "1")   // 1 万ランのヴェスカの並べは軌跡を書かない (1 ラン約 0.27 MB)
             UltraGpu.WriteGtrj(file + ".gtrj", gr.ToArray(), ver, runs.Count > 0 ? runs[0].index : 0, st.ToArray(), nOwn.ToArray(), nCand.ToArray(), act.ToArray(), bot.ToArray(), lps.ToArray(), own.ToArray(), cid.ToArray(), cf.ToArray(), act.Count);
             string line = $"[ultra-ref] BOT の確かめ: RlBridge.Local={local}・LocalGreedy={greedy}・Dead={dead}・重みの版 {ver}・軌跡のあるラン {runs.Count - noTraj}/{runs.Count}・判断 0 のラン {zeroDec}・判断 {decs} (ラン平均 {decs / (double)Math.Max(1, runs.Count):F1})"
-                        + $"・口ごと 提示 {port[0]}・店 {port[1]}・イベント {port[2]}・端子 {port[3]}・捨てランの軌跡 {_trajDropped}・2 回届いたラン {_trajTwice}・ほかの RL の行 {_otherRl}";
+                        + $"・口ごと 提示 {port[0]}・店 {port[1]}・イベント {port[2]}・端子 {port[3]}・休憩 {port[4]}・門 {port[5]}・捨てランの軌跡 {_trajDropped}・2 回届いたラン {_trajTwice}・ほかの RL の行 {_otherRl}";
             if (dead || !local || noTraj > 0 || _otherRl > 0 || _trajTwice > 0) line += "  ← Ultra でない (止める)";
             Console.WriteLine(line);
             if (dead || !local || noTraj > 0 || _otherRl > 0) throw new Exception("本物の側が Ultra で回っていない: " + line);

@@ -219,7 +219,7 @@ namespace GpuSim
                         if (d0 == d2 && d0 != d1 && w0 > w2) { int t = w0; w0 = w2; w2 = t; }
                     }
                 }
-                float u = EvalOne(T, ref b, ref s, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, w0, w1, w2, enemyAtk, eDef, ignoresGuard, pen, ref env, out _, out int gpw, out float unp, out int aCnt);
+                float u = EvalOne(T, ref b, ref s, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, w0, w1, w2, enemyAtk, eDef, ignoresGuard, pen, ref env, out _, out int gpw, out float unp, out int aCnt, out _);
                 if (aCnt > 0) anyA = true; if (unp > bestNp) bestNp = unp;
                 if (dbgBase >= 0 && me < dbgStride) dbg[dbgBase + me] = (int)Interop.FloatAsInt(u);
                 if (u > bestU || (u == bestU && me < best)) { bestU = u; best = me; bestGp = gpw; }
@@ -239,7 +239,7 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)] internal static float EvalOne(ArrayView<int> T, ref SuperWire.BT b, ref St s, ref Pk board, int m,
                                  bool hasTgt, int gearPip, int nd, int d0, int d1, int d2, int w0, int w1, int w2,
                                  int enemyAtk, int eDef, bool ignoresGuard, int pen, ref TEnv env,
-                                 out TO o, out int gpw, out float unp, out int aCount)
+                                 out TO o, out int gpw, out float unp, out int aCount, out int divFlags)
         {
             TS af;
             if (!hasTgt) { af = s.ts; Resolve(T, ref s, ref af, ref board, m, nd, d0, d1, d2, w0, w1, w2, ref env, 0, false, 0, 0, 0, gearPip, out o); }
@@ -247,6 +247,7 @@ namespace GpuSim
             var w = new SuperWire.WS();
             Sums(T, ref s, ref o, ref af, ref board, nd, d0, d1, d2, enemyAtk, ref env, ref b, ref w);
             aCount = w.aCount;
+            divFlags = (o.chargeAdd > o.chargeSpend ? 1 : 0) | (o.attackDice == 0 ? 2 : 0);
             return Eval(T, ref b, ref s, ref w, ref o, ref board, m, nd, enemyAtk, eDef, ignoresGuard, pen, out gpw, out unp);
         }
 
@@ -254,22 +255,32 @@ namespace GpuSim
                                  ulong caps, bool hasTgt, int gearPip, bool smBase, int nd, int d0, int d1, int d2,
                                  int enemyAtk, int eDef, bool ignoresGuard, int pen, ref TEnv env,
                                  int lane, ArrayView<int> dbg, long dbgBase, int dbgStride, ref St s,
-                                 bool collectTop6, ArrayView<float> sWF, ArrayView<int> sWI, out float bestUOut)
+                                 int kCap, bool divOn, ArrayView<float> sWF, ArrayView<int> sWI, out float bestUOut)
         {
             const int Lanes = 32;
-            if (collectTop6)
+            const int Sent = 0x7FFFFFFF;
+            if (kCap > 0)
             {
                 if (lane < UltraWireGpu.MaxWireCands)
                 {
                     sWF[UltraWireGpu.WF_TopU + lane] = float.NegativeInfinity;
-                    sWI[UltraWireGpu.WI_TopM + lane] = 0x7FFFFFFF;
+                    sWI[UltraWireGpu.WI_TopM + lane] = Sent;
+                }
+                if (lane == 0)
+                {
+                    sWI[UltraWireGpu.WI_DivChgP] = Sent;
+                    sWI[UltraWireGpu.WI_DivSupP] = Sent;
                 }
                 UltraGpu.WSync();
             }
             int radix = m + 1, total = 1;
             for (int i = 0; i < nd; i++) total *= radix;
-            float bestU = float.NegativeInfinity; int best = 0x7FFFFFFF;
+            float bestU = float.NegativeInfinity; int best = Sent;
             int bestGp = 0; float bestNp = float.NegativeInfinity; bool anyA = false;   // [F-tac]
+            float cU0 = float.NegativeInfinity, cU1 = float.NegativeInfinity;
+            int cP0 = Sent, cP1 = Sent;
+            float sU0 = float.NegativeInfinity, sU1 = float.NegativeInfinity;
+            int sP0 = Sent, sP1 = Sent;
             int mm0 = 0, mm1 = 0, mm2 = 0;
             if (smBase && d0 >= 0 && d0 < 1024 && d1 >= 0 && d1 < 1024 && (nd < 3 || (d2 >= 0 && d2 < 1024)))
             {
@@ -312,7 +323,7 @@ namespace GpuSim
                     if (cnt == rb + Lanes) break;
                 }
                 float myU = float.NegativeInfinity;
-                int myMe = 0x7FFFFFFF;
+                int myPack = Sent;
                 if (code >= 0)
                 {
                     SuperWire.DecodeFast(code, radix, inv, nd, out int w0, out int w1, out int w2);
@@ -328,40 +339,53 @@ namespace GpuSim
                             if (d0 == d2 && d0 != d1 && w0 > w2) { int t = w0; w0 = w2; w2 = t; }
                         }
                     }
-                    float u = EvalOne(T, ref b, ref s, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, w0, w1, w2, enemyAtk, eDef, ignoresGuard, pen, ref env, out _, out int gpw, out float unp, out int aCnt);   // [F-tac]
+                    float u = EvalOne(T, ref b, ref s, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, w0, w1, w2, enemyAtk, eDef, ignoresGuard, pen, ref env, out _, out int gpw, out float unp, out int aCnt, out int divFl);   // [F-tac]
                     if (aCnt > 0) anyA = true; if (unp > bestNp) bestNp = unp;   // [F-tac]
                     if (dbgBase >= 0 && me < dbgStride) dbg[dbgBase + me] = (int)Interop.FloatAsInt(u);
                     if (u > bestU || (u == bestU && me < best)) { bestU = u; best = me; bestGp = gpw; }   // [F-tac] bestGp
-                    myU = u; myMe = me;
+                    myU = u; myPack = (me << 2) | divFl;
+                    if (divOn)
+                    {
+                        if ((divFl & 1) != 0)
+                        {
+                            if (cP0 == Sent || u > cU0 || (u == cU0 && myPack < cP0)) { cU1 = cU0; cP1 = cP0; cU0 = u; cP0 = myPack; }
+                            else if (cP1 == Sent || u > cU1 || (u == cU1 && myPack < cP1)) { cU1 = u; cP1 = myPack; }
+                        }
+                        if ((divFl & 2) != 0)
+                        {
+                            if (sP0 == Sent || u > sU0 || (u == sU0 && myPack < sP0)) { sU1 = sU0; sP1 = sP0; sU0 = u; sP0 = myPack; }
+                            else if (sP1 == Sent || u > sU1 || (u == sU1 && myPack < sP1)) { sU1 = u; sP1 = myPack; }
+                        }
+                    }
                 }
-                if (collectTop6)
+                if (kCap > 0)
                 {
-                    bool avail = myMe < 0x7FFFFFFF;
-                    for (int round = 0; round < UltraWireGpu.MaxWireCands; round++)
+                    bool avail = myPack < Sent;
+                    for (int round = 0; round < kCap; round++)
                     {
                         float curU = avail ? myU : float.NegativeInfinity;
-                        int curM = avail ? myMe : 0x7FFFFFFF;
+                        int curM = avail ? myPack : Sent;
                         for (int off = Lanes / 2; off > 0; off >>= 1)
                         {
                             float ou = Warp.ShuffleXor(curU, off);
                             int om = Warp.ShuffleXor(curM, off);
                             if (ou > curU || (ou == curU && om < curM)) { curU = ou; curM = om; }
                         }
-                        if (curM == 0x7FFFFFFF) break;
+                        if (curM == Sent) break;
                         int stopRound = 0;
                         if (lane == 0)
                         {
-                            float tailU = sWF[UltraWireGpu.WF_TopU + UltraWireGpu.MaxWireCands - 1];
-                            int tailM = sWI[UltraWireGpu.WI_TopM + UltraWireGpu.MaxWireCands - 1];
-                            if (tailM < 0x7FFFFFFF && (curU < tailU || (curU == tailU && curM >= tailM))) stopRound = 1;
+                            float tailU = sWF[UltraWireGpu.WF_TopU + kCap - 1];
+                            int tailM = sWI[UltraWireGpu.WI_TopM + kCap - 1];
+                            if (tailM < Sent && (curU < tailU || (curU == tailU && curM >= tailM))) stopRound = 1;
                             else
                             {
-                                int ins = UltraWireGpu.MaxWireCands - 1;
+                                int ins = kCap - 1;
                                 while (ins > 0)
                                 {
                                     float pu = sWF[UltraWireGpu.WF_TopU + ins - 1];
                                     int pm = sWI[UltraWireGpu.WI_TopM + ins - 1];
-                                    if (pm == 0x7FFFFFFF || curU > pu || (curU == pu && curM < pm))
+                                    if (pm == Sent || curU > pu || (curU == pu && curM < pm))
                                     {
                                         sWF[UltraWireGpu.WF_TopU + ins] = pu;
                                         sWI[UltraWireGpu.WI_TopM + ins] = pm;
@@ -374,7 +398,7 @@ namespace GpuSim
                             }
                         }
                         if (Warp.Shuffle(stopRound, 0) != 0) break;
-                        if (myMe == curM) avail = false;
+                        if (myPack == curM) avail = false;
                     }
                     UltraGpu.WSync();
                 }
@@ -385,6 +409,28 @@ namespace GpuSim
                 int oi = Warp.ShuffleXor(best, off);
                 int og = Warp.ShuffleXor(bestGp, off); float on = Warp.ShuffleXor(bestNp, off); if (on > bestNp) bestNp = on;   // [F-tac]
                 if (ou > bestU || (ou == bestU && oi < best)) { bestU = ou; best = oi; bestGp = og; }   // [F-tac] bestGp
+            }
+            if (kCap > 0 && divOn)
+            {
+                float bestChgU = (cP0 != Sent && (cP0 >> 2) == best) ? cU1 : cU0;
+                int   bestChgP = (cP0 != Sent && (cP0 >> 2) == best) ? cP1 : cP0;
+                float bestSupU = (sP0 != Sent && (sP0 >> 2) == best) ? sU1 : sU0;
+                int   bestSupP = (sP0 != Sent && (sP0 >> 2) == best) ? sP1 : sP0;
+                for (int off = Lanes / 2; off > 0; off >>= 1)
+                {
+                    float ocu = Warp.ShuffleXor(bestChgU, off);
+                    int   ocp = Warp.ShuffleXor(bestChgP, off);
+                    if (ocp != Sent && (bestChgP == Sent || ocu > bestChgU || (ocu == bestChgU && ocp < bestChgP))) { bestChgU = ocu; bestChgP = ocp; }
+                    float osu = Warp.ShuffleXor(bestSupU, off);
+                    int   osp = Warp.ShuffleXor(bestSupP, off);
+                    if (osp != Sent && (bestSupP == Sent || osu > bestSupU || (osu == bestSupU && osp < bestSupP))) { bestSupU = osu; bestSupP = osp; }
+                }
+                if (lane == 0)
+                {
+                    sWI[UltraWireGpu.WI_DivChgP] = bestChgP;
+                    sWI[UltraWireGpu.WI_DivSupP] = bestSupP;
+                }
+                UltraGpu.WSync();
             }
             s.tAnyA = SuperWire.WarpOr(anyA ? 1u : 0u) != 0 ? 1 : 0; s.tUnp = bestNp; s.tBestGp = bestGp;   // [F-tac] 候補の輪の外
             bestUOut = bestU;   // 第 4 波: 振り直しの BestUtilityOf

@@ -513,10 +513,13 @@ namespace AutoTest
             var gm = GameManager.Instance;
             var sm = ShopManager.Instance;
             var inv = sm != null ? sm.Current : null;
+            bool ultraOrRlLocal = IsUltraMacroActive || (rlShopStdio && !RlBridge.Dead && RlBridge.Local && RlLocalPolicy.IsLoaded);
+            bool unshackledShop = !ablateShop && UltraMacroPolicy.UnshackledShopFull && ultraOrRlLocal;
+            bool unshackledTermExch = !ablateShop && UltraMacroPolicy.UnshackledShopTermExch && ultraOrRlLocal;
 
             // 物資の補給 (2026-09-28): 物資が物資回復の閾値を割っていたら、 棚より先に包 (100 = 10G) を買う。
             //   自由移動の層では物資が移動の燃料で、 払底すると HP で歩くことになる。
-            if (sm != null && gm.Run != null)
+            if (!unshackledShop && sm != null && gm.Run != null)
             {
                 int guardPack = 0;
                 // 2026-11-09: 満タンまで買う (上限 5 で、 店は一度入ると使い切り。 次の店まで歩ける分を持って出る)
@@ -536,7 +539,7 @@ namespace AutoTest
             }
 
             // 端子の山札 (ADR-0014): 端子の棚と、 山札から抜くサービス (AutoRunner.Terminals)。 棚の品より先 (足切りと残金の取り置きつき)
-            DoShopTerminals(gm);
+            if (!unshackledTermExch) DoShopTerminals(gm);
 
             if (inv != null && inv.slots != null)
             {
@@ -544,7 +547,7 @@ namespace AutoTest
 
                 // 店の頭のリロール: 〈目利きの紹介状〉の無料の 1 回 (ただ) / 〈相場師の算盤〉(リロール 1 回で以後の戦闘開始時のブロック +2・最初の 1 撃 +1 が 1 回分積もる・最大 10)。
                 //   まだ何も見ていない棚を回すので、 棚の良し悪しは期待値で変わらない (払うのは値段だけ・後のリロールの値段は 1 段上がる)。 算盤は残金が 値段 + 取り置き 以上の時だけ
-                if (!ablateShop && run != null && inv.rerollCount == 0)
+                if (!unshackledShop && !ablateShop && run != null && inv.rerollCount == 0)
                 {
                     bool letterFree = !inv.freeRerollUsed && run.OwnsPassive(ItemIds.MacroLetter);
                     int rp0 = inv.CurrentRerollPrice;

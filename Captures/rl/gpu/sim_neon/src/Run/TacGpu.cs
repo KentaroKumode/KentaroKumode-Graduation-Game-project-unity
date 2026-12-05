@@ -16,7 +16,7 @@ namespace GpuSim
     {
         public ulong tcn, tUse, tHeld0;   // 持っている数 (4 bit × 10) / [診断] 使った数 / [診断] 戦闘の頭に持っていた数 (〈行商人の見本箱〉で借りた分を含む)
         public int tNeedle, tAcid;        // tactic.needle (1 = 次の攻撃の撃・persistent) / tactic.acid (この戦闘で使った数・persistent)
-        public int tKeep, tElite, tSeed;  // ランの入力: 取っておく値 (TacticKeepValue(false)・HP 相当の整数) / 今の点が精鋭 / 先読みの種のもと (_deckLaRunSeed = ラン番号)
+        public int tKeep, tElite, tShop, tSeed;  // ランの入力: 取っておく値 (TacticKeepValue(false)・HP 相当の整数) / 今の点が精鋭 / 店が見えているか / 先読みの種のもと (_deckLaRunSeed = ラン番号)
         public int tLent;                 // 〈行商人の見本箱〉で借りた種類 + 1 (0 = 借りていない)
         public ulong tKShuf;              // "terminal.shuffle" の鍵 (K を持たない口 = 〈帯革の薬嚢〉の切り直しが読む)
         public int tGB, tGBM, tGT, tBZ; public float tVD;   // + 〈烈炎〉の数・ヴェスカの回避率 (割った瞬間の Hooks が 0 にする・BOT は予告の値)
@@ -48,7 +48,7 @@ namespace GpuSim
         public static void BattleStart(ref St s, int c, ArrayView<int> T, ArrayView<ulong> K)
         {
             s.tKShuf = K[TI.K_Shuffle]; s.tGT = 0;
-            s.tNeedle = 0; s.tAcid = 0; s.tUse = 0; s.tLent = 0; s.tNdlCmp = 0;
+            s.tNeedle = 0; s.tAcid = 0; s.tUse = 0; s.tLent = 0; s.tNdlCmp = 0; s.tShop = 0;
             int mode = R(T, T_Mode);
             if (mode != 0)
             {
@@ -100,7 +100,7 @@ namespace GpuSim
         {
             float v = FX.Mul((float)(shopAhead ? 1 : R(T, T_FightsNoShop)), Interop.IntAsFloat((uint)R(T, T_KeepPerFight)));
             if (layerHasBoss) v = FX.Add(v, Interop.IntAsFloat((uint)R(T, T_KeepBoss)));
-            s.tKeep = (int)v; s.tElite = elite ? 1 : 0; s.tSeed = runIndex;
+            s.tKeep = (int)v; s.tElite = elite ? 1 : 0; s.tShop = shopAhead ? 1 : 0; s.tSeed = runIndex;
         }
 
         // ── 効果 ──
@@ -259,6 +259,192 @@ namespace GpuSim
             return changed;
         }
 
+        static int ConsTokOf(ArrayView<int> T, ArrayView<int> UT, int j)
+        {
+            int wantSt = RestB.NK + j;
+            int oConsTok = UT[UTI.O_ConsTokIdx];
+            for (int cid = 0; cid < 32; cid++)
+                if (R(T, T_RunMap + cid) == wantSt) return UT[oConsTok + cid];
+            return 0;
+        }
+
+        static float TacGainAt(int j, float g1, float g2, float g3, float g4, float g5, float g6, float g7)
+            => j == 1 ? g1 : j == 2 ? g2 : j == 3 ? g3 : j == 4 ? g4 : j == 5 ? g5 : j == 6 ? g6 : g7;
+
+        /// <summary>UWIR ((scope &amp; 8) != 0) による戦術消耗品の再順位付け (1 ターン最大 4 回)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static bool TurnW(ref St s, int enemy, ArrayView<int> T, ArrayView<ulong> K, int lane, ArrayView<int> dbg,
+                                 int nd, int d0, int d1, int d2, int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+                                 int runSlot, WireCtx wc)
+        {
+            if ((s.tcn & 0xFFFFFFF0UL) == 0) return false;
+            bool boss = s.eBoss != 0, head = s.turn <= 1, isElite = s.tElite != 0, shopAhead = s.tShop != 0, changed = false;
+            float keepVal = boss ? 0f : (float)s.tKeep;
+            int acidUsed = 0;
+            bool sandUsed = false, mercUsed = false, chiselUsed = false, compUsed = false;
+
+            for (int tacIter = 0; tacIter < 4; tacIter++)
+            {
+                if (s.ehp <= 0) break;
+                int cnt1 = Cnt(ref s, KOil), cnt2 = Cnt(ref s, KAcid), cnt3 = Cnt(ref s, KNeedle),
+                    cnt4 = Cnt(ref s, KChisel), cnt5 = Cnt(ref s, KSand), cnt6 = Cnt(ref s, KOrb), cnt7 = Cnt(ref s, KMerc);
+                bool u1 = cnt1 > 0 && s.ts.ign == 0;
+                bool u2 = cnt2 > 0;
+                bool u3 = cnt3 > 0 && s.tNeedle == 0;
+                bool u4 = cnt4 > 0 && s.ehp > 0;
+                bool u5 = cnt5 > 0;
+                bool u6 = cnt6 > 0 && s.ts.dbl == 0;
+                bool u7 = cnt7 > 0 && AxTerm.PN(s.hand) > 0;
+                if (!u1 && !u2 && !u3 && !u4 && !u5 && !u6 && !u7) break;
+
+                Pk board = AxTerm.Board(ref s);
+                int m = AxTerm.PN(board);
+                var env = AxTerm.Env(ref s, T, atk);
+                var bSt = SuperWire.Prep(T, enemy, s.turn, nd, d0, d1, d2, atk, s.enemyDef, atkPenalty, berserkMul, ref s, true);
+                if (lane == 0) UltraWireGpu.FillState(wc, enemy, s.turn, bSt.cb.p, bSt.dFull, m, nd, d0, d1, d2, s.enemyDef, ref env, ref s);
+
+                int pPerm = AxTerm.PN(s.perm), bestMercSlot = -1;
+                float bestMercWorth = float.NegativeInfinity;
+                if (u7)
+                {
+                    for (int sl = pPerm; sl < m; sl++)
+                    {
+                        if (((s.vStop >> sl) & 1) != 0) continue;
+                        float w = AxTerm.Worth(T, ref s, AxTerm.Glob(ref s, AxTerm.PG(s.hand, sl - pPerm)));
+                        if (w > bestMercWorth) { bestMercWorth = w; bestMercSlot = sl; }
+                    }
+                }
+
+                float g1 = 0f, g2 = 0f, g3 = 0f, g4 = 0f, g5 = 0f, g6 = 0f, g7 = 0f;
+                if (u1 || u3 || u6)
+                {
+                    int e0 = d0, e1 = nd > 1 ? d1 : 0, e2 = nd > 2 ? d2 : 0;
+                    if (nd > 1 && e0 > e1) { int x = e0; e0 = e1; e1 = x; }
+                    if (nd > 2) { if (e1 > e2) { int x = e1; e1 = e2; e2 = x; } if (e0 > e1) { int x = e0; e0 = e1; e1 = x; } }
+                    bool reorder = e0 != d0 || (nd > 1 && e1 != d1) || (nd > 2 && e2 != d2);
+                    int w0 = s.wN0, w1 = s.wN1, w2 = s.wN2;
+                    if (reorder) { s.wN0 = e0; s.wN1 = e1; s.wN2 = e2; }
+                    float baseU = Best(ref s, enemy, T, lane, dbg, true, board, nd, e0, e1, e2, atk, ignoresGuard, atkPenalty, berserkMul);
+                    if (u1) { s.ts.ign = 1; float u = Best(ref s, enemy, T, lane, dbg, true, board, nd, e0, e1, e2, atk, ignoresGuard, atkPenalty, berserkMul); s.ts.ign = 0; g1 = FX.Sub(u, baseU); }
+                    if (u6) { s.ts.dbl = 1; float u = Best(ref s, enemy, T, lane, dbg, true, board, nd, e0, e1, e2, atk, ignoresGuard, atkPenalty, berserkMul); s.ts.dbl = 0; g6 = FX.Sub(u, baseU); }
+                    if (u3) { s.tNdlCmp = 1; float u = Best(ref s, enemy, T, lane, dbg, true, board, nd, e0, e1, e2, atk, ignoresGuard, atkPenalty, berserkMul); s.tNdlCmp = 0; g3 = FX.Sub(u, baseU); }
+                    s.wN0 = w0; s.wN1 = w1; s.wN2 = w2;
+                }
+
+                bool acidRule = false, sandRule = false, mercRule = false, chiselBrk = false;
+                if (u2)
+                {
+                    int eDef = s.enemyDef;
+                    int defCut = eDef > GameLoop.Consumables.AcidDefenseCut ? GameLoop.Consumables.AcidDefenseCut : (eDef > 0 ? eDef : 0);
+                    acidRule = (boss || isElite) && eDef >= R(T, T_AcidMin);
+                    g2 = defCut <= 0 ? 0f : (float)(defCut + (acidRule ? 6 : 0));
+                }
+                if (u5)
+                {
+                    int escT = s.turn - s.escDelay; if (escT < 1) escT = 1;
+                    int effSt = SimKernel.StageOf(escT, T) - s.rwOff; if (effSt < CombatSystem.Escalation.MinStage) effSt = CombatSystem.Escalation.MinStage;
+                    sandRule = boss && effSt >= R(T, T_SandMin);
+                    g5 = (float)((effSt > 0 ? effSt : 0) * 3 + 2 + (sandRule ? 6 : 0));
+                }
+                if (u7)
+                {
+                    mercRule = boss && head && bestMercSlot >= 0;
+                    float mw = bestMercSlot >= 0 && bestMercWorth > 0f ? bestMercWorth : 0f;
+                    g7 = FX.Add(FX.Mul(2f, mw), mercRule ? 8f : 0f);
+                }
+                if (u4)
+                {
+                    chiselBrk = boss && Chisel(ref s, enemy, T, lane, dbg, true, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul);
+                    g4 = chiselBrk ? 16f : (s.ehp <= GameLoop.Consumables.ChiselDamage ? 12f : 4f);
+                }
+
+                bool urgent = boss || (s.epDisabled <= 0 && s.decreeArmed != 0) || s.php * 2 <= s.pmax || (atk + s.sAtk) >= s.php;
+                float effKeep = urgent ? 0f : keepVal;
+
+                int supAct = -1;
+                if (u2 && acidUsed < 2 && acidRule) supAct = KAcid;
+                else if (u5 && !sandUsed && sandRule) supAct = KSand;
+                else if (u7 && !mercUsed && mercRule) supAct = KMerc;
+                else if (u4 && !chiselUsed && chiselBrk) supAct = KChisel;
+                else if (!compUsed)
+                {
+                    float bestG = effKeep; int cp = -1;
+                    if (u1 && g1 > bestG) { bestG = g1; cp = KOil; }
+                    if (u6 && g6 > bestG) { bestG = g6; cp = KOrb; }
+                    if (u3 && g3 > bestG) { bestG = g3; cp = KNeedle; }
+                    supAct = cp;
+                }
+
+                float supAdv = supAct < 0 ? 0f : FX.Sub(TacGainAt(supAct, g1, g2, g3, g4, g5, g6, g7), effKeep);
+                if (lane == 0)
+                {
+                    int nc = 0;
+                    if (supAct < 0)
+                    {
+                        wc.SI[UltraWireGpu.WI_TopM + nc] = -1;
+                        UltraWireGpu.FillTacticCand(wc, s.pmax, nc, UltraWireGpu.TokHoldTactic, true, keepVal, 0f, 0f, supAdv, 0, boss, isElite, shopAhead);
+                        nc++;
+                    }
+                    else
+                    {
+                        float sg = TacGainAt(supAct, g1, g2, g3, g4, g5, g6, g7);
+                        wc.SI[UltraWireGpu.WI_TopM + nc] = supAct;
+                        UltraWireGpu.FillTacticCand(wc, s.pmax, nc, ConsTokOf(T, wc.UT, supAct), false, keepVal, sg, supAdv, supAdv, Cnt(ref s, supAct), boss, isElite, shopAhead);
+                        nc++;
+
+                        wc.SI[UltraWireGpu.WI_TopM + nc] = -1;
+                        UltraWireGpu.FillTacticCand(wc, s.pmax, nc, UltraWireGpu.TokHoldTactic, true, keepVal, 0f, 0f, supAdv, 0, boss, isElite, shopAhead);
+                        nc++;
+                    }
+                    for (int j = 1; j <= 7; j++)
+                    {
+                        if (j == supAct) continue;
+                        bool uj = j == 1 ? u1 : j == 2 ? u2 : j == 3 ? u3 : j == 4 ? u4 : j == 5 ? u5 : j == 6 ? u6 : u7;
+                        if (!uj) continue;
+                        float gj = TacGainAt(j, g1, g2, g3, g4, g5, g6, g7);
+                        float na = FX.Sub(gj, effKeep);
+                        wc.SI[UltraWireGpu.WI_TopM + nc] = j;
+                        UltraWireGpu.FillTacticCand(wc, s.pmax, nc, ConsTokOf(T, wc.UT, j), false, keepVal, gj, na, supAdv, Cnt(ref s, j), boss, isElite, shopAhead);
+                        nc++;
+                    }
+                    wc.SI[UltraWireGpu.WI_Nc] = nc;
+                }
+                UltraGpu.WSync();
+
+                int ncAll = wc.SI[UltraWireGpu.WI_Nc];
+                int pick = UltraWireGpu.RunForwardAndSelect(wc, ncAll, s.turn, 10 + tacIter, lane, ref s, runSlot);
+                int pickedJ = wc.SI[UltraWireGpu.WI_TopM + pick];
+                if (pickedJ < 0) break;
+
+                if (pickedJ == KAcid)
+                {
+                    if (!Use(ref s, KAcid, -1, true, T, K)) break;
+                    acidUsed++;
+                }
+                else if (pickedJ == KChisel)
+                {
+                    int g0 = BG(ref s), gm0 = BGM(ref s), bz = BZ(ref s); float vd = VD(ref s);
+                    if (!Use(ref s, KChisel, -1, true, T, K)) break;
+                    chiselUsed = true;
+                    if (s.tGT != s.turn && (s.ehp <= 0 || (gm0 > 0 && g0 + CombatSystem.CombatManager.ChiselGauge >= gm0)))
+                    { s.tGB = g0; s.tGBM = gm0; s.tBZ = bz; s.tVD = vd; s.tGT = s.turn; }
+                }
+                else if (pickedJ == KMerc)
+                {
+                    if (!Use(ref s, KMerc, bestMercSlot, true, T, K)) break;
+                    mercUsed = true;
+                    changed = true;
+                }
+                else
+                {
+                    if (!Use(ref s, pickedJ, -1, true, T, K)) break;
+                    if (pickedJ == KSand) sandUsed = true;
+                    else compUsed = true;
+                }
+            }
+            return changed;
+        }
+
         /// <summary>BestDeckUtilityOver (Terminals.cs:1627-1669): 場 board・出目 (昇順) の最良の効用。 攻撃の候補が 1 つも無ければ「攻撃 0 本」の抑止を外した最良。
         /// Choose を 1 回通す (最良の効用・攻撃の候補があったか・抑止を外した最良は Choose が輪の外で St に書く)。</summary>
         static float Best(ref St s, int enemy, ArrayView<int> T, int lane, ArrayView<int> dbg, bool term, Pk board,
@@ -335,8 +521,9 @@ namespace GpuSim
             if (!BossFx.Enabled(ref s) || s.bDown != 0) return false;        // 目盛り (downNotches) は無い = 本物も false
             Pk board = AxTerm.Board(ref s);
             Best(ref s, enemy, T, lane, dbg, term, board, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul);   // ChooseDeckWiring (出目は今の並び) → 選んだ候補の gaugePips
-            return s.bGauge + s.tBestGp < s.bGaugeMax
-                && s.bGauge + CombatSystem.CombatManager.ChiselGauge + s.tBestGp >= s.bGaugeMax;
+            int bgc = BG(ref s), bgmc = BGM(ref s);
+            return bgc + s.tBestGp < bgmc
+                && bgc + CombatSystem.CombatManager.ChiselGauge + s.tBestGp >= bgmc;
         }
 
         /// <summary>BOT が読む混乱ゲージ (このターンに瞬光ランタンで動かしたら予告の値)。</summary>

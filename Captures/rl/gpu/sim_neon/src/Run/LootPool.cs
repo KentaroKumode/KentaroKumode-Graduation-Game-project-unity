@@ -119,7 +119,7 @@ namespace GpuSim
         }
 
         public static int SkipGold(int rarity)
-            => rarity == 0 ? 15 : rarity == 1 ? 22 : rarity == 2 ? 35 : rarity >= 3 ? 50 : 15;
+            => rarity == 0 ? 8 : rarity == 1 ? 12 : rarity == 2 ? 18 : rarity >= 3 ? 25 : 8;
 
         /// <summary>AxisPool.Narrow (2 段階の軸均等の抽選の第 1 段)。 乱数 cat / ax を必ず 1 回ずつ引く。</summary>
         public static BitSet512 AxisNarrow(ref RunSt s, BitSet512 pool, int catKey, int axKey, int focusAxis, bool forceFocus,

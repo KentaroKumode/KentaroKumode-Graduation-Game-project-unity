@@ -27,6 +27,7 @@ namespace GpuSim
         public int weaponMaterials;
         public int provision, provisionCap;
         public int gateFlaws;           // GateFlaw ビット (1=Repair, 2=Ignition, 4=Transfer)
+        public int gateBoon;            // GateBoons 32-bit パック (0 = バフなし)
         public int lastStandActive;
         public int defeatedSaintGeorges;
         public int lostAtLayer7;

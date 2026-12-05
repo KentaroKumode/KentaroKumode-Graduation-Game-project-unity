@@ -39,11 +39,12 @@ namespace GpuSim
         {
             switch (code)
             {
-                case Arsenal: return new[] { PST.OnRinkaiBurst, PST.OnTurnStart };
+                case Arsenal: return new[] { PST.OnBattleStart, PST.OnRinkaiBurst, PST.OnTurnStart };
                 case Tinder: case Boots: case Lamp: return new[] { PST.OnBattleStart };
                 case Hearth: case Kettle: return new[] { PST.OnTurnEnd };
                 case Whetstone: return new[] { PST.OnRinkaiBurst, PST.OnPostRoll };
-                case Spanner: case Wall: return new[] { PST.OnRinkaiBurst };
+                case Spanner: return new[] { PST.OnRinkaiBurst };
+                case Wall: return new[] { PST.OnBattleStart, PST.OnRinkaiBurst };
                 case Second: return new[] { PST.OnWired };
                 case Mold: return new[] { PST.OnRinkaiBurst, PST.OnPreDealDamage };
                 case Tenkou: return new[] { PST.OnBattleStart, PST.OnWired };

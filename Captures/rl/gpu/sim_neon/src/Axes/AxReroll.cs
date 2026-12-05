@@ -102,9 +102,83 @@ namespace GpuSim
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void PhaseW(ref St s, int enemy, ArrayView<int> T, ArrayView<ulong> K, int mode, int lane, ArrayView<int> dbg, int nd,
+                                  int edie, bool berserkMul, int playerDef, int runSlot, WireCtx wc)
+        {
+            int eb = TI.EnemyBase + enemy * TI.EnemyStride;
+            int escTurn = s.turn - s.escDelay; if (escTurn < 1) escTurn = 1;
+            int atk = EnemyFx.AttackValue(T, eb, escTurn, edie, s.turn, mode, BossFx.HeavyBits(ref s, T, eb, s.turn), s.rwOff);
+            if (atk > 0)
+            {
+                int pen = T[eb + TI.E_Pen] + s.sgPen - s.penNegate;
+                int eff = playerDef + s.defAdd - (pen > 0 ? pen : 0); if (eff < 0) eff = 0;
+                atk = SimKernel.DefApply(atk, eff);
+            }
+            if (s.bDown != 0) atk = 0;
+            int fc = CombatBridge.FaceN(ref s, T);
+            int bg0 = s.bGauge, bgm0 = s.bGaugeMax;
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                int nth = s.rrCombat + 1;
+                if (AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost) break;
+                int keepI = AxDie.AppraiserKeep(ref s, nd);
+                int cost = Cost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T);
+                if (s.charge < cost) break;
+
+                int bgNow = s.bGauge, bgmNow = s.bGaugeMax;
+                s.bGauge = bg0; s.bGaugeMax = bgm0;
+                bool supWant = WantsCore(ref s, enemy, T, mode, lane, dbg, true, nd, atk, edie, berserkMul, out bool hasEv, out float cur, out float ev, out float critPCur, out float dFullCur);
+                if (!hasEv)
+                {
+                    bool straight = s.dieK == AxDie.K_Straight;
+                    BestAndExpected(ref s, enemy, T, lane, dbg, true, nd, s.rd0, nd > 1 ? s.rd1 : 0, nd > 2 ? s.rd2 : 0, atk, edie, berserkMul, straight, out cur, out ev, out critPCur, out dFullCur);
+                }
+                float gain = FX.Sub(ev, cur);
+                float rChg = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
+                rChg = rChg < 0f ? 0f : (rChg > 1f ? 1f : rChg);
+                float scarcity = FX.Sub(1f, rChg);
+                float costWorth = FX.Mul(FX.Mul(ChargeUtility, scarcity), (float)cost);
+                float margin = FX.Sub(gain, costWorth);
+                var env = AxTerm.Env(ref s, T, atk);
+                int boardCount = AxTerm.PN(s.perm) + AxTerm.PN(s.hand);
+                bool want = UltraWireGpu.DecideReroll(wc, enemy, s.turn, attempt, critPCur, dFullCur,
+                    boardCount, nd, s.rd0, nd > 1 ? s.rd1 : 0, nd > 2 ? s.rd2 : 0, s.enemyDef, ref env,
+                    cost, keepI, gain, costWorth, margin, supWant, lane, ref s, runSlot);
+                s.bGauge = bgNow; s.bGaugeMax = bgmNow;
+                if (!want) break;
+
+                bool usedFree = FreeLeft(ref s, T) > 0;
+                AxCharge.Consume(ref s, cost, T);
+                bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.Bag);
+                if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;
+                else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }
+                if (usedFree && bag) Fx.Mark(ref s, AxRole.Bag);
+                if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(T) > 0) s.rrSurN++;
+                if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
+                if (keepI >= 0) s.dieN++;
+                s.rrDone = 1;
+                int fnd = s.ts.foundry;
+                for (int i = 0; i < nd; i++)
+                {
+                    if (i == keepI) continue;
+                    int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8)))) + fnd;
+                    if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
+                }
+                s.rrMask = 0; if (s.vRodDie != keepI) s.vRodDie = -1;
+                if (!usedFree) s.rrCombat++;
+                s.rrTurn++;
+            }
+        }
+
         /// <summary>MutualRerollPolicyCore (AutoRunner.Combat.cs:2066)。 v3: superDefense・downTimingAware・downRerollPlan (Instant) は真・rerollEv は偽 (Tables の見張り)。</summary>
         static bool Wants(ref St s, int enemy, ArrayView<int> T, int mode, int lane, ArrayView<int> dbg, bool term, int nd, int atk, int edie, bool berserkMul)
+            => WantsCore(ref s, enemy, T, mode, lane, dbg, term, nd, atk, edie, berserkMul, out _, out _, out _, out _, out _);
+
+        static bool WantsCore(ref St s, int enemy, ArrayView<int> T, int mode, int lane, ArrayView<int> dbg, bool term, int nd, int atk, int edie, bool berserkMul,
+                              out bool hasEv, out float cur, out float ev, out float critPCur, out float dFullCur)
         {
+            hasEv = false; cur = 0f; ev = 0f; critPCur = 0f; dFullCur = 1f;
             int eb = TI.EnemyBase + enemy * TI.EnemyStride;
             int d0 = s.rd0, d1 = nd > 1 ? s.rd1 : 0, d2 = nd > 2 ? s.rd2 : 0, sum = d0 + d1 + d2;
             int mhp = s.pmax > 1 ? s.pmax : 1;
@@ -116,14 +190,15 @@ namespace GpuSim
             bool saveTurn = gauge && !keyTurn && (toH == 1 || toH == 2);
             if (s.rrTurn >= (heavyNow || keyTurn ? MaxPerTurn + 1 : MaxPerTurn)) return false;
             float meanFace = CombatBridge.AvgFace(ref s, T) /* [F-cmb2] */;                      // sum / (float)faces.Length (同じ式)
-            bool straight = T[T[TI.ItemBase] + TI.I_Role + AxRole.R_Straight] != 0;
+            bool straight = s.dieK == AxDie.K_Straight;
             if (!decNow && AxRole.RoleOf(nd, d0, d1, d2, straight, false) >= 0) return false;   // ① 役が立った手は振らない (13番目の宣告発動中は EV で判定)
             int nth = s.rrCombat + 1;
             if (keyTurn)
             {
                 int costK = Cost(ref s, nd, nth, T);
                 if (s.charge < costK) return false;
-                BestAndExpected(ref s, enemy, T, lane, dbg, term, nd, d0, d1, d2, atk, edie, berserkMul, straight, out float cur, out float ev);
+                BestAndExpected(ref s, enemy, T, lane, dbg, term, nd, d0, d1, d2, atk, edie, berserkMul, straight, out cur, out ev, out critPCur, out dFullCur);
+                hasEv = true;
                 s.rrCur = (int)Interop.FloatAsInt(cur); s.rrEv = (int)Interop.FloatAsInt(ev);
                 float r = FX.Div((float)s.charge, (float)CombatManager.ChargeMax); r = r < 0f ? 0f : r > 1f ? 1f : r;
                 float scarcity = FX.Sub(1f, r);
@@ -180,7 +255,7 @@ namespace GpuSim
 
         /// <summary>BestUtilityOf と ExpectedBestUtilityAfterReroll をまとめて評価 (盤面の PrepBase・場・env・容量マスクを 1 回だけ作り、 出目ごとに PrepDice と ChoosePrepped だけ回す)。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        static void BestAndExpected(ref St s, int enemy, ArrayView<int> T, int lane, ArrayView<int> dbg, bool term, int nd, int d0, int d1, int d2, int atk, int edie, bool berserkMul, bool straight, out float curOut, out float evOut)
+        static void BestAndExpected(ref St s, int enemy, ArrayView<int> T, int lane, ArrayView<int> dbg, bool term, int nd, int d0, int d1, int d2, int atk, int edie, bool berserkMul, bool straight, out float curOut, out float evOut, out float critPCur, out float dFullCur)
         {
             int e0 = s.eTotal, e1 = s.eDiceSum, rl = s.rlNow, wr = s.wRolled, bz = s.bBlazeOn;
             int va = s.vAwl, ve = s.vExec, vs = s.vShield; float vd = s.vDodge, vr = s.vRefl;
@@ -206,6 +281,8 @@ namespace GpuSim
             }
 
             curOut = EvalHyp(ref s, T, ref b, ref board, ref env, m, capsT, hasTgt, gearPip, smBase, dbgStride, kinds, caps, lane, dbg, term, nd, d0, d1, d2, atk, straight, fnd);
+            critPCur = b.cb.p;
+            dFullCur = b.dFull;
 
             int fc = CombatBridge.FaceN(ref s, T) /* [F-cmb2] */, total = 1;
             for (int i = 0; i < nd; i++) total *= fc;

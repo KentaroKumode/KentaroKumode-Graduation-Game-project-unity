@@ -1613,7 +1613,7 @@ namespace GpuSim
                     SvSt sv = sSv[0];
                     int b = bL, e = eL, n = nL;
                     int at = rsL.map.me, start = ML[b + MLI.Start], goal = ML[b + MLI.Goal];
-                    sI[1] = 0; sI[6] = 0;
+                    sI[1] = 0; sI[6] = 0; sI[2] = -1;
                     int exitHopsAt = sv.active != 0 ? SExh(sExh, at) : SHd(sWB, at, goal);
                     int eta = EtaTurnsS(ML, b, ref rsL);
                     if (eta != Inf && eta <= 3 && !HasLureAt(ref rsL, at) && nsL.lures > 0)
@@ -1846,7 +1846,7 @@ namespace GpuSim
                     }
                     Group.Barrier();
 
-                    bool navOn = hasNu && nu.mode != 0 && nc > 0 && nc + 1 <= UltraNavGpu.MaxNavCands;
+                    bool navOn = hasNu && nu.mode != 0 && nc > 0 && nc + 1 <= UltraNavGpu.ActiveMaxCands(nu.scope);
                     if (lane == 0)
                     {
                         float b0 = 0f;
@@ -1952,79 +1952,90 @@ namespace GpuSim
                             sSubBest[i0] = bi0;
                             if (bi0 > best + 1e-6f) { best = bi0; bestFirst = c0; }
                         }
+                        int safeFirstStep = -1;
                         if (navOn)
                         {
-                            ulong rRev0 = runs[i].map.rev0;
-                            int supBestIdx = nc;
-                            float supBestVal = 0f;
-                            if (bestFirst >= 0 && best > 1e-6f)
+                            if ((nu.scope & 1) != 0)
                             {
-                                supBestVal = best;
-                                for (int k = 0; k < nc; k++)
-                                    if (sCand[k] == bestFirst) { supBestIdx = k; break; }
+                                bestFirst = BuildAndDecideNavV2(runs, RT, ML, NE, sWB, sExh, sCand, sCandTy, sLook, sSubBest,
+                                    sExitVar.Cast<int>(), sExitHp.Cast<float>(), sSv, nu, i, b, eL, nL, at, goal, nc,
+                                    start0.supply, sNs[0].act, best, bestFirst, out safeFirstStep);
                             }
-                            float stormProg = useSv ? (sv.points - sv.phase1At) / 35f : 0f;
-                            int cfBase = i * UltraGpu.FStride + UltraGpu.FS_Cf;
-                            int uoBase = i * UltraGpu.UStride + UltraGpu.US_Cid;
-                            ulong terrMask = FreeMapGpu.TerrMask(ML, b);
-                            for (int ci = 0; ci < nc; ci++)
+                            else
                             {
-                                nu.U16[uoBase + ci] = 0;
-                                int cf = cfBase + ci * UWI.Mcd;
-                                for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
-                                int c = sCand[ci];
-                                bool rev = FreeMapGpu.Bit(rRev0, c);
-                                int ty = sCandTy[ci];
-                                nu.F[cf + 1] = rev ? 1f : 0f;
-                                if (rev)
+                                ulong rRev0 = runs[i].map.rev0;
+                                int supBestIdx = nc;
+                                float supBestVal = 0f;
+                                if (bestFirst >= 0 && best > 1e-6f)
                                 {
-                                    if (ty == (int)TileType.Battle)           nu.F[cf + 2] = 1f;
-                                    else if (ty == (int)TileType.EliteBattle) nu.F[cf + 3] = 1f;
-                                    else if (ty == (int)TileType.Shop)        nu.F[cf + 4] = 1f;
-                                    else if (ty == (int)TileType.Rest)        nu.F[cf + 5] = 1f;
-                                    else if (ty == (int)TileType.Treasure)    nu.F[cf + 6] = 1f;
-                                    else if (ty == (int)TileType.Event)       nu.F[cf + 7] = 1f;
-                                    else                                      nu.F[cf + 8] = 1f;
+                                    supBestVal = best;
+                                    for (int k = 0; k < nc; k++)
+                                        if (sCand[k] == bestFirst) { supBestIdx = k; break; }
                                 }
-                                int hMe = SHd(sWB, at, c);
-                                int hGoal = useSv ? SExh(sExh, c) : SHd(sWB, goal, c);
-                                bool isFight = !rev || ty == (int)TileType.Battle || ty == (int)TileType.EliteBattle;
-                                float fMean = isFight ? (float)sLook[ci * 3] : 0f;
-                                float fLose = isFight ? (float)sLook[ci * 3 + 1] : 0f;
-                                bool supOk = hMe != Inf && start0.supply >= hMe * FreeMapParams.MoveSupply;
-                                bool inTerr = FreeMapGpu.Bit(terrMask, c);
-                                float sub = sSubBest[ci] > -1e9f ? sSubBest[ci] : -5f;
-                                bool isBest = ci == supBestIdx;
-                                nu.F[cf + 9]  = (hMe > 20 ? 20 : (hMe < 0 ? 0 : hMe)) / 10f;
-                                nu.F[cf + 10] = hGoal == Inf ? 2.5f : (hGoal > 25 ? 25 : (hGoal < 0 ? 0 : hGoal)) / 10f;
-                                nu.F[cf + 11] = Clamp(fMean, 0f, 2f);
-                                nu.F[cf + 12] = Clamp(fLose, 0f, 1f);
-                                nu.F[cf + 13] = supOk ? 1f : 0f;
-                                nu.F[cf + 14] = inTerr ? 1f : 0f;
-                                nu.F[cf + 15] = useSv ? 1f : 0f;
-                                nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
-                                nu.F[cf + 17] = Clamp(sub, -5f, 5f);
-                                nu.F[cf + 18] = isBest ? 1f : 0f;
-                                nu.F[cf + 19] = isBest ? 0f : Clamp((sub - supBestVal) * 2f, -10f, -1e-4f);
+                                float stormProg = useSv ? (sv.points - sv.phase1At) / 35f : 0f;
+                                int cfBase = i * UltraGpu.FStride + UltraGpu.FS_Cf;
+                                int uoBase = i * UltraGpu.UStride + UltraGpu.US_Cid;
+                                ulong terrMask = FreeMapGpu.TerrMask(ML, b);
+                                for (int ci = 0; ci < nc; ci++)
+                                {
+                                    nu.U16[uoBase + ci] = 0;
+                                    int cf = cfBase + ci * UWI.Mcd;
+                                    for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
+                                    int c = sCand[ci];
+                                    bool rev = FreeMapGpu.Bit(rRev0, c);
+                                    int ty = sCandTy[ci];
+                                    nu.F[cf + 1] = rev ? 1f : 0f;
+                                    if (rev)
+                                    {
+                                        if (ty == (int)TileType.Battle)           nu.F[cf + 2] = 1f;
+                                        else if (ty == (int)TileType.EliteBattle) nu.F[cf + 3] = 1f;
+                                        else if (ty == (int)TileType.Shop)        nu.F[cf + 4] = 1f;
+                                        else if (ty == (int)TileType.Rest)        nu.F[cf + 5] = 1f;
+                                        else if (ty == (int)TileType.Treasure)    nu.F[cf + 6] = 1f;
+                                        else if (ty == (int)TileType.Event)       nu.F[cf + 7] = 1f;
+                                        else                                      nu.F[cf + 8] = 1f;
+                                    }
+                                    int hMe = SHd(sWB, at, c);
+                                    int hGoal = useSv ? SExh(sExh, c) : SHd(sWB, goal, c);
+                                    bool isFight = !rev || ty == (int)TileType.Battle || ty == (int)TileType.EliteBattle;
+                                    float fMean = isFight ? (float)sLook[ci * 3] : 0f;
+                                    float fLose = isFight ? (float)sLook[ci * 3 + 1] : 0f;
+                                    bool supOk = hMe != Inf && start0.supply >= hMe * FreeMapParams.MoveSupply;
+                                    bool inTerr = FreeMapGpu.Bit(terrMask, c);
+                                    float sub = sSubBest[ci] > -1e9f ? sSubBest[ci] : -5f;
+                                    bool isBest = ci == supBestIdx;
+                                    nu.F[cf + 9]  = (hMe > 20 ? 20 : (hMe < 0 ? 0 : hMe)) / 10f;
+                                    nu.F[cf + 10] = hGoal == Inf ? 2.5f : (hGoal > 25 ? 25 : (hGoal < 0 ? 0 : hGoal)) / 10f;
+                                    nu.F[cf + 11] = Clamp(fMean, 0f, 2f);
+                                    nu.F[cf + 12] = Clamp(fLose, 0f, 1f);
+                                    nu.F[cf + 13] = supOk ? 1f : 0f;
+                                    nu.F[cf + 14] = inTerr ? 1f : 0f;
+                                    nu.F[cf + 15] = useSv ? 1f : 0f;
+                                    nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
+                                    nu.F[cf + 17] = Clamp(sub, -5f, 5f);
+                                    nu.F[cf + 18] = isBest ? 1f : 0f;
+                                    nu.F[cf + 19] = isBest ? 0f : Clamp((sub - supBestVal) * 2f, -10f, -1e-4f);
+                                }
+                                {
+                                    nu.U16[uoBase + nc] = 0;
+                                    int cf = cfBase + nc * UWI.Mcd;
+                                    for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
+                                    int hEx = useSv ? SExh(sExh, at) : SHd(sWB, goal, at);
+                                    bool supEx = hEx != Inf && start0.supply >= hEx * FreeMapParams.MoveSupply;
+                                    bool isBest = supBestIdx == nc;
+                                    nu.F[cf + 0]  = 1f;
+                                    nu.F[cf + 9]  = hEx == Inf ? 2.5f : (hEx > 25 ? 25 : (hEx < 0 ? 0 : hEx)) / 10f;
+                                    nu.F[cf + 13] = supEx ? 1f : 0f;
+                                    nu.F[cf + 15] = useSv ? 1f : 0f;
+                                    nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
+                                    nu.F[cf + 18] = isBest ? 1f : 0f;
+                                    nu.F[cf + 19] = isBest ? 0f : Clamp((0f - supBestVal) * 2f, -10f, -1e-4f);
+                                }
+                                int navPick = UltraNavGpu.DecideNav(runs, RT, nu, i, nc + 1, supBestIdx);
+                                bestFirst = navPick >= 0 && navPick < nc ? sCand[navPick] : -2;
                             }
-                            {
-                                nu.U16[uoBase + nc] = 0;
-                                int cf = cfBase + nc * UWI.Mcd;
-                                for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
-                                int hEx = useSv ? SExh(sExh, at) : SHd(sWB, goal, at);
-                                bool supEx = hEx != Inf && start0.supply >= hEx * FreeMapParams.MoveSupply;
-                                bool isBest = supBestIdx == nc;
-                                nu.F[cf + 0]  = 1f;
-                                nu.F[cf + 9]  = hEx == Inf ? 2.5f : (hEx > 25 ? 25 : (hEx < 0 ? 0 : hEx)) / 10f;
-                                nu.F[cf + 13] = supEx ? 1f : 0f;
-                                nu.F[cf + 15] = useSv ? 1f : 0f;
-                                nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
-                                nu.F[cf + 18] = isBest ? 1f : 0f;
-                                nu.F[cf + 19] = isBest ? 0f : Clamp((0f - supBestVal) * 2f, -10f, -1e-4f);
-                            }
-                            int navPick = UltraNavGpu.DecideNav(runs, RT, nu, i, nc + 1, supBestIdx);
-                            bestFirst = navPick >= 0 && navPick < nc ? sCand[navPick] : -2;
                         }
+                        sI[2] = safeFirstStep;
                         sI[15] = bestFirst;
                     }
                 }
@@ -2075,19 +2086,30 @@ namespace GpuSim
                         }
                         if (kind == 0)
                         {
-                            var sTmp = sExitVar.Cast<int>();
-                            int h = sv.active != 0 ? StormStepS(ML, sExitHp, sTmp, sSmask, sWB, b, ref sv, at, target) : SNextStep(ML, sWB, b, at, target);
-                            if (nsL.actions <= NavBot.MaxActions)
+                            int safeFirstStep = sI[2];
+                            int h;
+                            if (safeFirstStep >= 0 && safeFirstStep != at && FreeMapGpu.HasRoad(ML, b, at, safeFirstStep))
                             {
-                                h = TerritoryAwareStepS(ML, sTmp, sSmask, sSvc, sExh, sWB, b, ref rsL, ref nsL, ref sv, at, target, h);
-                                if (nsL.detourTarget != target) nsL.detourTarget = -1;
-                                if (nsL.detourTarget < 0 && nsL.sinceProgress >= 10 && rsL.map.foeAlive != 0) { nsL.detourTarget = target; nsL.sinceProgress = 0; }
-                                if (nsL.detourTarget >= 0)
+                                h = safeFirstStep;
+                                if (nsL.actions <= NavBot.MaxActions)
+                                    h = AvoidFoeStepS(ML, sWB, b, ref rsL, ref nsL, at, target, h);
+                            }
+                            else
+                            {
+                                var sTmp = sExitVar.Cast<int>();
+                                h = sv.active != 0 ? StormStepS(ML, sExitHp, sTmp, sSmask, sWB, b, ref sv, at, target) : SNextStep(ML, sWB, b, at, target);
+                                if (nsL.actions <= NavBot.MaxActions)
                                 {
-                                    int dd = DetourStepS(ML, sTmp, sWB, b, ref rsL, ref nsL, at, target);
-                                    if (dd >= 0) h = dd;
+                                    h = TerritoryAwareStepS(ML, sTmp, sSmask, sSvc, sExh, sWB, b, ref rsL, ref nsL, ref sv, at, target, h);
+                                    if (nsL.detourTarget != target) nsL.detourTarget = -1;
+                                    if (nsL.detourTarget < 0 && nsL.sinceProgress >= 10 && rsL.map.foeAlive != 0) { nsL.detourTarget = target; nsL.sinceProgress = 0; }
+                                    if (nsL.detourTarget >= 0)
+                                    {
+                                        int dd = DetourStepS(ML, sTmp, sWB, b, ref rsL, ref nsL, at, target);
+                                        if (dd >= 0) h = dd;
+                                    }
+                                    else h = AvoidFoeStepS(ML, sWB, b, ref rsL, ref nsL, at, target, h);
                                 }
-                                else h = AvoidFoeStepS(ML, sWB, b, ref rsL, ref nsL, at, target, h);
                             }
                             if (h < 0 || h == at || !FreeMapGpu.HasRoad(ML, b, at, h) || rsL.map.dead != 0 || rsL.map.contact != 0) kind = 4;
                             else
@@ -2109,6 +2131,332 @@ namespace GpuSim
                 if (!useQueue) return;
                 Group.Barrier();
             }
+        }
+
+        static int ClampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void LookOfMasks(ArrayView<int> ML, ArrayView<int> NE, int b, int e, ulong rev0, ulong scoutedMask, int idx, out double mean, out double lose)
+        {
+            bool revealed = FreeMapGpu.Bit(rev0, idx);
+            int type = FreeMapGpu.NodeType(ML, b, idx);
+            int kb;
+            bool keyed = false;
+            if (!revealed) kb = Nav.E_KindN;
+            else
+            {
+                if (type != (int)TileType.Battle && type != (int)TileType.EliteBattle) { mean = 0.0; lose = 0.0; return; }
+                kb = type == (int)TileType.Battle ? Nav.E_KindN : Nav.E_KindE;
+                if (FreeMapGpu.Bit(scoutedMask, idx)) { int nb = e + Nav.E_Node + idx * Nav.E_NodeStride; keyed = NE[nb] != 0; }
+            }
+            if (keyed)
+            {
+                int nb = e + Nav.E_Node + idx * Nav.E_NodeStride;
+                mean = Wd(NE, nb + 1); lose = Wd(NE, nb + 3);
+                return;
+            }
+            if (NE[e + kb] != 0) { mean = Wd(NE, e + kb + 1); lose = Wd(NE, e + kb + 3); }
+            else { mean = 0.05; lose = 0.01; }
+        }
+
+        static void WalkDirectRouteS(ArrayView<int> ML, ArrayView<byte> sWB, ArrayView<float> sTmpF,
+            int b, int at, int dest, out int hDirect0, out int hops0, out float pathMean0, out float pathLose0)
+        {
+            const int O_MEAN = 0, O_LOSE = 50;
+            hDirect0 = at;
+            hops0 = 0;
+            pathMean0 = 0f;
+            pathLose0 = 0f;
+            if (at == dest) return;
+            int cur = at;
+            for (int guard = 0; guard < 60 && cur != dest; guard++)
+            {
+                int nx = SNextStep(ML, sWB, b, cur, dest);
+                if (nx == cur) { hops0 = Inf; return; }
+                if (cur == at) hDirect0 = nx;
+                cur = nx;
+                hops0++;
+                if (cur != dest)
+                {
+                    pathMean0 = FX.Add(pathMean0, sTmpF[O_MEAN + cur]);
+                    pathLose0 = FX.Sub(1f, FX.Mul(FX.Sub(1f, pathLose0), FX.Sub(1f, sTmpF[O_LOSE + cur])));
+                }
+            }
+            if (cur != dest) hops0 = Inf;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void StepAvoidingFightsS(ArrayView<int> ML, ArrayView<int> sTmpI, ArrayView<float> sTmpF,
+            int b, int nCount, int at, int dest, out int hSafe, out int hopsSafe, out float pathMeanSafe, out float pathLoseSafe)
+        {
+            const int O_TC = 0, O_TD = 50, O_PEN = 100;
+            const int O_MEAN = 0, O_LOSE = 50;
+            hSafe = at;
+            hopsSafe = Inf;
+            pathMeanSafe = 0f;
+            pathLoseSafe = 0f;
+            if (dest < 0 || dest >= nCount) return;
+            if (at == dest) { hopsSafe = 0; return; }
+            for (int q = 0; q < nCount; q++) { sTmpI[O_TC + q] = Inf; sTmpI[O_TD + q] = 0; }
+            sTmpI[O_TC + dest] = 0;
+            while (true)
+            {
+                int u = -1, cu = Inf;
+                for (int q = 0; q < nCount; q++)
+                    if (sTmpI[O_TD + q] == 0 && sTmpI[O_TC + q] < cu) { cu = sTmpI[O_TC + q]; u = q; }
+                if (u < 0) break;
+                sTmpI[O_TD + u] = 1;
+                if (u == at) continue;
+                int deg = FreeMapGpu.Deg(ML, b, u);
+                for (int k = 0; k < deg; k++)
+                {
+                    int v = FreeMapGpu.Adj(ML, b, u, k);
+                    if (sTmpI[O_TD + v] != 0) continue;
+                    int stepCost = 1 + (v != at && v != dest ? sTmpI[O_PEN + v] : 0);
+                    int c = cu + stepCost;
+                    if (c < sTmpI[O_TC + v]) sTmpI[O_TC + v] = c;
+                }
+            }
+            int cur = at, steps = 0;
+            for (int guard = 0; guard < 60 && cur != dest; guard++)
+            {
+                int best = cur, bc = Inf;
+                int dg = FreeMapGpu.Deg(ML, b, cur);
+                for (int k = 0; k < dg; k++)
+                {
+                    int v = FreeMapGpu.Adj(ML, b, cur, k);
+                    int cv = sTmpI[O_TC + v];
+                    if (cv < bc) { bc = cv; best = v; }
+                }
+                if (best == cur) { hopsSafe = Inf; return; }
+                if (cur == at) hSafe = best;
+                cur = best;
+                steps++;
+                if (cur != dest)
+                {
+                    pathMeanSafe = FX.Add(pathMeanSafe, sTmpF[O_MEAN + cur]);
+                    pathLoseSafe = FX.Sub(1f, FX.Mul(FX.Sub(1f, pathLoseSafe), FX.Sub(1f, sTmpF[O_LOSE + cur])));
+                }
+            }
+            hopsSafe = cur == dest ? steps : Inf;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int BuildAndDecideNavV2(ArrayView<RunSt> runs, ArrayView<int> RT, ArrayView<int> ML, ArrayView<int> NE,
+            ArrayView<byte> sWB, ArrayView<byte> sExh, ArrayView<byte> sCand, ArrayView<byte> sCandTy,
+            ArrayView<double> sLook, ArrayView<float> sSubBest, ArrayView<int> sTmpI, ArrayView<float> sTmpF,
+            ArrayView<SvSt> sSv, NavUltraCtx nu, int runSlot, int b, int e, int nCount, int at, int goal, int nc,
+            float startSupply, ulong rAct, float best, int bestFirst, out int safeFirstStep)
+        {
+            const int O_PEN = 100, O_DIR_FIRST = 150, O_DIR_HOPS = 165, O_CAND_TGT = 180, O_CAND_SAFE = 210;
+            const int O_MEAN = 0, O_LOSE = 50, O_DIR_MEAN = 100, O_DEST_MEAN = 115, O_DEST_LOSE = 130, O_SUBS = 145;
+
+            safeFirstStep = -1;
+            int maxCands = UltraNavGpu.ActiveMaxCands(nu.scope);
+            SvSt sv = sSv[0];
+            bool useSv = sv.active != 0;
+            ulong rRev0 = runs[runSlot].map.rev0;
+            ulong rScout = runs[runSlot].map.scoutedMask;
+
+            int supBestIdx = nc;
+            float supBestVal = 0f;
+            if (bestFirst >= 0 && best > 1e-6f)
+            {
+                supBestVal = best;
+                for (int k = 0; k < nc; k++)
+                    if (sCand[k] == bestFirst) { supBestIdx = k; break; }
+            }
+
+            float stormProg = useSv ? FX.Div((float)(sv.points - sv.phase1At), 35f) : 0f;
+            int bossOrGoal = useSv ? sv.boss : goal;
+
+            for (int v = 0; v < nCount; v++)
+            {
+                int pen = 0; float nMean = 0f, nLose = 0f;
+                if (v != at && v != bossOrGoal && !FreeMapGpu.Bit(rAct, v))
+                {
+                    bool vRev = FreeMapGpu.Bit(rRev0, v);
+                    if (!vRev)
+                    {
+                        LookOfMasks(ML, NE, b, e, rRev0, rScout, v, out double lkm, out double lkl);
+                        pen = 1000;
+                        nMean = (float)(lkm * 0.7);
+                        nLose = (float)(lkl * 0.7);
+                    }
+                    else
+                    {
+                        int vTy = FreeMapGpu.NodeType(ML, b, v);
+                        if (vTy == (int)TileType.Battle)
+                        {
+                            LookOfMasks(ML, NE, b, e, rRev0, rScout, v, out double lkm, out double lkl);
+                            pen = 1000;
+                            nMean = (float)lkm;
+                            nLose = (float)lkl;
+                        }
+                        else if (vTy == (int)TileType.EliteBattle)
+                        {
+                            LookOfMasks(ML, NE, b, e, rRev0, rScout, v, out double lkm, out double lkl);
+                            pen = 4000;
+                            nMean = (float)lkm;
+                            nLose = (float)lkl;
+                        }
+                    }
+                }
+                sTmpI[O_PEN + v] = pen;
+                sTmpF[O_MEAN + v] = nMean;
+                sTmpF[O_LOSE + v] = nLose;
+            }
+
+            int exitDest = useSv ? (sv.boss >= 0 ? sv.boss : SearchTargetS(ML, sWB, b, ref sv, at)) : goal;
+            if (exitDest < 0) exitDest = goal;
+
+            int cfBase = runSlot * UltraGpu.FStride + UltraGpu.FS_Cf;
+            int uoBase = runSlot * UltraGpu.UStride + UltraGpu.US_Cid;
+            ulong terrMask = FreeMapGpu.TerrMask(ML, b);
+
+            for (int ci = 0; ci < nc; ci++)
+            {
+                nu.U16[uoBase + ci] = 0;
+                int cf = cfBase + ci * UWI.Mcd;
+                for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
+                int c = sCand[ci];
+                bool rev = FreeMapGpu.Bit(rRev0, c);
+                int ty = sCandTy[ci];
+                nu.F[cf + 1] = rev ? 1f : 0f;
+                if (rev)
+                {
+                    if (ty == (int)TileType.Battle)           nu.F[cf + 2] = 1f;
+                    else if (ty == (int)TileType.EliteBattle) nu.F[cf + 3] = 1f;
+                    else if (ty == (int)TileType.Shop)        nu.F[cf + 4] = 1f;
+                    else if (ty == (int)TileType.Rest)        nu.F[cf + 5] = 1f;
+                    else if (ty == (int)TileType.Treasure)    nu.F[cf + 6] = 1f;
+                    else if (ty == (int)TileType.Event)       nu.F[cf + 7] = 1f;
+                    else                                      nu.F[cf + 8] = 1f;
+                }
+                bool isFight = !rev || ty == (int)TileType.Battle || ty == (int)TileType.EliteBattle;
+                float dMean = isFight ? (float)sLook[ci * 3] : 0f;
+                float dLose = isFight ? (float)sLook[ci * 3 + 1] : 0f;
+                sTmpF[O_DEST_MEAN + ci] = dMean;
+                sTmpF[O_DEST_LOSE + ci] = dLose;
+
+                WalkDirectRouteS(ML, sWB, sTmpF, b, at, c,
+                    out int hDir0, out int hops0, out float pathMean0, out float pathLose0);
+                sTmpI[O_DIR_FIRST + ci] = hDir0;
+                sTmpI[O_DIR_HOPS + ci] = hops0;
+                sTmpF[O_DIR_MEAN + ci] = pathMean0;
+
+                int hMe = SHd(sWB, at, c);
+                int hGoal = useSv ? SExh(sExh, c) : SHd(sWB, goal, c);
+                bool supOk = hMe != Inf && startSupply >= hMe * FreeMapParams.MoveSupply;
+                bool inTerr = FreeMapGpu.Bit(terrMask, c);
+                float sub = sSubBest[ci] > -1e9f ? sSubBest[ci] : -5f;
+                sTmpF[O_SUBS + ci] = sub;
+                bool isBest = ci == supBestIdx;
+
+                nu.F[cf + 9]  = FX.Div((float)ClampInt(hMe, 0, 20), 10f);
+                nu.F[cf + 10] = hGoal == Inf ? 2.5f : FX.Div((float)ClampInt(hGoal, 0, 25), 10f);
+                nu.F[cf + 11] = Clamp(FX.Add(dMean, pathMean0), 0f, 2f);
+                nu.F[cf + 12] = Clamp(FX.Sub(1f, FX.Mul(FX.Sub(1f, dLose), FX.Sub(1f, pathLose0))), 0f, 1f);
+                nu.F[cf + 13] = supOk ? 1f : 0f;
+                nu.F[cf + 14] = inTerr ? 1f : 0f;
+                nu.F[cf + 15] = useSv ? 1f : 0f;
+                nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
+                nu.F[cf + 17] = Clamp(sub, -5f, 5f);
+                nu.F[cf + 18] = isBest ? 1f : 0f;
+                nu.F[cf + 19] = isBest ? 0f : Clamp(FX.Mul(FX.Sub(sub, supBestVal), 2f), -10f, -1e-4f);
+
+                sTmpI[O_CAND_TGT + ci] = c;
+                sTmpI[O_CAND_SAFE + ci] = -1;
+            }
+            {
+                WalkDirectRouteS(ML, sWB, sTmpF, b, at, exitDest,
+                    out int hDirEx, out int hopsEx0, out float pathMeanEx0, out float pathLoseEx0);
+                sTmpI[O_DIR_FIRST + nc] = hDirEx;
+                sTmpI[O_DIR_HOPS + nc] = hopsEx0;
+                sTmpF[O_DIR_MEAN + nc] = pathMeanEx0;
+                sTmpF[O_DEST_MEAN + nc] = 0f;
+                sTmpF[O_DEST_LOSE + nc] = 0f;
+                sTmpF[O_SUBS + nc] = 0f;
+
+                nu.U16[uoBase + nc] = 0;
+                int cf = cfBase + nc * UWI.Mcd;
+                for (int j = 0; j < UWI.Mcd; j++) nu.F[cf + j] = 0f;
+                int hEx = useSv ? SExh(sExh, at) : SHd(sWB, goal, at);
+                bool supEx = hEx != Inf && startSupply >= hEx * FreeMapParams.MoveSupply;
+                bool isBest = supBestIdx == nc;
+                nu.F[cf + 0]  = 1f;
+                nu.F[cf + 9]  = hEx == Inf ? 2.5f : FX.Div((float)ClampInt(hEx, 0, 25), 10f);
+                nu.F[cf + 11] = Clamp(FX.Add(0f, pathMeanEx0), 0f, 2f);
+                nu.F[cf + 12] = Clamp(FX.Sub(1f, FX.Mul(FX.Sub(1f, 0f), FX.Sub(1f, pathLoseEx0))), 0f, 1f);
+                nu.F[cf + 13] = supEx ? 1f : 0f;
+                nu.F[cf + 15] = useSv ? 1f : 0f;
+                nu.F[cf + 16] = useSv ? Clamp(stormProg, -1f, 1.5f) : 0f;
+                nu.F[cf + 18] = isBest ? 1f : 0f;
+                nu.F[cf + 19] = isBest ? 0f : Clamp(FX.Mul(FX.Sub(0f, supBestVal), 2f), -10f, -1e-4f);
+
+                sTmpI[O_CAND_TGT + nc] = -2;
+                sTmpI[O_CAND_SAFE + nc] = -1;
+            }
+
+            int totalCands = nc + 1;
+            for (int ci = 0; ci <= nc && totalCands < maxCands; ci++)
+            {
+                int hops0 = sTmpI[O_DIR_HOPS + ci];
+                float pathMean0 = sTmpF[O_DIR_MEAN + ci];
+                if (hops0 == Inf || !(pathMean0 > 1e-4f)) continue;
+                int dest = ci < nc ? sCand[ci] : exitDest;
+                StepAvoidingFightsS(ML, sTmpI, sTmpF, b, nCount, at, dest,
+                    out int hSafe, out int hopsSafe, out float pathMeanSafe, out float pathLoseSafe);
+                if (hopsSafe != Inf
+                    && hSafe != at
+                    && hSafe != sTmpI[O_DIR_FIRST + ci]
+                    && FX.Add(pathMeanSafe, 1e-4f) < pathMean0
+                    && hopsSafe <= hops0 + 4
+                    && startSupply >= hopsSafe * FreeMapParams.MoveSupply)
+                {
+                    int cfDir = cfBase + ci * UWI.Mcd;
+                    int cfSafe = cfBase + totalCands * UWI.Mcd;
+                    nu.U16[uoBase + totalCands] = 0;
+                    for (int j = 0; j < UWI.Mcd; j++) nu.F[cfSafe + j] = 0f;
+                    nu.F[cfSafe + 0] = ci == nc ? 1.25f : 0.25f;
+                    for (int j = 1; j <= 8; j++) nu.F[cfSafe + j] = nu.F[cfDir + j];
+                    nu.F[cfSafe + 9] = FX.Div((float)(ci == nc ? ClampInt(hopsSafe, 0, 25) : ClampInt(hopsSafe, 0, 20)), 10f);
+                    nu.F[cfSafe + 10] = nu.F[cfDir + 10];
+                    float dMean = sTmpF[O_DEST_MEAN + ci], dLose = sTmpF[O_DEST_LOSE + ci];
+                    nu.F[cfSafe + 11] = Clamp(FX.Add(dMean, pathMeanSafe), 0f, 2f);
+                    nu.F[cfSafe + 12] = Clamp(FX.Sub(1f, FX.Mul(FX.Sub(1f, dLose), FX.Sub(1f, pathLoseSafe))), 0f, 1f);
+                    nu.F[cfSafe + 13] = 1f;
+                    nu.F[cfSafe + 14] = nu.F[cfDir + 14];
+                    nu.F[cfSafe + 15] = nu.F[cfDir + 15];
+                    nu.F[cfSafe + 16] = nu.F[cfDir + 16];
+                    float extraStepPen = FX.Mul((float)(hopsSafe - hops0), 0.004f);
+                    if (ci < nc)
+                    {
+                        float subSafe = FX.Sub(sTmpF[O_SUBS + ci], extraStepPen);
+                        nu.F[cfSafe + 17] = Clamp(subSafe, -5f, 5f);
+                        nu.F[cfSafe + 18] = 0f;
+                        nu.F[cfSafe + 19] = Clamp(FX.Mul(FX.Sub(subSafe, supBestVal), 2f), -10f, -1e-4f);
+                    }
+                    else
+                    {
+                        float exSafe = -extraStepPen;
+                        nu.F[cfSafe + 17] = 0f;
+                        nu.F[cfSafe + 18] = 0f;
+                        nu.F[cfSafe + 19] = Clamp(FX.Mul(FX.Sub(exSafe, supBestVal), 2f), -10f, -1e-4f);
+                    }
+                    sTmpI[O_CAND_TGT + totalCands] = ci < nc ? sCand[ci] : -2;
+                    sTmpI[O_CAND_SAFE + totalCands] = hSafe;
+                    totalCands++;
+                }
+            }
+
+            int navPick = UltraNavGpu.DecideNav(runs, RT, nu, runSlot, totalCands, supBestIdx);
+            if (navPick >= 0 && navPick < totalCands)
+            {
+                safeFirstStep = sTmpI[O_CAND_SAFE + navPick];
+                return sTmpI[O_CAND_TGT + navPick];
+            }
+            return -2;
         }
 
         // ── 実行口 (未完了層圧縮 + --launch 0.1 秒刻み) ──

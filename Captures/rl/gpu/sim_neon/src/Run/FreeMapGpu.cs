@@ -36,6 +36,8 @@ namespace GpuSim
         public const int FullRadHi      = 18;
         public const int FinalRadLo     = 19;
         public const int FinalRadHi     = 20;
+        public const int InitRevLo      = 21;
+        public const int InitRevHi      = 22;
 
         public const int O_Waypoints    = 24;   // 4 ints (16 bytes)
         public const int O_PosX         = 28;   // 50 ints (float bits)
@@ -402,6 +404,7 @@ namespace GpuSim
                 }
             }
             Reveal(ML, b, ref m, m.me, VisionOf(perksMask), false);
+            m.rev0 = ReadU64(ML, b + MLI.InitRevLo) | m.knownMask;
         }
 
         public static void Reveal(ArrayView<int> ML, int b, ref MapSt m, int center, int range, bool scouting)

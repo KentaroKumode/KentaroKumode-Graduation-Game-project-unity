@@ -93,6 +93,8 @@ namespace AutoTest
         public static int RlChooseOffer(RunState run, IReadOnlyList<string> offers, int botBest)
         {
             if (run == null || offers == null || offers.Count == 0) return botBest;
+            if (RlBridge.Local && RlLocalPolicy.IsLoaded)
+                return ExecuteUltraOffer(run, offers, botBest, RlBridge.ChooseMacro);
             var state = BuildMacroState(run);
             var owned = BuildOwnedIds(run);
             int n = offers.Count;
@@ -139,6 +141,11 @@ namespace AutoTest
         {
             var run = gm.Run;
             if (run == null || inv == null || inv.slots == null) return;
+            if (RlBridge.Local && RlLocalPolicy.IsLoaded)
+            {
+                ExecuteUltraShop(gm, sm, inv, buy, RlBridge.ChooseMacro, () => RlBridge.Dead);
+                return;
+            }
             var db = ItemDatabase.Instance;
 
             // 基礎確保 (Super と同じ土台: 回復・武器強化素材・上位賽)
@@ -384,6 +391,8 @@ namespace AutoTest
         private int RlChooseEvent(EventDefinition def, RunState run, int botBest)
         {
             if (def?.choices == null || def.choices.Count < 2 || run == null) return botBest;
+            if (RlBridge.Local && RlLocalPolicy.IsLoaded)
+                return ExecuteUltraEvent(def, run, botBest, RlBridge.ChooseMacro);
             var choiceIdx = new List<int>(def.choices.Count);
             var candIds = new List<int>(def.choices.Count);
             var cands = new List<float[]>(def.choices.Count);
@@ -480,6 +489,8 @@ namespace AutoTest
             bool shop, int total, float shareNow, float blkShareNow)
         {
             if (offer == null || offer.Count == 0 || run == null) return botBest;
+            if (RlBridge.Local && RlLocalPolicy.IsLoaded)
+                return ExecuteUltraTerminal(offer, run, diagSc, botBest, shop, total, shareNow, blkShareNow, RlBridge.ChooseMacro);
             int n = offer.Count;
             var deck = run.terminalDeck;
             var candIds = new List<int>(n + 1);

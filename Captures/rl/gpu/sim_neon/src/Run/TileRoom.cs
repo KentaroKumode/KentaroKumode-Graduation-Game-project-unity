@@ -304,7 +304,7 @@ namespace GpuSim
             {
                 int b = s.map.layoutIdx * MLI.Stride;
                 int me = s.map.me;
-                if (me >= 0 && FreeMapGpu.NodeType(ML, b, me) == TGate && FreeMapGpu.Bit(s.tile.actMask, me)) return Stop(ref s, SBossless);
+                if (me >= 0 && me == ML[b + MLI.Goal] && FreeMapGpu.NodeType(ML, b, me) == TGate && FreeMapGpu.Bit(s.tile.actMask, me)) return Stop(ref s, SBossless);
             }
             return 0;
         }
@@ -371,11 +371,14 @@ namespace GpuSim
 
         /// <summary>局面ごとに 1 回呼ぶ。 nextLayout = 層の終わりで入る次の層の地図の番号 (ML・CPU で前もって作る)。</summary>
         public static int Step(ref RunSt s, int nextLayout, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> TT, ArrayView<int> ML)
+            => Step(ref s, nextLayout, RT, RK, PT, TT, ML, default);
+
+        public static int Step(ref RunSt s, int nextLayout, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> TT, ArrayView<int> ML, UltraCtx u)
         {
             s.tile.stop = 0;
             int ph = s.phase;
             if (ph == RunPhase.TreasureOpen || ph == RunPhase.TrapTriggered) return ToMap(ref s, ML);   // ConfirmTileEvent
-            if (ph == RunPhase.RestStop) return Rest(ref s, RT, PT, TT, ML);
+            if (ph == RunPhase.RestStop) return Rest(ref s, RT, PT, TT, ML, u);
             if (ph == RunPhase.ExchangeTile)
             {
                 if (EventGpu.CanTradePassive(ref s, RT)) return Stop(ref s, SExchange);   // DoExchangeTile は移していない (地図に交換マスが出ない)
@@ -385,9 +388,14 @@ namespace GpuSim
             {
                 if (TT[TTI.SkipsAll] == 0)
                 {
-                    RunFlow.OfferGateBlood(ref s, TT[TTI.GateBlood] != 0);
-                    RunFlow.OfferGateRelics(ref s, TT[TTI.GateRelic] != 0, RT, RK);
-                    RunFlow.OfferGateTransfer(ref s, TT[TTI.GateTransfer] != 0, RT);
+                    if (u.mode != 0 && u.attLoaded != 0 && (u.attFlags & AWI.FlagGate) != 0)
+                        GateUltra(ref s, RT, PT, TT, u);
+                    else
+                    {
+                        RunFlow.OfferGateBlood(ref s, TT[TTI.GateBlood] != 0 && RunFlow.BotDecideGateBlood(ref s, RT));
+                        RunFlow.OfferGateRelicAt(ref s, TT[TTI.GateRelic] != 0 ? RunFlow.BotDecideGateRelicIndex(ref s, RT) : -1, RT);
+                        RunFlow.OfferGateTransfer(ref s, TT[TTI.GateTransfer] != 0 && RunFlow.BotDecideGateTransfer(ref s, RT));
+                    }
                 }
                 return ToMap(ref s, ML);   // CompleteGateRitual
             }
@@ -407,8 +415,20 @@ namespace GpuSim
             return FloorEntry.Enter(ref s, nextLayout, RT, TT, ML);
         }
 
-        // ── 休憩 (AutoRunner.Step の RestStop の枝) ──
-        static int Rest(ref RunSt s, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> TT, ArrayView<int> ML)
+        // ── 休憩 (AutoRunner.Step の RestStop の枝・UATT 自由化口対応) ──
+        static void PutTileCand(UltraCtx u, int i, int c, int act, int cid, float f0, float f1, float f2, float f3, float f4, float f5, float f6, float f7, float f8, float f9, bool isBot)
+        {
+            u.I[i * UltraGpu.MaxCands + c] = act;
+            u.U16[i * UltraGpu.UStride + UltraGpu.US_Cid + c] = (ushort)cid;
+            int f = i * UltraGpu.FStride + UltraGpu.FS_Cf + c * UWI.Mcd;
+            u.F[f + 0] = f0; u.F[f + 1] = f1; u.F[f + 2] = f2; u.F[f + 3] = f3; u.F[f + 4] = f4;
+            u.F[f + 5] = f5; u.F[f + 6] = f6; u.F[f + 7] = f7; u.F[f + 8] = f8; u.F[f + 9] = f9;
+            u.F[f + 10] = isBot ? 1f : 0f;
+            for (int j = 11; j < 19; j++) u.F[f + j] = 0f;
+            u.F[f + 19] = isBot ? 1.5f : 0f;
+        }
+
+        static int Rest(ref RunSt s, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> TT, ArrayView<int> ML, UltraCtx u)
         {
             float hpR = 1f;
             if (s.pmax > 0) hpR = FX.Div((float)s.php, (float)s.pmax);
@@ -425,6 +445,10 @@ namespace GpuSim
             else if (canUp) up = true;
             else up = false;
             bool hpEnough = hpR > 0.40f && !(greedy && hpR < 0.8f);
+
+            if (u.mode != 0 && u.attLoaded != 0 && (u.attFlags & AWI.FlagRest) != 0)
+                return RestUltra(ref s, RT, PT, TT, ML, u, hpR, cost, greedy, canUp, up, hpEnough);
+
             if (!canUp && hpEnough)
             {
                 int at = TermBot.RestUpgradeTarget(ref s, RT);
@@ -440,7 +464,6 @@ namespace GpuSim
             }
             if (up)
             {
-                // RestUpgrade: 強化できなければ回復
                 int wcost = RunFlow.WeaponUpgradeCost(ref s, RT);
                 if (wcost == int.MaxValue || s.weaponMaterials < wcost) return RestHeal(ref s, RT, ML, TT);
                 UpgradeWeapon(ref s, RT);
@@ -462,10 +485,297 @@ namespace GpuSim
             return RestHeal(ref s, RT, ML, TT);
         }
 
+        static int RestUltra(ref RunSt s, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> TT, ArrayView<int> ML,
+            UltraCtx u, float hpR, int cost, bool greedy, bool canUp, bool up, bool hpEnough)
+        {
+            int i = u.i, over = 0;
+            float mhp = s.pmax > 1 ? (float)s.pmax : 1f;
+            int termUpCost = RunFlow.TerminalUpgradeCost(ref s);
+            int upTermAt = TermBot.RestUpgradeTarget(ref s, RT);
+            int pruneAt = TermBot.PruneTarget(ref s, RT);
+            bool hasMap = s.map.layoutIdx >= 0;
+            bool hunted = hasMap && s.map.foeAlive != 0 && s.map.foeMode == FoeChase;
+
+            int botAct;
+            if (!canUp && hpEnough && upTermAt >= 0) botAct = 100 + upTermAt;
+            else if (up) botAct = canUp ? 2 : 0;
+            else if (hpR >= 0.95f && pruneAt >= 0 && RunFlow.CanRemoveTerminalAt(ref s, pruneAt, RT)) botAct = 200 + pruneAt;
+            else if (hpR < 0.6f && hasMap && !hunted) botAct = 1;
+            else botAct = 0;
+
+            float bonus = s.nextRestHealBonusPct > 0 ? FX.Div((float)s.nextRestHealBonusPct, 100f) : 0f;
+            int fmOff = RT[RTI.O_FloorMod] + s.depth * RTI.FloorModStride;
+            float baseRatio = Interop.IntAsFloat((uint)RT[fmOff + RTI.FM_RestHealBits]);
+            float metaMul = FX.Add(1f, FX.Div((float)RT[RTI.MB_RestHealPct], 100f));
+            int healAmt = FX.Ceil(FX.Mul(FX.Mul(FX.Mul((float)s.pmax, FX.Add(baseRatio, bonus)), Tf(TT, TTI.HealMulBits)), metaMul));
+            int miss = s.pmax - s.php;
+            int gain0 = healAmt < 0 ? 0 : (healAmt < miss ? healAmt : miss);
+
+            int nc = 0, botIdx = -1;
+            if (botAct == 0) botIdx = nc;
+            PutTileCand(u, i, nc++, 0, AWI.TokRestHeal, -1.25f, 0.1f, gain0 / mhp, (s.php + gain0) / mhp,
+                greedy ? 1f : 0f, hunted ? 1f : 0f, 0f, 0f, gain0 / 50f, hpR, botAct == 0);
+
+            if (hasMap && !hunted)
+            {
+                int healMoreAmt = FX.Ceil(FX.Mul(FX.Mul((float)s.pmax, FX.Add(Tf(TT, TTI.RestMoreRatioBits), bonus)), Tf(TT, TTI.HealMulBits)));
+                int gain1 = healMoreAmt < 0 ? 0 : (healMoreAmt < miss ? healMoreAmt : miss);
+                if (botAct == 1) botIdx = nc;
+                PutTileCand(u, i, nc++, 1, AWI.TokRestHealMore, -1.25f, 0.2f, gain1 / mhp, (s.php + gain1) / mhp,
+                    greedy ? 1f : 0f, 1f, 0f, 0f, gain1 / 50f, hpR, botAct == 1);
+            }
+
+            if (canUp)
+            {
+                int oItems = RT[RTI.O_Items];
+                int curW = s.equippedWeaponId, curPlus = s.weaponPlus, curMat = s.weaponMaterials, steps = 0, spent = 0;
+                for (int k = 0; k < 2; k++)
+                {
+                    if (curW <= 0) break;
+                    int io = oItems + curW * RTI.ItemStride;
+                    int tier = RT[io + RTI.IF_WpnTier], nextW = RT[io + RTI.IF_NextWpn];
+                    bool prog = (RT[io + RTI.IF_Flags] & RTI.FlagProgWpn) != 0;
+                    int stage = tier <= 0 ? 0 : prog ? ((tier - 2) * 2 + (curPlus > 0 ? 1 : 0)) : (tier - 1);
+                    if (stage < 0) stage = 0;
+                    if (stage >= 5) break;
+                    int wc = stage == 0 ? 2 : stage == 1 ? 2 : stage == 2 ? 3 : stage == 3 ? 4 : 5;
+                    if (prog ? (curPlus > 0 && nextW <= 0) : (nextW <= 0)) break;
+                    if (curMat < wc) break;
+                    if (prog)
+                    {
+                        if (curPlus == 0) curPlus = 1;
+                        else { curW = nextW; curPlus = 0; }
+                    }
+                    else curW = nextW;
+                    curMat -= wc; spent += wc; steps++;
+                }
+                int afterTier = curW > 0 ? RT[oItems + curW * RTI.ItemStride + RTI.IF_WpnTier] : 0;
+                int wTok = curW > 0 ? u.UT[u.UT[UTI.O_WpnTokIdx] + curW * 2 + (curPlus > 0 ? 1 : 0)] : 0;
+                if (botAct == 2) botIdx = nc;
+                PutTileCand(u, i, nc++, 2, wTok, -1.25f, 0.4f, -spent / 10f, steps / 2f, afterTier / 4f,
+                    afterTier >= 4 ? 1f : 0f, greedy ? 1f : 0f, hpR, steps * 0.5f, 0f, botAct == 2);
+            }
+
+            int oTerms = RT[RTI.O_Terms], oTermFull = u.UT[UTI.O_TermFullIdx];
+            if (s.weaponMaterials >= termUpCost)
+            {
+                BitSet512 seenUp = default;
+                int addedUp = 0;
+                for (int k = 0; k < s.deckCount && addedUp < 10 && nc < UltraGpu.MaxCands; k++)
+                {
+                    int tid = RunStOps.GetDeck(ref s, k);
+                    int to = oTerms + tid * RTI.TermStride;
+                    int fl = RT[to + RTI.TF_Flags];
+                    if ((fl & RTI.TFlagCanUp) == 0 || BitSet512.Get(ref seenUp, tid + 1)) continue;
+                    BitSet512.Set(ref seenUp, tid + 1);
+                    float rar = (fl & RTI.TFlagRare) != 0 ? 1f : (fl & RTI.TFlagBasic) != 0 ? 0.25f : 0.5f;
+                    int ax = RT[to + RTI.TF_Axis];
+                    bool hasAxis = ax > 0;
+                    float axCnt = hasAxis ? LootPool.CountAxisOwned(ref s, ax, RT) / 10f : 0f;
+                    float bsc = TermBot.BaseScore(ref s, tid, RT) / 5f;
+                    if (bsc < -2f) bsc = -2f; else if (bsc > 2f) bsc = 2f;
+                    int upTid = RT[to + RTI.TF_UpId];
+                    int act = 100 + k;
+                    if (botAct == act) botIdx = nc;
+                    PutTileCand(u, i, nc++, act, u.UT[oTermFull + upTid], -1.25f, 0.6f, -termUpCost / 10f, rar,
+                        hasAxis ? 1f : 0f, axCnt, (fl & RTI.TFlagAtk) != 0 ? 1f : 0f, (fl & RTI.TFlagBlk) != 0 ? 1f : 0f,
+                        bsc, hpR, botAct == act);
+                    addedUp++;
+                }
+            }
+
+            if (s.deckCount > RT[RTI.C_MinDeckSize])
+            {
+                BitSet512 seenRem = default;
+                int addedRem = 0;
+                int deckN = s.deckCount;
+                float deckF = deckN / 15f; if (deckF > 2f) deckF = 2f;
+                for (int k = 0; k < deckN && addedRem < 10 && nc < UltraGpu.MaxCands; k++)
+                {
+                    int tid = RunStOps.GetDeck(ref s, k);
+                    if (BitSet512.Get(ref seenRem, tid + 1) || !RunFlow.CanRemoveTerminalAt(ref s, k, RT)) continue;
+                    BitSet512.Set(ref seenRem, tid + 1);
+                    int fl = RT[oTerms + tid * RTI.TermStride + RTI.TF_Flags];
+                    int copies = 0;
+                    for (int q = 0; q < deckN; q++) if (RunStOps.GetDeck(ref s, q) == tid) copies++;
+                    float copF = copies / 4f; if (copF > 2f) copF = 2f;
+                    int act = 200 + k;
+                    if (botAct == act) botIdx = nc;
+                    PutTileCand(u, i, nc++, act, u.UT[oTermFull + tid], -1.25f, 0.8f, 0f,
+                        (fl & RTI.TFlagBasic) != 0 ? 1f : 0f, copF, deckF,
+                        (fl & RTI.TFlagAtk) != 0 ? 1f : 0f, (fl & RTI.TFlagBlk) != 0 ? 1f : 0f,
+                        (fl & RTI.TFlagCharge) != 0 ? 1f : 0f, hpR, botAct == act);
+                    addedRem++;
+                }
+            }
+
+            if (botIdx < 0) botIdx = 0;
+            int chosenAct = botAct;
+            if (nc >= 2)
+            {
+                int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
+                int pick = UltraGpu.Decide(u, i, nOwn, nc, botIdx, UltraGpu.PortRest, over);
+                if (pick >= 0 && pick < nc) chosenAct = u.I[i * UltraGpu.MaxCands + pick];
+            }
+
+            if (chosenAct == 1) return RestHealMore(ref s, RT, TT, ML);
+            if (chosenAct == 2)
+            {
+                int wcost = RunFlow.WeaponUpgradeCost(ref s, RT);
+                if (wcost == int.MaxValue || s.weaponMaterials < wcost) return RestHeal(ref s, RT, ML, TT);
+                UpgradeWeapon(ref s, RT);
+                return ToMap(ref s, ML);
+            }
+            if (chosenAct >= 100 && chosenAct < 200)
+            {
+                int at = chosenAct - 100;
+                if (!RunFlow.RestUpgradeTerminal(ref s, at, RT)) return RestHeal(ref s, RT, ML, TT);
+                return ReturnToMapOrClear(ref s, TT, ML);
+            }
+            if (chosenAct >= 200 && chosenAct < 300)
+            {
+                int at = chosenAct - 200;
+                if (!RunFlow.RestRemoveTerminal(ref s, at, RT)) return RestHeal(ref s, RT, ML, TT);
+                return ReturnToMapOrClear(ref s, TT, ML);
+            }
+            return RestHeal(ref s, RT, ML, TT);
+        }
+
+        static void GateCountAxesLocal(ref RunSt s, ArrayView<int> RT,
+            out int c1, out int c2, out int c3, out int c4, out int c5, out int c6, out int c7, out int c8, out int c9, out bool ownsSword)
+        {
+            c1 = c2 = c3 = c4 = c5 = c6 = c7 = c8 = c9 = 0;
+            ownsSword = false;
+            int ib = RT[RTI.O_Items], swId = RT[RTI.ID_GoldenKingSword];
+            for (int k = 0; k < s.nfx; k++)
+            {
+                int id = RunStOps.GetFx(ref s, k);
+                if (id <= 0) continue;
+                if (id == swId) ownsSword = true;
+                int ax = RT[ib + id * RTI.ItemStride + RTI.IF_Axis];
+                if (ax == 1) c1++; else if (ax == 2) c2++; else if (ax == 3) c3++; else if (ax == 4) c4++;
+                else if (ax == 5) c5++; else if (ax == 6) c6++; else if (ax == 7) c7++; else if (ax == 8) c8++;
+                else if (ax == 9) c9++;
+            }
+        }
+
+        static void GateUltra(ref RunSt s, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> TT, UltraCtx u)
+        {
+            int i = u.i;
+            int iOff = i * UltraGpu.MaxCands;
+
+            // 工程 ①: 血の代償
+            int demand = GameLoop.GateBoons.CalcBloodDemand(s.pmax);
+            if (TT[TTI.GateBlood] != 0 && s.lastStandActive == 0 && s.pmax - demand >= 1)
+            {
+                int over = 0;
+                bool botBlood = RunFlow.BotDecideGateBlood(ref s, RT);
+                int atkAdd = GameLoop.GateBoons.CalcBloodAtkBonus(demand);
+                int afterMax = s.pmax - demand;
+                int afterHp = s.php < afterMax ? s.php : afterMax;
+                PutTileCand(u, i, 0, 1, AWI.TokGatePayBlood, -1.50f, 0.25f, -demand / 100f, atkAdd / 10f, afterHp / 100f, afterMax / 100f, 0f, 0f, 0f, 0f, botBlood);
+                PutTileCand(u, i, 1, 0, AWI.TokGateRefuseBlood, -1.50f, 0.25f, 0f, 0f, s.php / 100f, s.pmax / 100f, 1f, 0f, 0f, 0f, !botBlood);
+                int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
+                int pick = UltraGpu.Decide(u, i, nOwn, 2, botBlood ? 0 : 1, UltraGpu.PortGate, over);
+                RunFlow.OfferGateBlood(ref s, pick == 0);
+            }
+            else RunFlow.OfferGateBlood(ref s, false);
+
+            // 工程 ②: 秘宝の炉心
+            if (TT[TTI.GateRelic] != 0 && s.lastStandActive == 0 && s.nfx > 0)
+            {
+                int over = 0;
+                int botRelic = RunFlow.BotDecideGateRelicIndex(ref s, RT);
+                GateCountAxesLocal(ref s, RT, out int c1, out int c2, out int c3, out int c4, out int c5, out int c6, out int c7, out int c8, out int c9, out bool ownsSword);
+                int flawPen = GameLoop.GateBoons.BotIgnitionFlawPenalty(c1, c2, c3, c6, c8);
+                int ib = RT[RTI.O_Items], luckyId = RT[RTI.ID_LuckyCoin];
+                int oPassIdx = u.UT[UTI.O_ItemPassIdx], oWpnTok = u.UT[UTI.O_WpnTokIdx];
+
+                int maxR = UltraGpu.MaxCands - 1;
+                int eligN = 0;
+                bool botEligible = false;
+                for (int k = 0; k < s.nfx; k++)
+                {
+                    int id = RunStOps.GetFx(ref s, k);
+                    if (id <= 0 || id == s.equippedWeaponId) continue;
+                    if ((RT[ib + id * RTI.ItemStride + RTI.IF_Flags] & RTI.FlagGate) == 0) continue;
+                    if (k == botRelic) botEligible = true;
+                    if (eligN < maxR) u.I[iOff + eligN++] = k;
+                }
+
+                if (eligN > 0)
+                {
+                    if (botRelic >= 0 && botEligible)
+                    {
+                        bool hasBot = false;
+                        for (int q = 0; q < eligN; q++) if (u.I[iOff + q] == botRelic) { hasBot = true; break; }
+                        if (!hasBot) u.I[iOff + eligN - 1] = botRelic;
+                    }
+                    int botCi = -1;
+                    for (int ci = 0; ci < eligN; ci++)
+                    {
+                        int rIdx = u.I[iOff + ci];
+                        int id = RunStOps.GetFx(ref s, rIdx);
+                        int o = ib + id * RTI.ItemStride;
+                        int fl = RT[o + RTI.IF_Flags];
+                        int ax = RT[o + RTI.IF_Axis];
+                        int rk = ax <= 0 ? GameLoop.GateBoons.KindNeutral : ax;
+                        int rt = RT[o + RTI.IF_Rarity];
+                        bool dead = (fl & RTI.FlagDeadVesca) != 0;
+                        bool luckyNoSword = (id == luckyId && !ownsSword);
+                        int before = rk == 1 ? c1 : rk == 2 ? c2 : rk == 3 ? c3 : rk == 4 ? c4
+                                   : rk == 5 ? c5 : rk == 6 ? c6 : rk == 7 ? c7 : rk == 8 ? c8 : rk == 9 ? c9 : 0;
+                        int sc = GameLoop.GateBoons.BotScoreRelicCandidate(rk, rt, dead, luckyNoSword, before);
+                        float scF = sc / 40f; if (scF < -2f) scF = -2f; else if (scF > 2f) scF = 2f;
+                        float bs = FX.Div(PassBot.BuyScore(ref s, id, RT, PT), 10f);
+                        int pTok = u.UT[oPassIdx + id];
+                        if (pTok <= 0) pTok = u.UT[oWpnTok + id * 2];
+                        bool isBot = rIdx == botRelic;
+                        if (isBot) botCi = ci;
+                        PutTileCand(u, i, ci, rIdx, pTok, -1.50f, 0.50f, (rt + 1) / 4f, rk / 10f, before / 10f,
+                            dead ? 1f : 0f, luckyNoSword ? 1f : 0f, bs, scF, 0f, isBot);
+                    }
+                    bool botRefuse = botRelic < 0;
+                    if (botRefuse || botCi < 0) botCi = eligN;
+                    float penF = -flawPen / 40f; if (penF < -2f) penF = -2f; else if (penF > 2f) penF = 2f;
+                    PutTileCand(u, i, eligN, -1, AWI.TokGateRefuseRelic, -1.50f, 0.50f, 0f, 0f, 0f,
+                        0f, 1f, 0f, penF, 0f, botRefuse);
+
+                    int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
+                    int pick = UltraGpu.Decide(u, i, nOwn, eligN + 1, botCi, UltraGpu.PortGate, over);
+                    int chosenFx = (pick >= 0 && pick < eligN) ? u.I[iOff + pick] : -1;
+                    // C# の OfferGateRelicAt(ownedIndex) ではなく GPU は fx の添字を直接渡す (junk は fx に入っていないため 1:1 対応)
+                    RunFlow.OfferGateRelicAt(ref s, chosenFx, RT);
+                }
+                else RunFlow.OfferGateRelicAt(ref s, -1, RT);
+            }
+            else RunFlow.OfferGateRelicAt(ref s, -1, RT);
+
+            // 工程 ③: 黄金の転送
+            if (TT[TTI.GateTransfer] != 0 && s.lastStandActive == 0 && s.coins >= GameLoop.GateBoons.TransferMinGold)
+            {
+                int over = 0;
+                GateCountAxesLocal(ref s, RT, out _, out _, out _, out _, out _, out _, out _, out _, out _, out bool ownsSword);
+                bool botTrans = GameLoop.GateBoons.BotShouldPayTransfer(s.coins, 0, ownsSword);
+                int sh = GameLoop.GateBoons.CalcTransferShield(s.coins);
+                int ch = GameLoop.GateBoons.CalcTransferCharge(s.coins);
+                PutTileCand(u, i, 0, 1, AWI.TokGatePayTransfer, -1.50f, 0.75f, -s.coins / 100f, sh / 30f, ch / 15f, ownsSword ? 1f : 0f, 0f, 0f, 0f, 0f, botTrans);
+                PutTileCand(u, i, 1, 0, AWI.TokGateRefuseTransfer, -1.50f, 0.75f, s.coins / 100f, 0f, 0f, ownsSword ? 1f : 0f, 1f, 0f, 0f, 0f, !botTrans);
+                int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
+                int pick = UltraGpu.Decide(u, i, nOwn, 2, botTrans ? 0 : 1, UltraGpu.PortGate, over);
+                RunFlow.OfferGateTransfer(ref s, pick == 0);
+            }
+            else RunFlow.OfferGateTransfer(ref s, false);
+        }
+
         /// <summary>RunFlow.TryUpgradeWeapon + 秘宝の並びの消耗品の位置 (KeepOnlyEquippedWeapon が前の段の武器を後ろから抜く・Junk.OnRemoveFx)。</summary>
         static void UpgradeWeapon(ref RunSt s, ArrayView<int> RT)
         {
-            RunFlow.TryUpgradeWeapon(ref s, false, RT);
+            for (int k = 0; k < 2; k++)
+            {
+                int wc = RunFlow.WeaponUpgradeCost(ref s, RT);
+                if (wc == int.MaxValue || s.weaponMaterials < wc || !RunFlow.TryUpgradeWeapon(ref s, false, RT)) break;
+            }
         }
 
         static float TakeRestBonus(ref RunSt s)

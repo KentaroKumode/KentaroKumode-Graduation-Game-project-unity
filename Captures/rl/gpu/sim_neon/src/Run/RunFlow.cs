@@ -395,7 +395,11 @@ namespace GpuSim
             if (s.phase != RunPhase.RestStop) return;
             int wcost = WeaponUpgradeCost(ref s, RT);
             if (wcost == int.MaxValue || s.weaponMaterials < wcost) { RestHeal(ref s, RT); return; }
-            TryUpgradeWeapon(ref s, false, RT);
+            for (int k = 0; k < 2; k++)
+            {
+                int wc = WeaponUpgradeCost(ref s, RT);
+                if (wc == int.MaxValue || s.weaponMaterials < wc || !TryUpgradeWeapon(ref s, false, RT)) break;
+            }
             s.phase = RunPhase.MapNavigation;
         }
 
@@ -440,57 +444,109 @@ namespace GpuSim
             return true;
         }
 
-        // ── 門の 3 工程・裂け目 (GameManager.Gate) ──
+        // ── 門の 3 工程・裂け目 (GameManager.Gate / GateBoons) ──
+        static int GateKindOfAxisId(int axId) => axId <= 0 ? GameLoop.GateBoons.KindNeutral : axId;
+
+        static void GateCountAxes(ref RunSt s, ArrayView<int> RT,
+                                  out int c1, out int c2, out int c3, out int c4, out int c5, out int c6, out int c7, out int c8, out int c9,
+                                  out bool ownsSword)
+        {
+            c1 = c2 = c3 = c4 = c5 = c6 = c7 = c8 = c9 = 0;
+            ownsSword = false;
+            int ib = RT[RTI.O_Items], swId = RT[RTI.ID_GoldenKingSword];
+            for (int i = 0; i < s.nfx; i++)
+            {
+                int id = RunStOps.GetFx(ref s, i);
+                if (id <= 0) continue;
+                if (id == swId) ownsSword = true;
+                int ax = RT[ib + id * RTI.ItemStride + RTI.IF_Axis];
+                if (ax == 1) c1++; else if (ax == 2) c2++; else if (ax == 3) c3++; else if (ax == 4) c4++;
+                else if (ax == 5) c5++; else if (ax == 6) c6++; else if (ax == 7) c7++; else if (ax == 8) c8++;
+                else if (ax == 9) c9++;
+            }
+        }
+
         public static void OfferGateBlood(ref RunSt s, bool accept)
         {
             if (s.phase != RunPhase.GateRitual) return;
-            int demand = FX.Ceil(FX.Mul((float)s.pmax, 0.25f));
-            if (demand < 1) demand = 1;
+            int demand = GameLoop.GateBoons.CalcBloodDemand(s.pmax);
             bool canPay = accept && s.lastStandActive == 0 && s.pmax - demand >= 1;
             if (canPay)
             {
+                int atkAdd = GameLoop.GateBoons.CalcBloodAtkBonus(demand);
                 s.pmax -= demand;
                 if (s.php > s.pmax) s.php = s.pmax;
+                s.gateBoon = GameLoop.GateBoons.WithBlood(s.gateBoon, atkAdd);
             }
             else s.gateFlaws |= 1;   // IncompleteRepair
         }
 
-        public static void OfferGateRelics(ref RunSt s, bool accept, ArrayView<int> RT, ArrayView<ulong> RK)
+        public static void OfferGateRelicAt(ref RunSt s, int ownedIndex, ArrayView<int> RT)
         {
             if (s.phase != RunPhase.GateRitual) return;
-            if (!accept || s.lastStandActive != 0) { s.gateFlaws |= 2; return; }
-            // 候補の個数を数える (固定配列なしで 2 回引いて高い方から消す)
-            int cCnt = 0;
-            for (int i = 0; i < s.nfx; i++)
-            {
-                int id = RunStOps.GetFx(ref s, i);
-                if ((RT[RT[RTI.O_Items] + id * RTI.ItemStride + RTI.IF_Flags] & RTI.FlagGate) != 0) cCnt++;
-            }
-            if (cCnt < 2) { s.gateFlaws |= 2; return; }
-            int at0 = RunRng.RangeIdx(s.rng.salt, RK, GpuSim.RK.GateRelic, 0, 0, cCnt);
-            int at1 = RunRng.RangeIdx(s.rng.salt, RK, GpuSim.RK.GateRelic, 1, 0, cCnt - 1);
-            // at0 番目の候補の fx 添字と、at0 を除いた at1 番目の候補の fx 添字を特定
-            int idx0 = -1, idx1 = -1, seen = 0, seen1 = 0;
-            for (int i = 0; i < s.nfx; i++)
-            {
-                int id = RunStOps.GetFx(ref s, i);
-                if ((RT[RT[RTI.O_Items] + id * RTI.ItemStride + RTI.IF_Flags] & RTI.FlagGate) == 0) continue;
-                if (seen == at0) idx0 = i;
-                else { if (seen1 == at1) idx1 = i; seen1++; }
-                seen++;
-            }
-            // 大きい方から除去
-            if (idx0 > idx1) { RemovePassiveAt(ref s, idx0); RemovePassiveAt(ref s, idx1); }
-            else { RemovePassiveAt(ref s, idx1); RemovePassiveAt(ref s, idx0); }
+            if (ownedIndex < 0 || s.lastStandActive != 0 || ownedIndex >= s.nfx) { s.gateFlaws |= 2; return; }
+            int id = RunStOps.GetFx(ref s, ownedIndex);
+            int ib = RT[RTI.O_Items];
+            int fl = id > 0 ? RT[ib + id * RTI.ItemStride + RTI.IF_Flags] : 0;
+            if (id <= 0 || id == s.equippedWeaponId || (fl & RTI.FlagGate) == 0) { s.gateFlaws |= 2; return; }
+            int rk = GateKindOfAxisId(RT[ib + id * RTI.ItemStride + RTI.IF_Axis]);
+            int rt = RT[ib + id * RTI.ItemStride + RTI.IF_Rarity];
+            RemovePassiveAt(ref s, ownedIndex);
+            s.gateBoon = GameLoop.GateBoons.WithRelic(s.gateBoon, rk, rt);
         }
 
-        public static void OfferGateTransfer(ref RunSt s, bool accept, ArrayView<int> RT)
+        public static void OfferGateTransfer(ref RunSt s, bool accept)
         {
             if (s.phase != RunPhase.GateRitual) return;
-            if (accept && s.lastStandActive == 0 && s.provision >= 4)
-                ReduceProvision(ref s, 4, RT);
+            if (accept && s.lastStandActive == 0 && s.coins >= GameLoop.GateBoons.TransferMinGold)
+            {
+                int paid = s.coins;
+                int sh = GameLoop.GateBoons.CalcTransferShield(paid);
+                int ch = GameLoop.GateBoons.CalcTransferCharge(paid);
+                s.coins = 0;
+                s.coinsSpent += paid;
+                s.gateBoon = GameLoop.GateBoons.WithTransfer(s.gateBoon, sh, ch);
+            }
             else
                 s.gateFlaws |= 4;   // IncompleteTransfer
+        }
+
+        public static bool BotDecideGateBlood(ref RunSt s, ArrayView<int> RT)
+        {
+            GateCountAxes(ref s, RT, out int c1, out int c2, out int c3, out int c4, out int c5, out int c6, out int c7, out int c8, out _, out _);
+            return GameLoop.GateBoons.BotShouldPayBlood(s.php, s.pmax, s.lastStandActive, c1, c2, c3, c4, c5, c6, c7, c8);
+        }
+
+        public static int BotDecideGateRelicIndex(ref RunSt s, ArrayView<int> RT)
+        {
+            if (s.lastStandActive != 0 || s.nfx <= 0) return -1;
+            GateCountAxes(ref s, RT, out int c1, out int c2, out int c3, out int c4, out int c5, out int c6, out int c7, out int c8, out int c9, out bool ownsSword);
+            int flawPen = GameLoop.GateBoons.BotIgnitionFlawPenalty(c1, c2, c3, c6, c8);
+            int bestIdx = -1, bestScore = -flawPen;
+            int ib = RT[RTI.O_Items], luckyId = RT[RTI.ID_LuckyCoin];
+            for (int i = 0; i < s.nfx; i++)
+            {
+                int id = RunStOps.GetFx(ref s, i);
+                if (id <= 0 || id == s.equippedWeaponId) continue;
+                int o = ib + id * RTI.ItemStride;
+                int fl = RT[o + RTI.IF_Flags];
+                if ((fl & RTI.FlagGate) == 0) continue;
+                int rk = GateKindOfAxisId(RT[o + RTI.IF_Axis]);
+                int rt = RT[o + RTI.IF_Rarity];
+                bool dead = (fl & RTI.FlagDeadVesca) != 0;
+                bool luckyNoSword = (id == luckyId && !ownsSword);
+                int before = rk == 1 ? c1 : rk == 2 ? c2 : rk == 3 ? c3 : rk == 4 ? c4
+                           : rk == 5 ? c5 : rk == 6 ? c6 : rk == 7 ? c7 : rk == 8 ? c8 : rk == 9 ? c9 : 0;
+                int sc = GameLoop.GateBoons.BotScoreRelicCandidate(rk, rt, dead, luckyNoSword, before);
+                if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+            }
+            return bestIdx;
+        }
+
+        public static bool BotDecideGateTransfer(ref RunSt s, ArrayView<int> RT)
+        {
+            GateCountAxes(ref s, RT, out _, out _, out _, out _, out _, out _, out _, out _, out _, out bool ownsSword);
+            return GameLoop.GateBoons.BotShouldPayTransfer(s.coins, s.lastStandActive, ownsSword);
         }
 
         public static void CompleteGateRitual(ref RunSt s)
@@ -512,7 +568,7 @@ namespace GpuSim
         {
             if (!RunStOps.Owns(ref s, RT[RTI.ID_GoldScale])) return coins;
             int c = coins > 0 ? coins : 0;
-            return (c * 110 + 99) / 100 + (strong ? 5 : 0);
+            return (c * (100 + ItemSystem.PassiveSkills.Effects.SpoilsScale.Pct) + 99) / 100 + (strong ? ItemSystem.PassiveSkills.Effects.SpoilsScale.StrongBonus : 0);
         }
 
         public static int CoinDishApply(ref RunSt s, int gold, ArrayView<int> RT)

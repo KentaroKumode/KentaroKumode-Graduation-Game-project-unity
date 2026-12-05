@@ -53,6 +53,7 @@ namespace AutoTest
         /// 計画の値を「出口へ今すぐ向かう」との差で比べる: 回り方の値 = Σ(点の値 − 嵐の HP の損) − (回った後の出口の嵐の代償 − 今の出口の嵐の代償) (<see cref="StormExitCost"/>)。</summary>
         private int MacroTarget(GameManager gm, MapManager mm, FreeMapSim sim, FreeMapLayout L, int at, int[] hopsFromMe, RunState run, StormNavView sv = null)
         {
+            _navSafeFirstStep = -1;
             var map = mm.CurrentMap;
             int layer = Mathf.Clamp(FloorPlan.OrdinalOf(run.Depth), 0, MacroHpPer10.Length - 1);
             var cands = new List<int>(MacroCandidates);
@@ -262,7 +263,10 @@ namespace AutoTest
             {
                 bool stoch = RlBridge.Local && RlBridge.NavSampleOnly && !RlBridge.LocalGreedy;
                 bool rec = RlBridge.Local && RlBridge.NavSampleOnly;
-                bestFirst = UltraChooseNav(run, sim, cands, candNode, candLook, hopsFromMe, toGoal, at, start.supply, sv, bestByI0, best, bestFirst, stoch, rec);
+                if ((UltraNavPolicy.Scope & 1) != 0)
+                    bestFirst = UltraChooseNavV2(run, map, sim, L, layer, cands, candNode, candDist, candLook, hopsFromMe, toGoal, at, start.supply, sv, bestByI0, best, bestFirst, stoch, rec, out _navSafeFirstStep);
+                else
+                    bestFirst = UltraChooseNav(run, sim, cands, candNode, candLook, hopsFromMe, toGoal, at, start.supply, sv, bestByI0, best, bestFirst, stoch, rec);
             }
             return bestFirst;
         }
@@ -545,6 +549,306 @@ namespace AutoTest
             s.hp = Mathf.Max(0f, s.hp - (float)mean);
             s.coins += gold;
             return gold * wGold + bonus - wHp * (float)mean - death;
+        }
+
+        private static float NavAdd(float a, float b) => a + b;
+        private static float NavSub(float a, float b) => a - b;
+        private static float NavMul(float a, float b) => a * b;
+        private static float NavClamp(float v, float lo, float hi) => v < lo ? lo : (v > hi ? hi : v);
+        private static int NavClampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
+
+        private static int StepTowardDist(FreeMapSim sim, int[] dToDest, int u, int dest)
+        {
+            if (u == dest) return u;
+            int best = u, bd = dToDest[u];
+            var nbrs = sim.Neighbors(u);
+            for (int k = 0; k < nbrs.Count; k++)
+            {
+                int v = nbrs[k];
+                int dv = dToDest[v];
+                if (dv < bd) { bd = dv; best = v; }
+            }
+            return best;
+        }
+
+        private static void WalkDirectRoute(FreeMapSim sim, int[] dToDest, float[] nodeMean, float[] nodeLose,
+            int at, int dest, out int hDirect0, out int hops0, out float pathMean0, out float pathLose0)
+        {
+            hDirect0 = at;
+            hops0 = 0;
+            pathMean0 = 0f;
+            pathLose0 = 0f;
+            if (at == dest) return;
+            int cur = at;
+            for (int guard = 0; guard < 60 && cur != dest; guard++)
+            {
+                int nx = StepTowardDist(sim, dToDest, cur, dest);
+                if (nx == cur) { hops0 = int.MaxValue; return; }
+                if (cur == at) hDirect0 = nx;
+                cur = nx;
+                hops0++;
+                if (cur != dest)
+                {
+                    pathMean0 = NavAdd(pathMean0, nodeMean[cur]);
+                    pathLose0 = NavSub(1f, NavMul(NavSub(1f, pathLose0), NavSub(1f, nodeLose[cur])));
+                }
+            }
+            if (cur != dest) hops0 = int.MaxValue;
+        }
+
+        private static void StepAvoidingFights(FreeMapSim sim, int nCount, int[] nodePen, float[] nodeMean, float[] nodeLose,
+            int[] tc, int[] td, int at, int dest, out int hSafe, out int hopsSafe, out float pathMeanSafe, out float pathLoseSafe)
+        {
+            hSafe = at;
+            hopsSafe = int.MaxValue;
+            pathMeanSafe = 0f;
+            pathLoseSafe = 0f;
+            if (dest < 0 || dest >= nCount || sim.IsSunk(dest)) return;
+            if (at == dest) { hopsSafe = 0; return; }
+            for (int i = 0; i < nCount; i++) { tc[i] = int.MaxValue; td[i] = 0; }
+            tc[dest] = 0;
+            while (true)
+            {
+                int u = -1, cu = int.MaxValue;
+                for (int i = 0; i < nCount; i++)
+                    if (td[i] == 0 && tc[i] < cu) { cu = tc[i]; u = i; }
+                if (u < 0) break;
+                td[u] = 1;
+                if (u == at) continue;
+                var nbrs = sim.Neighbors(u);
+                for (int k = 0; k < nbrs.Count; k++)
+                {
+                    int v = nbrs[k];
+                    if (td[v] != 0 || sim.IsSunk(v)) continue;
+                    int stepCost = 1 + (v != at && v != dest ? nodePen[v] : 0);
+                    int c = cu + stepCost;
+                    if (c < tc[v]) tc[v] = c;
+                }
+            }
+            int cur = at, steps = 0;
+            for (int guard = 0; guard < 60 && cur != dest; guard++)
+            {
+                int best = cur, bc = int.MaxValue;
+                var nbrs = sim.Neighbors(cur);
+                for (int k = 0; k < nbrs.Count; k++)
+                {
+                    int v = nbrs[k];
+                    if (sim.IsSunk(v)) continue;
+                    int cv = tc[v];
+                    if (cv < bc) { bc = cv; best = v; }
+                }
+                if (best == cur) { hopsSafe = int.MaxValue; return; }
+                if (cur == at) hSafe = best;
+                cur = best;
+                steps++;
+                if (cur != dest)
+                {
+                    pathMeanSafe = NavAdd(pathMeanSafe, nodeMean[cur]);
+                    pathLoseSafe = NavSub(1f, NavMul(NavSub(1f, pathLoseSafe), NavSub(1f, nodeLose[cur])));
+                }
+            }
+            hopsSafe = cur == dest ? steps : int.MaxValue;
+        }
+
+        private int UltraChooseNavV2(RunState run, FloorMap map, FreeMapSim sim, FreeMapLayout L, int layer,
+            List<int> cands, MapNode[] candNode, int[][] candDist, FightLook[] candLook,
+            int[] hopsFromMe, int[] toGoal, int at, float supply, StormNavView sv,
+            float[] bestByI0, float bestScore, int bestFirst, bool stochastic, bool recordTraj, out int safeFirstStep)
+        {
+            safeFirstStep = -1;
+            int maxCands = UltraNavPolicy.ActiveMaxCands(UltraNavPolicy.Scope);
+            int nc = cands.Count;
+            if (nc <= 0 || nc + 1 > maxCands) return bestFirst;
+
+            int superBestIdx = nc;
+            float superBestVal = 0f;
+            if (bestFirst >= 0 && bestScore > 1e-6f)
+            {
+                superBestVal = bestScore;
+                for (int i = 0; i < nc; i++)
+                {
+                    if (cands[i] == bestFirst) { superBestIdx = i; break; }
+                }
+            }
+
+            var state = BuildUltraState(run);
+            var owned = BuildUltraOwnedIds(run);
+            bool stormOn = sv != null;
+            int phase1At = sim != null && sim.Floor == 1
+                ? FreeMapParams.InstabilityDepth1Phase1At
+                : FreeMapParams.InstabilityPhase1At;
+            float stormProg = stormOn ? (sv.Points - phase1At) / 35f : 0f;
+
+            int nCount = L.Count;
+            int bossOrGoal = stormOn ? sv.Boss : L.goal;
+            var nodePen = new int[nCount];
+            var nodeMean = new float[nCount];
+            var nodeLose = new float[nCount];
+            for (int v = 0; v < nCount; v++)
+            {
+                var nd = map.GetNodeByIndex(v);
+                if (v != at && v != bossOrGoal && nd != null && !nd.activated && !sim.IsSunk(v))
+                {
+                    if (!nd.revealed)
+                    {
+                        var lk = FightLookOf(nd, layer, run);
+                        nodePen[v] = 1000;
+                        nodeMean[v] = (float)(lk.mean * 0.7);
+                        nodeLose[v] = (float)(lk.lose * 0.7);
+                    }
+                    else
+                    {
+                        var vTy = nd.EffectiveType;
+                        if (vTy == TileType.Battle)
+                        {
+                            var lk = FightLookOf(nd, layer, run);
+                            nodePen[v] = 1000;
+                            nodeMean[v] = (float)lk.mean;
+                            nodeLose[v] = (float)lk.lose;
+                        }
+                        else if (vTy == TileType.EliteBattle)
+                        {
+                            var lk = FightLookOf(nd, layer, run);
+                            nodePen[v] = 4000;
+                            nodeMean[v] = (float)lk.mean;
+                            nodeLose[v] = (float)lk.lose;
+                        }
+                    }
+                }
+            }
+
+            int exitDest = stormOn ? (sv.Boss >= 0 ? sv.Boss : sv.SearchTarget(at)) : L.goal;
+            if (exitDest < 0) exitDest = L.goal;
+            var dToExitDest = sim.HopsFrom(exitDest);
+
+            var dirFirst = new int[nc + 1];
+            var dirHops = new int[nc + 1];
+            var dirMean = new float[nc + 1];
+            var destMeans = new float[nc + 1];
+            var destLoses = new float[nc + 1];
+            var subs = new float[nc + 1];
+            var candTarget = new int[maxCands];
+            var candSafeStep = new int[maxCands];
+            var candIds = new List<int>(maxCands);
+            var cfList = new List<float[]>(maxCands);
+
+            for (int i = 0; i < nc; i++)
+            {
+                int c = cands[i];
+                var nd = candNode[i];
+                bool rev = nd != null && nd.revealed;
+                var effTy = nd != null ? nd.EffectiveType : TileType.Battle;
+                bool isFight = !rev || effTy == TileType.Battle || effTy == TileType.EliteBattle;
+                float dMean = isFight ? (float)candLook[i].mean : 0f;
+                float dLose = isFight ? (float)candLook[i].lose : 0f;
+                destMeans[i] = dMean;
+                destLoses[i] = dLose;
+
+                WalkDirectRoute(sim, candDist[i], nodeMean, nodeLose, at, c,
+                    out int hDir0, out int hops0, out float pathMean0, out float pathLose0);
+                dirFirst[i] = hDir0;
+                dirHops[i] = hops0;
+                dirMean[i] = pathMean0;
+
+                int hMe = hopsFromMe[c];
+                bool supOk = hMe != int.MaxValue && supply >= hMe * FreeMapParams.MoveSupply;
+                bool inTerr = sim != null && sim.InTerritory(c);
+                float sub = bestByI0[i] > -1e9f ? bestByI0[i] : -5f;
+                subs[i] = sub;
+
+                float totMean0 = NavAdd(dMean, pathMean0);
+                float totLose0 = NavSub(1f, NavMul(NavSub(1f, dLose), NavSub(1f, pathLose0)));
+                var cf = UltraNavPolicy.CandBuffer(i);
+                UltraNavPolicy.BuildNodeCand(rev, effTy, hMe, toGoal[c], totMean0, totLose0, supOk, inTerr,
+                    stormOn, stormProg, sub, superBestVal, i == superBestIdx, cf);
+                candTarget[i] = c;
+                candSafeStep[i] = -1;
+                candIds.Add(0);
+                cfList.Add(cf);
+            }
+            {
+                WalkDirectRoute(sim, dToExitDest, nodeMean, nodeLose, at, exitDest,
+                    out int hDirEx, out int hopsEx0, out float pathMeanEx0, out float pathLoseEx0);
+                dirFirst[nc] = hDirEx;
+                dirHops[nc] = hopsEx0;
+                dirMean[nc] = pathMeanEx0;
+                destMeans[nc] = 0f;
+                destLoses[nc] = 0f;
+                subs[nc] = 0f;
+
+                int hExit = toGoal[at];
+                bool supExit = hExit != int.MaxValue && supply >= hExit * FreeMapParams.MoveSupply;
+                var cfEx = UltraNavPolicy.CandBuffer(nc);
+                UltraNavPolicy.BuildExitCand(hExit, supExit, stormOn, stormProg, superBestVal, superBestIdx == nc, cfEx);
+                cfEx[11] = NavClamp(NavAdd(0f, pathMeanEx0), 0f, 2f);
+                cfEx[12] = NavClamp(NavSub(1f, NavMul(NavSub(1f, 0f), NavSub(1f, pathLoseEx0))), 0f, 1f);
+                candTarget[nc] = -1;
+                candSafeStep[nc] = -1;
+                candIds.Add(0);
+                cfList.Add(cfEx);
+            }
+
+            int totalCands = nc + 1;
+            var tcBuf = new int[nCount];
+            var tdBuf = new int[nCount];
+            for (int ci = 0; ci <= nc && totalCands < maxCands; ci++)
+            {
+                int hops0 = dirHops[ci];
+                if (hops0 == int.MaxValue || !(dirMean[ci] > 1e-4f)) continue;
+                int dest = ci < nc ? cands[ci] : exitDest;
+                StepAvoidingFights(sim, nCount, nodePen, nodeMean, nodeLose, tcBuf, tdBuf, at, dest,
+                    out int hSafe, out int hopsSafe, out float pathMeanSafe, out float pathLoseSafe);
+                if (hopsSafe != int.MaxValue
+                    && hSafe != at
+                    && hSafe != dirFirst[ci]
+                    && NavAdd(pathMeanSafe, 1e-4f) < dirMean[ci]
+                    && hopsSafe <= hops0 + 4
+                    && supply >= hopsSafe * FreeMapParams.MoveSupply)
+                {
+                    var cfDir = UltraNavPolicy.CandBuffer(ci);
+                    var cfSafe = UltraNavPolicy.CandBuffer(totalCands);
+                    System.Array.Clear(cfSafe, 0, 20);
+                    cfSafe[0] = ci == nc ? 1.25f : 0.25f;
+                    for (int j = 1; j <= 8; j++) cfSafe[j] = cfDir[j];
+                    cfSafe[9] = (ci == nc ? NavClampInt(hopsSafe, 0, 25) : NavClampInt(hopsSafe, 0, 20)) / 10f;
+                    cfSafe[10] = cfDir[10];
+                    float dMean = destMeans[ci], dLose = destLoses[ci];
+                    cfSafe[11] = NavClamp(NavAdd(dMean, pathMeanSafe), 0f, 2f);
+                    cfSafe[12] = NavClamp(NavSub(1f, NavMul(NavSub(1f, dLose), NavSub(1f, pathLoseSafe))), 0f, 1f);
+                    cfSafe[13] = 1f;
+                    cfSafe[14] = cfDir[14];
+                    cfSafe[15] = cfDir[15];
+                    cfSafe[16] = cfDir[16];
+                    float extraStepPen = NavMul((float)(hopsSafe - hops0), MacroStepCost);
+                    if (ci < nc)
+                    {
+                        float subSafe = NavSub(subs[ci], extraStepPen);
+                        cfSafe[17] = NavClamp(subSafe, -5f, 5f);
+                        cfSafe[18] = 0f;
+                        cfSafe[19] = NavClamp(NavMul(NavSub(subSafe, superBestVal), 2f), -10f, -1e-4f);
+                    }
+                    else
+                    {
+                        float exSafe = -extraStepPen;
+                        cfSafe[17] = 0f;
+                        cfSafe[18] = 0f;
+                        cfSafe[19] = NavClamp(NavMul(NavSub(exSafe, superBestVal), 2f), -10f, -1e-4f);
+                    }
+                    candTarget[totalCands] = ci < nc ? cands[ci] : -1;
+                    candSafeStep[totalCands] = hSafe;
+                    candIds.Add(0);
+                    cfList.Add(cfSafe);
+                    totalCands++;
+                }
+            }
+
+            int pick = UltraNavPolicy.PickAndRecord(state, owned, candIds, cfList, totalCands, run.Depth, superBestIdx, stochastic, recordTraj);
+            if (pick >= 0 && pick < totalCands)
+            {
+                safeFirstStep = candSafeStep[pick];
+                return candTarget[pick];
+            }
+            return -1;
         }
     }
 }

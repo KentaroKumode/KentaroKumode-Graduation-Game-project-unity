@@ -312,7 +312,8 @@ namespace GpuSim
         {
             float avgFace = CombatBridge.AvgFace(ref s, T) /* [F-cmb2] 賽の面 */;
             int sumR = d0 + (nd > 1 ? d1 : 0) + (nd > 2 ? d2 : 0);
-            b.endTurnUnmit = s.epDisabled <= 0 ? (s.decreeArmed != 0 ? 2 * (s.eTotal + sumR) : 0) + (s.fixedToPlayer > 0 ? s.fixedToPlayer : 0) : 0;
+            int mBleed = s.bActive == 0 ? s.vMBleed * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack : 0;
+            b.endTurnUnmit = s.epDisabled <= 0 ? (s.decreeArmed != 0 ? 2 * (s.eTotal + sumR) : 0) + (s.fixedToPlayer > 0 ? s.fixedToPlayer : 0) + mBleed : 0;
             b.balRead = b.chipPlus > 0 || b.chipMinus > 0 || b.life > 0 || b.nextHit > 0 || b.nextAtk > 0f || b.endTurnUnmit > 0;
             int sumAll = sumR;   // OptimalUtilityCore の aSumNew (全部攻撃・防御 0): 出目 +% → 〈シールドバッシュ〉(Combat.cs:1061-1083)
             sumAll += nd * CxFx.PerDie(ref s);   // aSumNew の攻撃端子調律 (Combat.cs:1071)   // [F-cx]
@@ -441,6 +442,7 @@ namespace GpuSim
             int block = blockRaw;
             if (s.vAwl != 0) { block -= eA * CombatSystem.CombatManager.PierceAwlPerAttack; if (block < 0) block = 0; }   // 第 4 波: 〈貫きの錐〉(Combat.cs:1164・敵の攻撃 1 につきブロック −2)
             if (ignoresGuard) block = 0;
+            else block = CxFx.Pierce(ref s, block, T);
             int taken = eA - block - (ignoresGuard ? 0 : w.wsShield); if (taken < 0) taken = 0;   // このターンの端子のシールドだけ引く (Combat.cs:1169・持ち越しは引かない)
             if (b.hitBonus > 0 && eA - block > 0) taken += b.hitBonus;                                // 〈剛力〉〈闇技〉〈研ぎ澄まし〉〈反撃態勢〉(Combat.cs:1171)
             int hit1Raw = eA - block > 0 ? eA - block : 0, hit2Raw = 0;
@@ -566,7 +568,7 @@ namespace GpuSim
         {
             // 第 3 波 (役): 立つ役は出目で決まるので、 連なりの賽の倍化と 6d (役の軸の品) はターンに 1 回 (Resolve の 5 の頭・6d・TerminalCards.cs:999・1297)。
             //   ws.damageMul → 1 撃の見込みの別枠の掛け算・ws.outPctAdd → 池・ws.armorPen → 貫通 (EvalCore)。 端子の流れは AxTerm.Resolve の 6d が TO に入れる
-            bool dblr = AxRole.Doubler(nd, d0, d1, d2, T) || s.ts.dbl != 0;   // [F-tac] 〈倍化の共鳴玉〉の doubleAll (TerminalCards.cs:1003・基本の道)
+            bool dblr = AxRole.Doubler(ref s, nd, d0, d1, d2) || s.ts.dbl != 0;   // [F-tac] 〈倍化の共鳴玉〉の doubleAll (TerminalCards.cs:1003・基本の道)
             AxRole.Items6d(s.rlf, s.rlNow - 1, s.ts.roleCount, s.ts.roleLast, 1f, out int rEach, out int rBlk, out int rPen, out float rOut, out float rMul, false, ref s);
             int bestGp = 0; float bestNp = float.NegativeInfinity; bool anyA = false;   // [F-tac]
             int cap = b.cap, cf = s.cf, tunerLeft = AxCharge.TunerLeft(ref s), forkCost = s.chgForkCost;

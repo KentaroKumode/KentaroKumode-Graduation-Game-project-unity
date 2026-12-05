@@ -135,15 +135,26 @@ def read_gtrj(path):
     magic, ver, msd, mcd, max_o, max_c, max_d, n_runs, n_decs, wver, seed0, _ = struct.unpack_from(HDR_FMT, buf, 0)
     if magic != MAGIC or ver != VERSION:
         raise ValueError(f"GTRJ ヘッダ不一致: magic={magic!r} ver={ver}")
-    if (msd, mcd, max_o, max_c) != (MSD, MCD, MAX_OWNED, MAX_CANDS):
+    if (msd, mcd) != (MSD, MCD) or max_o not in (64, 128) or max_c not in (24, 32):
         raise ValueError(f"GTRJ 次元不一致: {(msd, mcd, max_o, max_c)}")
-    exp_size = HDR_SIZE + n_runs * RUN_DTYPE.itemsize + n_decs * DEC_DTYPE.itemsize
+    dec_dtype = np.dtype([
+        ("state", "<f4", (msd,)),
+        ("n_owned", "<u2"),
+        ("n_cands", "<u2"),
+        ("action", "<i4"),
+        ("bot_best", "<i4"),
+        ("log_prob", "<f4"),
+        ("owned_ids", "<u2", (max_o,)),
+        ("cand_ids", "<u2", (max_c,)),
+        ("cand_feats", "<f4", (max_c, mcd)),
+    ], align=False)
+    exp_size = HDR_SIZE + n_runs * RUN_DTYPE.itemsize + n_decs * dec_dtype.itemsize
     if len(buf) != exp_size:
         raise ValueError(f"GTRJ サイズ不一致: 実 {len(buf)} B != 期待 {exp_size} B")
     run_off = HDR_SIZE
     dec_off = run_off + n_runs * RUN_DTYPE.itemsize
     run_arr = np.frombuffer(buf, dtype=RUN_DTYPE, count=n_runs, offset=run_off).copy()
-    dec_arr = np.frombuffer(buf, dtype=DEC_DTYPE, count=n_decs, offset=dec_off).copy()
+    dec_arr = np.frombuffer(buf, dtype=dec_dtype, count=n_decs, offset=dec_off).copy()
     hdr = {
         "version": ver, "msd": msd, "mcd": mcd, "max_owned": max_o, "max_cands": max_c,
         "max_decs_per_run": max_d, "n_runs": n_runs, "n_decs": n_decs,
@@ -181,7 +192,7 @@ def read_gtrj_v2(path):
         magic, ver, msd, mcd, max_o, max_c, _md, n_runs, n_decs, wver, seed0, rest = struct.unpack_from(HDR_FMT, hdr_b, 0)
         if magic != MAGIC or ver != 2:
             raise ValueError(f"GTRJ v2 でない: magic={magic!r} ver={ver}")
-        if (msd, mcd, max_o, max_c) != (MSD, MCD, MAX_OWNED, MAX_CANDS):
+        if (msd, mcd) != (MSD, MCD) or max_c not in (24, 32) or max_o not in (64, 128):
             raise ValueError(f"GTRJ 次元不一致: {(msd, mcd, max_o, max_c)}")
         tot_own, tot_cand = struct.unpack_from("<II", rest, 0)
         expect = HDR_SIZE + n_runs * RUN_DTYPE.itemsize + n_decs * DEC2_DTYPE.itemsize + tot_own * 2 + tot_cand * 2 + tot_cand * MCD * 4

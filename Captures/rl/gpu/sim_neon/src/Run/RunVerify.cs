@@ -40,6 +40,7 @@ namespace GpuSim
             s.provision = r.provision;
             s.provisionCap = r.provisionCap;
             s.gateFlaws = (int)r.gateFlaws;
+            s.gateBoon = r.gateBoon;
             s.lastStandActive = r.lastStandActive ? 1 : 0;
             s.defeatedSaintGeorges = r.defeatedSaintGeorges ? 1 : 0;
             s.lostAtLayer7 = r.lostAtLayer7 ? 1 : 0;
@@ -166,6 +167,7 @@ namespace GpuSim
             if (a.provision != b.provision) return $"provision: ref={a.provision} gpu={b.provision}";
             if (a.provisionCap != b.provisionCap) return $"provisionCap: ref={a.provisionCap} gpu={b.provisionCap}";
             if (a.gateFlaws != b.gateFlaws) return $"gateFlaws: ref={a.gateFlaws} gpu={b.gateFlaws}";
+            if (a.gateBoon != b.gateBoon) return $"gateBoon: ref={a.gateBoon} gpu={b.gateBoon}";
             if (a.equippedWeaponId != b.equippedWeaponId) return $"equippedWeaponId: ref={a.equippedWeaponId} gpu={b.equippedWeaponId}";
             if (a.weaponPlus != b.weaponPlus) return $"weaponPlus: ref={a.weaponPlus} gpu={b.weaponPlus}";
             if (a.equippedDiceId != b.equippedDiceId) return $"equippedDiceId: ref={a.equippedDiceId} gpu={b.equippedDiceId}";
@@ -246,11 +248,11 @@ namespace GpuSim
             s.phase = RunPhase.FloorClear; RunFlow.ConfirmFloorClear(ref s, RT); // -> floor 5 (depth 7)
 
             // 5. 門の 3 工程
-            if ((seed % 5) == 0) s.provision = 2; // 不足ケース
+            if ((seed % 5) != 0) s.coins += 120;
             s.phase = RunPhase.GateRitual;
             RunFlow.OfferGateBlood(ref s, (seed & 16) == 0);
-            RunFlow.OfferGateRelics(ref s, (seed & 32) == 0, RT, RK);
-            RunFlow.OfferGateTransfer(ref s, (seed & 64) == 0, RT);
+            RunFlow.OfferGateRelicAt(ref s, (seed & 32) == 0 ? RunFlow.BotDecideGateRelicIndex(ref s, RT) : -1, RT);
+            RunFlow.OfferGateTransfer(ref s, (seed & 64) == 0);
             RunFlow.CompleteGateRitual(ref s);
 
             // 6. 裂け目の選択 (半分)
@@ -365,10 +367,10 @@ namespace GpuSim
                 gm.Run.playerHP = gm.Run.playerMaxHP - 20;
                 setPhase.Invoke(gm, new object[] { GameManager.GamePhase.FloorClear }); gm.ConfirmFloorClear();
 
-                if ((seed % 5) == 0) gm.Run.provision = 2;
+                if ((seed % 5) != 0) gm.Run.coins += 120;
                 setPhase.Invoke(gm, new object[] { GameManager.GamePhase.GateRitual });
                 gm.OfferGateBlood((seed & 16) == 0);
-                gm.OfferGateRelics((seed & 32) == 0);
+                gm.OfferGateRelicAt((seed & 32) == 0 ? GateBoons.BotDecideRelicIndex(gm.Run) : -1);
                 gm.OfferGateTransfer((seed & 64) == 0);
                 gm.CompleteGateRitual();
 

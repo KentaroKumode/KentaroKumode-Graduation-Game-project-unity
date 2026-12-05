@@ -131,7 +131,12 @@ namespace GpuSim
             for (int k = 0; k < RestB.NK; k++) it[b + RestB.R_Tier + k] = ItemIds.ConsTierOf(ConsIds[k]);
             var pol = AutoTest.PolicyParameters.Current;
             it[b + RestB.R_Em] = BitConverter.SingleToInt32Bits(pol.emergencyHealRatio);
-            for (int t = 0; t <= 300; t++) it[b + RestB.R_Mul + t] = BitConverter.SingleToInt32Bits(Escalation.GetMultiplier(null, Math.Max(1, t)));
+            for (int ko = 0; ko < AxDie.RwGroups; ko++)
+            {
+                Escalation.StageOffset = ko;
+                for (int t = 0; t <= 300; t++) it[b + RestB.R_Mul + ko * 301 + t] = BitConverter.SingleToInt32Bits(Escalation.GetMultiplier(null, Math.Max(1, t)));
+            }
+            Escalation.StageOffset = 0;
             if (SimTables.EnemyIds.Length > RestB.R_EnemyMax) throw new Exception("消耗品の表の敵の欄が足りない");
             for (int ei = 0; ei < SimTables.EnemyIds.Length; ei++)
             {

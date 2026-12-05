@@ -135,7 +135,7 @@ namespace GpuSim
         // 〈痛覚遮断剤〉・戦術の消耗品・古い手紙ほかは持たせない (RestBTables の注)。
         public const int KHeal = 0, KTal = 4, KOil = 8, KPolish = 12, KOath = 13, KDagger = 14, KPain = 15, NK = 16;
         /// <summary>品の表の区間 (TI.I_RestB): 持たせ方・回復の割合 (float のビット)・護符の量・Tier・緊急回復の割合・油の %・EstimateMaxHit の段階の倍率 (ターン 0..300)・敵ごとの 2 欄。</summary>
-        public const int R_Mode = 0, R_Heal = 1, R_Tal = 5, R_Tier = 9, R_Em = 24, R_Oil = 25, R_Mul = 29, R_Enemy = R_Mul + 301, R_EnemyMax = 256 /* [F-cmb2] 64 → 256 (つなぎの表 = 全部の敵 + 追跡者) */, R_Hp1 = R_Enemy + 2 * R_EnemyMax, RSize = R_Hp1 + 1;   // R_Hp1 = --hp1 (戦闘の 1/4 を HP 1 で始める・〈痛覚遮断剤〉の発動を通す)
+        public const int R_Mode = 0, R_Heal = 1, R_Tal = 5, R_Tier = 9, R_Em = 24, R_Oil = 25, R_Mul = 29, R_Enemy = R_Mul + AxDie.RwGroups * 301, R_EnemyMax = 256 /* [F-cmb2] 64 → 256 (つなぎの表 = 全部の敵 + 追跡者) */, R_Hp1 = R_Enemy + 2 * R_EnemyMax, RSize = R_Hp1 + 1;   // R_Hp1 = --hp1 (戦闘の 1/4 を HP 1 で始める・〈痛覚遮断剤〉の発動を通す)
         static int R(ArrayView<int> T, int i) => T[T[TI.ItemBase] + TI.I_RestB + i];
         static float RF(ArrayView<int> T, int i) => Interop.IntAsFloat((uint)R(T, i));
         public static bool ConsOn(ArrayView<int> T) => R(T, R_Mode) != 0;
@@ -154,11 +154,15 @@ namespace GpuSim
             {
                 int lethal = k - 1000;
                 if (s.php >= s.pmax) return false;
-                int prev = s.php;
-                if (!BestHealCore(ref s, s.php, lethal, T)) return false;
-                if (s.php > prev && s.php <= lethal && s.php < s.pmax)
-                    BestHealCore(ref s, s.php, lethal, T);
-                return true;
+                bool usedAny = false;
+                for (int hg = 0; hg < 6 && s.php <= lethal && s.php < s.pmax; hg++)
+                {
+                    int prev = s.php;
+                    if (!BestHealCore(ref s, s.php, lethal, T)) break;
+                    usedAny = true;
+                    if (s.php <= prev) break;
+                }
+                return usedAny;
             }
             if (k <= -1000)
             {
@@ -274,27 +278,42 @@ namespace GpuSim
             if (R(T, R_Mode) == 0) return;
             int t = s.turn > 1 ? s.turn : 1; if (t > 300) t = 300;
             int raw = R(T, R_Enemy + 2 * enemy) + (s.eBonus > 0 ? s.eBonus : 0);   // EstimateMaxHit (bossDiceBonus は 0・見張り)
-            int maxHit = FX.RoundEven(FX.Mul((float)raw, RF(T, R_Mul + t)));
-            int lethal = maxHit + s.vMBleed * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack;
+            int maxHit = FX.RoundEven(FX.Mul((float)raw, RF(T, R_Mul + AxDie.RwGroup(ref s) * 301 + t)));   // [rest-c] EstimateMaxHit (StageOffset = s.rwOff の組)
+            bool isVesca = VescaFx.IsVesca(T, TI.EnemyBase + enemy * TI.EnemyStride);
+            bool isBoss = s.eBoss != 0;
+            int chip = s.vMBleed * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                     + (isVesca ? FX.Ceil(FX.Mul((float)s.pmax, ItemSystem.PassiveSkills.Effects.RiftHeldOpen.PlayerLossRate)) : 0)
+                     + CxFx.RepairDrain(ref s, T);
+            int lethal = maxHit + chip;
             if (lethal < 0) lethal = 0;
             int trig = FX.RoundEven(FX.Mul((float)maxHit, RF(T, R_Em)));
-            bool isVesca = VescaFx.IsVesca(T, TI.EnemyBase + enemy * TI.EnemyStride);
             int cmd = s.php <= lethal ? (1000 + lethal)
                     : (s.php <= trig || (isVesca && s.php * 2 <= s.pmax))
-                      ? (isVesca ? PickFirst(ref s, KHeal + 1, KHeal, KHeal + 2, KHeal + 3)
-                                 : PickFirst(ref s, KHeal + 1, KHeal, -1, -1))
+                      ? (isBoss ? PickFirst(ref s, KHeal + 1, KHeal, KHeal + 2, KHeal + 3)
+                                : PickFirst(ref s, KHeal + 1, KHeal, -1, -1))
                     : -1;
             if (cmd != -1) Use(ref s, cmd, T);
         }
 
         /// <summary>PrepareSuperTurn (配線の判断の前・予告を読んだ護符と回復)。 atk = tele.enemyAttackValue + secondary。</summary>
-        public static void Prepare(ref St s, int atk, int nd, int d0, int d1, int d2, bool ignoresGuard, ArrayView<int> T)
+        public static void Prepare(ref St s, int atk, int nd, int d0, int d1, int d2, int blkCap, bool ignoresGuard, ArrayView<int> T)
         {
             if (R(T, R_Mode) == 0) return;
             int rawSum = d0 + (nd > 1 ? d1 : 0) + (nd > 2 ? d2 : 0);
-            int sum = ignoresGuard ? 0
-                    : s.vAwl != 0 ? (rawSum - atk * CombatSystem.CombatManager.PierceAwlPerAttack > 0 ? rawSum - atk * CombatSystem.CombatManager.PierceAwlPerAttack : 0)
-                    : rawSum;
+            int x0 = nd > 0 ? d0 : 0, x1 = nd > 1 ? d1 : 0, x2 = nd > 2 ? d2 : 0;
+            if (nd > 1 && x1 > x0) { int tmp = x0; x0 = x1; x1 = tmp; }
+            if (nd > 2)
+            {
+                if (x2 > x1) { int tmp = x1; x1 = x2; x2 = tmp; }
+                if (x1 > x0) { int tmp = x0; x0 = x1; x1 = tmp; }
+            }
+            int useN = blkCap < nd ? blkCap : nd;
+            int blkPips = (useN >= 1 ? x0 : 0) + (useN >= 2 ? x1 : 0) + (useN >= 3 ? x2 : 0);
+            int blkRaw = blkPips + (s.itemBlock > 0 ? s.itemBlock : 0);
+            int sumPrePierce = ignoresGuard ? 0
+                             : s.vAwl != 0 ? (blkRaw - atk * CombatSystem.CombatManager.PierceAwlPerAttack > 0 ? blkRaw - atk * CombatSystem.CombatManager.PierceAwlPerAttack : 0)
+                             : blkRaw;
+            int sum = ignoresGuard ? 0 : CxFx.Pierce(ref s, sumPrePierce, T);
             int hitAfterBlock = ignoresGuard ? atk : (atk - sum > 0 ? atk - sum : 0);
             int decreeDmg = s.epDisabled <= 0 && s.decreeArmed != 0 ? 2 * (s.eTotal + rawSum) : 0;
             int shieldable = (ignoresGuard ? 0 : hitAfterBlock) + decreeDmg;
@@ -302,8 +321,9 @@ namespace GpuSim
             if (!ignoresGuard && sf >= 10 && Use(ref s, -1000 - sf, T))
                 sf = shieldable - s.shield;
             int unblockedAtk = ignoresGuard ? atk : (sf > 0 ? sf : 0);
-            int chip = s.vMBleed * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
-                     + (s.fixedToPlayer > 0 ? s.fixedToPlayer : 0);
+            int chip = (s.vMBleed + (unblockedAtk > 0 ? s.vBleedHit : 0)) * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                     + (s.fixedToPlayer > 0 ? s.fixedToPlayer : 0)
+                     + CxFx.RepairDrain(ref s, T);
             int execFloor = s.vExec != 0 ? FX.Ceil(FX.Mul((float)s.pmax, CombatSystem.CombatRules.ExecuteHpRatio)) : 0;
             int trueLethal = unblockedAtk + chip + execFloor;
             int reflRisk = s.vShield > 0 && s.vRefl > 0f ? FX.Ceil(FX.Mul((float)s.vShield, s.vRefl)) : 0;
@@ -370,7 +390,8 @@ namespace GpuSim
         /// RebuildBoard (止まった印は前の常設と前の手札の分だけ・新しい常設の分だけ手札の印をずらす)。 〈停滞する時間〉の止めの抽選は引かない (DrawTurn だけ)。 OnDeckShuffle を聞く品は移していない (AxTerm.Tables の見張り)。</summary>
         static void PouchTerm(ref St s, ArrayView<int> T)
         {
-            int p0 = AxTerm.PN(s.perm), want = AxTerm.PN(s.hand) + ItemSystem.PassiveSkills.Effects.BeltPouch.Draw;
+            int p0 = AxTerm.PN(s.perm), keep0 = AxTerm.PN(s.hand), want = keep0 + ItemSystem.PassiveSkills.Effects.BeltPouch.Draw;
+            uint oldStop = s.vStop;
             for (int g = 0; g < 64 && AxTerm.PN(s.hand) < want; g++)
             {
                 int more = 0;
@@ -386,8 +407,17 @@ namespace GpuSim
                 want += more;
                 if (AxTerm.Perm(T, ref s, c)) s.perm = AxTerm.PPush(s.perm, c); else s.hand = AxTerm.PPush(s.hand, c);
             }
-            int dp = AxTerm.PN(s.perm) - p0;
-            if (dp > 0 && s.vStop != 0) { uint lo = p0 > 0 ? s.vStop & ((1u << p0) - 1u) : 0u; s.vStop = lo | ((s.vStop >> p0) << (p0 + dp)); }
+            if (oldStop != 0)
+            {
+                int p1 = AxTerm.PN(s.perm);
+                uint lo = p0 > 0 ? (oldStop & ((1u << p0) - 1u)) : 0u;
+                uint hMask = keep0 < 32 ? ((oldStop >> p0) & ((1u << keep0) - 1u)) : (oldStop >> p0);
+                s.vStop = lo | (hMask << p1);
+                Pk sc = default;
+                for (int h = 0; h < keep0 && h < 32; h++)
+                    if (((hMask >> h) & 1u) != 0) sc = AxTerm.PPush(sc, AxTerm.PG(s.hand, h));
+                s.vStopCodes = sc;
+            }
             if (AxTerm.PN(s.hand) > Pk.Cap || AxTerm.PN(s.perm) > Pk.Cap) s.fxOver = 1;
         }
 
@@ -395,7 +425,7 @@ namespace GpuSim
         {
             s.itemBlock += ItemSystem.PassiveSkills.Effects.BeltPouch.Block;
             s.cPouchN++;
-            if (s.termOn != 0) { PouchTerm(ref s, T); return; }   // [F-cmb2]
+            if (s.termOn != 0 || s.dieK == AxDie.K_Clock) { PouchTerm(ref s, T); return; }   // [F-cmb2]
             int n = AxTerm.PN(s.draw);
             if (n == 0) { if (AxTerm.PN(s.discard) == 0) return; s.draw = Tac.ShuffleKey(s.discard, ref s); s.discard = default; n = AxTerm.PN(s.draw); }   // [F-tac] DrawOne の切り直し (基本の道は山札の品を持たない = BeforeShuffle の数えは無い)
             int c = AxTerm.PG(s.draw, n - 1);

@@ -507,6 +507,16 @@ namespace AutoTest
 
                 case GameManager.GamePhase.RestStop:
                 {
+                    if (IsUltraMacroActive && UltraMacroPolicy.UnshackledRest)
+                    {
+                        ExecuteUltraRest(gm, UltraMacroPolicy.Choose);
+                        return false;
+                    }
+                    if (rlMacroStdio && !RlBridge.Dead && RlBridge.Local && UltraMacroPolicy.UnshackledRest)
+                    {
+                        ExecuteUltraRest(gm, RlBridge.ChooseMacro);
+                        return false;
+                    }
                     // 休憩は3択(食事/回復/強化)から1つ。生存(燃料→HP)優先、余裕あれば成長。
                     var run = gm.Run;
                     float hpR = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
@@ -598,9 +608,20 @@ namespace AutoTest
                     //   切り替えるアームを組んで McNemar で比べること (§15-1 の配点スイープと同じ形)。
                     if (!gateBotSkipsAll)
                     {
-                        gm.OfferGateBlood(gateBotPaysBlood);
-                        gm.OfferGateRelics(gateBotPaysRelics);
-                        gm.OfferGateTransfer(gateBotPaysTransfer);
+                        if (IsUltraMacroActive && UltraMacroPolicy.UnshackledGate)
+                        {
+                            ExecuteUltraGate(gm, UltraMacroPolicy.Choose);
+                        }
+                        else if (rlMacroStdio && !RlBridge.Dead && RlBridge.Local && UltraMacroPolicy.UnshackledGate)
+                        {
+                            ExecuteUltraGate(gm, RlBridge.ChooseMacro);
+                        }
+                        else
+                        {
+                            gm.OfferGateBlood(gateBotPaysBlood && GameLoop.GateBoons.BotDecideBlood(gm.Run));
+                            gm.OfferGateRelicAt(gateBotPaysRelics ? GameLoop.GateBoons.BotDecideRelicIndex(gm.Run) : -1);
+                            gm.OfferGateTransfer(gateBotPaysTransfer && GameLoop.GateBoons.BotDecideTransfer(gm.Run));
+                        }
                     }
                     // 素通り (gateBotSkipsAll) は**計測専用の対照群**。 工程を 1 つも解決しないので
                     //   代償も欠陥も無い ＝「門が無かったラン」。 製品では起こらない。

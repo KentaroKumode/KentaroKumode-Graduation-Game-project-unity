@@ -11,10 +11,11 @@ namespace GpuSim
 {
     public static class UltraGpu
     {
-        public const int MaxOwned = 64;
-        public const int MaxCands = 24;
+        public const int MaxOwned = 128;
+        public const int MaxCands = 32;
         public const int MaxDecsPerRun = 256;
-        public const int WorkStride = UWI.EncIn + UWI.H + UWI.H + UWI.ScIn;   // 92 + 128 + 128 + 180 = 528 floats
+        public const int UmacWorkStride = UWI.EncIn + UWI.H + UWI.H + UWI.ScIn;   // 528 floats
+        public const int WorkStride = 1792;                                       // UMAC 528 + UATT 1244 floats
 
         public const int FlagDecOver   = 1 << 0;
         public const int FlagOwnedOver = 1 << 1;
@@ -426,9 +427,9 @@ namespace GpuSim
         }
 
         // =====================================================================
-        //  UMAC 前向き計算 (UltraMacroPolicy.Choose / RlLocalPolicy.Logits と演算順完全一致)
+        //  UMAC + UATT 前向き計算 (UltraMacroPolicy.EvalLogits / RlLocalPolicy.Logits と演算順 1 ビット完全一致)
         // =====================================================================
-        public static void EvalLogits(ArrayView<float> W, ArrayView<float> st, int so,
+        public static void EvalLogits(ArrayView<float> W, ArrayView<float> AW, int attLoaded, ArrayView<float> st, int so,
             ArrayView<ushort> owned, int oo, int nOwned,
             ArrayView<ushort> cids, int co, ArrayView<float> cfeats, int fo, int nc,
             ArrayView<float> logits, int lo, ArrayView<float> work, int wo)
@@ -437,18 +438,20 @@ namespace GpuSim
             int h1 = encIn + UWI.EncIn;
             int e  = h1 + UWI.H;
             int scIn = e + UWI.H;
+            bool attOn = attLoaded != 0 && AW.Length >= AWI.TotalFloats;
 
             for (int i = 0; i < UWI.Msd; i++) work[encIn + i] = st[so + i];
             for (int j = 0; j < UWI.Emb; j++) work[encIn + UWI.Msd + j] = 0f;
 
             int oCnt = 0;
+            int ownLim = attOn ? 230 : UWI.Vocab;
             if (nOwned > 0)
             {
                 for (int j = 0; j < UWI.Emb; j++) work[encIn + UWI.Msd + UWI.Emb + j] = float.NegativeInfinity;
                 for (int k = 0; k < nOwned; k++)
                 {
                     int oid = owned[oo + k];
-                    if (oid <= 0 || oid >= UWI.Vocab) continue;
+                    if (oid <= 0 || oid >= ownLim) continue;
                     int off = UWI.O_ItemEmb + oid * UWI.Emb;
                     for (int j = 0; j < UWI.Emb; j++)
                     {
@@ -486,12 +489,24 @@ namespace GpuSim
                 work[e + r] = UltraMath.TanhF(acc);
             }
 
-            // Score each candidate
+            // Score each candidate (UMAC base)
             for (int i = 0; i < UWI.H; i++) work[scIn + i] = work[e + i];
             for (int ci = 0; ci < nc; ci++)
             {
+                int f = fo + ci * UWI.Mcd;
+                float f0 = cfeats[f + 0];
+                float f19 = cfeats[f + 19];
+                if (attOn && (f0 < -1.1f || f0 == 0.125f))
+                {
+                    logits[lo + ci] = f19;
+                    continue;
+                }
+
                 int cid = cids[co + ci];
-                if (cid > 0 && cid < UWI.Vocab)
+                bool umacValidCid = !attOn
+                    ? (cid > 0 && cid < UWI.Vocab)
+                    : ((cid > 0 && cid < 230) || (cid >= 300 && cid < 370));
+                if (umacValidCid)
                 {
                     int off = UWI.O_ItemEmb + cid * UWI.Emb;
                     for (int j = 0; j < UWI.Emb; j++) work[scIn + UWI.H + j] = W[off + j];
@@ -500,8 +515,8 @@ namespace GpuSim
                 {
                     for (int j = 0; j < UWI.Emb; j++) work[scIn + UWI.H + j] = 0f;
                 }
-                int f = fo + ci * UWI.Mcd;
-                for (int j = 0; j < UWI.Mcd; j++) work[scIn + UWI.H + UWI.Emb + j] = cfeats[f + j];
+                int maskAfter = (attOn && f0 > 0f) ? 14 : UWI.Mcd;
+                for (int j = 0; j < UWI.Mcd; j++) work[scIn + UWI.H + UWI.Emb + j] = j < maskAfter ? cfeats[f + j] : 0f;
 
                 float logit = W[UWI.O_Sc2B];
                 for (int r = 0; r < UWI.H; r++)
@@ -511,21 +526,224 @@ namespace GpuSim
                     for (int c = 0; c < UWI.ScIn; c++) acc += W[row + c] * work[scIn + c];
                     logit += W[UWI.O_Sc2W + r] * UltraMath.TanhF(acc);
                 }
+                if (attOn && f0 == 0.25f) logit += f19;
                 logits[lo + ci] = logit;
+            }
+
+            if (!attOn) return;
+
+            // ── UATT Multi-Head Inventory Self-Summary + Candidate Cross-Attention ──
+            int qSt    = wo + UmacWorkStride;            // 64
+            int encAIn = qSt    + AWI.D;                 // 100
+            int hA0    = encAIn + AWI.EncIn;             // 192
+            int qCtx   = hA0    + AWI.HEnc;              // 64
+            int cqIn   = qCtx   + AWI.D;                 // 84
+            int qC     = cqIn   + AWI.CqIn;              // 64
+            int scAIn  = qC     + AWI.D;                 // 292 (head 128 = H_st)
+            int sA0    = scAIn  + AWI.ScIn;              // 192
+            int sA1    = sA0    + AWI.HEnc;              // 64
+
+            for (int i = 0; i < AWI.Msd; i++) work[encAIn + i] = st[so + i];
+            for (int r = 0; r < AWI.D; r++)
+            {
+                float acc = AW[AWI.O_SqB + r];
+                int row = AWI.O_SqW + r * AWI.Msd;
+                for (int c = 0; c < AWI.Msd; c++) acc += AW[row + c] * work[encAIn + c];
+                work[qSt + r] = acc * AWI.Scale;
+            }
+
+            int validOwn = 0;
+            for (int k = 0; k < nOwned; k++)
+            {
+                int oid = owned[oo + k];
+                if (oid > 0 && oid < AWI.Vocab) validOwn++;
+            }
+
+            for (int hd = 0; hd < AWI.Heads; hd++)
+            {
+                int hBase = hd * AWI.HD;
+                if (validOwn == 0)
+                {
+                    for (int d = 0; d < AWI.HD; d++) work[encAIn + AWI.Msd + hBase + d] = 0f;
+                    work[encAIn + AWI.Msd + AWI.D + hd] = 0f;
+                    continue;
+                }
+                float mx = float.NegativeInfinity;
+                for (int k = 0; k < nOwned; k++)
+                {
+                    int oid = owned[oo + k];
+                    if (oid <= 0 || oid >= AWI.Vocab) continue;
+                    int ko = AWI.O_AK + oid * AWI.D + hBase;
+                    float s = 0f;
+                    for (int d = 0; d < AWI.HD; d++) s += work[qSt + hBase + d] * AW[ko + d];
+                    if (s > mx) mx = s;
+                }
+                double z = 0.0;
+                double a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+                for (int k = 0; k < nOwned; k++)
+                {
+                    int oid = owned[oo + k];
+                    if (oid <= 0 || oid >= AWI.Vocab) continue;
+                    int ko = oid * AWI.D + hBase;
+                    int ak = AWI.O_AK + ko, av = AWI.O_AV + ko;
+                    float s = 0f;
+                    for (int d = 0; d < AWI.HD; d++) s += work[qSt + hBase + d] * AW[ak + d];
+                    double w = UltraMath.ExpD((double)(s - mx));
+                    z += w;
+                    a0 += w * AW[av + 0]; a1 += w * AW[av + 1]; a2 += w * AW[av + 2]; a3 += w * AW[av + 3];
+                    a4 += w * AW[av + 4]; a5 += w * AW[av + 5]; a6 += w * AW[av + 6]; a7 += w * AW[av + 7];
+                }
+                double invZ = 1.0 / z;
+                int zOut = encAIn + AWI.Msd + hBase;
+                work[zOut + 0] = (float)(a0 * invZ); work[zOut + 1] = (float)(a1 * invZ);
+                work[zOut + 2] = (float)(a2 * invZ); work[zOut + 3] = (float)(a3 * invZ);
+                work[zOut + 4] = (float)(a4 * invZ); work[zOut + 5] = (float)(a5 * invZ);
+                work[zOut + 6] = (float)(a6 * invZ); work[zOut + 7] = (float)(a7 * invZ);
+                work[encAIn + AWI.Msd + AWI.D + hd] = mx;
+            }
+
+            for (int r = 0; r < AWI.HEnc; r++)
+            {
+                float acc = AW[AWI.O_Enc0B + r];
+                int row = AWI.O_Enc0W + r * AWI.EncIn;
+                for (int c = 0; c < AWI.EncIn; c++) acc += AW[row + c] * work[encAIn + c];
+                work[hA0 + r] = acc > 0f ? acc : 0f;
+            }
+            for (int r = 0; r < AWI.HCtx; r++)
+            {
+                float acc = AW[AWI.O_Enc1B + r];
+                int row = AWI.O_Enc1W + r * AWI.HEnc;
+                for (int c = 0; c < AWI.HEnc; c++) acc += AW[row + c] * work[hA0 + c];
+                work[scAIn + r] = acc > 0f ? acc : 0f;
+            }
+            for (int r = 0; r < AWI.D; r++)
+            {
+                float acc = AW[AWI.O_CqB + r];
+                int row = AWI.O_CqU + r * AWI.HCtx;
+                for (int c = 0; c < AWI.HCtx; c++) acc += AW[row + c] * work[scAIn + c];
+                work[qCtx + r] = acc;
+            }
+
+            int attOutOff = scAIn + AWI.HCtx + AWI.D + AWI.Mcd;
+            int maxSynOff = attOutOff + AWI.D;
+            int sumSynOff = maxSynOff + AWI.Heads;
+
+            for (int ci = 0; ci < nc; ci++)
+            {
+                int cid = cids[co + ci];
+                if (cid > 0 && cid < AWI.Vocab)
+                {
+                    int vo = AWI.O_AV + cid * AWI.D;
+                    for (int j = 0; j < AWI.D; j++)
+                    {
+                        float v = AW[vo + j];
+                        work[cqIn + j] = v;
+                        work[scAIn + AWI.HCtx + j] = v;
+                    }
+                }
+                else
+                {
+                    for (int j = 0; j < AWI.D; j++) { work[cqIn + j] = 0f; work[scAIn + AWI.HCtx + j] = 0f; }
+                }
+                int f = fo + ci * AWI.Mcd;
+                for (int j = 0; j < AWI.Mcd; j++)
+                {
+                    float fv = cfeats[f + j];
+                    work[cqIn + AWI.D + j] = fv;
+                    work[scAIn + AWI.HCtx + AWI.D + j] = fv;
+                }
+                for (int r = 0; r < AWI.D; r++)
+                {
+                    float acc = work[qCtx + r];
+                    int row = AWI.O_CqW + r * AWI.CqIn;
+                    for (int c = 0; c < AWI.CqIn; c++) acc += AW[row + c] * work[cqIn + c];
+                    work[qC + r] = acc * AWI.Scale;
+                }
+
+                for (int hd = 0; hd < AWI.Heads; hd++)
+                {
+                    int hBase = hd * AWI.HD;
+                    if (validOwn == 0)
+                    {
+                        for (int d = 0; d < AWI.HD; d++) work[attOutOff + hBase + d] = 0f;
+                        work[maxSynOff + hd] = 0f;
+                        work[sumSynOff + hd] = 0f;
+                        continue;
+                    }
+                    float mx = float.NegativeInfinity;
+                    float posSum = 0f;
+                    for (int k = 0; k < nOwned; k++)
+                    {
+                        int oid = owned[oo + k];
+                        if (oid <= 0 || oid >= AWI.Vocab) continue;
+                        int ko = AWI.O_AK + oid * AWI.D + hBase;
+                        float s = 0f;
+                        for (int d = 0; d < AWI.HD; d++) s += work[qC + hBase + d] * AW[ko + d];
+                        if (s > mx) mx = s;
+                        if (s > 0f) posSum += s;
+                    }
+                    double z = 0.0;
+                    double a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+                    for (int k = 0; k < nOwned; k++)
+                    {
+                        int oid = owned[oo + k];
+                        if (oid <= 0 || oid >= AWI.Vocab) continue;
+                        int ko = oid * AWI.D + hBase;
+                        int ak = AWI.O_AK + ko, av = AWI.O_AV + ko;
+                        float s = 0f;
+                        for (int d = 0; d < AWI.HD; d++) s += work[qC + hBase + d] * AW[ak + d];
+                        double w = UltraMath.ExpD((double)(s - mx));
+                        z += w;
+                        a0 += w * AW[av + 0]; a1 += w * AW[av + 1]; a2 += w * AW[av + 2]; a3 += w * AW[av + 3];
+                        a4 += w * AW[av + 4]; a5 += w * AW[av + 5]; a6 += w * AW[av + 6]; a7 += w * AW[av + 7];
+                    }
+                    double invZ = 1.0 / z;
+                    int zOut = attOutOff + hBase;
+                    work[zOut + 0] = (float)(a0 * invZ); work[zOut + 1] = (float)(a1 * invZ);
+                    work[zOut + 2] = (float)(a2 * invZ); work[zOut + 3] = (float)(a3 * invZ);
+                    work[zOut + 4] = (float)(a4 * invZ); work[zOut + 5] = (float)(a5 * invZ);
+                    work[zOut + 6] = (float)(a6 * invZ); work[zOut + 7] = (float)(a7 * invZ);
+                    work[maxSynOff + hd] = mx;
+                    work[sumSynOff + hd] = posSum * 0.1f;
+                }
+
+                for (int r = 0; r < AWI.HEnc; r++)
+                {
+                    float acc = AW[AWI.O_Sc0B + r];
+                    int row = AWI.O_Sc0W + r * AWI.ScIn;
+                    for (int c = 0; c < AWI.ScIn; c++) acc += AW[row + c] * work[scAIn + c];
+                    work[sA0 + r] = acc > 0f ? acc : 0f;
+                }
+                for (int r = 0; r < AWI.HSc1; r++)
+                {
+                    float acc = AW[AWI.O_Sc1B + r];
+                    int row = AWI.O_Sc1W + r * AWI.HEnc;
+                    for (int c = 0; c < AWI.HEnc; c++) acc += AW[row + c] * work[sA0 + c];
+                    work[sA1 + r] = acc > 0f ? acc : 0f;
+                }
+                float delta = AW[AWI.O_Sc2B];
+                for (int r = 0; r < AWI.HSc1; r++) delta += AW[AWI.O_Sc2W + r] * work[sA1 + r];
+                logits[lo + ci] += delta;
             }
         }
 
         // =====================================================================
-        //  [uwarp] 網の前向き計算を 1 ワープ (32 本) で分ける版。 部屋のカーネルが 1 ラン = 1 ワープの時 (UltraCtx.warp = 1) だけ通る。
-        //  手順は lane 0 だけが進め、 lane 1〜31 は Serve で合わせの命令に止まって待つ。 Decide (lane 0) が札 SJ に仕事を書いて合わせると、
-        //  32 本が同じ EvalPar (展開しない関数 = 同じ命令の並び) に入り、 隠れ層の行を r = lane + 32k で分ける。
-        //  数は EvalLogits と 1 ビットも変えない: 1 行の内積は本物と同じ順で 1 本が全部足す・所持の平均と最大は列 j を 1 本が k の順に・
-        //  logit の和 (行の結果の和) は lane 0 が r = 0..127 の順に足す。 float の四則は命令表で .rn なので、 置き場 (共有メモリ / 局所) を変えても値は同じ。
-        //  合わせは Warp.Barrier (PTX の bar.warp.sync -1)。 sm_70 以降は、 32 本が違う場所の bar.warp.sync に来ても 1 つの合わせになる
-        //  (Decide の中の lane 0 と Serve の lane 1〜31)。 Group.Barrier (bar.sync = aligned) は分岐の中で 32 本が同じ命令に来ない形では使えない。
+        //  [uwarp] 網の前向き計算を 1 ワープ (32 本) で分ける版 (UMAC + UATT 両対応・1 ビット完全一致)。
         // =====================================================================
         public const int SJ_Op = 0, SJ_Fo = 1, SJ_Uo = 2, SJ_NOwn = 3, SJ_Nc = 4, SJ_Act = 7, SJN = 8;
-        public const int SW_Enc = 0, SW_H1 = SW_Enc + UWI.EncIn, SW_Sc = SW_H1 + UWI.H, SW_T = SW_Sc + UWI.ScIn, SWN = SW_T + UWI.H;   // 92 + 128 + 180 + 128 = 528 floats
+        public const int SW_Enc = 0, SW_H1 = SW_Enc + UWI.EncIn, SW_Sc = SW_H1 + UWI.H, SW_T = SW_Sc + UWI.ScIn;   // 528 floats (UMAC)
+        // UATT 共有メモリ配置 (UMAC 完了後に 0 から再利用・合計 1120 floats < SWN = 1152)
+        public const int SAW_QSt = 0;                                         // 64
+        public const int SAW_EncIn = SAW_QSt + AWI.D;                         // 100
+        public const int SAW_HA0 = SAW_EncIn + AWI.EncIn;                     // 192
+        public const int SAW_QCtx = SAW_HA0 + AWI.HEnc;                       // 64
+        public const int SAW_CqIn = SAW_QCtx + AWI.D;                         // 84
+        public const int SAW_QC = SAW_CqIn + AWI.CqIn;                        // 64
+        public const int SAW_ScIn = SAW_QC + AWI.D;                           // 292 (先頭 128 = H_st)
+        public const int SAW_SA0 = SAW_ScIn + AWI.ScIn;                       // 192
+        public const int SAW_SA1 = SAW_SA0 + AWI.HEnc;                        // 64
+        public const int SAW_ValidOwn = SAW_SA1 + AWI.HSc1;                   // 1 (1116)
+        public const int SWN = 1152;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void WSync() => Warp.Barrier();
@@ -538,7 +756,7 @@ namespace GpuSim
                 WSync();
                 int op = u.SJ[SJ_Op];
                 if (op == 0) break;
-                EvalPar(u.W, u.F, u.SJ[SJ_Fo], u.U16, u.SJ[SJ_Uo], u.SJ[SJ_NOwn], u.SJ[SJ_Nc], u.SW, lane);
+                EvalPar(u.W, u.AW, u.attLoaded, u.F, u.SJ[SJ_Fo], u.U16, u.SJ[SJ_Uo], u.SJ[SJ_NOwn], u.SJ[SJ_Nc], u.SW, lane);
             }
         }
 
@@ -549,11 +767,13 @@ namespace GpuSim
             WSync();
         }
 
-        /// <summary>EvalLogits と同じ計算を 32 本で。 32 本がそろって呼ぶ (中の合わせの数は nOwned・nc だけで決まり 32 本で同じ)。</summary>
+        /// <summary>EvalLogits と同じ計算を 32 本で。 32 本がそろって呼ぶ (中の合わせの数は nOwned・nc・attOn・f0 だけで決まり 32 本で完全に同じ)。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void EvalPar(ArrayView<float> W, ArrayView<float> F, int fo, ArrayView<ushort> U16, int uo, int nOwned, int nc, ArrayView<float> S, int lane)
+        public static void EvalPar(ArrayView<float> W, ArrayView<float> AW, int attLoaded, ArrayView<float> F, int fo, ArrayView<ushort> U16, int uo, int nOwned, int nc, ArrayView<float> S, int lane)
         {
             int so = fo + FS_St, oo = uo + US_Own, co = uo + US_Cid, cfo = fo + FS_Cf, lo = fo + FS_Lg;
+            bool attOn = attLoaded != 0 && AW.Length >= AWI.TotalFloats;
+            int ownLim = attOn ? 230 : UWI.Vocab;
             // 入力 (局面 28 + 所持の平均 32 + 所持の最大 32)。 列 j = lane (Emb = 32 = 本数)
             if (lane < UWI.Msd) S[SW_Enc + lane] = F[so + lane];
             {
@@ -566,7 +786,7 @@ namespace GpuSim
                     for (int k = 0; k < nOwned; k++)
                     {
                         int oid = U16[oo + k];
-                        if (oid <= 0 || oid >= UWI.Vocab) continue;
+                        if (oid <= 0 || oid >= ownLim) continue;
                         float v = W[UWI.O_ItemEmb + oid * UWI.Emb + j];
                         sum += v;
                         if (v > mx) mx = v;
@@ -600,15 +820,28 @@ namespace GpuSim
                 for (int c = 0; c < UWI.H; c++) acc += W[row + c] * S[SW_H1 + c];
                 S[SW_Sc + r] = UltraMath.TanhF(acc);
             }
-            // Score each candidate
+            // Score each candidate (UMAC base)
             for (int ci = 0; ci < nc; ci++)
             {
+                int cfRow = cfo + ci * UWI.Mcd;
+                float f0 = F[cfRow + 0];
+                float f19 = F[cfRow + 19];
+                if (attOn && (f0 < -1.1f || f0 == 0.125f))
+                {
+                    if (lane == 0) F[lo + ci] = f19;
+                    WSync();
+                    continue;
+                }
                 {
                     int cid = U16[co + ci];
+                    bool umacValidCid = !attOn
+                        ? (cid > 0 && cid < UWI.Vocab)
+                        : ((cid > 0 && cid < 230) || (cid >= 300 && cid < 370));
                     float ev = 0f;
-                    if (cid > 0 && cid < UWI.Vocab) ev = W[UWI.O_ItemEmb + cid * UWI.Emb + lane];
+                    if (umacValidCid) ev = W[UWI.O_ItemEmb + cid * UWI.Emb + lane];
                     S[SW_Sc + UWI.H + lane] = ev;
-                    if (lane < UWI.Mcd) S[SW_Sc + UWI.H + UWI.Emb + lane] = F[cfo + ci * UWI.Mcd + lane];
+                    int maskAfter = (attOn && f0 > 0f) ? 14 : UWI.Mcd;
+                    if (lane < UWI.Mcd) S[SW_Sc + UWI.H + UWI.Emb + lane] = lane < maskAfter ? F[cfRow + lane] : 0f;
                 }
                 WSync();
                 for (int r = lane; r < UWI.H; r += 32)
@@ -623,8 +856,218 @@ namespace GpuSim
                 {
                     float logit = W[UWI.O_Sc2B];
                     for (int r = 0; r < UWI.H; r++) logit += W[UWI.O_Sc2W + r] * S[SW_T + r];
+                    if (attOn && f0 == 0.25f) logit += f19;
                     F[lo + ci] = logit;
                 }
+            }
+
+            if (!attOn) return;
+            WSync();
+
+            // ── UATT Warp-Parallel Forward Pass (lane 0..7 が 8 Attention Heads を各 1 本で順次担当し 1 ビット完全一致) ──
+            if (lane < AWI.Msd) S[SAW_EncIn + lane] = F[so + lane];
+            if (lane == 0)
+            {
+                int vo = 0;
+                for (int k = 0; k < nOwned; k++)
+                {
+                    int oid = U16[oo + k];
+                    if (oid > 0 && oid < AWI.Vocab) vo++;
+                }
+                S[SAW_ValidOwn] = vo > 0 ? 1f : 0f;
+            }
+            WSync();
+
+            for (int r = lane; r < AWI.D; r += 32)
+            {
+                float acc = AW[AWI.O_SqB + r];
+                int row = AWI.O_SqW + r * AWI.Msd;
+                for (int c = 0; c < AWI.Msd; c++) acc += AW[row + c] * S[SAW_EncIn + c];
+                S[SAW_QSt + r] = acc * AWI.Scale;
+            }
+            WSync();
+
+            bool hasValidOwn = S[SAW_ValidOwn] > 0.5f;
+            if (lane < AWI.Heads)
+            {
+                int hd = lane;
+                int hBase = hd * AWI.HD;
+                if (!hasValidOwn)
+                {
+                    for (int d = 0; d < AWI.HD; d++) S[SAW_EncIn + AWI.Msd + hBase + d] = 0f;
+                    S[SAW_EncIn + AWI.Msd + AWI.D + hd] = 0f;
+                }
+                else
+                {
+                    float mx = float.NegativeInfinity;
+                    for (int k = 0; k < nOwned; k++)
+                    {
+                        int oid = U16[oo + k];
+                        if (oid <= 0 || oid >= AWI.Vocab) continue;
+                        int ko = AWI.O_AK + oid * AWI.D + hBase;
+                        float s = 0f;
+                        for (int d = 0; d < AWI.HD; d++) s += S[SAW_QSt + hBase + d] * AW[ko + d];
+                        if (s > mx) mx = s;
+                    }
+                    double z = 0.0;
+                    double a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+                    for (int k = 0; k < nOwned; k++)
+                    {
+                        int oid = U16[oo + k];
+                        if (oid <= 0 || oid >= AWI.Vocab) continue;
+                        int ko = oid * AWI.D + hBase;
+                        int ak = AWI.O_AK + ko, av = AWI.O_AV + ko;
+                        float s = 0f;
+                        for (int d = 0; d < AWI.HD; d++) s += S[SAW_QSt + hBase + d] * AW[ak + d];
+                        double w = UltraMath.ExpD((double)(s - mx));
+                        z += w;
+                        a0 += w * AW[av + 0]; a1 += w * AW[av + 1]; a2 += w * AW[av + 2]; a3 += w * AW[av + 3];
+                        a4 += w * AW[av + 4]; a5 += w * AW[av + 5]; a6 += w * AW[av + 6]; a7 += w * AW[av + 7];
+                    }
+                    double invZ = 1.0 / z;
+                    int zOut = SAW_EncIn + AWI.Msd + hBase;
+                    S[zOut + 0] = (float)(a0 * invZ); S[zOut + 1] = (float)(a1 * invZ);
+                    S[zOut + 2] = (float)(a2 * invZ); S[zOut + 3] = (float)(a3 * invZ);
+                    S[zOut + 4] = (float)(a4 * invZ); S[zOut + 5] = (float)(a5 * invZ);
+                    S[zOut + 6] = (float)(a6 * invZ); S[zOut + 7] = (float)(a7 * invZ);
+                    S[SAW_EncIn + AWI.Msd + AWI.D + hd] = mx;
+                }
+            }
+            WSync();
+
+            for (int r = lane; r < AWI.HEnc; r += 32)
+            {
+                float acc = AW[AWI.O_Enc0B + r];
+                int row = AWI.O_Enc0W + r * AWI.EncIn;
+                for (int c = 0; c < AWI.EncIn; c++) acc += AW[row + c] * S[SAW_EncIn + c];
+                S[SAW_HA0 + r] = acc > 0f ? acc : 0f;
+            }
+            WSync();
+
+            for (int r = lane; r < AWI.HCtx; r += 32)
+            {
+                float acc = AW[AWI.O_Enc1B + r];
+                int row = AWI.O_Enc1W + r * AWI.HEnc;
+                for (int c = 0; c < AWI.HEnc; c++) acc += AW[row + c] * S[SAW_HA0 + c];
+                S[SAW_ScIn + r] = acc > 0f ? acc : 0f;
+            }
+            WSync();
+
+            for (int r = lane; r < AWI.D; r += 32)
+            {
+                float acc = AW[AWI.O_CqB + r];
+                int row = AWI.O_CqU + r * AWI.HCtx;
+                for (int c = 0; c < AWI.HCtx; c++) acc += AW[row + c] * S[SAW_ScIn + c];
+                S[SAW_QCtx + r] = acc;
+            }
+            WSync();
+
+            int attOutOff = SAW_ScIn + AWI.HCtx + AWI.D + AWI.Mcd;
+            int maxSynOff = attOutOff + AWI.D;
+            int sumSynOff = maxSynOff + AWI.Heads;
+
+            for (int ci = 0; ci < nc; ci++)
+            {
+                int cid = U16[co + ci];
+                for (int j = lane; j < AWI.D; j += 32)
+                {
+                    float v = (cid > 0 && cid < AWI.Vocab) ? AW[AWI.O_AV + cid * AWI.D + j] : 0f;
+                    S[SAW_CqIn + j] = v;
+                    S[SAW_ScIn + AWI.HCtx + j] = v;
+                }
+                if (lane < AWI.Mcd)
+                {
+                    float fv = F[cfo + ci * AWI.Mcd + lane];
+                    S[SAW_CqIn + AWI.D + lane] = fv;
+                    S[SAW_ScIn + AWI.HCtx + AWI.D + lane] = fv;
+                }
+                WSync();
+
+                for (int r = lane; r < AWI.D; r += 32)
+                {
+                    float acc = S[SAW_QCtx + r];
+                    int row = AWI.O_CqW + r * AWI.CqIn;
+                    for (int c = 0; c < AWI.CqIn; c++) acc += AW[row + c] * S[SAW_CqIn + c];
+                    S[SAW_QC + r] = acc * AWI.Scale;
+                }
+                WSync();
+
+                if (lane < AWI.Heads)
+                {
+                    int hd = lane;
+                    int hBase = hd * AWI.HD;
+                    if (!hasValidOwn)
+                    {
+                        for (int d = 0; d < AWI.HD; d++) S[attOutOff + hBase + d] = 0f;
+                        S[maxSynOff + hd] = 0f;
+                        S[sumSynOff + hd] = 0f;
+                    }
+                    else
+                    {
+                        float mx = float.NegativeInfinity;
+                        float posSum = 0f;
+                        for (int k = 0; k < nOwned; k++)
+                        {
+                            int oid = U16[oo + k];
+                            if (oid <= 0 || oid >= AWI.Vocab) continue;
+                            int ko = AWI.O_AK + oid * AWI.D + hBase;
+                            float s = 0f;
+                            for (int d = 0; d < AWI.HD; d++) s += S[SAW_QC + hBase + d] * AW[ko + d];
+                            if (s > mx) mx = s;
+                            if (s > 0f) posSum += s;
+                        }
+                        double z = 0.0;
+                        double a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+                        for (int k = 0; k < nOwned; k++)
+                        {
+                            int oid = U16[oo + k];
+                            if (oid <= 0 || oid >= AWI.Vocab) continue;
+                            int ko = oid * AWI.D + hBase;
+                            int ak = AWI.O_AK + ko, av = AWI.O_AV + ko;
+                            float s = 0f;
+                            for (int d = 0; d < AWI.HD; d++) s += S[SAW_QC + hBase + d] * AW[ak + d];
+                            double w = UltraMath.ExpD((double)(s - mx));
+                            z += w;
+                            a0 += w * AW[av + 0]; a1 += w * AW[av + 1]; a2 += w * AW[av + 2]; a3 += w * AW[av + 3];
+                            a4 += w * AW[av + 4]; a5 += w * AW[av + 5]; a6 += w * AW[av + 6]; a7 += w * AW[av + 7];
+                        }
+                        double invZ = 1.0 / z;
+                        int zOut = attOutOff + hBase;
+                        S[zOut + 0] = (float)(a0 * invZ); S[zOut + 1] = (float)(a1 * invZ);
+                        S[zOut + 2] = (float)(a2 * invZ); S[zOut + 3] = (float)(a3 * invZ);
+                        S[zOut + 4] = (float)(a4 * invZ); S[zOut + 5] = (float)(a5 * invZ);
+                        S[zOut + 6] = (float)(a6 * invZ); S[zOut + 7] = (float)(a7 * invZ);
+                        S[maxSynOff + hd] = mx;
+                        S[sumSynOff + hd] = posSum * 0.1f;
+                    }
+                }
+                WSync();
+
+                for (int r = lane; r < AWI.HEnc; r += 32)
+                {
+                    float acc = AW[AWI.O_Sc0B + r];
+                    int row = AWI.O_Sc0W + r * AWI.ScIn;
+                    for (int c = 0; c < AWI.ScIn; c++) acc += AW[row + c] * S[SAW_ScIn + c];
+                    S[SAW_SA0 + r] = acc > 0f ? acc : 0f;
+                }
+                WSync();
+
+                for (int r = lane; r < AWI.HSc1; r += 32)
+                {
+                    float acc = AW[AWI.O_Sc1B + r];
+                    int row = AWI.O_Sc1W + r * AWI.HEnc;
+                    for (int c = 0; c < AWI.HEnc; c++) acc += AW[row + c] * S[SAW_SA0 + c];
+                    S[SAW_SA1 + r] = acc > 0f ? acc : 0f;
+                }
+                WSync();
+
+                if (lane == 0)
+                {
+                    float delta = AW[AWI.O_Sc2B];
+                    for (int r = 0; r < AWI.HSc1; r++) delta += AW[AWI.O_Sc2W + r] * S[SAW_SA1 + r];
+                    F[lo + ci] += delta;
+                }
+                WSync();
             }
         }
 
@@ -771,15 +1214,15 @@ namespace GpuSim
         //  ランごとの置き場は UltraCtx の横の入れ物 (RunSt は変えない)。 網と手の引き方は Decide (展開しない関数・ArrayView と数だけを取る)。
         // =====================================================================
         public const int FS_St = 0, FS_Cf = FS_St + UWI.Msd, FS_Lg = FS_Cf + MaxCands * UWI.Mcd, FS_Diag = FS_Lg + MaxCands, FS_Work = FS_Diag + MaxCands;
-        public const int FStride = FS_Work + WorkStride;                 // 1084 floats / ラン
-        public const int US_Own = 0, US_Cid = MaxOwned, UStride = MaxOwned + MaxCands;   // 88 ushort / ラン
-        public const int SS_Dec = 0, SS_Flags = 1, SS_Started = 2, SS_Port = 3, SS_Branch = 7, SStride = 8;   // int / ラン (口ごとの数は 3..6・7 = 分岐の段)
+        public const int FStride = FS_Work + WorkStride;
+        public const int US_Own = 0, US_Cid = MaxOwned, UStride = MaxOwned + MaxCands;   // 152 ushort / ラン
+        public const int SS_Dec = 0, SS_Flags = 1, SS_Started = 2, SS_Port = 3, SS_Branch = 9, SStride = 10;   // int / ラン (口ごとの数は 3..8・9 = 分岐の段)
         /// <summary>[分岐] BR の並び: 差し替える判断の番号 (−1 = しない)・候補・塩・(出力) 網が選んだ手・候補の数・口</summary>
         ///   BR_PSalt: 手の引き方 (確率で引く手) の乱数に混ぜる写しの番号 (同じシードを K 本回す学習・0 = 元のまま)
         public const int BR_At = 0, BR_Choice = 1, BR_Salt = 2, BR_Policy = 3, BR_Nc = 4, BR_Port = 5, BR_PSalt = 6, BrW = 7;
         public const int TF_Lp = UWI.Msd + MaxCands * UWI.Mcd, TFStride = TF_Lp + 1;    // 509 floats / 判断
         public const int TI_Act = 0, TI_Bot = 1, TI_NOwn = 2, TI_NCand = 3, TI_Port = 4, TIStride = 5;
-        public const int PortOffer = 0, PortShop = 1, PortEvent = 2, PortTerm = 3;
+        public const int PortOffer = 0, PortShop = 1, PortEvent = 2, PortTerm = 3, PortRest = 4, PortGate = 5, NumPorts = 6;
         /// <summary>[詰めた軌跡] 1 判断の頭の語: ランの添字・判断の番号・(所持の数 | 候補の数 << 8 | 口 << 16)・選んだ手・BOT の手・対数確率 (float のビット)。</summary>
         public const int PL_Run = 0, PL_Dec = 1, PL_Sizes = 2, PL_Act = 3, PL_Bot = 4, PL_Lp = 5, PL_Head = 6;
 
@@ -800,14 +1243,14 @@ namespace GpuSim
                 // [uwarp] lane 0 (ここ) が仕事を札に書いて合わせ、 lane 1〜31 (Serve) と同じ EvalPar を回す
                 u.SJ[SJ_Fo] = fo; u.SJ[SJ_Uo] = uo; u.SJ[SJ_NOwn] = nOwned; u.SJ[SJ_Nc] = nc; u.SJ[SJ_Op] = 1;
                 WSync();
-                EvalPar(u.W, u.F, fo, u.U16, uo, nOwned, nc, u.SW, 0);
+                EvalPar(u.W, u.AW, u.attLoaded, u.F, fo, u.U16, uo, nOwned, nc, u.SW, 0);
             }
             else
             {
                 // [uwarp・測りだけ] netRep 回同じ計算をする (結果は同じ・増えた秒 = 網の秒・GPUSIM_UNET_REP)
                 int nRep = u.netRep > 1 ? u.netRep : 1;
                 for (int rep = 0; rep < nRep; rep++)
-                    EvalLogits(u.W, u.F, fo + FS_St, u.U16, uo + US_Own, nOwned, u.U16, uo + US_Cid, u.F, fo + FS_Cf, nc, u.F, fo + FS_Lg, u.F, fo + FS_Work);
+                    EvalLogits(u.W, u.AW, u.attLoaded, u.F, fo + FS_St, u.U16, uo + US_Own, nOwned, u.U16, uo + US_Cid, u.F, fo + FS_Cf, nc, u.F, fo + FS_Lg, u.F, fo + FS_Work);
             }
             CompatPrng p = u.Prng[i];
             int pick = PickAction(u.F, fo + FS_Lg, nc, u.mode == 1, ref p, u.Pr, i * MaxCands, out float lp);
@@ -844,7 +1287,11 @@ namespace GpuSim
                         u.PL[w++] = (a0 & 0xFFFF) | (a1 << 16);
                     }
                 }
-                else fl |= FlagDecOver;   // 置き場が足りない (GPUSIM_TRJ_KB を上げる)
+                else
+                {
+                    if (uoff < (ulong)u.plCap) u.PL[(long)uoff + PL_Run] = -1;
+                    fl |= FlagDecOver;   // 置き場が足りない (GPUSIM_TRJ_KB を上げる)
+                }
             }
             else if (u.maxDec > 0)
             {
@@ -906,6 +1353,7 @@ namespace GpuSim
             u.F[fo + 26] = fam;
             u.F[fo + 27] = (s.weaponPlus + wRar) / 5f;
             int oPassIdx = u.UT[UTI.O_ItemPassIdx];
+            int cap = u.attLoaded != 0 ? MaxOwned : 64;
             int n = 0;
             for (int k = 0; k < s.nfx; k++)
             {
@@ -913,7 +1361,52 @@ namespace GpuSim
                 if (id <= 0) continue;
                 int idx = u.UT[oPassIdx + id];
                 if (idx <= 0) continue;
-                if (n < MaxOwned) u.U16[uo + n++] = (ushort)idx; else over |= FlagOwnedOver;
+                if (n < cap) u.U16[uo + n++] = (ushort)idx; else over |= FlagOwnedOver;
+            }
+            if (u.attLoaded != 0)
+            {
+                if (s.equippedWeaponId > 0)
+                {
+                    int wTok = u.UT[u.UT[UTI.O_WpnTokIdx] + s.equippedWeaponId * 2 + (s.weaponPlus > 0 ? 1 : 0)];
+                    if (wTok > 0) { if (n < cap) u.U16[uo + n++] = (ushort)wTok; else over |= FlagOwnedOver; }
+                }
+                if (s.equippedDiceId >= 0)
+                {
+                    int dTok = u.UT[u.UT[UTI.O_DieTokIdx] + s.equippedDiceId];
+                    if (dTok > 0) { if (n < cap) u.U16[uo + n++] = (ushort)dTok; else over |= FlagOwnedOver; }
+                }
+                int oConsOrd = u.UT[UTI.O_ConsOrdToId];
+                for (int ord = 0; ord < nConsTypes; ord++)
+                {
+                    int cid = u.UT[oConsOrd + ord];
+                    if (cid < 0) continue;
+                    int cnt = RunStOps.GetCons(ref s, cid);
+                    if (cnt > 4) cnt = 4;
+                    for (int q = 0; q < cnt; q++)
+                    {
+                        if (n < cap) u.U16[uo + n++] = (ushort)(440 + ord); else over |= FlagOwnedOver;
+                    }
+                }
+                int oTermFull = u.UT[UTI.O_TermFullIdx];
+                for (int k = 0; k < s.deckCount; k++)
+                {
+                    int tTok = u.UT[oTermFull + RunStOps.GetDeck(ref s, k)];
+                    if (tTok > 0) { if (n < cap) u.U16[uo + n++] = (ushort)tTok; else over |= FlagOwnedOver; }
+                }
+                if (s.gateBoon != 0)
+                {
+                    if (GameLoop.GateBoons.BloodAtk(s.gateBoon) > 0)
+                    { if (n < cap) u.U16[uo + n++] = AWI.TokGateBoonBlood; else over |= FlagOwnedOver; }
+                    int rk = GameLoop.GateBoons.RelicKind(s.gateBoon);
+                    if (rk >= 1 && rk <= 10)
+                    {
+                        int rt = GameLoop.GateBoons.RelicTier(s.gateBoon);
+                        if (rt < 0) rt = 0; else if (rt > 3) rt = 3;
+                        if (n < cap) u.U16[uo + n++] = (ushort)(470 + (rk - 1) * 4 + rt); else over |= FlagOwnedOver;
+                    }
+                    if (GameLoop.GateBoons.StageShield(s.gateBoon) > 0 || GameLoop.GateBoons.StageCharge(s.gateBoon) > 0)
+                    { if (n < cap) u.U16[uo + n++] = AWI.TokGateBoonTransfer; else over |= FlagOwnedOver; }
+                }
             }
             return n;
         }
@@ -952,7 +1445,7 @@ namespace GpuSim
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
                 nc++;
             }
-            PutCand(u, i, nc, 0, 0.75f, 0f, sg / 50f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, best < 0 ? 1f : 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            PutCand(u, i, nc, u.attLoaded != 0 ? AWI.TokOfferSkip : 0, 0.75f, 0f, sg / 50f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, best < 0 ? 1f : 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             nc++;
             int botIdx = best >= 0 && best < n ? best : n;
             int pick = Decide(u, i, nOwn, nc, botIdx, PortOffer, over);
@@ -986,7 +1479,7 @@ namespace GpuSim
                     0f, 0f, 1f, 0f, tot15, shopF);
                 nc++;
             }
-            PutCand(u, i, nc, 0, -1.0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, best < 0 ? 1f : 0f, 0f, shareNow, blkShareNow, 0f, 0f, 1f, 1f, tot15, shopF);
+            PutCand(u, i, nc, u.attLoaded != 0 ? AWI.TokTermSkip : 0, -1.0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, best < 0 ? 1f : 0f, 0f, shareNow, blkShareNow, 0f, 0f, 1f, 1f, tot15, shopF);
             nc++;
             int botIdx = best >= 0 && best < n ? best : n;
             int pick = Decide(u, i, nOwn, nc, botIdx, PortTerm, over);
@@ -997,12 +1490,13 @@ namespace GpuSim
     /// <summary>[まとめ 9] Ultra の束 (DrvTabs.U)。 mode 0 = Super だけ (何も読まない)・1 = Ultra の最良の手・2 = Ultra の確率で引く手。 i = ラン (部屋のカーネルが入れる)。</summary>
     public struct UltraCtx
     {
-        public ArrayView<float> W, F, TF;
-        public ArrayView<int> UT, S, TI, RunIdx, I;   // I = ラン × 24 (候補 → 手: 店の枠・イベントの選択肢)
+        public ArrayView<float> W, AW, F, TF;
+        public ArrayView<int> UT, S, TI, RunIdx, I;   // I = ラン × 24 (候補 → 手: 店の枠・イベントの選択肢・休憩と門の候補番号)
         public ArrayView<ushort> U16, TU;
         public ArrayView<double> Pr;
         public ArrayView<CompatPrng> Prng;
         public int mode, wver, maxDec, i;
+        public int attLoaded, attFlags;
         /// <summary>[uwarp] 1 ラン = 1 ワープの部屋のカーネルの時だけ: SJ = 仕事の札 (共有メモリ・UltraGpu.SJ_*)・SW = 網の中間 (共有メモリ・UltraGpu.SW_*)・warp = 1。 0 なら網は 1 本で順に (EvalLogits)。</summary>
         public ArrayView<int> SJ;
         public ArrayView<float> SW;

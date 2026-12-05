@@ -17,9 +17,9 @@ namespace GpuSim
         static readonly Dictionary<string, int> Kinds = new Dictionary<string, int>
         {
             { DieIds.Starting, AxDie.K_None },     // 効果なし
-            { DieIds.OldCoin, AxDie.K_None },      // 〈癒し〉+1 は AxRole (R_HealBonus)・⑧のゴールドは戦闘の外 (DiePassives.OnTurnEnd → GoldIncome)
-            { DieIds.Straight, AxDie.K_None },     // 役〈連なり〉と倍化は AxRole (R_Straight・Doubler)・端子の流れの倍化は AxTerm.Resolve
-            { DieIds.Scavenger, AxDie.K_None },    // ①のゴールドは戦闘の外 (DiePassives.OnTurnEnd)
+            { DieIds.OldCoin, AxDie.K_OldCoin },   // 〈癒し〉+1 (AxRole)・ターン終了時⑧×+2G (AxDie.TurnEnd)
+            { DieIds.Straight, AxDie.K_Straight }, // 役〈連なり〉と倍化 (AxRole / AxReroll / AxTerm.Resolve)
+            { DieIds.Scavenger, AxDie.K_Scavenger }, // ターン終了時①があれば +2G (AxDie.TurnEnd)
             { DieIds.Cursed, AxDie.K_None },       // 提示の置き換えと最大 HP は戦闘の外 (MaybeCurse・OnPassiveAcquired)
             { DieIds.RustyNail, AxDie.K_Rusty }, { DieIds.Dull, AxDie.K_Dull }, { DieIds.Reverse, AxDie.K_Reverse }, { DieIds.Scale, AxDie.K_Scale },
             { DieIds.Ferry, AxDie.K_Ferry }, { DieIds.NightWatch, AxDie.K_Night }, { DieIds.HeavyRead, AxDie.K_Heavy }, { DieIds.Ember, AxDie.K_Ember },
@@ -72,7 +72,6 @@ namespace GpuSim
             if (k == AxDie.K_Grave && string.Join(",", EquippedDie.FacesOf(DieIds.Gravestone)) != string.Join(",", EquippedDie.FacesOf(DieIds.Starting)))
                 throw new Exception("墓標の賽と最初の賽の面が違う (砕けた後の面の入れ替えは移していない)");
             if (k == AxDie.K_Clock && TerminalCards.All[AxDie.ClockLocal].id != TerminalIds.Clock) throw new Exception("TerminalCards.All[3] が〈時計〉でない");
-            if (k == AxDie.K_Clock && AxWeapon.On) throw new Exception("時計の賽 (端子の流れ) と武器の組は移していない");
             if (AxTerm.Mode == 0 && TerminalCards.HandSize + MetaProgression.MetaBuffApplicator.GetSparkDeckOpeningDraw() > 8)
                 throw new Exception("基本の道の場は 8 枚まで (山札の種火)");
             int b = TI.I_Die;

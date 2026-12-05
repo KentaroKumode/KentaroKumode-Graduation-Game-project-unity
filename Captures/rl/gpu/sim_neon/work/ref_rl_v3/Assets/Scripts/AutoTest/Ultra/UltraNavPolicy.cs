@@ -11,7 +11,8 @@ namespace AutoTest
         public const int ExpectedUnavHeaderBytes = 32;
         public const int TotalFloats = 68097;
         public const int ExpectedUnavBytes = ExpectedUnavHeaderBytes + TotalFloats * 4; // 272,420 B
-        public const int MaxNavCands = 11;
+        public const int MaxNavCands = 22;
+        public static int ActiveMaxCands(int scope) => (scope & 1) != 0 ? 22 : 11;
 
         public static bool IsLoaded { get; private set; }
         public static int Version { get; private set; } = -1;
@@ -51,6 +52,11 @@ namespace AutoTest
                 if (raw[off] == (byte)'U' && raw[off + 1] == (byte)'W' && raw[off + 2] == (byte)'I' && raw[off + 3] == (byte)'R')
                 {
                     off += UltraWirePolicy.ExpectedUwirBytes;
+                    continue;
+                }
+                if (raw[off] == (byte)'U' && raw[off + 1] == (byte)'A' && raw[off + 2] == (byte)'T' && raw[off + 3] == (byte)'T')
+                {
+                    off += UltraMacroPolicy.ExpectedUattBytes;
                     continue;
                 }
                 break;
@@ -100,7 +106,7 @@ namespace AutoTest
             _scIn = new float[_h + _emb + _mcd];
             _logits = new float[MaxNavCands];
             _pr = new double[MaxNavCands];
-            if (_candBufs == null)
+            if (_candBufs == null || _candBufs.Length < MaxNavCands)
             {
                 _candBufs = new float[MaxNavCands][];
                 for (int i = 0; i < MaxNavCands; i++) _candBufs[i] = new float[_mcd];

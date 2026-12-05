@@ -46,7 +46,15 @@ namespace GpuSim
             Pk board = Board(ref s); int m = PN(board);
             var env = Env(ref s, T, atk);
             AxCrit.DiagBot(ref s, T);
-            RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, ignoresGuard, T);
+            int blkCap0 = 0;
+            for (int sl = 0; sl < m; sl++)
+            {
+                if (((s.vStop >> sl) & 1) != 0) continue;
+                int gg = Glob(ref s, PG(ref board, sl));
+                int gk = CF(T, gg, CF_Kind);
+                if (gk == (int)TerminalKind.Block || gk == (int)TerminalKind.Support || CF(T, gg, CF_Eff) == E_Fork) { int gc = CF(T, gg, CF_Cap); blkCap0 += gc > 0 ? gc : 1; }
+            }
+            RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, blkCap0, ignoresGuard, T);
             ulong tb0 = s.tmOn != 0 ? GTimer.Now() : 0;
             if (Tac.Turn(ref s, enemy, T, K, lane, dbg, true, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul) || PN(Board(ref s)) != m) { board = Board(ref s); m = PN(board); }
             var envB = env; if (RestB.ConsOn(T)) envB = Env(ref s, T, atk);
@@ -64,15 +72,28 @@ namespace GpuSim
             Pk board = Board(ref s); int m = PN(board);
             var env = Env(ref s, T, atk);
             AxCrit.DiagBot(ref s, T);
-            RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, ignoresGuard, T);
+            int blkCap0 = 0;
+            for (int sl = 0; sl < m; sl++)
+            {
+                if (((s.vStop >> sl) & 1) != 0) continue;
+                int gg = Glob(ref s, PG(ref board, sl));
+                int gk = CF(T, gg, CF_Kind);
+                if (gk == (int)TerminalKind.Block || gk == (int)TerminalKind.Support || CF(T, gg, CF_Eff) == E_Fork) { int gc = CF(T, gg, CF_Cap); blkCap0 += gc > 0 ? gc : 1; }
+            }
+            RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, blkCap0, ignoresGuard, T);
             ulong tb0 = s.tmOn != 0 ? GTimer.Now() : 0;
-            if (Tac.Turn(ref s, enemy, T, K, lane, dbg, true, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul) || PN(Board(ref s)) != m) { board = Board(ref s); m = PN(board); }
+            bool useWire = wc.mode != 0 && s.termOn != 0 && ((wc.scope & 1) == 0 || s.eBoss != 0);
+            bool tacChanged = (useWire && (wc.scope & 8) != 0)
+                ? Tac.TurnW(ref s, enemy, T, K, lane, dbg, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul, runSlot, wc)
+                : Tac.Turn(ref s, enemy, T, K, lane, dbg, true, nd, d0, d1, d2, atk, ignoresGuard, atkPenalty, berserkMul);
+            if (tacChanged || PN(Board(ref s)) != m) { board = Board(ref s); m = PN(board); }
             var envB = env; if (RestB.ConsOn(T)) envB = Env(ref s, T, atk);
-            bool useWire = wc.mode != 0 && (wc.scope == 0 || s.eBoss != 0);
+            int kCap = UltraWireGpu.ActiveMaxCands(wc.scope);
+            bool divOn = (wc.scope & 4) != 0;
             var bPrep = SuperWire.Prep(T, enemy, s.turn, nd, d0, d1, d2, atk, s.enemyDef, atkPenalty, berserkMul, ref s, true);
             PrepBoard(T, ref s, ref board, m, nd, out ulong caps, out bool hasTgt, out int gearPip, out bool smBase);
             int pick = useWire
-                ? ChoosePreppedW(T, ref bPrep, ref board, m, caps, hasTgt, gearPip, smBase, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, ref envB, lane, dbg, dbgBase, T[TI.DbgStride], ref s, true, wc.SF, wc.SI, out _)
+                ? ChoosePreppedW(T, ref bPrep, ref board, m, caps, hasTgt, gearPip, smBase, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, ref envB, lane, dbg, dbgBase, T[TI.DbgStride], ref s, kCap, divOn, wc.SF, wc.SI, out _)
                 : ChoosePrepped(T, ref bPrep, ref board, m, caps, hasTgt, gearPip, smBase, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, ref envB, lane, dbg, dbgBase, T[TI.DbgStride], ref s, out _);
             if (useWire)
                 pick = UltraWireGpu.DecideTop6(T, enemy, s.turn, ref bPrep, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, ref envB, lane, ref s, runSlot, wc, pick);
@@ -166,6 +187,12 @@ namespace GpuSim
             // RaiseTerminalEvents (Terminals.cs:286-300・NoteBossGaugeWired の後・FinalBlockSum の前): 使い捨て 1 枚ごとに OnTerminalDispose 量 1 (〈焼き入れの挟み〉・ここはまだ解決中 = 預ける)。
             //   OnSupportTerminalUse・OnKeptTerminalUse・OnDeckShuffle を聞く品は移していない = AxTerm.Tables の見張り
             for (int q = 0; q < o.disposedNow; q++) Fx.Fire(ref s, Fx.TTerminalDispose, 1, true, T);
+            {
+                int shufEv = s.ts.shuffles - s.cx.lastShuf;
+                s.cx.lastShuf = s.ts.shuffles;
+                if (GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindDeck && shufEv + o.disposedNow > 0)
+                    Fx.DamageEnemy(ref s, (shufEv + o.disposedNow) * GameLoop.GateBoons.DeckCycleDmg(GameLoop.GateBoons.RelicTier(s.cx.boon)), T);
+            }
             {
                 int bsum = o.blockAdd + s.itemBlock;
                 if (s.vAwl != 0 && bsum > 0) { int cut = (atk > 0 ? atk : 0) * CombatManager.PierceAwlPerAttack; bsum = bsum - cut > 0 ? bsum - cut : 0; s.vFired2 |= VescaFx.F2Awl; }   // 第 4 波: 〈貫きの錐〉(CombatManager.Terminals.cs:182・〈大結界〉の後の攻撃)

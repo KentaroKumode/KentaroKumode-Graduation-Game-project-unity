@@ -130,6 +130,7 @@ namespace GpuSim
                 for (int k = 0; k < silver.Count; k++) d[DTI.SamplePool + k] = RunTables.ConsIdByName.TryGetValue(silver[k].id, out int sc) ? sc : throw new Exception("〈行商人の見本箱〉の候補が消耗品の表に無い: " + silver[k].id);
             }
             d[DTI.AshRevisit] = GameLoop.AshBaseEvent.AshKingBeatenEver() ? 1 : 0;
+            d[DTI.ClockDie] = RunTables.DieIdByName.TryGetValue(DieIds.Clock, out int clockDieId) ? clockDieId : -1;
             for (int k = 0; k <= 8; k++) d[DTI.NodeDepthIdx + k] = Array.IndexOf(Depths, k);
             for (int k = 0; k <= 8; k++) { var m = FloorModifierDatabase.Get(k); d[DTI.FMDice + k] = m != null ? m.diceMaxBonus : 0; }
             for (int c = 0; c < 32; c++) d[DTI.HealRatio + c] = FB(c < RunTables.NameByConsId.Length ? Consumables.HealRatio(RunTables.NameByConsId[c]) : 0f);
@@ -171,29 +172,111 @@ namespace GpuSim
         public static bool ServePrefetch;
         public static void WaitPrefetch() { if (sNextMaps != null) { try { sNextMaps.GetAwaiter().GetResult(); } catch { } sNextMaps = null; } sNextPrefetchIdx = null; }
 
+        sealed class SeedMapEntry { public int seed; public int[] ml, ne, nec, fam; public LinkedListNode<SeedMapEntry> node; }
+        static readonly Dictionary<int, SeedMapEntry> sMapCache = new Dictionary<int, SeedMapEntry>();
+        static readonly LinkedList<SeedMapEntry> sMapLru = new LinkedList<SeedMapEntry>();
+        const int MaxMapCache = 30000;
+
         static int BuildMaps(int[] runIdx, int[] ml, int[] ne, int[] nec, int[] fam, Tabs tb, bool forceExternal = false)
         {
             int n = runIdx.Length;
+            bool useCache = Serve && (ObsFor == null || ObsFor.Count == 0) && Environment.GetEnvironmentVariable("GPUSIM_NO_MAP_CACHE") != "1";
+            var hitEntries = useCache ? new SeedMapEntry[n] : null;
             var seen = new Dictionary<int, int>(n);
             var uList = new List<int>(n);
             var mapOf = new int[n];
-            for (int i = 0; i < n; i++)
+            if (useCache)
             {
-                int seed = runIdx[i];
-                if (!seen.TryGetValue(seed, out int ui)) { ui = uList.Count; seen[seed] = ui; uList.Add(seed); }
-                mapOf[i] = ui;
+                lock (sMapCache)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        int seed = runIdx[i];
+                        if (sMapCache.TryGetValue(seed, out var ent))
+                        {
+                            sMapLru.Remove(ent.node);
+                            sMapLru.AddLast(ent.node);
+                            hitEntries[i] = ent;
+                            mapOf[i] = -1;
+                            continue;
+                        }
+                        if (!seen.TryGetValue(seed, out int ui)) { ui = uList.Count; seen[seed] = ui; uList.Add(seed); }
+                        mapOf[i] = ui;
+                    }
+                }
+                if (uList.Count == 0)
+                {
+                    System.Threading.Tasks.Parallel.For(0, n, i =>
+                    {
+                        var ent = hitEntries[i];
+                        Array.Copy(ent.ml, 0, ml, i * PerMl, PerMl);
+                        Array.Copy(ent.ne, 0, ne, i * PerNe, PerNe);
+                        Array.Copy(ent.nec, 0, nec, i * PerNec, PerNec);
+                        Array.Copy(ent.fam, 0, fam, i * Drv.FamW, Drv.FamW);
+                    });
+                    return 0;
+                }
             }
-            if (uList.Count == n) return BuildMapsCore(runIdx, ml, ne, nec, fam, tb, forceExternal);
+            else
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int seed = runIdx[i];
+                    if (!seen.TryGetValue(seed, out int ui)) { ui = uList.Count; seen[seed] = ui; uList.Add(seed); }
+                    mapOf[i] = ui;
+                }
+                if (uList.Count == n) return BuildMapsCore(runIdx, ml, ne, nec, fam, tb, forceExternal);
+            }
             int u = uList.Count;
             var uml = new int[u * PerMl]; var une = new int[u * PerNe]; var unec = new int[u * PerNec]; var ufam = new int[u * Drv.FamW];
             int procsUsed = BuildMapsCore(uList.ToArray(), uml, une, unec, ufam, tb, forceExternal);
+            if (useCache)
+            {
+                lock (sMapCache)
+                {
+                    for (int ui = 0; ui < u; ui++)
+                    {
+                        int seed = uList[ui];
+                        if (sMapCache.TryGetValue(seed, out var ex))
+                        {
+                            sMapLru.Remove(ex.node);
+                            sMapLru.AddLast(ex.node);
+                            continue;
+                        }
+                        while (sMapCache.Count >= MaxMapCache && sMapLru.First != null)
+                        {
+                            var old = sMapLru.First.Value;
+                            sMapLru.RemoveFirst();
+                            sMapCache.Remove(old.seed);
+                        }
+                        var ent = new SeedMapEntry { seed = seed, ml = new int[PerMl], ne = new int[PerNe], nec = new int[PerNec], fam = new int[Drv.FamW] };
+                        Array.Copy(uml, ui * PerMl, ent.ml, 0, PerMl);
+                        Array.Copy(une, ui * PerNe, ent.ne, 0, PerNe);
+                        Array.Copy(unec, ui * PerNec, ent.nec, 0, PerNec);
+                        Array.Copy(ufam, ui * Drv.FamW, ent.fam, 0, Drv.FamW);
+                        ent.node = sMapLru.AddLast(ent);
+                        sMapCache[seed] = ent;
+                    }
+                }
+            }
             System.Threading.Tasks.Parallel.For(0, n, i =>
             {
                 int ui = mapOf[i];
-                Array.Copy(uml, ui * PerMl, ml, i * PerMl, PerMl);
-                Array.Copy(une, ui * PerNe, ne, i * PerNe, PerNe);
-                Array.Copy(unec, ui * PerNec, nec, i * PerNec, PerNec);
-                Array.Copy(ufam, ui * Drv.FamW, fam, i * Drv.FamW, Drv.FamW);
+                if (ui < 0)
+                {
+                    var ent = hitEntries[i];
+                    Array.Copy(ent.ml, 0, ml, i * PerMl, PerMl);
+                    Array.Copy(ent.ne, 0, ne, i * PerNe, PerNe);
+                    Array.Copy(ent.nec, 0, nec, i * PerNec, PerNec);
+                    Array.Copy(ent.fam, 0, fam, i * Drv.FamW, Drv.FamW);
+                }
+                else
+                {
+                    Array.Copy(uml, ui * PerMl, ml, i * PerMl, PerMl);
+                    Array.Copy(une, ui * PerNe, ne, i * PerNe, PerNe);
+                    Array.Copy(unec, ui * PerNec, nec, i * PerNec, PerNec);
+                    Array.Copy(ufam, ui * Drv.FamW, fam, i * Drv.FamW, Drv.FamW);
+                }
             });
             return procsUsed;
         }
@@ -230,12 +313,28 @@ namespace GpuSim
             }
             foreach (var (p, lo, cnt, op) in procs)
             {
-                p.WaitForExit();
-                if (p.ExitCode != 0 || !File.Exists(op))
+                bool exited = p.WaitForExit(120_000);
+                if (!exited)
                 {
+                    try { p.Kill(true); } catch { }
+                    try { p.WaitForExit(5_000); } catch { }
+                }
+                else
+                {
+                    p.WaitForExit();
+                }
+                if (!exited || p.ExitCode != 0 || !File.Exists(op))
+                {
+                    if (!exited && !forceExternal)
+                    {
+                        Console.Error.WriteLine($"[warn] --build-maps worker timed out (lo={lo}, cnt={cnt}); building slice in-process");
+                        for (int i = lo; i < lo + cnt; i++) BuildRun(i, runIdx[i], ml, ne, nec, fam, tb.EnemyT);
+                        try { if (File.Exists(op)) File.Delete(op); File.Delete(Path.ChangeExtension(op, ".seeds")); Directory.Delete(Path.Combine(dir, Path.GetFileNameWithoutExtension(op) + "_work"), true); } catch { }
+                        continue;
+                    }
                     string tail; lock (errs[p.Id]) tail = errs[p.Id].ToString();
                     var lines = tail.Split('\n').Where(l => l.Contains("Exception") || l.Contains("   at ")).Take(12);
-                    throw new Exception($"地図のプロセスが失敗 (終了コード {p.ExitCode}・{op})\n" + string.Join("\n", lines));
+                    throw new Exception($"地図のプロセスが失敗 (timedOut={!exited}・終了コード {(exited ? p.ExitCode : -1)}・{op})\n" + string.Join("\n", lines));
                 }
                 using (var br = new BinaryReader(File.OpenRead(op)))
                 {
@@ -252,6 +351,7 @@ namespace GpuSim
         /// <summary>--build-maps &lt;シードのファイル&gt; &lt;出力&gt;: 地図だけ作って書く (BuildMaps が起動する)。</summary>
         public static int BuildMapsWorker(string seedsPath, string outPath)
         {
+            SimTables.MapWorker = true;
             int[] idx; using (var br = new BinaryReader(File.OpenRead(seedsPath))) { int c = br.ReadInt32(); idx = new int[c]; for (int i = 0; i < c; i++) idx[i] = br.ReadInt32(); }
             var tb = Setup(Path.GetFileNameWithoutExtension(outPath) + ".log");
             int n = idx.Length;
@@ -363,7 +463,7 @@ namespace GpuSim
         public sealed class GpuRun { public int index; public int[] rows, rowx; public RunSt end; public RunSt snap; public int udec, uflags; public int[] uport; }
 
         /// <summary>ラン番号の並びを GPU で回す。 snapAt[i] = 行の番号 (その行を書いた直後の RunSt を返す・-1 = 要らない)。</summary>
-        static List<GpuRun> RunGpu(Tabs tb, int[] runIdx, int[] snapAt, int budget0, System.Text.StringBuilder log, out double gpuSec, out double compileSec, List<RunRef.Run> oracle = null, int[] br = null, bool capture = false)
+        static List<GpuRun> RunGpu(Tabs tb, int[] runIdx, int[] snapAt, int budget0, System.Text.StringBuilder log, out double gpuSec, out double compileSec, List<RunRef.Run> oracle = null, int[] br = null, bool capture = false, RunSt[] initRuns = null, int[] initFT = null, int[] snapAtOut = null, int[] snapFTOut = null)
         {
             int n = runIdx.Length;
             var sw = Stopwatch.StartNew();
@@ -427,41 +527,56 @@ namespace GpuSim
             int kSlotB = maxNs == 0 ? 21 : 1, kSlotT = maxNs == 0 ? 22 : 2;
             Action<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong> fnB = maxNs == 0 ? CombatBridge.KernelRunBasicQL : CombatBridge.KernelRunBasicQ;
             Action<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx> fnT = maxNs == 0 ? CombatBridge.KernelRunTermQL : CombatBridge.KernelRunTermQ;
-            // [並べて変換] ILGPU の変換 (C# → PTX・CPU) をカーネルごとに別の糸で同時に始める。 試しの起動 (0 番のランで 1 回) は下で今まで通りの順に 1 本ずつ。
-            //   GPUSIM_PAR_COMPILE=1 の時だけ (既定は 1 本ずつ)。 Keep の置き場の番号は下の読み込みと同じ。
+            // [cubin キャッシュ + 並列 ptxas/cuLink] ワープ単位の重いカーネル (kB・kT・航行・uwarp 4 部屋) は先に決定論順で PTX を出し、
+            //   未キャッシュ分だけ並列コンパイルして .cubin を永続化してから 1 命令スタブ差し替えで読み込む (2 重 JIT をゼロ化)。
             bool navOld = Environment.GetEnvironmentVariable("GPUSIM_NAV_OLD") == "1";
             bool uw = UMode != 0 && Environment.GetEnvironmentVariable("GPUSIM_UWARP_OFF") != "1";
-            var pre = new Dictionary<int, System.Threading.Tasks.Task<object>>();
-            if (Environment.GetEnvironmentVariable("GPUSIM_PAR_COMPILE") == "1")   // 既定は切: 並べると ILGPU の PTX が毎回少し変わり、 ドライバーの変換の置き場に当たらなくなる (毎回 約 500 秒・2026-11-30 に測った)
+            var cudaAcc0 = !useCpu ? acc as ILGPU.Runtime.Cuda.CudaAccelerator : null;
+            var cubinSpecs = new Dictionary<int, Gpu.PreparedCubinKernel>();
+            int cubinHits = 0, cubinTotal = 0;
+            var swLoad = Stopwatch.StartNew();
+            bool loadLog = Environment.GetEnvironmentVariable("GPUSIM_LOAD_LOG") == "1";
+            if (cudaAcc0 != null)
             {
-                void Pre(int sl, Func<object> mk) { if (!(Serve && sK[sl] != null)) pre[sl] = System.Threading.Tasks.Task.Run(mk); }
-                Func<Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>, Func<object>> mkWQ = f => () => { var k0 = acc.LoadStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>(f); if (!useCpu && UwarpRegs > 0) Gpu.LimitRegisters(k0, UwarpRegs); return k0; };
-                Func<Action<Index1D, ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>, Func<object>> mkAQ = f => () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>(f);
+                int navRegs = int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_NAV_REG"), out int nvr) ? nvr : 0;
+                var reqs = new List<(int sl, MethodInfo mi, int maxRegs)>(8);
+                void ReqCubin(int sl, MethodInfo mi, int maxRegs) { if (!(Serve && sK[sl] != null)) reqs.Add((sl, mi, maxRegs)); }
                 if (oracle == null)
                 {
-                    Pre(kSlotB, () => CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>(fnB), useCpu));
-                    Pre(kSlotT, () => CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx>(fnT), useCpu));
-                    Pre(0, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(Drv.KernelGather));
+                    ReqCubin(kSlotB, fnB.Method, CmbRegs);
+                    ReqCubin(kSlotT, fnT.Method, CmbRegs);
                 }
-                Pre(3, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<RunSt>, DrvTabs, int>(Drv.KernelGlue));
-                Pre(4, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, int>(Drv.KernelGlueQ));
-                Pre(5, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(Drv.KernelBucket));
-                Pre(6, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<int>, int, ArrayView<int>, ArrayView<int>, int>(Drv.KernelKeepStat));
-                Pre(23, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, int, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(Drv.KernelBucketSub));
-                Pre(24, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<int>, int>(Drv.KernelCopyQ));
-                int ps = 7;
-                if (navOld) Pre(ps++, mkAQ(Drv.KernelNavQ));
-                else Pre(15, () => { var k0 = acc.LoadStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, ArrayView<int>, ulong, NavUltraCtx>(NavWarp.KernelRunNavQ); if (!useCpu && Gpu.MaxRegs > 0) Gpu.LimitRegisters(k0, Gpu.MaxRegs); return k0; });
-                if (uw) { Pre(16, mkWQ(Drv.KernelTileWQ)); Pre(17, mkWQ(Drv.KernelEvWQ)); Pre(18, mkWQ(DrvShopQ.KernelShopWQ)); Pre(19, mkWQ(Drv.KernelPostWQ)); }
-                else { Pre(ps++, mkAQ(Drv.KernelTileQ)); Pre(ps++, mkAQ(Drv.KernelEvQ)); Pre(ps++, mkAQ(DrvShopQ.KernelShopQ)); Pre(ps++, mkAQ(Drv.KernelPostQ)); }
+                if (!navOld)
+                    ReqCubin(15, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, ArrayView<int>, ulong, NavUltraCtx>)NavWarp.KernelRunNavQ).Method, navRegs);
+                if (uw)
+                {
+                    ReqCubin(16, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelTileWQ).Method, UwarpRegs);
+                    ReqCubin(17, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelEvWQ).Method, UwarpRegs);
+                    ReqCubin(18, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)DrvShopQ.KernelShopWQ).Method, UwarpRegs);
+                    ReqCubin(19, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelPostWQ).Method, UwarpRegs);
+                }
+                var prepArr = Gpu.PrepareExplicitKernelsParallel(cudaAcc0, reqs.Select(r => (r.mi, r.maxRegs)).ToList());
+                for (int q = 0; q < reqs.Count; q++)
+                {
+                    var sp = prepArr[q];
+                    cubinSpecs[reqs[q].sl] = sp;
+                    cubinTotal++;
+                    if (sp.CacheHit) cubinHits++;
+                }
+                if (loadLog) { Console.WriteLine($"[load] cubin prepare {cubinTotal} (hit {cubinHits}/{cubinTotal}) {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
+                Gpu.PrecompileCubinsParallel(cudaAcc0, prepArr);
+                if (loadLog) { Console.WriteLine($"[load] cubin compile done {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
             }
-            T KeepP<T>(int sl, Func<T> mk) where T : class => Keep(sl, () => pre.TryGetValue(sl, out var tk) ? (T)tk.Result : mk());
-            var swLoad = Stopwatch.StartNew();
+            T KeepP<T>(int sl, Func<T> mk) where T : class => Keep(sl, mk);
             var kGather = oracle == null ? KeepP(0, () => acc.LoadAutoGroupedStreamKernel<Index1D, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(Drv.KernelGather)) : null;
-            var kB = oracle == null ? KeepP(kSlotB, () => CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>(fnB), useCpu)) : null;
-            if (Environment.GetEnvironmentVariable("GPUSIM_LOAD_LOG") == "1") Console.WriteLine($"[load] kB done {swLoad.Elapsed.TotalSeconds:F1}s");
-            var kT = oracle == null ? KeepP(kSlotT, () => CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx>(fnT), useCpu)) : null;
-            if (Environment.GetEnvironmentVariable("GPUSIM_LOAD_LOG") == "1") Console.WriteLine($"[load] kT done {swLoad.Elapsed.TotalSeconds:F1}s");
+            var kB = oracle == null ? KeepP(kSlotB, () => cubinSpecs.TryGetValue(kSlotB, out var sp)
+                ? Gpu.LoadPreparedExplicitKernel<Action<AcceleratorStream, KernelConfig, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>>(cudaAcc0, sp)
+                : CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>(fnB), useCpu)) : null;
+            if (loadLog) Console.WriteLine($"[load] kB done {swLoad.Elapsed.TotalSeconds:F1}s");
+            var kT = oracle == null ? KeepP(kSlotT, () => cubinSpecs.TryGetValue(kSlotT, out var sp)
+                ? Gpu.LoadPreparedExplicitKernel<Action<AcceleratorStream, KernelConfig, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx>>(cudaAcc0, sp)
+                : CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx>(fnT), useCpu)) : null;
+            if (loadLog) Console.WriteLine($"[load] kT done {swLoad.Elapsed.TotalSeconds:F1}s");
             using var dispScope = Serve ? null : new DispScope();
             MemoryBuffer1D<T, Stride1D.Dense> BConst<T>(int bslot, T[] src) where T : unmanaged
             {
@@ -524,14 +639,15 @@ namespace GpuSim
                     catch { return null; }
                 });
             }
-            var dFT = BWork<int>(14, (long)n * 36, true);
+            var dFT = initFT != null ? BCopy(14, initFT) : BWork<int>(14, (long)n * 36, true);
             // 行の記録 (1 ラン 2,048 行 × 6 語 = 49 KB): 学習 (--serve) では持たない (GPUSIM_NO_ROWS=1/0 で決める)。 結果 (ヴェスカ・深さ 6) は行を書く所の印 (drv.sawRift・sawD6) から読む
             bool noRows = Environment.GetEnvironmentVariable("GPUSIM_NO_ROWS") is string nrv && nrv.Length > 0 ? nrv == "1" : RowsOffDefault && oracle == null;
             var dRows = BWork<int>(15, noRows ? 1 : (long)n * MaxRows * Drv.RowW);
             var dStat = BWork<int>(16, n, true);
             var dIdx = BCopy(17, runIdx); var dSnapAt = BCopy(18, snapAt); var dSnap = BWork<RunSt>(19, n);
             var dWS = BWork<int>(20, navOld ? (long)n * Nav.WSN : 1); var dWD = BWork<double>(21, navOld ? (long)n * Nav.WDN : 1); var dWB = BWork<byte>(22, (long)n * Nav.WBN);
-            var dRuns = BWork<RunSt>(23, n, true);
+            var dRuns = initRuns != null ? BCopy(23, initRuns) : BWork<RunSt>(23, n, true);
+            var dSnapFT = BWork<int>(61, snapFTOut != null ? (long)n * 36 : 1);
             var dRowX = BWork<int>(24, n <= 64 ? (long)n * MaxRows * 4 : 1);
             var dT = BConst(25, SimTables.T); var dK = BConst(26, SimTables.K); var dB = BConst(27, CmbVerify.B);
             int Chunk = Math.Min(n, int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_RUN_CHUNK"), out int chv) && chv > 0 ? chv : n);
@@ -545,7 +661,7 @@ namespace GpuSim
             var tabs = new DrvTabs
             {
                 RT = dRT.View, PT = dPT.View, TT = dTT.View, ML = dML.View, NE = dNE.View, WS = dWS.View, ET = dET.View, EV = dEV.View, ST = dST.View, PC = dPC.View,
-                DT = dDT.View, NEC = dNEC.View, FAM = dFAM.View, FT = dFT.View, Rows = dRows.View, Stat = dStat.View, RunIdx = dIdx.View, SnapAt = dSnapAt.View, Snap = dSnap.View, RowX = dRowX.View,
+                DT = dDT.View, NEC = dNEC.View, FAM = dFAM.View, FT = dFT.View, Rows = dRows.View, Stat = dStat.View, RunIdx = dIdx.View, SnapAt = dSnapAt.View, SnapFT = dSnapFT.View, Snap = dSnap.View, RowX = dRowX.View,
                 RK = dRK.View, NF = dNF.View, WD = dWD.View, WB = dWB.View, master = 0UL, maxRows = MaxRows, NT = dNT.View,
             };
             // [まとめ 9] Ultra の置き場 (Super の時は 1 要素ずつ・読まない)
@@ -558,8 +674,9 @@ namespace GpuSim
             // [詰めた軌跡] 学習の軌跡 (--gtrj-out) は既定で詰めて書く (GTRJ v2・1 本の置き場から判断ごとに払い出す・64-bit 対応で大バッチもそのまま通る)。 GPUSIM_GTRJ_V1=1 で前の形
             bool compact = ul && GtrjOut != null && !capture && Environment.GetEnvironmentVariable("GPUSIM_GTRJ_V1") != "1";
             int maxDec = ul && !wireSample && !navSample && (capture || (GtrjOut != null && !compact)) ? UltraGpu.MaxDecsPerRun : 0; long dn = maxDec > 0 ? (long)n * maxDec : 1;
-            long plWords = compact ? (long)n * 256L * (int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_TRJ_KB"), out int tkb) && tkb > 0 ? tkb : 128) : 1L;   // 1 ラン 128 KB まで (平均は 60〜80 KB の見込み)
-            var dPL = BWork<int>(38, plWords); var dPLN = BWork<ulong>(39, 1, true);
+            int defTrjKb = wireSample ? 512 : 128;
+            long plWords = compact ? (long)n * 256L * (int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_TRJ_KB"), out int tkb) && tkb > 0 ? tkb : defTrjKb) : 1L;
+            var dPL = BWork<int>(38, plWords, compact); var dPLN = BWork<ulong>(39, 1, true);
             var dUW = BCopy(40, ul ? UltraTables.Weights : new float[1]); var dUT = ul ? BConst(41, UltraTables.UT) : BWork<int>(41, 1);
             var dUF = BWork<float>(42, (long)un * UltraGpu.FStride); var dU16 = BWork<ushort>(43, (long)un * UltraGpu.UStride);
             var dUS = BWork<int>(44, (long)un * UltraGpu.SStride, true); var dUI = BWork<int>(45, (long)un * UltraGpu.MaxCands);
@@ -572,6 +689,8 @@ namespace GpuSim
             var dWS2 = BWork<int>(57, wireSample ? (long)un * UltraGpu.SStride : 1, true);
             var dNW = BCopy(58, navMode != 0 ? UltraTables.NavWeights : new float[1]);
             var dNS2 = BWork<int>(59, navMode != 0 ? (long)un * UltraGpu.SStride : 1, true);
+            bool attOn = ul && UltraTables.AttLoaded;
+            var dAW = BCopy(60, attOn ? UltraTables.AttWeights : new float[1]);
             var wctx = new WireCtx
             {
                 W = dWW.View, UT = dUT.View, DT = dDT.View, RunIdx = dIdx.View, BR = dBR.View,
@@ -597,19 +716,20 @@ namespace GpuSim
                 pinQCnt = acc.AllocatePageLocked1D<int>(Drv.QBuckets); dispScope.Add(pinQCnt);
                 pinQH = acc.AllocatePageLocked1D<int>(2); dispScope.Add(pinQH);
             }
-            tabs.U = new UltraCtx { PL = dPL.View, PC = dPLN.View, plCap = compact && !wireSample && !navSample ? plWords : 0L, BR = dBR.View, W = dUW.View, UT = dUT.View, F = dUF.View, U16 = dU16.View, S = dUS.View, I = dUI.View, Pr = dUPr.View, Prng = dUPrng.View, TF = dTF.View, TU = dTU.View, TI = dTI.View,
+            tabs.U = new UltraCtx { PL = dPL.View, PC = dPLN.View, plCap = compact && !wireSample && !navSample ? plWords : 0L, BR = dBR.View, W = dUW.View, AW = dAW.View, UT = dUT.View, F = dUF.View, U16 = dU16.View, S = dUS.View, I = dUI.View, Pr = dUPr.View, Prng = dUPrng.View, TF = dTF.View, TU = dTU.View, TI = dTI.View,
                                     RunIdx = dIdx.View, mode = macroMode, wver = UWver, maxDec = maxDec,
+                                    attLoaded = attOn ? 1 : 0, attFlags = attOn ? UltraTables.AttFlags : 0,
                                     netRep = int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_UNET_REP"), out int nrep) && nrep >= 1 ? nrep : 1 };
             var nuctx = new NavUltraCtx
             {
                 NW = dNW.View, F = dUF.View, U16 = dU16.View, Pr = dUPr.View,
                 UT = dUT.View, NS = dNS2.View, RunIdx = dIdx.View, BR = dBR.View,
                 PL = dPL.View, PC = dPLN.View, plCap = compact && navSample ? plWords : 0L,
-                mode = navMode, wver = UWver
+                mode = navMode, scope = UltraTables.NavScope, wver = UWver
             };
             log.AppendLine($"[run] BOT {BotName}" + (ul ? $"・重み {UWeights}・軌跡 {(maxDec > 0 ? GtrjOut : "なし")}" : ""));
             // 読み込み (カーネルごと・1 回目の起動で ILGPU の変換と PTX の JIT・Serve の 2 回目からは試しの起動も省く)
-            bool needWarm = !(Serve && sWarmed);
+            bool needWarm = !(Serve && sWarmed && sWarmedUw == uw);
             var ct = new List<string>();
             var swk = Stopwatch.StartNew();
             var qDummy = dQ.View.SubView(0, 1);
@@ -642,15 +762,13 @@ namespace GpuSim
             if (navOld) kNavQ = LoadQ(Drv.KernelNavQ, "航行");
             else
             {
-                var kw = KeepP(15, () =>
-                {
-                    var k0 = acc.LoadStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, ArrayView<int>, ulong, NavUltraCtx>(NavWarp.KernelRunNavQ);
-                    return k0;
-                });
+                var kw = KeepP(15, () => cubinSpecs.TryGetValue(15, out var sp)
+                    ? Gpu.LoadPreparedStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, ArrayView<int>, ulong, NavUltraCtx>(cudaAcc0, sp)
+                    : acc.LoadStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int, ArrayView<int>, ulong, NavUltraCtx>(NavWarp.KernelRunNavQ));
                 if (needWarm)
                 {
                     kw(new KernelConfig(1, 32), dRuns.View.SubView(0, 1), tabs, qDummy, 0, dQHead.View, 0UL, nuctx); acc.Synchronize(); ct.Add($"航行 {swk.Elapsed.TotalSeconds:F0}");
-                    if (Environment.GetEnvironmentVariable("GPUSIM_LOAD_LOG") == "1") { Console.WriteLine($"[load] NavQ warm done {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
+                    if (loadLog) { Console.WriteLine($"[load] NavQ warm done {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
                     swk.Restart();
                     if (!useCpu) { var kin = Gpu.KernelInfo(kw, 32); if (kin.blocksPerSm > 0) capNav = kin.blocksPerSm * acc.NumMultiprocessors; }
                     if (Serve) sCapNav = capNav;
@@ -668,8 +786,11 @@ namespace GpuSim
             int wslot = 16;
             Action<int, ArrayView<int>> LoadWQ(Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int> f, string nm)
             {
-                var kw = KeepP(wslot++, () =>
+                int curSlot = wslot++;
+                var kw = KeepP(curSlot, () =>
                 {
+                    if (cubinSpecs.TryGetValue(curSlot, out var sp))
+                        return Gpu.LoadPreparedStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>(cudaAcc0, sp);
                     var k0 = acc.LoadStreamKernel<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>(f);
                     if (!useCpu && UwarpRegs > 0) Gpu.LimitRegisters(k0, UwarpRegs);
                     return k0;
@@ -677,7 +798,7 @@ namespace GpuSim
                 if (needWarm)
                 {
                     kw(new KernelConfig(1, 32), dRuns.View.SubView(0, 1), tabs, qDummy, 0); acc.Synchronize(); ct.Add($"{nm} {swk.Elapsed.TotalSeconds:F0}");
-                    if (Environment.GetEnvironmentVariable("GPUSIM_LOAD_LOG") == "1") { Console.WriteLine($"[load] {nm} warm done {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
+                    if (loadLog) { Console.WriteLine($"[load] {nm} warm done {swLoad.Elapsed.TotalSeconds:F1}s"); Console.Out.Flush(); }
                     swk.Restart();
                 }
                 return (cnt, qv) => kw(new KernelConfig(cnt, 32), dRuns.View, tabs, qv, cnt);
@@ -687,7 +808,8 @@ namespace GpuSim
             var kShopQ = uw ? LoadWQ(DrvShopQ.KernelShopWQ, "店 (ワープ)") : LoadQ(DrvShopQ.KernelShopQ, "店");
             var kPostQ = uw ? LoadWQ(Drv.KernelPostWQ, "戦闘の後 (ワープ)") : LoadQ(Drv.KernelPostQ, "戦闘の後");
             compileSec = swc.Elapsed.TotalSeconds;
-            log.AppendLine($"[run] カーネルの読み込み {compileSec:F1} 秒 (" + (ct.Count > 0 ? string.Join("・", ct) + " 秒" : "常駐再利用") + ")");
+            string cubinInfo = cubinTotal > 0 ? $" (cubin hit {cubinHits}/{cubinTotal})" : "";
+            log.AppendLine($"[run] カーネルの読み込み {compileSec:F1} 秒 (" + (ct.Count > 0 ? string.Join("・", ct) + " 秒" : "常駐再利用") + ")" + cubinInfo);
             Console.Write(log); Console.Out.Flush(); log.Clear();
 
             var swg = Stopwatch.StartNew();
@@ -713,7 +835,7 @@ namespace GpuSim
                     }
                 }
             }
-            if (Serve && oracle == null) sWarmed = true;
+            if (Serve) { sWarmed = true; sWarmedUw = uw; }
             int cmbWaveMin = int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_CMB_WAVE"), out int cwv) && cwv > 0 ? cwv : Math.Max(2048, capT * 4);
             bool allowOverlap = streamCmb != null && oracle == null && !cmbProf && !encStatSafe() && !prof && !cmbTime && !navTime && Environment.GetEnvironmentVariable("GPUSIM_NO_OVERLAP") != "1";
             bool encStatSafe() => Environment.GetEnvironmentVariable("GPUSIM_LOSS") == "1";
@@ -1050,8 +1172,12 @@ namespace GpuSim
             var swp = Stopwatch.StartNew(); var pt0 = new double[6];
             var runs = dRuns.GetAsArray1D(); pt0[0] = swp.Elapsed.TotalSeconds;
             var rows = noRows ? null : dRows.GetAsArray1D(); pt0[1] = swp.Elapsed.TotalSeconds;
-            bool anySnap = false; for (int i = 0; i < n; i++) if (snapAt[i] >= 0) { anySnap = true; break; }
-            var snaps = anySnap ? dSnap.GetAsArray1D() : null; pt0[2] = swp.Elapsed.TotalSeconds;
+            bool anySnap = snapFTOut != null;
+            if (!anySnap) { for (int i = 0; i < n; i++) if (snapAt[i] >= 0 || snapAt[i] <= -100) { anySnap = true; break; } }
+            var snaps = anySnap ? dSnap.GetAsArray1D() : null;
+            if (snapAtOut != null) dSnapAt.CopyToCPU(snapAtOut);
+            if (snapFTOut != null) dSnapFT.CopyToCPU(snapFTOut);
+            pt0[2] = swp.Elapsed.TotalSeconds;
             var rowx = n <= 64 ? dRowX.GetAsArray1D() : null;
             var us = ul ? (wireSample ? dWS2 : navSample ? dNS2 : dUS).GetAsArray1D() : null;
             var res = new List<GpuRun>(n);
@@ -1061,7 +1187,7 @@ namespace GpuSim
                 var rr = noRows ? Array.Empty<int>() : new int[rc * Drv.RowW]; if (!noRows) Array.Copy(rows, (long)i * MaxRows * Drv.RowW, rr, 0, rr.Length);
                 int[] rx = null; if (rowx != null) { rx = new int[rc * 4]; Array.Copy(rowx, (long)i * MaxRows * 4, rx, 0, rx.Length); }
                 var g = new GpuRun { index = runIdx[i], rows = rr, rowx = rx, end = runs[i], snap = snaps != null ? snaps[i] : default };
-                if (ul) { int so = i * UltraGpu.SStride; g.udec = us[so + UltraGpu.SS_Dec]; g.uflags = us[so + UltraGpu.SS_Flags]; g.uport = new[] { us[so + 3], us[so + 4], us[so + 5], us[so + 6] }; }
+                if (ul) { int so = i * UltraGpu.SStride; g.udec = us[so + UltraGpu.SS_Dec]; g.uflags = us[so + UltraGpu.SS_Flags]; g.uport = new[] { us[so + 3], us[so + 4], us[so + 5], us[so + 6], us[so + 7], us[so + 8] }; }
                 res.Add(g);
             }
             pt0[3] = swp.Elapsed.TotalSeconds;
@@ -1078,9 +1204,9 @@ namespace GpuSim
             log.AppendLine($"[post] 取り出し: ランの状態 {pt0[0]:F2}・行 {pt0[1] - pt0[0]:F2}・写し {pt0[2] - pt0[1]:F2}・ランごとに詰める {pt0[3] - pt0[2]:F2} 秒 (RunSt {Interop.SizeOf<RunSt>()} B)");
             if (ul)
             {
-                long dsum = 0; var pt = new long[4]; int zero = 0;
-                foreach (var g in res) { dsum += g.udec; for (int k = 0; k < 4; k++) pt[k] += g.uport[k]; if (g.udec == 0) zero++; }
-                log.AppendLine($"[run] Ultra の判断: {dsum} (ラン平均 {dsum / (double)Math.Max(1, n):F1}・判断 0 のラン {zero})・口ごと 提示 {pt[0]}・店 {pt[1]}・イベント {pt[2]}・端子 {pt[3]}");
+                long dsum = 0; var pt = new long[6]; int zero = 0;
+                foreach (var g in res) { dsum += g.udec; for (int k = 0; k < 6; k++) pt[k] += g.uport[k]; if (g.udec == 0) zero++; }
+                log.AppendLine($"[run] Ultra の判断: {dsum} (ラン平均 {dsum / (double)Math.Max(1, n):F1}・判断 0 のラン {zero})・口ごと 提示 {pt[0]}・店 {pt[1]}・イベント {pt[2]}・端子 {pt[3]}・休憩 {pt[4]}・門 {pt[5]}");
             }
             if (br != null) dBR.CopyToCPU(br);   // 差し替えた判断の、 網が選んだ手・候補の数・口
             if (capture) { LastTI = dTI.GetAsArray1D(); LastTF0 = new float[(long)n * maxDec]; var tf = dTF.GetAsArray1D(); for (long d = 0; d < (long)n * maxDec; d++) LastTF0[d] = tf[d * UltraGpu.TFStride]; LastMaxDec = maxDec; }
@@ -1158,10 +1284,13 @@ namespace GpuSim
             for (long off = 0; off < plLen;)
             {
                 if (off + H > plLen) break;
+                int r = At(off + UltraGpu.PL_Run);
+                if ((uint)r >= (uint)n) break;
                 int sz = At(off + UltraGpu.PL_Sizes), no = sz & 0xFF, nc = (sz >> 8) & 0xFF;
+                if (nc <= 0 || nc > UltraGpu.MaxCands || no > UltraGpu.MaxOwned) break;
                 int words = H + Msd + nc * Mcd + ((no + nc + 1) >> 1);
                 if (off + words > plLen) break;
-                recs.Add(off); cnt[At(off + UltraGpu.PL_Run)]++; off += words;
+                recs.Add(off); cnt[r]++; off += words;
             }
             var start = new int[n + 1]; for (int i = 0; i < n; i++) start[i + 1] = start[i] + cnt[i];
             int nd = recs.Count; var order = new long[nd]; var fill = (int[])start.Clone();
@@ -1312,7 +1441,7 @@ namespace GpuSim
         static T CmbRegLimit<T>(T k, bool useCpu) where T : Delegate { if (!useCpu && CmbRegs > 0) Gpu.LimitRegisters(k, CmbRegs); return k; }
         static int UwarpRegs => int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_UWARP_REG"), out int r) ? r : 0;
         static Context sCtx; static Accelerator sAcc; static readonly object[] sK = new object[32]; static Tabs sTabs;
-        static readonly MemoryBuffer[] sBufs = new MemoryBuffer[64]; static bool sWarmed; static int sCapB, sCapT, sCapNav;
+        static readonly MemoryBuffer[] sBufs = new MemoryBuffer[64]; static bool sWarmed; static bool sWarmedUw; static int sCapB, sCapT, sCapNav;
         static AcceleratorStream sStreamCmb; static PageLockedArray1D<int> sPinQCnt, sPinQH;
         sealed class DispScope : IDisposable
         {
@@ -1378,6 +1507,42 @@ namespace GpuSim
                         Console.Out.Flush();
                         continue;
                     }
+                    if (p[0] == "DUMP_CKPT")
+                    {
+                        ServePrefetch = false;
+                        int dn = int.Parse(p[1]); ParseSeedSpec(p[2]); int pDepth = int.Parse(p[3]); string dbot = p[4];
+                        UMode = dbot == "super" ? 0 : dbot == "ultra" ? 1 : dbot == "ultra-sample" ? 2 : throw new Exception("bot: " + dbot);
+                        UWeights = p.Length >= 6 && p[5].Length > 0 ? p[5] : DefaultWeights;
+                        UWver = 0; SpeedCopies = 1; GtrjOut = null;
+                        string ckptOut = p[6];
+                        string mode = p.Length >= 8 ? p[7] : "all";
+                        string lostOut = p.Length >= 9 && p[8].Length > 0 ? p[8] : null;
+                        if (UMode != 0) UltraTables.LoadWeights(UWeights, 0);
+                        int saved, reached, ves;
+                        try { DumpCkpt(dn, pDepth, ckptOut, mode, out saved, out reached, out ves, lostOut); }
+                        finally { CustomSeeds = null; NextCustomSeeds = null; ServePrefetch = true; }
+                        Console.WriteLine($"DONE {ckptOut}\t{saved}\t{reached}\t{ves}");
+                        Console.Out.Flush();
+                        continue;
+                    }
+                    if (p[0] == "FORK_ROLL")
+                    {
+                        ServePrefetch = false;
+                        string ckptPath = p[1], selSpec = p[2];
+                        int fk = int.Parse(p[3]);
+                        UWeights = p[4]; UWver = int.Parse(p[5]);
+                        GtrjOut = p[6].Length > 0 && p[6] != "-" ? p[6] : null;
+                        string fbot = p.Length >= 8 && p[7].Length > 0 ? p[7] : "ultra-sample";
+                        UMode = fbot == "super" ? 0 : fbot == "ultra" ? 1 : fbot == "ultra-sample" ? 2 : throw new Exception("bot: " + fbot);
+                        string rOut = p.Length >= 9 ? p[8] : "";
+                        if (UMode != 0) UltraTables.LoadWeights(UWeights, UWver);
+                        Environment.SetEnvironmentVariable("GPUSIM_RUNS_OUT", rOut.Length > 0 ? rOut : null);
+                        try { ForkRoll(ckptPath, selSpec, fk); }
+                        finally { Environment.SetEnvironmentVariable("GPUSIM_RUNS_OUT", null); ServePrefetch = true; }
+                        Console.WriteLine("DONE " + (GtrjOut ?? rOut));
+                        Console.Out.Flush();
+                        continue;
+                    }
                     if ((p.Length < 6 || p.Length > 8) || p[0] != "ROLL") throw new Exception("命令の形: ROLL<TAB>ラン数<TAB>始めのシードまたは@file<TAB>重み<TAB>版<TAB>出力[<TAB>同じシードの本数[<TAB>wire|nav]] (" + line + ")");
                     int n = int.Parse(p[1]); ParseSeedSpec(p[2]); UWeights = p[3]; UWver = int.Parse(p[4]); GtrjOut = p[5];
                     SpeedCopies = p.Length >= 7 ? int.Parse(p[6]) : 1;
@@ -1394,6 +1559,182 @@ namespace GpuSim
             }
             WaitPrefetch();
             return 0;
+        }
+
+        struct CkptRec
+        {
+            public int seed;
+            public int meta;
+            public RunSt snap;
+            public int[] ft;
+        }
+
+        static string sCkptCachePath;
+        static long sCkptCacheTicks;
+        static CkptRec[] sCkptCache;
+
+        static void DumpCkpt(int n, int pauseDepth, string ckptOut, string mode, out int saved, out int reached, out int ves, string lostOut = null)
+        {
+            var log = new System.Text.StringBuilder();
+            var sw = Stopwatch.StartNew();
+            var tb = Serve && sTabs != null ? sTabs : Setup("rungpu.log");
+            if (Serve) sTabs = tb;
+            ObsFor = new Dictionary<int, int>();
+            if (CustomSeeds != null && CustomSeeds.Length != n)
+                throw new Exception($"シード配列の長さ {CustomSeeds.Length} がラン数 {n} と合わない");
+            var idx = new int[n];
+            var snapAt = new int[n];
+            int code = -(100 + pauseDepth);
+            for (int j = 0; j < n; j++)
+            {
+                idx[j] = CustomSeeds != null ? CustomSeeds[j] : (SpeedSeed0 + j);
+                snapAt[j] = code;
+            }
+            var snapAtOut = new int[n];
+            var snapFTOut = new int[n * 36];
+            sNextPrefetchIdx = null;
+            var res = RunGpu(tb, idx, snapAt, 8, log, out double gsec, out _, snapAtOut: snapAtOut, snapFTOut: snapFTOut);
+            int rsBytes = System.Runtime.CompilerServices.Unsafe.SizeOf<RunSt>();
+            var keep = new List<int>(n / 4 + 16);
+            var lostSeeds = lostOut != null ? new List<int>(n / 8 + 16) : null;
+            reached = 0; ves = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var g = res[i];
+                bool wonV = Vesca(g);
+                if (wonV) ves++;
+                else if (lostSeeds != null && g.end.drv.stop == 0) lostSeeds.Add(idx[i]);
+                if (g.end.drv.stop != 0 || snapAtOut[i] != -99) continue;
+                reached++;
+                if (mode == "lost" && wonV) continue;
+                if (mode == "won" && !wonV) continue;
+                keep.Add(i);
+            }
+            if (lostSeeds != null)
+            {
+                string fullLost = Path.GetFullPath(lostOut);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullLost));
+                File.WriteAllLines(fullLost, lostSeeds.Select(s => s.ToString()));
+            }
+            saved = keep.Count;
+            string fullOut = Path.GetFullPath(ckptOut);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullOut));
+            string tmp = fullOut + ".tmp";
+            var oneSnap = new RunSt[1];
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(new[] { (byte)'G', (byte)'C', (byte)'K', (byte)'P' });
+                bw.Write(1);
+                bw.Write(saved);
+                bw.Write(rsBytes);
+                foreach (int i in keep)
+                {
+                    bool wonV = Vesca(res[i]);
+                    int meta = (wonV ? 1 : 0) | ((pauseDepth & 0xFF) << 8);
+                    bw.Write(idx[i]);
+                    bw.Write(meta);
+                    oneSnap[0] = res[i].snap;
+                    fs.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(oneSnap.AsSpan()));
+                    fs.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(snapFTOut.AsSpan(i * 36, 36)));
+                }
+            }
+            File.Move(tmp, fullOut, true);
+            log.AppendLine($"[ckpt] DUMP_CKPT depth={pauseDepth} mode={mode}: n={n} reached={reached} saved={saved} vesca={ves} ({100.0 * ves / Math.Max(1, n):F2}%) gpu={gsec:F2}s total={sw.Elapsed.TotalSeconds:F2}s");
+            Console.Write(log);
+        }
+
+        static CkptRec[] LoadCkptBank(string ckptPath)
+        {
+            string full = Path.GetFullPath(ckptPath);
+            long ticks = File.GetLastWriteTimeUtc(full).Ticks;
+            if (sCkptCache != null && string.Equals(sCkptCachePath, full, StringComparison.OrdinalIgnoreCase) && sCkptCacheTicks == ticks)
+                return sCkptCache;
+            int expectRs = System.Runtime.CompilerServices.Unsafe.SizeOf<RunSt>();
+            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+            using var br = new BinaryReader(fs);
+            var mg = br.ReadBytes(4);
+            if (mg.Length != 4 || mg[0] != 'G' || mg[1] != 'C' || mg[2] != 'K' || mg[3] != 'P')
+                throw new Exception("GCKP でない: " + full);
+            int ver = br.ReadInt32(), cnt = br.ReadInt32(), rsBytes = br.ReadInt32();
+            if (ver != 1 || rsBytes != expectRs)
+                throw new Exception($"GCKP 版/RunStサイズ不一致: ver={ver} rs={rsBytes} (期待 {expectRs})");
+            var arr = new CkptRec[cnt];
+            var oneSnap = new RunSt[1];
+            var snapSpan = System.Runtime.InteropServices.MemoryMarshal.AsBytes(oneSnap.AsSpan());
+            for (int i = 0; i < cnt; i++)
+            {
+                int seed = br.ReadInt32();
+                int meta = br.ReadInt32();
+                if (fs.Read(snapSpan) != rsBytes) throw new EndOfStreamException("GCKP snap 途中切れ");
+                var ft = new int[36];
+                var ftSpan = System.Runtime.InteropServices.MemoryMarshal.AsBytes(ft.AsSpan());
+                if (fs.Read(ftSpan) != 144) throw new EndOfStreamException("GCKP ft 途中切れ");
+                arr[i] = new CkptRec { seed = seed, meta = meta, snap = oneSnap[0], ft = ft };
+            }
+            sCkptCachePath = full; sCkptCacheTicks = ticks; sCkptCache = arr;
+            return arr;
+        }
+
+        static void ForkRoll(string ckptPath, string selSpec, int K)
+        {
+            var log = new System.Text.StringBuilder();
+            var sw = Stopwatch.StartNew();
+            var tb = Serve && sTabs != null ? sTabs : Setup("rungpu.log");
+            if (Serve) sTabs = tb;
+            ObsFor = new Dictionary<int, int>();
+            var bank = LoadCkptBank(ckptPath);
+            if (bank.Length == 0) throw new Exception("空のチェックポイント: " + ckptPath);
+            int[] sel;
+            if (selSpec == "all")
+            {
+                sel = Enumerable.Range(0, bank.Length).ToArray();
+            }
+            else if (selSpec.StartsWith("@"))
+            {
+                sel = ReadSeedFile(selSpec.Substring(1));
+            }
+            else
+            {
+                var sp = selSpec.Split(':');
+                int off = int.Parse(sp[0]);
+                int cnt = sp.Length >= 2 ? int.Parse(sp[1]) : (bank.Length - off);
+                sel = new int[cnt];
+                for (int q = 0; q < cnt; q++) sel[q] = (off + q) % bank.Length;
+            }
+            K = Math.Max(1, K);
+            int uCnt = sel.Length, n = uCnt * K;
+            var idx = new int[n];
+            var initRuns = new RunSt[n];
+            var initFT = new int[n * 36];
+            int[] br = K > 1 ? new int[n * UltraGpu.BrW] : null;
+            for (int j = 0; j < n; j++)
+            {
+                var rec = bank[sel[j / K]];
+                idx[j] = rec.seed;
+                RunSt rs = rec.snap;
+                if (rs.map.layoutIdx >= 0) rs.map.layoutIdx = j * 6 + (rs.map.layoutIdx % 6);
+                rs.drv.navLayout = -1;
+                initRuns[j] = rs;
+                Array.Copy(rec.ft, 0, initFT, j * 36, 36);
+                if (br != null) { br[j * UltraGpu.BrW + UltraGpu.BR_At] = -1; br[j * UltraGpu.BrW + UltraGpu.BR_PSalt] = j % K; }
+            }
+            sNextPrefetchIdx = null;
+            var res = RunGpu(tb, idx, Enumerable.Repeat(-1, n).ToArray(), 8, log, out double gsec, out double csec, br: br, initRuns: initRuns, initFT: initFT);
+            if (Environment.GetEnvironmentVariable("GPUSIM_RUNS_OUT") is string ro && ro.Length > 0)
+            {
+                var sb = new System.Text.StringBuilder("seed\tcopy\tvesca\tdepth\tstopped\trows_hash\n");
+                for (int j = 0; j < n; j++)
+                {
+                    ulong h = 1469598103934665603UL; foreach (int v in res[j].rows) h = (h ^ (uint)v) * 1099511628211UL;
+                    sb.Append(idx[j]).Append('\t').Append(j % K).Append('\t').Append(Vesca(res[j]) ? 1 : 0).Append('\t').Append(res[j].end.depth).Append('\t').Append(res[j].end.drv.stop != 0 ? 1 : 0).Append('\t').Append(h.ToString("x16")).Append('\n');
+                }
+                File.WriteAllText(ro, sb.ToString());
+            }
+            int ves = 0, stp = 0;
+            foreach (var g in res) { if (g.end.drv.stop != 0) stp++; if (Vesca(g)) ves++; }
+            log.AppendLine($"[fork]\tn={n}\tu={uCnt}\tK={K}\ttotal={sw.Elapsed.TotalSeconds:F2}\tcompile={csec:F2}\tgpu={gsec:F2}\trps_gpu={n / Math.Max(1e-9, gsec):F1}\tvesca={ves}\tvesca_pct={100.0 * ves / n:F2}\tstopped={stp}");
+            Console.Write(log);
         }
 
         public static int Speed(int n)
