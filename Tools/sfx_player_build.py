@@ -18,7 +18,7 @@ GROUPS = [
     ('【画面の中・8bit】嵐の段が進んだ (その嵐の天候)', [('wx_fog', '霧'), ('wx_sand', '削る砂'), ('wx_snow', '朱の雪'), ('wx_hail', '雹')]),
     ('【画面の外】GUI の出し入れ', [('gui_in', 'GUI 入る (金属の板が滑る)'), ('gui_out', 'GUI 引っ込む')]),
     ('【画面の外・筐体の部品】戦闘パネル・メニュー', [('decide', '決定 (GO! / ROLL)'), ('dice_1', 'ダイス 1'), ('dice_2', 'ダイス 2'), ('dice_3', 'ダイス 3'), ('wire', '配線'),
-           ('ui_hover', 'ホバー'), ('ui_click', 'クリック'), ('ui_confirm', '確定'), ('ui_open', '開く'), ('ui_close', '閉じる'), ('ui_tab', 'タブ')]),
+           ('ui_hover', 'ホバー'), ('ui_click', 'クリック'), ('ui_confirm', '確定'), ('ui_open', '開く'), ('ui_close', '閉じる'), ('ui_tab', 'タブ'), ('ui_cancel', 'キャンセル (パリィ失敗)'), ('ui_error', 'エラー (不可)')]),
 ]
 REFS = [('REF_original_with_bgm', '参考: FE 聖魔の光石 (10.9 秒〜・BGM 入り)'), ('V1_synth_noise', '候補 V1 (雑音の合成)'), ('V2_envcopy_percussive', '候補 V2 (分布コピー・粒立ち)'),
         ('V3_envcopy_wide', '候補 V3 (分布コピー・広め)'), ('V4_envcopy_soft', '候補 V4 (分布コピー・柔らかめ)')]
@@ -56,14 +56,14 @@ if os.path.isdir(_ap):
 REAL_GROUPS = []
 real_root = os.path.join(ROOT, 'sfx_real')
 if os.path.isdir(real_root):
-    for sub in sorted(os.listdir(real_root)):
-        d = os.path.join(real_root, sub)
-        if not os.path.isdir(d) or sub == 'approved': continue      # approved = 採用済み (ゲームの音として、 上の区分に入っている)
+    for root, dirs, files in os.walk(real_root):
+        rel = os.path.relpath(root, real_root)
+        if rel == '.' or rel.split(os.sep)[0] == 'approved': continue
         items = []
-        for f in sorted(os.listdir(d)):
+        for f in sorted(files):
             if f.lower().endswith(('.mp3', '.wav', '.ogg')):
-                key = 'real_%s_%s' % (sub, os.path.splitext(f)[0]); data[key] = b64(os.path.join(d, f)); items.append((key, os.path.splitext(f)[0]))
-        if items: REAL_GROUPS.append(('【実在の録音・生成】' + sub, items))
+                key = 'real_%s_%s' % (rel.replace(os.sep, '_'), os.path.splitext(f)[0]); data[key] = b64(os.path.join(root, f)); items.append((key, os.path.splitext(f)[0]))
+        if items: REAL_GROUPS.append(('【実在の録音・生成】' + rel.replace(os.sep, '/'), items))
 
 html = '''<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -1,0 +1,1704 @@
+{
+  "slash_swing": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -22.37,
+        "attack_ms": 88.6,
+        "centroid_hz": 6892.3,
+        "flatness": 0.068
+      },
+      "prompt": "a swift heavy steel blade cutting sharply through air, crisp fast whoosh, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -18.89,
+        "attack_ms": 20.9,
+        "centroid_hz": 2452.2,
+        "flatness": 0.0871
+      },
+      "prompt": "a sharp wooden staff whipping quickly through dry air, tight single whoosh, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "hit_slash": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -21.54,
+        "attack_ms": 291.5,
+        "centroid_hz": 8559.1,
+        "flatness": 0.1299
+      },
+      "prompt": "a razor steel knife slicing crisply through tight leather and flesh, single sharp snap impact, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -22.43,
+        "attack_ms": 24.8,
+        "centroid_hz": 6924.7,
+        "flatness": 0.1882
+      },
+      "prompt": "a heavy sword blade striking leather armor with a crisp metallic bite, single punchy cut, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -27.14,
+        "attack_ms": 0.5,
+        "centroid_hz": 5759.7,
+        "flatness": 0.2549
+      },
+      "prompt": "a sharp cleaver snapping through dense canvas and wood, single tight impact, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "hit_crit_ring": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.68,
+        "peak_db": -3.0,
+        "rms_db": -19.8,
+        "attack_ms": 3.0,
+        "centroid_hz": 6386.5,
+        "flatness": 0.1891
+      },
+      "prompt": "a resonant steel sword ringing brightly after a heavy strike, sharp metallic flash and crisp impact, dry, close-mic, no music",
+      "cost": "8",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.68,
+        "peak_db": -3.0,
+        "rms_db": -22.99,
+        "attack_ms": 3.8,
+        "centroid_hz": 7227.8,
+        "flatness": 0.1498
+      },
+      "prompt": "two heavy steel blades clashing fiercely with a bright high metallic ring, single powerful burst, dry, close-mic, no music",
+      "cost": "8",
+      "cached": false
+    }
+  },
+  "hit_enemy": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -21.87,
+        "attack_ms": 8.0,
+        "centroid_hz": 2555.3,
+        "flatness": 0.1504
+      },
+      "prompt": "a heavy blunt club slamming hard into thick padded armor, deep solid thud impact, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -20.72,
+        "attack_ms": 5.2,
+        "centroid_hz": 1069.9,
+        "flatness": 0.0875
+      },
+      "prompt": "a heavy iron gauntlet punching solidly into a leather chestplate, punchy chest thump, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "block": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -24.83,
+        "attack_ms": 0.8,
+        "centroid_hz": 7961.9,
+        "flatness": 0.2202
+      },
+      "prompt": "a steel blade glancing sharply off a thick iron shield, bright metallic clang and spark ring, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -20.16,
+        "attack_ms": 3.4,
+        "centroid_hz": 4312.7,
+        "flatness": 0.0437
+      },
+      "prompt": "a heavy bronze bell struck once with a steel rod, crisp bright resonant metallic deflect, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "hit_axe": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -17.91,
+        "attack_ms": 81.6,
+        "centroid_hz": 3397.0,
+        "flatness": 0.158
+      },
+      "prompt": "a heavy woodcutting axe slamming deep into a solid oak log, heavy crunching cleave and wood crack, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -21.29,
+        "attack_ms": 11.4,
+        "centroid_hz": 3726.0,
+        "flatness": 0.1108
+      },
+      "prompt": "a heavy iron sledgehammer smashing into dense timber with crumbling splinters, heavy thud, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -23.05,
+        "attack_ms": 4.8,
+        "centroid_hz": 2312.3,
+        "flatness": 0.1646
+      },
+      "prompt": "a broad heavy cleaver chopping forcefully through thick bone and wood, deep cracking impact, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "crit_axe_shatter": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.0,
+        "peak_db": -3.0,
+        "rms_db": -14.17,
+        "attack_ms": 1.5,
+        "centroid_hz": 2660.5,
+        "flatness": 0.0644
+      },
+      "prompt": "a heavy boulder splitting apart with cracking stone debris scattering on the ground, powerful crunch, dry, close-mic, no music",
+      "cost": "11",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.0,
+        "peak_db": -3.0,
+        "rms_db": -17.13,
+        "attack_ms": 0.3,
+        "centroid_hz": 2922.8,
+        "flatness": 0.1233
+      },
+      "prompt": "thick oak timber violently splitting and shattering into falling wooden splinters, heavy crash, dry, close-mic, no music",
+      "cost": "11",
+      "cached": false
+    }
+  },
+  "charge_shield": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -15.65,
+        "attack_ms": 296.1,
+        "centroid_hz": 9471.6,
+        "flatness": 0.1164
+      },
+      "prompt": "an electromagnetic copper coil humming higher in pitch as energy builds smoothly, rising electric buzz, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -19.28,
+        "attack_ms": 482.7,
+        "centroid_hz": 4246.2,
+        "flatness": 0.0892
+      },
+      "prompt": "a heavy brass flywheel spinning up faster and rising steadily in tone, rising mechanical whirr, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "hit_shield": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.68,
+        "peak_db": -3.0,
+        "rms_db": -20.86,
+        "attack_ms": 5.8,
+        "centroid_hz": 567.7,
+        "flatness": 0.0491
+      },
+      "prompt": "a massive heavy iron shield slamming forward like a battering ram against steel, punchy resonant bash, dry, close-mic, no music",
+      "cost": "8",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.68,
+        "peak_db": -3.0,
+        "rms_db": -18.15,
+        "attack_ms": 0.0,
+        "centroid_hz": 321.1,
+        "flatness": 0.0257
+      },
+      "prompt": "a thick bronze plate struck hard with a heavy mallet, punchy low metallic boom and burst, dry, close-mic, no music",
+      "cost": "8",
+      "cached": false
+    }
+  },
+  "battle_start": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -35.6,
+        "attack_ms": 41.5,
+        "centroid_hz": 8214.8,
+        "flatness": 0.2119
+      },
+      "prompt": "a taut mechanical spring shutter snapping open rapidly with a rising brass tension pull, crisp alert snap, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -28.3,
+        "attack_ms": 27.8,
+        "centroid_hz": 6308.6,
+        "flatness": 0.1195
+      },
+      "prompt": "a heavy steel bolt sliding back briskly followed by a sharp metallic latch lock, brisk start cue, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    }
+  },
+  "enemy_appear": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -12.79,
+        "attack_ms": 679.9,
+        "centroid_hz": 404.6,
+        "flatness": 0.0051
+      },
+      "prompt": "a low bowed bronze gong swelling ominously from silence into a tense dark roar, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -18.13,
+        "attack_ms": 9.8,
+        "centroid_hz": 344.4,
+        "flatness": 0.0273
+      },
+      "prompt": "a heavy iron portcullis thudding down onto stone with a rising ominous metallic rumble, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    }
+  },
+  "victory": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.0,
+        "peak_db": -3.0,
+        "rms_db": -15.03,
+        "attack_ms": 36.6,
+        "centroid_hz": 2078.7,
+        "flatness": 0.0134
+      },
+      "prompt": "a bright four-note ascending brass bugle fanfare played briskly and triumphantly, clear crisp notes, dry, close-mic, no music",
+      "cost": "11",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.0,
+        "peak_db": -3.0,
+        "rms_db": -23.22,
+        "attack_ms": 0.0,
+        "centroid_hz": 9233.4,
+        "flatness": 0.0703
+      },
+      "prompt": "four bright ascending handbell chimes rung crisply in a major chord arpeggio, triumphant clear ring, dry, close-mic, no music",
+      "cost": "11",
+      "cached": false
+    }
+  },
+  "defeat": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.28,
+        "peak_db": -3.0,
+        "rms_db": -14.42,
+        "attack_ms": 119.8,
+        "centroid_hz": 572.9,
+        "flatness": 0.0056
+      },
+      "prompt": "a slow four-note descending brass horn sigh fading into silence, somber low notes, dry, close-mic, no music",
+      "cost": "14",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.28,
+        "peak_db": -3.0,
+        "rms_db": -23.1,
+        "attack_ms": 0.7,
+        "centroid_hz": 834.6,
+        "flatness": 0.0162
+      },
+      "prompt": "a heavy resonant iron chime struck and descending in pitch as a spring winds down, somber fade, dry, close-mic, no music",
+      "cost": "14",
+      "cached": false
+    }
+  },
+  "step": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -27.07,
+        "attack_ms": 97.3,
+        "centroid_hz": 2841.4,
+        "flatness": 0.1286
+      },
+      "prompt": "a single crisp leather boot footstep on packed dry gravel earth, short single step, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -18.52,
+        "attack_ms": 6.7,
+        "centroid_hz": 2355.8,
+        "flatness": 0.2009
+      },
+      "prompt": "a single muffled cloth shoe step on firm wooden floorboards, quick light footstep, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "node_hover": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -29.41,
+        "attack_ms": 1.8,
+        "centroid_hz": 8628.4,
+        "flatness": 0.0899
+      },
+      "prompt": "a tiny crisp glass bead tapping lightly once against polished brass, ultra short delicate tick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -25.6,
+        "attack_ms": 53.9,
+        "centroid_hz": 8843.0,
+        "flatness": 0.1425
+      },
+      "prompt": "a tiny watchmaker brass gear tooth clicking once softly, ultra short light tick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "recon": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -28.9,
+        "attack_ms": 152.9,
+        "centroid_hz": 8426.8,
+        "flatness": 0.1176
+      },
+      "prompt": "a brass surveyor sextant wheel clicking five quick ascending metallic notches, crisp mechanical ticks, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -28.91,
+        "attack_ms": 434.3,
+        "centroid_hz": 2608.3,
+        "flatness": 0.0731
+      },
+      "prompt": "a compact telegraph transmitter tapping five quick ascending crisp pulses, clean signal ticks, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "flare_launch": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -22.3,
+        "attack_ms": 7.6,
+        "centroid_hz": 5900.0,
+        "flatness": 0.1278
+      },
+      "prompt": "a small signal flare shooting upward from a metal tube with a bright whistling hiss, crisp launch, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -16.41,
+        "attack_ms": 1.5,
+        "centroid_hz": 7965.0,
+        "flatness": 0.2696
+      },
+      "prompt": "compressed air hissing briskly out of a narrow brass nozzle rising in pitch, quick pressurized jet, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    }
+  },
+  "flare_burst": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -22.85,
+        "attack_ms": 2.3,
+        "centroid_hz": 9099.4,
+        "flatness": 0.2132
+      },
+      "prompt": "a bright magnesium flare popping open in the air with a crackling fiery fizzle, crisp burst, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -24.44,
+        "attack_ms": 474.7,
+        "centroid_hz": 8363.4,
+        "flatness": 0.1185
+      },
+      "prompt": "a small firework shell popping crisply with a sparkling ember crackle, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    }
+  },
+  "lure_set": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -32.87,
+        "attack_ms": 182.0,
+        "centroid_hz": 8724.3,
+        "flatness": 0.1341
+      },
+      "prompt": "a small brass spring trap clicking twice cleanly as it is armed onto wood, double metallic click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -28.64,
+        "attack_ms": 12.2,
+        "centroid_hz": 8894.3,
+        "flatness": 0.0892
+      },
+      "prompt": "two crisp metal latch pins snapping into place one after another, tight double click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "lure_hit": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -27.37,
+        "attack_ms": 8.6,
+        "centroid_hz": 6096.9,
+        "flatness": 0.2499
+      },
+      "prompt": "a small steel snap trap springing shut fiercely with a sharp metallic twang, fast snap, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -20.92,
+        "attack_ms": 2.1,
+        "centroid_hz": 3147.6,
+        "flatness": 0.2861
+      },
+      "prompt": "a taut metal spring snapping loose suddenly against a wooden block, sharp impact snap, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "chase_riser": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -26.25,
+        "attack_ms": 412.8,
+        "centroid_hz": 8277.5,
+        "flatness": 0.109
+      },
+      "prompt": "a mechanical alarm siren hand crank spinning up rapidly with rising metallic clicks, urgent rising tension, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -18.46,
+        "attack_ms": 779.5,
+        "centroid_hz": 1254.2,
+        "flatness": 0.0293
+      },
+      "prompt": "a taut cello string scraped rapidly upward in pitch creating urgent rising tension, crisp swell, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    }
+  },
+  "chase_hit": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -22.79,
+        "attack_ms": 5.5,
+        "centroid_hz": 3243.7,
+        "flatness": 0.1596
+      },
+      "prompt": "a heavy iron bell clapper slamming once with a harsh metallic jolt, abrupt warning strike, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -22.82,
+        "attack_ms": 16.0,
+        "centroid_hz": 2718.8,
+        "flatness": 0.1207
+      },
+      "prompt": "a heavy wooden door slamming shut abruptly with an iron latch rattle, sudden jolt, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "alert": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -20.72,
+        "attack_ms": 2.0,
+        "centroid_hz": 3925.2,
+        "flatness": 0.0978
+      },
+      "prompt": "a sharp high brass desk bell struck crisply twice in rapid warning, bright metallic ping, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -20.79,
+        "attack_ms": 4.5,
+        "centroid_hz": 6179.4,
+        "flatness": 0.0591
+      },
+      "prompt": "a crisp ship telegraph bell dinging sharply once with a bright metallic ring, clean alert ping, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "lost": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -27.87,
+        "attack_ms": 283.7,
+        "centroid_hz": 7990.3,
+        "flatness": 0.0926
+      },
+      "prompt": "a small mechanical windup clockwork spring unwinding downward and slowing to a stop, descending sigh, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -13.54,
+        "attack_ms": 0.0,
+        "centroid_hz": 721.2,
+        "flatness": 0.0126
+      },
+      "prompt": "a resonant glass chime fading downward in pitch into quiet air, soft descending trail, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "caught": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -24.84,
+        "attack_ms": 3.4,
+        "centroid_hz": 10501.1,
+        "flatness": 0.1223
+      },
+      "prompt": "heavy iron handcuffs snapping shut tightly around steel bars, sharp locking grab impact, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -25.08,
+        "attack_ms": 178.3,
+        "centroid_hz": 4549.5,
+        "flatness": 0.0625
+      },
+      "prompt": "a heavy iron bear trap jaw clamping shut hard with a low metallic crunch, abrupt clamp, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "familiar": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -26.64,
+        "attack_ms": 50.4,
+        "centroid_hz": 9646.7,
+        "flatness": 0.1201
+      },
+      "prompt": "a tiny winged mechanical bird chirping once with a fluttering brass wing whirr, crisp chirp, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -11.84,
+        "attack_ms": 0.5,
+        "centroid_hz": 1969.8,
+        "flatness": 0.0203
+      },
+      "prompt": "a small silver whistle blowing a quick high descending trill, crisp fluttering whistle, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "hurt": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -26.5,
+        "attack_ms": 0.3,
+        "centroid_hz": 5979.1,
+        "flatness": 0.2654
+      },
+      "prompt": "a sharp leather strap snapping briskly against heavy canvas with a short dull sting, quick impact, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -20.16,
+        "attack_ms": 16.0,
+        "centroid_hz": 4878.2,
+        "flatness": 0.1195
+      },
+      "prompt": "a sharp thorn branch whipping quickly against heavy cloth, short stinging snap, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "floor_up": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -19.63,
+        "attack_ms": 283.1,
+        "centroid_hz": 3872.8,
+        "flatness": 0.0635
+      },
+      "prompt": "four bright ascending xylophone wooden bars struck briskly upward into an open chime, clear rising notes, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -20.99,
+        "attack_ms": 2.9,
+        "centroid_hz": 4433.8,
+        "flatness": 0.0582
+      },
+      "prompt": "a heavy brass elevator bell chiming four ascending metallic tones cleanly, bright rising progression, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "wx_fog": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -16.63,
+        "attack_ms": 1099.2,
+        "centroid_hz": 364.4,
+        "flatness": 0.0208
+      },
+      "prompt": "thick damp fog rolling across quiet moorland, a soft low breathy wind rumble, continuously, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -17.14,
+        "attack_ms": 830.8,
+        "centroid_hz": 2437.6,
+        "flatness": 0.2277
+      },
+      "prompt": "quiet misty night air drifting steadily through hollow stone arches, soft low continuous wind hum, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    }
+  },
+  "wx_sand": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -16.85,
+        "attack_ms": 492.4,
+        "centroid_hz": 8399.3,
+        "flatness": 0.1009
+      },
+      "prompt": "fine desert sand grains blowing steadily against dry canvas and stone, continuous gritty hiss, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -19.07,
+        "attack_ms": 212.4,
+        "centroid_hz": 7796.3,
+        "flatness": 0.1079
+      },
+      "prompt": "a steady harsh dry desert wind sweeping fine sand continuously across gravel, nonstop grainy wind hiss, field recording, no music",
+      "cost": "40",
+      "cached": false
+    }
+  },
+  "wx_snow": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -29.38,
+        "attack_ms": 438.6,
+        "centroid_hz": 8832.5,
+        "flatness": 0.205
+      },
+      "prompt": "soft powdery snow falling quietly through crisp winter pines, gentle airy high-pitched rustle, continuously, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -18.01,
+        "attack_ms": 1504.6,
+        "centroid_hz": 8076.4,
+        "flatness": 0.0603
+      },
+      "prompt": "light freezing mist and dry snow crystals drifting steadily in cold air, quiet continuous soft hiss, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    }
+  },
+  "wx_hail": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -33.85,
+        "attack_ms": 1510.2,
+        "centroid_hz": 6542.4,
+        "flatness": 0.1319
+      },
+      "prompt": "tiny ice hail pellets pattering continuously onto a metal roof and wooden crate, nonstop dense crisp tapping, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -29.21,
+        "attack_ms": 405.8,
+        "centroid_hz": 7910.8,
+        "flatness": 0.1286
+      },
+      "prompt": "steady sleet and small hailstones rattling nonstop on dry slate tiles, continuous crisp pellet rain, without a pause, field recording, no music",
+      "cost": "40",
+      "cached": false
+    }
+  },
+  "crumble": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.2,
+        "peak_db": -3.0,
+        "rms_db": -38.02,
+        "attack_ms": 195.0,
+        "centroid_hz": 3151.3,
+        "flatness": 0.1186
+      },
+      "prompt": "dry earth and loose stones crumbling down a cliffside into rubble, cascading rocks, dry, close-mic, no music",
+      "cost": "13",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.2,
+        "peak_db": -3.0,
+        "rms_db": -37.05,
+        "attack_ms": 101.2,
+        "centroid_hz": 7632.5,
+        "flatness": 0.2177
+      },
+      "prompt": "cracked stone masonry collapsing and tumbling into small fragments, crumbling rocks, dry, close-mic, no music",
+      "cost": "13",
+      "cached": false
+    }
+  },
+  "sink": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.2,
+        "peak_db": -3.0,
+        "rms_db": -20.09,
+        "attack_ms": 912.4,
+        "centroid_hz": 276.4,
+        "flatness": 0.0044
+      },
+      "prompt": "a heavy stone object sinking slowly into thick dark mud and water with low bubbles, steady submersion, dry, close-mic, no music",
+      "cost": "13",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.2,
+        "peak_db": -3.0,
+        "rms_db": -16.9,
+        "attack_ms": 217.8,
+        "centroid_hz": 339.2,
+        "flatness": 0.0037
+      },
+      "prompt": "deep water gurgling and bubbling downward as a weight sinks beneath the surface, dry, close-mic, no music",
+      "cost": "13",
+      "cached": false
+    }
+  },
+  "ui_hover": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -28.53,
+        "attack_ms": 1.4,
+        "centroid_hz": 5162.6,
+        "flatness": 0.1189
+      },
+      "prompt": "a light tactile mechanical keyboard key stem lightly tapped once without bottoming out, ultra tiny crisp tick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -31.69,
+        "attack_ms": 127.3,
+        "centroid_hz": 8466.8,
+        "flatness": 0.1321
+      },
+      "prompt": "a miniature precision rotary dial clicking one soft delicate detent notch, tiny crisp tick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "ui_click": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -16.96,
+        "attack_ms": 12.8,
+        "centroid_hz": 3697.2,
+        "flatness": 0.3412
+      },
+      "prompt": "a crisp tactile mechanical keyboard switch pressed cleanly down once, sharp satisfying plastic and spring click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -30.5,
+        "attack_ms": 15.3,
+        "centroid_hz": 7476.0,
+        "flatness": 0.2607
+      },
+      "prompt": "a sturdy vintage brass toggle switch snapping cleanly into position once, crisp mechanical click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "ui_confirm": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -23.89,
+        "attack_ms": 18.7,
+        "centroid_hz": 6351.2,
+        "flatness": 0.0761
+      },
+      "prompt": "a heavy mechanical typewriter carriage latch clicking twice followed by a tiny bright brass bell ping, crisp positive confirm, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -25.89,
+        "attack_ms": 223.8,
+        "centroid_hz": 8533.5,
+        "flatness": 0.1236
+      },
+      "prompt": "two crisp ascending mechanical relay clicks finishing with a short warm metallic chime, decisive confirm click, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "ui_open": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -28.86,
+        "attack_ms": 51.0,
+        "centroid_hz": 8200.2,
+        "flatness": 0.1788
+      },
+      "prompt": "a small smooth brass latch clicking open and sliding smoothly into an open detent, crisp mechanical drawer open, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -31.58,
+        "attack_ms": 197.0,
+        "centroid_hz": 8670.3,
+        "flatness": 0.1234
+      },
+      "prompt": "a hinged pocket watch metal lid popping open with a clean tiny spring click, crisp open, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "ui_close": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -31.97,
+        "attack_ms": 22.7,
+        "centroid_hz": 4355.2,
+        "flatness": 0.0957
+      },
+      "prompt": "a small smooth brass sliding cover snapping shut cleanly into a closed detent, crisp mechanical shut, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -29.87,
+        "attack_ms": 11.7,
+        "centroid_hz": 7636.6,
+        "flatness": 0.2894
+      },
+      "prompt": "a pocket watch metal lid snapping firmly shut with a clean damped click, crisp close, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "ui_tab": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -33.42,
+        "attack_ms": 24.1,
+        "centroid_hz": 7097.9,
+        "flatness": 0.1469
+      },
+      "prompt": "a crisp lightweight plastic selector lever flipping cleanly to the next detent notch, snappy short switch flick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -33.34,
+        "attack_ms": 73.9,
+        "centroid_hz": 8055.0,
+        "flatness": 0.1461
+      },
+      "prompt": "a short double-click of a precision brass slide switch changing channels, fast crisp tab flick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "ui_error": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -30.92,
+        "attack_ms": 13.7,
+        "centroid_hz": 5791.6,
+        "flatness": 0.1549
+      },
+      "prompt": "a jammed mechanical switch clunking dully twice against a locked stop with a low dull rattle, muted rejected click, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -18.15,
+        "attack_ms": 2.8,
+        "centroid_hz": 1447.8,
+        "flatness": 0.1325
+      },
+      "prompt": "a blunt low wooden mallet tapping twice dully on a muted hollow box, low negative error thud, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "ui_cancel": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -30.84,
+        "attack_ms": 1.3,
+        "centroid_hz": 7589.0,
+        "flatness": 0.0934
+      },
+      "prompt": "a mechanical spring latch releasing downward with a short muted clack, crisp negative cancel click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -26.23,
+        "attack_ms": 13.4,
+        "centroid_hz": 1429.2,
+        "flatness": 0.0702
+      },
+      "prompt": "a muted heavy plastic button bottoming out softly with a short downward clunk, cancel click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "decide": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -24.7,
+        "attack_ms": 48.2,
+        "centroid_hz": 6980.3,
+        "flatness": 0.3105
+      },
+      "prompt": "a heavy industrial metal lever clacking firmly down and locking into a brass socket, solid decisive double clack, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -29.64,
+        "attack_ms": 30.4,
+        "centroid_hz": 8717.1,
+        "flatness": 0.1292
+      },
+      "prompt": "a chunky vintage camera shutter button pressed firmly with a crisp mechanical clack and thump, decisive click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "wire": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -33.3,
+        "attack_ms": 22.6,
+        "centroid_hz": 6599.0,
+        "flatness": 0.1207
+      },
+      "prompt": "a quarter-inch brass patch cable plug snapping crisply into a metal jack socket, tight electric terminal click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -32.58,
+        "attack_ms": 3.7,
+        "centroid_hz": 7076.9,
+        "flatness": 0.1228
+      },
+      "prompt": "a small copper banana plug clicking firmly into a brass binding post, crisp patch terminal snap, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "gui_cassette": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -27.3,
+        "attack_ms": 69.4,
+        "centroid_hz": 6117.0,
+        "flatness": 0.1591
+      },
+      "prompt": "a vintage metal cassette tape deck door sliding smoothly out and latching into place with a soft mechanical thud, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -33.77,
+        "attack_ms": 487.7,
+        "centroid_hz": 8048.0,
+        "flatness": 0.1486
+      },
+      "prompt": "a precision aluminum camera tray gliding smoothly along metal rails and clicking shut cleanly, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -25.76,
+        "attack_ms": 462.7,
+        "centroid_hz": 7669.2,
+        "flatness": 0.1336
+      },
+      "prompt": "a compact mechanical tape mechanism engaging with a smooth whirring slide and crisp final latch lock, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    },
+    "D": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.08,
+        "peak_db": -3.0,
+        "rms_db": -25.19,
+        "attack_ms": 568.0,
+        "centroid_hz": 5071.8,
+        "flatness": 0.0742
+      },
+      "prompt": "a heavy steel instrument faceplate sliding smoothly open and locking with two crisp mechanical clicks, dry, close-mic, no music",
+      "cost": "12",
+      "cached": false
+    }
+  },
+  "dice_roll": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -28.43,
+        "attack_ms": 48.0,
+        "centroid_hz": 5183.5,
+        "flatness": 0.074
+      },
+      "prompt": "a heavy bone six-sided die clattering briefly twice on a solid oak tabletop, crisp hard rattle, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -26.86,
+        "attack_ms": 121.6,
+        "centroid_hz": 8568.1,
+        "flatness": 0.1439
+      },
+      "prompt": "a dense resin die bouncing crisply onto hard wood and settling quickly, sharp double clack, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -35.61,
+        "attack_ms": 1.9,
+        "centroid_hz": 3031.7,
+        "flatness": 0.065
+      },
+      "prompt": "a wooden die tumbling briefly once across a leather-lined wooden tray, warm crisp clack, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "D": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -32.96,
+        "attack_ms": 57.2,
+        "centroid_hz": 2561.5,
+        "flatness": 0.0704
+      },
+      "prompt": "a carved ivory die hitting hard wood with two quick crisp bounces, tight clack, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "coin_few": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -23.67,
+        "attack_ms": 56.8,
+        "centroid_hz": 9178.2,
+        "flatness": 0.1186
+      },
+      "prompt": "three small brass coins tossed onto a hard wooden counter, a short bright crisp jingle, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -22.03,
+        "attack_ms": 116.8,
+        "centroid_hz": 10059.7,
+        "flatness": 0.0959
+      },
+      "prompt": "five heavy gold coins clinking together in a small pile on slate stone, short bright metallic clink, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.88,
+        "peak_db": -3.0,
+        "rms_db": -28.09,
+        "attack_ms": 71.0,
+        "centroid_hz": 9157.1,
+        "flatness": 0.119
+      },
+      "prompt": "four metal coins dropped lightly onto a wooden desk and settling cleanly, short coin rattle, dry, close-mic, no music",
+      "cost": "10",
+      "cached": false
+    }
+  },
+  "coin_pour": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -24.21,
+        "attack_ms": 2243.8,
+        "centroid_hz": 8783.4,
+        "flatness": 0.0998
+      },
+      "prompt": "a steady stream of brass coins pouring continuously onto a pile of coins in a metal dish, nonstop metallic jingling cascade without a pause, dry, close-mic, no music",
+      "cost": "40",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 3.56,
+        "peak_db": -3.0,
+        "rms_db": -24.63,
+        "attack_ms": 1346.9,
+        "centroid_hz": 9521.4,
+        "flatness": 0.1099
+      },
+      "prompt": "many heavy metal coins cascading steadily into a ceramic bowl continuously without a pause, dense bright coin pour, dry, close-mic, no music",
+      "cost": "40",
+      "cached": false
+    }
+  },
+  "count_tick": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -29.08,
+        "attack_ms": 349.8,
+        "centroid_hz": 9475.4,
+        "flatness": 0.1157
+      },
+      "prompt": "a mechanical brass tally counter clicking one tiny crisp digit advance, ultra short click, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.48,
+        "peak_db": -3.0,
+        "rms_db": -30.13,
+        "attack_ms": 73.0,
+        "centroid_hz": 8481.3,
+        "flatness": 0.0913
+      },
+      "prompt": "a tiny vintage odometer wheel rolling one single crisp click, short mechanical tick, dry, close-mic, no music",
+      "cost": "6",
+      "cached": false
+    }
+  },
+  "nav_press": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -32.97,
+        "attack_ms": 3.6,
+        "centroid_hz": 2781.3,
+        "flatness": 0.2581
+      },
+      "prompt": "a chunky vintage arcade push button pressed firmly down with a solid plastic and spring thump, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.6,
+        "peak_db": -3.0,
+        "rms_db": -29.71,
+        "attack_ms": 4.3,
+        "centroid_hz": 6332.0,
+        "flatness": 0.2143
+      },
+      "prompt": "a heavy brass compass housing button pressed cleanly with a tactile click and spring return, dry, close-mic, no music",
+      "cost": "7",
+      "cached": false
+    }
+  },
+  "pot_open": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -28.17,
+        "attack_ms": 277.2,
+        "centroid_hz": 2897.1,
+        "flatness": 0.0724
+      },
+      "prompt": "unlatching and lifting a heavy cast iron pot lid with a metallic slide and clink, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -32.48,
+        "attack_ms": 72.8,
+        "centroid_hz": 3427.6,
+        "flatness": 0.1324
+      },
+      "prompt": "opening a heavy brass canister lid with a crisp twist click and hollow metal ring, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "pot_close": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -27.98,
+        "attack_ms": 1.9,
+        "centroid_hz": 4064.6,
+        "flatness": 0.0895
+      },
+      "prompt": "setting a heavy iron lid firmly down onto a metal pot and snapping the latch shut, solid metallic thunk, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 0.8,
+        "peak_db": -3.0,
+        "rms_db": -22.84,
+        "attack_ms": 3.6,
+        "centroid_hz": 2634.3,
+        "flatness": 0.0783
+      },
+      "prompt": "closing a heavy brass container lid sharply with a damped metallic clunk and latch click, dry, close-mic, no music",
+      "cost": "9",
+      "cached": false
+    }
+  },
+  "radar": {
+    "A": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.6,
+        "peak_db": -3.0,
+        "rms_db": -28.02,
+        "attack_ms": 1.3,
+        "centroid_hz": 3061.8,
+        "flatness": 0.2532
+      },
+      "prompt": "a single clean high-pitched submarine sonar ping echoing softly in quiet air, pure metallic ping, dry, close-mic, no music",
+      "cost": "18",
+      "cached": false
+    },
+    "B": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.6,
+        "peak_db": -3.0,
+        "rms_db": -19.9,
+        "attack_ms": 0.8,
+        "centroid_hz": 3924.1,
+        "flatness": 0.231
+      },
+      "prompt": "a tiny crystal tuning fork tapped once producing a pure clear resonant ping, clean decay, dry, close-mic, no music",
+      "cost": "18",
+      "cached": false
+    },
+    "C": {
+      "metrics": {
+        "ok": true,
+        "dur": 1.6,
+        "peak_db": -3.0,
+        "rms_db": -17.53,
+        "attack_ms": 2.6,
+        "centroid_hz": 1760.2,
+        "flatness": 0.0515
+      },
+      "prompt": "a clear resonant brass singing bell ping fading smoothly into silence, clean pure tone, dry, close-mic, no music",
+      "cost": "18",
+      "cached": false
+    }
+  }
+}

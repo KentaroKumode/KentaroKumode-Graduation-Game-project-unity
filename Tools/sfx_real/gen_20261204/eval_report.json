@@ -1,0 +1,5192 @@
+{
+  "alert": {
+    "A": {
+      "dur_trim": 0.6,
+      "crest_db": 17.7,
+      "lo_mid_hi": [
+        0.02,
+        0.91,
+        0.06
+      ],
+      "dom_hz": 2063.0,
+      "tonality": 4577540.8,
+      "bursts": 1,
+      "lufs": -16.2,
+      "attack_ms": 0.0,
+      "decay_ms": 589.0,
+      "harmonic_ratio": 0.821,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.83,
+          "cosine": 0.422,
+          "verdict": "strong"
+        },
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.79,
+          "cosine": 0.36,
+          "verdict": "strong"
+        },
+        {
+          "term": "a small bell",
+          "category": "chimes",
+          "z": 2.96,
+          "cosine": 0.325,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 13.3 onsets/s, tonal, pitch ~2004 Hz (B6) (attack 0 ms, decays in 589 ms). Sounds most like: a glass ting (z +3.8), a wine glass ring (z +3.7), a small bell (z +2.9) [clear reading]. Other readings: glass cl"
+    },
+    "B": {
+      "dur_trim": 0.6,
+      "crest_db": 17.8,
+      "lo_mid_hi": [
+        0.0,
+        0.09,
+        0.91
+      ],
+      "dom_hz": 3148.0,
+      "tonality": 148338.7,
+      "bursts": 1,
+      "lufs": -14.9,
+      "attack_ms": 4.0,
+      "decay_ms": 384.0,
+      "harmonic_ratio": 0.428,
+      "onset_count": 9,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 4.19,
+          "cosine": 0.39,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.64,
+          "cosine": 0.395,
+          "verdict": "strong"
+        },
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.52,
+          "cosine": 0.324,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s busy, 15.0 onsets/s (attack 4 ms, decays in 384 ms). Sounds most like: a triangle hit (z +4.1), a glass ting (z +3.6), a wine glass ring (z +3.5) [clear reading]. Other readings: a bicycle bell (everyday, z +2.8),"
+    }
+  },
+  "battle_start": {
+    "A": {
+      "dur_trim": 0.2,
+      "crest_db": 26.2,
+      "lo_mid_hi": [
+        0.01,
+        0.15,
+        0.85
+      ],
+      "dom_hz": 2697.0,
+      "tonality": 61.3,
+      "bursts": 1,
+      "lufs": -26.2,
+      "attack_ms": 59.0,
+      "decay_ms": 20.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.96,
+          "cosine": 0.266,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.78,
+          "cosine": 0.291,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.7,
+          "cosine": 0.328,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s short one-shot (attack 59 ms, decays in 20 ms). Sounds most like: a metal scrape (z +2.9), a soft key release click (z +2.7), a can opening (z +2.7) [plausible reading]. Other readings: a sword being drawn (everyd"
+    },
+    "B": {
+      "dur_trim": 0.271,
+      "crest_db": 20.2,
+      "lo_mid_hi": [
+        0.01,
+        0.36,
+        0.63
+      ],
+      "dom_hz": 1282.0,
+      "tonality": 34.4,
+      "bursts": 1,
+      "lufs": -19.4,
+      "attack_ms": 28.0,
+      "decay_ms": 94.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.45,
+          "cosine": 0.303,
+          "verdict": "strong"
+        },
+        {
+          "term": "a camera shutter click",
+          "category": "ui",
+          "z": 2.88,
+          "cosine": 0.277,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a single mechanical keyboard key press",
+          "category": "keyboard",
+          "z": 2.81,
+          "cosine": 0.283,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s short one-shot (attack 28 ms, decays in 94 ms). Sounds most like: an old typewriter (z +3.4), a camera shutter click (z +2.8), a single mechanical keyboard key press (z +2.8) [clear reading]. Other readings: a rat"
+    }
+  },
+  "block": {
+    "A": {
+      "dur_trim": 0.6,
+      "crest_db": 21.8,
+      "lo_mid_hi": [
+        0.0,
+        0.31,
+        0.68
+      ],
+      "dom_hz": 3600.0,
+      "tonality": 906.6,
+      "bursts": 1,
+      "lufs": -16.8,
+      "attack_ms": 0.0,
+      "decay_ms": 110.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 4.34,
+          "cosine": 0.242,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 2.58,
+          "cosine": 0.15,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.52,
+          "cosine": 0.165,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 6.7 onsets/s (attack 0 ms, decays in 110 ms). Sounds most like: a triangle hit (z +4.3), a glass ting (z +2.5), a can opening (z +2.5) [clear reading]. Other readings: a bicycle bell (everyday, z +2.2), a me"
+    },
+    "B": {
+      "dur_trim": 0.6,
+      "crest_db": 17.2,
+      "lo_mid_hi": [
+        0.01,
+        0.78,
+        0.21
+      ],
+      "dom_hz": 2053.0,
+      "tonality": 3522768.5,
+      "bursts": 1,
+      "lufs": -15.6,
+      "attack_ms": 3.0,
+      "decay_ms": 529.0,
+      "harmonic_ratio": 0.741,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.55,
+          "cosine": 0.318,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.47,
+          "cosine": 0.368,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.37,
+          "cosine": 0.296,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s busy, 8.3 onsets/s (attack 3 ms, decays in 529 ms). Sounds most like: a wine glass ring (z +3.5), a glass ting (z +3.4), a triangle hit (z +3.3) [clear reading]. Other readings: a bicycle bell (everyday, z +3.0), "
+    }
+  },
+  "caught": {
+    "A": {
+      "dur_trim": 0.311,
+      "crest_db": 19.0,
+      "lo_mid_hi": [
+        0.02,
+        0.01,
+        0.97
+      ],
+      "dom_hz": 4394.0,
+      "tonality": 42.9,
+      "bursts": 2,
+      "lufs": -19.0,
+      "attack_ms": 5.0,
+      "decay_ms": 234.0,
+      "harmonic_ratio": 0.018,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.02,
+          "cosine": 0.298,
+          "verdict": "strong"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 3.02,
+          "cosine": 0.292,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 2.74,
+          "cosine": 0.283,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 5 ms, decays in 234 ms). Sounds most like: an old typewriter (z +3.0), coins dropping (z +3.0), a ratchet clicking (z +2.7) [clear reading]. Other readings: a camera shutter click (ui, z +1"
+    },
+    "B": {
+      "dur_trim": 0.351,
+      "crest_db": 19.7,
+      "lo_mid_hi": [
+        0.01,
+        0.68,
+        0.31
+      ],
+      "dom_hz": 2503.0,
+      "tonality": 531.9,
+      "bursts": 1,
+      "lufs": -17.5,
+      "attack_ms": 178.0,
+      "decay_ms": 73.0,
+      "harmonic_ratio": 0.024,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.93,
+          "cosine": 0.381,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 3.53,
+          "cosine": 0.3,
+          "verdict": "strong"
+        },
+        {
+          "term": "glass clinking",
+          "category": "foley",
+          "z": 3.48,
+          "cosine": 0.306,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short swell (attack 178 ms, decays in 73 ms). Sounds most like: ice cubes in a glass (z +3.9), a metal scrape (z +3.5), glass clinking (z +3.4) [clear reading]. Other readings: a glass ting (chimes, z +2.8), a bus"
+    }
+  },
+  "charge_shield": {
+    "A": {
+      "dur_trim": 0.8,
+      "crest_db": 12.6,
+      "lo_mid_hi": [
+        0.0,
+        0.11,
+        0.89
+      ],
+      "dom_hz": 2616.0,
+      "tonality": 1041.5,
+      "bursts": 1,
+      "lufs": -8.7,
+      "attack_ms": 231.0,
+      "decay_ms": 193.0,
+      "harmonic_ratio": 0.463,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a balloon squeak",
+          "category": "foley",
+          "z": 3.23,
+          "cosine": 0.236,
+          "verdict": "strong"
+        },
+        {
+          "term": "a finger squeaking on glass",
+          "category": "foley",
+          "z": 2.93,
+          "cosine": 0.185,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a record scratch",
+          "category": "transitions",
+          "z": 2.87,
+          "cosine": 0.246,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 8.8 onsets/s (attack 231 ms, decays in 193 ms). Sounds most like: a balloon squeak (z +3.2), a finger squeaking on glass (z +2.9), a record scratch (z +2.8) [clear reading]. Other readings: ice cubes in a gl"
+    },
+    "B": {
+      "dur_trim": 0.776,
+      "crest_db": 16.2,
+      "lo_mid_hi": [
+        0.11,
+        0.82,
+        0.07
+      ],
+      "dom_hz": 246.0,
+      "tonality": 1065.7,
+      "bursts": 5,
+      "lufs": -14.4,
+      "attack_ms": 115.0,
+      "decay_ms": 102.0,
+      "harmonic_ratio": 0.592,
+      "onset_count": 6,
+      "top_tags": [
+        {
+          "term": "an error buzz",
+          "category": "ui",
+          "z": 3.01,
+          "cosine": 0.219,
+          "verdict": "strong"
+        },
+        {
+          "term": "a digital glitch",
+          "category": "ui",
+          "z": 2.66,
+          "cosine": 0.229,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a printer printing",
+          "category": "everyday",
+          "z": 2.62,
+          "cosine": 0.179,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 7.5 onsets/s (attack 115 ms, decays in 102 ms). Sounds most like: an error buzz (z +3.0), a digital glitch (z +2.6), a printer printing (z +2.6) [clear reading]. Other readings: an old typewriter (keyboard, "
+    },
+    "C": {
+      "dur_trim": 0.723,
+      "crest_db": 14.4,
+      "lo_mid_hi": [
+        0.1,
+        0.71,
+        0.19
+      ],
+      "dom_hz": 105.0,
+      "tonality": 118.1,
+      "bursts": 1,
+      "lufs": -12.0,
+      "attack_ms": 165.0,
+      "decay_ms": 415.0,
+      "harmonic_ratio": 0.42,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a power drill",
+          "category": "everyday",
+          "z": 3.64,
+          "cosine": 0.27,
+          "verdict": "strong"
+        },
+        {
+          "term": "a phone vibration buzz",
+          "category": "ui",
+          "z": 2.95,
+          "cosine": 0.215,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a motorcycle revving",
+          "category": "everyday",
+          "z": 2.63,
+          "cosine": 0.189,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 5.0 onsets/s (attack 165 ms, decays in 415 ms). Sounds most like: a power drill (z +3.6), a phone vibration buzz (z +2.9), a motorcycle revving (z +2.6) [clear reading]. Other readings: a tape stop slowing d"
+    },
+    "D": {
+      "dur_trim": 0.745,
+      "crest_db": 24.4,
+      "lo_mid_hi": [
+        0.0,
+        0.05,
+        0.95
+      ],
+      "dom_hz": 1148.0,
+      "tonality": 182.1,
+      "bursts": 12,
+      "lufs": -20.4,
+      "attack_ms": 161.0,
+      "decay_ms": 139.0,
+      "harmonic_ratio": 0.078,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.42,
+          "cosine": 0.37,
+          "verdict": "strong"
+        },
+        {
+          "term": "a scroll wheel tick",
+          "category": "ui",
+          "z": 2.91,
+          "cosine": 0.348,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.69,
+          "cosine": 0.237,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 10.0 onsets/s (attack 161 ms, decays in 139 ms). Sounds most like: a ratchet clicking (z +3.4), a scroll wheel tick (z +2.9), a metal scrape (z +2.6) [clear reading]. Other readings: an old typewriter (keybo"
+    }
+  },
+  "chase_hit": {
+    "A": {
+      "dur_trim": 0.6,
+      "crest_db": 19.8,
+      "lo_mid_hi": [
+        0.87,
+        0.11,
+        0.02
+      ],
+      "dom_hz": 177.0,
+      "tonality": 312.7,
+      "bursts": 1,
+      "lufs": -18.8,
+      "attack_ms": 3.0,
+      "decay_ms": 197.0,
+      "harmonic_ratio": 0.031,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 3.56,
+          "cosine": 0.288,
+          "verdict": "strong"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.13,
+          "cosine": 0.224,
+          "verdict": "strong"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 3.04,
+          "cosine": 0.313,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 3 ms, decays in 197 ms). Sounds most like: a snare hit (z +3.5), a punchy impact hit (z +3.1), a box lid closing (z +3.0) [clear reading]. Other readings: a hammer hitting a nail (everyday,"
+    },
+    "B": {
+      "dur_trim": 0.389,
+      "crest_db": 17.9,
+      "lo_mid_hi": [
+        0.88,
+        0.12,
+        0.01
+      ],
+      "dom_hz": 111.0,
+      "tonality": 657.5,
+      "bursts": 1,
+      "lufs": -22.1,
+      "attack_ms": 33.0,
+      "decay_ms": 184.0,
+      "harmonic_ratio": 0.063,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.21,
+          "cosine": 0.299,
+          "verdict": "strong"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 2.8,
+          "cosine": 0.348,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a door slam",
+          "category": "impacts",
+          "z": 2.78,
+          "cosine": 0.284,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 33 ms, decays in 184 ms). Sounds most like: a punchy impact hit (z +3.2), a box lid closing (z +2.8), a door slam (z +2.7) [clear reading]. Other readings: an old typewriter (keyboard, z +2."
+    }
+  },
+  "chase_riser": {
+    "A": {
+      "dur_trim": 0.819,
+      "crest_db": 22.9,
+      "lo_mid_hi": [
+        0.0,
+        0.13,
+        0.87
+      ],
+      "dom_hz": 4249.0,
+      "tonality": 378.3,
+      "bursts": 11,
+      "lufs": -18.9,
+      "attack_ms": 267.0,
+      "decay_ms": 158.0,
+      "harmonic_ratio": 0.107,
+      "onset_count": 9,
+      "top_tags": [
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.44,
+          "cosine": 0.337,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.11,
+          "cosine": 0.319,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.97,
+          "cosine": 0.255,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s busy, 10.2 onsets/s (attack 267 ms, decays in 158 ms). Sounds most like: ice cubes in a glass (z +3.4), a ratchet clicking (z +3.1), a triangle hit (z +2.9) [clear reading]. Other readings: a bicycle bell (everyda"
+    },
+    "B": {
+      "dur_trim": 0.88,
+      "crest_db": 15.5,
+      "lo_mid_hi": [
+        0.89,
+        0.11,
+        0.0
+      ],
+      "dom_hz": 219.0,
+      "tonality": 133864.6,
+      "bursts": 7,
+      "lufs": -17.4,
+      "attack_ms": 195.0,
+      "decay_ms": 26.0,
+      "harmonic_ratio": 0.991,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a sustained glass harp tone",
+          "category": "chimes",
+          "z": 3.61,
+          "cosine": 0.221,
+          "verdict": "strong"
+        },
+        {
+          "term": "a record scratch",
+          "category": "transitions",
+          "z": 3.55,
+          "cosine": 0.286,
+          "verdict": "strong"
+        },
+        {
+          "term": "bubbles underwater",
+          "category": "water",
+          "z": 2.58,
+          "cosine": 0.152,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s busy, 11.4 onsets/s, tonal, pitch ~224 Hz (A3) (attack 195 ms, decays in 26 ms). Sounds most like: a sustained glass harp tone (z +3.6), a record scratch (z +3.5), bubbles underwater (z +2.5) [clear reading]. Othe"
+    }
+  },
+  "coin_few": {
+    "A": {
+      "dur_trim": 0.625,
+      "crest_db": 19.2,
+      "lo_mid_hi": [
+        0.0,
+        0.03,
+        0.97
+      ],
+      "dom_hz": 942.0,
+      "tonality": 40.1,
+      "bursts": 2,
+      "lufs": -15.9,
+      "attack_ms": 58.0,
+      "decay_ms": 448.0,
+      "harmonic_ratio": 0.078,
+      "onset_count": 6,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 5.72,
+          "cosine": 0.372,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.54,
+          "cosine": 0.283,
+          "verdict": "strong"
+        },
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 2.92,
+          "cosine": 0.156,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s busy, 6.8 onsets/s (attack 58 ms, decays in 448 ms). Sounds most like: coins dropping (z +5.7), dominoes falling (z +4.5), an old typewriter (z +2.9) [clear reading]. Other readings: a cash register (everyday, z +"
+    },
+    "B": {
+      "dur_trim": 0.629,
+      "crest_db": 17.6,
+      "lo_mid_hi": [
+        0.0,
+        0.01,
+        0.99
+      ],
+      "dom_hz": 4402.0,
+      "tonality": 28.1,
+      "bursts": 1,
+      "lufs": -14.1,
+      "attack_ms": 117.0,
+      "decay_ms": 442.0,
+      "harmonic_ratio": 0.027,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 6.13,
+          "cosine": 0.413,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.37,
+          "cosine": 0.271,
+          "verdict": "strong"
+        },
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.28,
+          "cosine": 0.182,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.88 s busy, 4.5 onsets/s (attack 117 ms, decays in 442 ms). Sounds most like: coins dropping (z +6.1), dominoes falling (z +4.3), an old typewriter (z +3.2) [clear reading]. Other readings: a cash register (everyday, z "
+    },
+    "C": {
+      "dur_trim": 0.649,
+      "crest_db": 23.8,
+      "lo_mid_hi": [
+        0.0,
+        0.05,
+        0.95
+      ],
+      "dom_hz": 1072.0,
+      "tonality": 342.5,
+      "bursts": 4,
+      "lufs": -22.1,
+      "attack_ms": 70.0,
+      "decay_ms": 422.0,
+      "harmonic_ratio": 0.202,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 5.61,
+          "cosine": 0.402,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.78,
+          "cosine": 0.336,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 2.53,
+          "cosine": 0.173,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s busy, 5.7 onsets/s (attack 70 ms, decays in 422 ms). Sounds most like: coins dropping (z +5.6), dominoes falling (z +4.7), lego bricks clicking (z +2.5) [clear reading]. Other readings: ice cubes in a glass (water"
+    }
+  },
+  "coin_pour": {
+    "A": {
+      "dur_trim": 3.384,
+      "crest_db": 21.0,
+      "lo_mid_hi": [
+        0.0,
+        0.05,
+        0.95
+      ],
+      "dom_hz": 1001.0,
+      "tonality": 172.8,
+      "bursts": 18,
+      "lufs": -17.3,
+      "attack_ms": 20.0,
+      "decay_ms": 999.0,
+      "harmonic_ratio": 0.163,
+      "onset_count": 21,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 5.96,
+          "cosine": 0.429,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.76,
+          "cosine": 0.336,
+          "verdict": "strong"
+        },
+        {
+          "term": "a cash register",
+          "category": "everyday",
+          "z": 3.15,
+          "cosine": 0.206,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "3.56 s busy, 5.9 onsets/s (attack 20 ms, decays in 999 ms). Music (AudioSet Music 0.60). Unvalidated hints - genre: cheerful ukulele music (z +0.7); mood (wrong for ~1 in 5 tracks in a test): . Sounds most like: coins dr"
+    },
+    "B": {
+      "dur_trim": 3.489,
+      "crest_db": 21.5,
+      "lo_mid_hi": [
+        0.0,
+        0.02,
+        0.98
+      ],
+      "dom_hz": 1000.0,
+      "tonality": 227.4,
+      "bursts": 18,
+      "lufs": -17.9,
+      "attack_ms": 2.0,
+      "decay_ms": 437.0,
+      "harmonic_ratio": 0.092,
+      "onset_count": 25,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 6.02,
+          "cosine": 0.429,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.36,
+          "cosine": 0.296,
+          "verdict": "strong"
+        },
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.11,
+          "cosine": 0.193,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "3.56 s busy, 7.0 onsets/s (attack 2 ms, decays in 437 ms). Sounds most like: coins dropping (z +6.0), dominoes falling (z +4.3), an old typewriter (z +3.1) [clear reading]. Other readings: a cash register (everyday, z +2"
+    }
+  },
+  "count_tick": {
+    "A": {
+      "dur_trim": 0.419,
+      "crest_db": 25.5,
+      "lo_mid_hi": [
+        0.0,
+        0.02,
+        0.98
+      ],
+      "dom_hz": 4725.0,
+      "tonality": 84.9,
+      "bursts": 5,
+      "lufs": -21.9,
+      "attack_ms": 276.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.089,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 4.11,
+          "cosine": 0.429,
+          "verdict": "strong"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 3.01,
+          "cosine": 0.293,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 2.86,
+          "cosine": 0.307,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 10.4 onsets/s (attack 276 ms, decays in 27 ms). Sounds most like: a ratchet clicking (z +4.1), coins dropping (z +3.0), lego bricks clicking (z +2.8) [clear reading]. Other readings: a soft key release click"
+    },
+    "B": {
+      "dur_trim": 0.446,
+      "crest_db": 26.8,
+      "lo_mid_hi": [
+        0.0,
+        0.16,
+        0.84
+      ],
+      "dom_hz": 3286.0,
+      "tonality": 2292.6,
+      "bursts": 5,
+      "lufs": -24.7,
+      "attack_ms": 74.0,
+      "decay_ms": null,
+      "harmonic_ratio": 0.082,
+      "onset_count": 6,
+      "top_tags": [
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.75,
+          "cosine": 0.389,
+          "verdict": "strong"
+        },
+        {
+          "term": "keys jingling",
+          "category": "everyday",
+          "z": 3.28,
+          "cosine": 0.33,
+          "verdict": "strong"
+        },
+        {
+          "term": "glass clinking",
+          "category": "foley",
+          "z": 2.69,
+          "cosine": 0.256,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 12.5 onsets/s (attack 74 ms). Sounds most like: ice cubes in a glass (z +3.7), keys jingling (z +3.2), glass clinking (z +2.6) [clear reading]. Other readings: a triangle hit (chimes, z +2.5), a soft key rel"
+    }
+  },
+  "crit_axe_shatter": {
+    "A": {
+      "dur_trim": 1.0,
+      "crest_db": 11.2,
+      "lo_mid_hi": [
+        0.84,
+        0.15,
+        0.01
+      ],
+      "dom_hz": 115.0,
+      "tonality": 308.9,
+      "bursts": 1,
+      "lufs": -13.0,
+      "attack_ms": 32.0,
+      "decay_ms": 379.0,
+      "harmonic_ratio": 0.657,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.58,
+          "cosine": 0.24,
+          "verdict": "strong"
+        },
+        {
+          "term": "digging in soil",
+          "category": "nature",
+          "z": 3.06,
+          "cosine": 0.194,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 2.91,
+          "cosine": 0.206,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.00 s busy, 10.0 onsets/s (attack 32 ms, decays in 379 ms). Sounds most like: a punchy impact hit (z +3.5), digging in soil (z +3.0), a heavy thud (z +2.9) [clear reading]. Other readings: a squishy wet squelch (foley, "
+    },
+    "B": {
+      "dur_trim": 1.0,
+      "crest_db": 14.1,
+      "lo_mid_hi": [
+        0.12,
+        0.84,
+        0.04
+      ],
+      "dom_hz": 677.0,
+      "tonality": 68.3,
+      "bursts": 3,
+      "lufs": -13.1,
+      "attack_ms": 0.0,
+      "decay_ms": 480.0,
+      "harmonic_ratio": 0.156,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.06,
+          "cosine": 0.138,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 2.98,
+          "cosine": 0.159,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a wooden knock",
+          "category": "impacts",
+          "z": 2.94,
+          "cosine": 0.186,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.00 s busy, 7.0 onsets/s (attack 0 ms, decays in 480 ms). Sounds most like: a punchy impact hit (z +3.0), a heavy thud (z +2.9), a wooden knock (z +2.9) [clear reading]. Other readings: a knife chopping on a board (fole"
+    }
+  },
+  "crumble": {
+    "A": {
+      "dur_trim": 1.2,
+      "crest_db": 35.0,
+      "lo_mid_hi": [
+        0.32,
+        0.65,
+        0.03
+      ],
+      "dom_hz": 2505.0,
+      "tonality": 37.7,
+      "bursts": 2,
+      "lufs": -28.3,
+      "attack_ms": 195.0,
+      "decay_ms": 62.0,
+      "harmonic_ratio": 0.091,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a squishy wet squelch",
+          "category": "foley",
+          "z": 3.96,
+          "cosine": 0.37,
+          "verdict": "strong"
+        },
+        {
+          "term": "footsteps on gravel",
+          "category": "foley",
+          "z": 3.26,
+          "cosine": 0.257,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 2.57,
+          "cosine": 0.281,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.20 s busy, 8.3 onsets/s (attack 195 ms, decays in 62 ms). Sounds most like: a squishy wet squelch (z +3.9), footsteps on gravel (z +3.2), ice cubes in a glass (z +2.5) [clear reading]. Other readings: a punchy impact h"
+    },
+    "B": {
+      "dur_trim": 1.099,
+      "crest_db": 33.7,
+      "lo_mid_hi": [
+        0.01,
+        0.3,
+        0.69
+      ],
+      "dom_hz": 2163.0,
+      "tonality": 25.7,
+      "bursts": 4,
+      "lufs": -31.9,
+      "attack_ms": 103.0,
+      "decay_ms": 251.0,
+      "harmonic_ratio": 0.084,
+      "onset_count": 13,
+      "top_tags": [
+        {
+          "term": "a crackling fire",
+          "category": "ambience",
+          "z": 3.23,
+          "cosine": 0.298,
+          "verdict": "strong"
+        },
+        {
+          "term": "a branch snapping",
+          "category": "nature",
+          "z": 2.66,
+          "cosine": 0.233,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a squishy wet squelch",
+          "category": "foley",
+          "z": 2.39,
+          "cosine": 0.162,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.20 s busy, 10.8 onsets/s (attack 103 ms, decays in 251 ms). Sounds most like: a crackling fire (z +3.2), a branch snapping (z +2.6), a squishy wet squelch (z +2.3) [clear reading]. Other readings: a match being struck "
+    }
+  },
+  "decide": {
+    "A": {
+      "dur_trim": 0.357,
+      "crest_db": 20.4,
+      "lo_mid_hi": [
+        0.07,
+        0.49,
+        0.44
+      ],
+      "dom_hz": 995.0,
+      "tonality": 56.8,
+      "bursts": 1,
+      "lufs": -18.6,
+      "attack_ms": 59.0,
+      "decay_ms": 124.0,
+      "harmonic_ratio": 0.005,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.97,
+          "cosine": 0.382,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.24,
+          "cosine": 0.309,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.09,
+          "cosine": 0.257,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short one-shot (attack 59 ms, decays in 124 ms). Sounds most like: an old typewriter (z +3.9), a soft key release click (z +3.2), a triangle hit (z +3.0) [clear reading]. Other readings: a latch clicking shut (fol"
+    },
+    "B": {
+      "dur_trim": 0.252,
+      "crest_db": 23.8,
+      "lo_mid_hi": [
+        0.0,
+        0.17,
+        0.83
+      ],
+      "dom_hz": 2119.0,
+      "tonality": 79.0,
+      "bursts": 1,
+      "lufs": -22.7,
+      "attack_ms": 5.0,
+      "decay_ms": 64.0,
+      "harmonic_ratio": 0.003,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a camera shutter click",
+          "category": "ui",
+          "z": 3.27,
+          "cosine": 0.371,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.8,
+          "cosine": 0.291,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 2.76,
+          "cosine": 0.302,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 5 ms, decays in 64 ms). Sounds most like: a camera shutter click (z +3.2), a soft key release click (z +2.8), a ratchet clicking (z +2.7) [clear reading]. AudioSet tagger unsure (Scissor"
+    }
+  },
+  "defeat": {
+    "A": {
+      "dur_trim": 1.28,
+      "crest_db": 11.4,
+      "lo_mid_hi": [
+        0.39,
+        0.61,
+        0.0
+      ],
+      "dom_hz": 264.0,
+      "tonality": 40767938.4,
+      "bursts": 1,
+      "lufs": -11.9,
+      "attack_ms": 124.0,
+      "decay_ms": 1050.0,
+      "harmonic_ratio": 0.995,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a success chime",
+          "category": "ui",
+          "z": 3.23,
+          "cosine": 0.314,
+          "verdict": "strong"
+        },
+        {
+          "term": "a sustained glass harp tone",
+          "category": "chimes",
+          "z": 2.67,
+          "cosine": 0.146,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a glissando on bar chimes",
+          "category": "chimes",
+          "z": 2.36,
+          "cosine": 0.196,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.28 s busy, 7.8 onsets/s, tonal, pitch ~260 Hz (C4) (attack 124 ms, decays in 1050 ms). Sounds most like: a success chime (z +3.2), a sustained glass harp tone (z +2.6), a glissando on bar chimes (z +2.3) [clear reading"
+    },
+    "B": {
+      "dur_trim": 1.28,
+      "crest_db": 20.1,
+      "lo_mid_hi": [
+        0.01,
+        0.99,
+        0.0
+      ],
+      "dom_hz": 720.0,
+      "tonality": 5760475.1,
+      "bursts": 1,
+      "lufs": -20.4,
+      "attack_ms": 0.0,
+      "decay_ms": 524.0,
+      "harmonic_ratio": 0.695,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 3.14,
+          "cosine": 0.313,
+          "verdict": "strong"
+        },
+        {
+          "term": "a cork pop",
+          "category": "foley",
+          "z": 2.87,
+          "cosine": 0.32,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a success chime",
+          "category": "ui",
+          "z": 2.62,
+          "cosine": 0.304,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.28 s busy, 6.2 onsets/s (attack 0 ms, decays in 524 ms). Sounds most like: a kalimba note (z +3.1), a cork pop (z +2.8), a success chime (z +2.6) [clear reading]. Other readings: an explosion (impacts, z +2.2), bubbles"
+    },
+    "C": {
+      "dur_trim": 1.28,
+      "crest_db": 17.6,
+      "lo_mid_hi": [
+        0.97,
+        0.03,
+        0.0
+      ],
+      "dom_hz": 100.0,
+      "tonality": 536355.9,
+      "bursts": 2,
+      "lufs": -28.6,
+      "attack_ms": 18.0,
+      "decay_ms": 511.0,
+      "harmonic_ratio": 0.973,
+      "onset_count": 13,
+      "top_tags": [
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.63,
+          "cosine": 0.378,
+          "verdict": "strong"
+        },
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.61,
+          "cosine": 0.318,
+          "verdict": "strong"
+        },
+        {
+          "term": "glass clinking",
+          "category": "foley",
+          "z": 3.61,
+          "cosine": 0.316,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "1.28 s busy, 10.2 onsets/s, tonal, pitch ~1512 Hz (F#6) (attack 18 ms, decays in 511 ms). Sounds most like: a glass ting (z +3.6), a wine glass ring (z +3.6), glass clinking (z +3.6) [clear reading]. Other readings: a me"
+    },
+    "D": {
+      "dur_trim": 1.174,
+      "crest_db": 16.2,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 138.0,
+      "tonality": 351223891.4,
+      "bursts": 4,
+      "lufs": -16.3,
+      "attack_ms": 141.0,
+      "decay_ms": 479.0,
+      "harmonic_ratio": 0.997,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 3.27,
+          "cosine": 0.302,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glissando on bar chimes",
+          "category": "chimes",
+          "z": 2.57,
+          "cosine": 0.249,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a sustained glass harp tone",
+          "category": "chimes",
+          "z": 2.39,
+          "cosine": 0.149,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.28 s short one-shot, tonal, pitch ~137 Hz (C#3) (attack 141 ms, decays in 479 ms). Sounds most like: a kalimba note (z +3.2), a glissando on bar chimes (z +2.5), a sustained glass harp tone (z +2.3) [clear reading]. Ot"
+    }
+  },
+  "dice_roll": {
+    "A": {
+      "dur_trim": 0.473,
+      "crest_db": 24.4,
+      "lo_mid_hi": [
+        0.02,
+        0.32,
+        0.66
+      ],
+      "dom_hz": 281.0,
+      "tonality": 50.4,
+      "bursts": 3,
+      "lufs": -23.9,
+      "attack_ms": 48.0,
+      "decay_ms": 280.0,
+      "harmonic_ratio": 0.059,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 4.32,
+          "cosine": 0.303,
+          "verdict": "strong"
+        },
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.22,
+          "cosine": 0.298,
+          "verdict": "strong"
+        },
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 2.59,
+          "cosine": 0.103,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 6.7 onsets/s (attack 48 ms, decays in 280 ms). Sounds most like: coins dropping (z +4.3), dominoes falling (z +4.2), a snare hit (z +2.5) [clear reading]. Other readings: ice cubes in a glass (water, z +2.5)"
+    },
+    "B": {
+      "dur_trim": 0.6,
+      "crest_db": 23.9,
+      "lo_mid_hi": [
+        0.01,
+        0.07,
+        0.92
+      ],
+      "dom_hz": 4065.0,
+      "tonality": 42.2,
+      "bursts": 7,
+      "lufs": -20.0,
+      "attack_ms": 187.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.055,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.56,
+          "cosine": 0.377,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.25,
+          "cosine": 0.326,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 3.23,
+          "cosine": 0.348,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s busy, 8.3 onsets/s (attack 187 ms, decays in 27 ms). Sounds most like: a ratchet clicking (z +3.5), ice cubes in a glass (z +3.2), lego bricks clicking (z +3.2) [clear reading]. Other readings: a triangle hit (chi"
+    },
+    "C": {
+      "dur_trim": 0.526,
+      "crest_db": 32.0,
+      "lo_mid_hi": [
+        0.01,
+        0.86,
+        0.13
+      ],
+      "dom_hz": 3295.0,
+      "tonality": 33.7,
+      "bursts": 1,
+      "lufs": -30.6,
+      "attack_ms": 18.0,
+      "decay_ms": 140.0,
+      "harmonic_ratio": 0.025,
+      "onset_count": 6,
+      "top_tags": [
+        {
+          "term": "dominoes falling",
+          "category": "foley",
+          "z": 4.09,
+          "cosine": 0.351,
+          "verdict": "strong"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 3.71,
+          "cosine": 0.311,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 2.7,
+          "cosine": 0.223,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 10.0 onsets/s (attack 18 ms, decays in 140 ms). Sounds most like: dominoes falling (z +4.0), coins dropping (z +3.7), ice cubes in a glass (z +2.7) [clear reading]. Other readings: a record scratch (transiti"
+    },
+    "D": {
+      "dur_trim": 0.338,
+      "crest_db": 27.5,
+      "lo_mid_hi": [
+        0.0,
+        0.97,
+        0.03
+      ],
+      "dom_hz": 944.0,
+      "tonality": 384.4,
+      "bursts": 2,
+      "lufs": -28.9,
+      "attack_ms": 59.0,
+      "decay_ms": 147.0,
+      "harmonic_ratio": 0.184,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a wooden block hit",
+          "category": "foley",
+          "z": 3.51,
+          "cosine": 0.296,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.33,
+          "cosine": 0.268,
+          "verdict": "strong"
+        },
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 2.75,
+          "cosine": 0.228,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 6.7 onsets/s (attack 59 ms, decays in 147 ms). Sounds most like: a wooden block hit (z +3.5), ice cubes in a glass (z +3.3), a kalimba note (z +2.7) [clear reading]. Other readings: a snare hit (impacts, z +"
+    }
+  },
+  "enemy_appear": {
+    "A": {
+      "dur_trim": 1.08,
+      "crest_db": 9.8,
+      "lo_mid_hi": [
+        0.71,
+        0.29,
+        0.0
+      ],
+      "dom_hz": 167.0,
+      "tonality": 444067973.7,
+      "bursts": 1,
+      "lufs": -10.9,
+      "attack_ms": 47.0,
+      "decay_ms": null,
+      "harmonic_ratio": 0.979,
+      "onset_count": 11,
+      "top_tags": [
+        {
+          "term": "an electrical hum",
+          "category": "ambience",
+          "z": 2.76,
+          "cosine": 0.214,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a computer fan hum",
+          "category": "ambience",
+          "z": 2.39,
+          "cosine": 0.188,
+          "verdict": "weak"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.19,
+          "cosine": 0.162,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.08 s busy, 10.2 onsets/s, tonal, pitch ~158 Hz (Eb3) (attack 47 ms). Sounds most like: an electrical hum (z +2.7), a computer fan hum (z +2.3), a metal scrape (z +2.1) [plausible reading]. Other readings: a low rumble "
+    },
+    "B": {
+      "dur_trim": 1.08,
+      "crest_db": 15.1,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 200.0,
+      "tonality": 5953065.8,
+      "bursts": 2,
+      "lufs": -21.5,
+      "attack_ms": 10.0,
+      "decay_ms": 874.0,
+      "harmonic_ratio": 0.813,
+      "onset_count": 15,
+      "top_tags": [
+        {
+          "term": "a sub bass drop",
+          "category": "impacts",
+          "z": 2.31,
+          "cosine": 0.132,
+          "verdict": "weak"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 2.31,
+          "cosine": 0.096,
+          "verdict": "weak"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.24,
+          "cosine": 0.061,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.08 s busy, 13.9 onsets/s, tonal, pitch ~50 Hz (G1) (attack 10 ms, decays in 874 ms). Sounds most like: a sub bass drop (z +2.3), a heavy thud (z +2.3), a punchy impact hit (z +2.2) [weak reading]. Other readings: a pho"
+    }
+  },
+  "familiar": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 23.6,
+      "lo_mid_hi": [
+        0.0,
+        0.03,
+        0.97
+      ],
+      "dom_hz": 4029.0,
+      "tonality": 813.4,
+      "bursts": 8,
+      "lufs": -19.5,
+      "attack_ms": 49.0,
+      "decay_ms": 334.0,
+      "harmonic_ratio": 0.191,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.73,
+          "cosine": 0.302,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.57,
+          "cosine": 0.336,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.11,
+          "cosine": 0.271,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s busy, 16.7 onsets/s (attack 49 ms, decays in 334 ms). Sounds most like: a triangle hit (z +3.7), a ratchet clicking (z +3.5), ice cubes in a glass (z +3.1) [clear reading]. Other readings: a bicycle bell (everyday"
+    },
+    "B": {
+      "dur_trim": 0.48,
+      "crest_db": 8.8,
+      "lo_mid_hi": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "dom_hz": 1331.0,
+      "tonality": 240270.1,
+      "bursts": 1,
+      "lufs": -6.9,
+      "attack_ms": 0.0,
+      "decay_ms": 381.0,
+      "harmonic_ratio": 0.337,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a balloon squeak",
+          "category": "foley",
+          "z": 3.97,
+          "cosine": 0.291,
+          "verdict": "strong"
+        },
+        {
+          "term": "a finger squeaking on glass",
+          "category": "foley",
+          "z": 3.47,
+          "cosine": 0.225,
+          "verdict": "strong"
+        },
+        {
+          "term": "a sustained glass harp tone",
+          "category": "chimes",
+          "z": 3.16,
+          "cosine": 0.19,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 0 ms, decays in 381 ms). Sounds most like: a balloon squeak (z +3.9), a finger squeaking on glass (z +3.4), a sustained glass harp tone (z +3.1) [clear reading]. Other readings: a police"
+    }
+  },
+  "flare_burst": {
+    "A": {
+      "dur_trim": 1.08,
+      "crest_db": 19.8,
+      "lo_mid_hi": [
+        0.01,
+        0.09,
+        0.89
+      ],
+      "dom_hz": 437.0,
+      "tonality": 38.4,
+      "bursts": 1,
+      "lufs": -16.2,
+      "attack_ms": 4.0,
+      "decay_ms": 516.0,
+      "harmonic_ratio": 0.25,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 3.38,
+          "cosine": 0.113,
+          "verdict": "strong"
+        },
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 3.26,
+          "cosine": 0.124,
+          "verdict": "strong"
+        },
+        {
+          "term": "an error buzz",
+          "category": "ui",
+          "z": 2.32,
+          "cosine": 0.057,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.08 s short transient (attack 4 ms, decays in 516 ms). Sounds most like: a snare hit (z +3.3), a spray can hissing (z +3.2), an error buzz (z +2.3) [clear reading]. Other readings: a can opening (foley, z +2.1), a trian"
+    },
+    "B": {
+      "dur_trim": 0.683,
+      "crest_db": 19.4,
+      "lo_mid_hi": [
+        0.0,
+        0.12,
+        0.88
+      ],
+      "dom_hz": 3493.0,
+      "tonality": 58.2,
+      "bursts": 1,
+      "lufs": -16.4,
+      "attack_ms": 236.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.011,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a balloon squeak",
+          "category": "foley",
+          "z": 3.67,
+          "cosine": 0.346,
+          "verdict": "strong"
+        },
+        {
+          "term": "a power drill",
+          "category": "everyday",
+          "z": 2.86,
+          "cosine": 0.252,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a rubber stretch",
+          "category": "foley",
+          "z": 2.86,
+          "cosine": 0.28,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.08 s busy, 3.7 onsets/s (attack 236 ms, decays in 27 ms). Sounds most like: a balloon squeak (z +3.6), a power drill (z +2.8), a rubber stretch (z +2.8) [clear reading]. Other readings: a digital glitch (ui, z +2.4). A"
+    }
+  },
+  "flare_launch": {
+    "A": {
+      "dur_trim": 0.88,
+      "crest_db": 19.3,
+      "lo_mid_hi": [
+        0.0,
+        0.52,
+        0.48
+      ],
+      "dom_hz": 433.0,
+      "tonality": 25.7,
+      "bursts": 1,
+      "lufs": -15.7,
+      "attack_ms": 0.0,
+      "decay_ms": 344.0,
+      "harmonic_ratio": 0.039,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 4.15,
+          "cosine": 0.26,
+          "verdict": "strong"
+        },
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 2.71,
+          "cosine": 0.145,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.61,
+          "cosine": 0.21,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.88 s short transient (attack 0 ms, decays in 344 ms). Sounds most like: a snare hit (z +4.1), a spray can hissing (z +2.7), a can opening (z +2.6) [clear reading]. Other readings: a triangle hit (chimes, z +2.4), a whi"
+    },
+    "B": {
+      "dur_trim": 0.88,
+      "crest_db": 13.4,
+      "lo_mid_hi": [
+        0.03,
+        0.11,
+        0.87
+      ],
+      "dom_hz": 150.0,
+      "tonality": 104.4,
+      "bursts": 1,
+      "lufs": -9.3,
+      "attack_ms": 200.0,
+      "decay_ms": 400.0,
+      "harmonic_ratio": 0.422,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 4.17,
+          "cosine": 0.271,
+          "verdict": "strong"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.01,
+          "cosine": 0.231,
+          "verdict": "strong"
+        },
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 2.48,
+          "cosine": 0.13,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.88 s short swell (attack 200 ms, decays in 400 ms). Sounds most like: a spray can hissing (z +4.1), a can opening (z +3.0), an old typewriter (z +2.4) [clear reading]. Other readings: a triangle hit (chimes, z +1.8), i"
+    }
+  },
+  "floor_up": {
+    "A": {
+      "dur_trim": 0.8,
+      "crest_db": 16.6,
+      "lo_mid_hi": [
+        0.0,
+        0.98,
+        0.02
+      ],
+      "dom_hz": 1751.0,
+      "tonality": 16771.3,
+      "bursts": 1,
+      "lufs": -14.5,
+      "attack_ms": 126.0,
+      "decay_ms": 386.0,
+      "harmonic_ratio": 0.365,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 3.19,
+          "cosine": 0.325,
+          "verdict": "strong"
+        },
+        {
+          "term": "a success chime",
+          "category": "ui",
+          "z": 2.99,
+          "cosine": 0.35,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a magic sparkle chime",
+          "category": "chimes",
+          "z": 2.65,
+          "cosine": 0.304,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 6.2 onsets/s (attack 126 ms, decays in 386 ms). Sounds most like: a kalimba note (z +3.1), a success chime (z +2.9), a magic sparkle chime (z +2.6) [clear reading]. Unvalidated hint: a marimba (z +3.4). Audi"
+    },
+    "B": {
+      "dur_trim": 0.8,
+      "crest_db": 18.0,
+      "lo_mid_hi": [
+        0.0,
+        0.68,
+        0.32
+      ],
+      "dom_hz": 3134.0,
+      "tonality": 345812.6,
+      "bursts": 1,
+      "lufs": -15.2,
+      "attack_ms": 0.0,
+      "decay_ms": 528.0,
+      "harmonic_ratio": 0.935,
+      "onset_count": 11,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.72,
+          "cosine": 0.372,
+          "verdict": "strong"
+        },
+        {
+          "term": "a small bell",
+          "category": "chimes",
+          "z": 3.09,
+          "cosine": 0.355,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.06,
+          "cosine": 0.359,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.80 s busy, 13.8 onsets/s, tonal, pitch ~449 Hz (A4) (attack 0 ms, decays in 528 ms). Sounds most like: a triangle hit (z +3.7), a small bell (z +3.0), a glass ting (z +3.0) [clear reading]. Other readings: glass clinki"
+    }
+  },
+  "gui_cassette": {
+    "A": {
+      "dur_trim": 0.865,
+      "crest_db": 23.3,
+      "lo_mid_hi": [
+        0.04,
+        0.63,
+        0.32
+      ],
+      "dom_hz": 332.0,
+      "tonality": 283.7,
+      "bursts": 2,
+      "lufs": -20.1,
+      "attack_ms": 64.0,
+      "decay_ms": 318.0,
+      "harmonic_ratio": 0.019,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 2.99,
+          "cosine": 0.318,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a spacebar press",
+          "category": "keyboard",
+          "z": 2.79,
+          "cosine": 0.356,
+          "verdict": "plausible"
+        },
+        {
+          "term": "an enter key press",
+          "category": "keyboard",
+          "z": 2.49,
+          "cosine": 0.335,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.08 s busy, 4.6 onsets/s (attack 64 ms, decays in 318 ms). Sounds most like: an old typewriter (z +2.9), a spacebar press (z +2.7), an enter key press (z +2.4) [plausible reading]. Other readings: a cash register (every"
+    },
+    "B": {
+      "dur_trim": 0.86,
+      "crest_db": 29.8,
+      "lo_mid_hi": [
+        0.0,
+        0.26,
+        0.74
+      ],
+      "dom_hz": 2225.0,
+      "tonality": 235.4,
+      "bursts": 2,
+      "lufs": -24.8,
+      "attack_ms": 3.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.048,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a camera shutter click",
+          "category": "ui",
+          "z": 3.77,
+          "cosine": 0.401,
+          "verdict": "strong"
+        },
+        {
+          "term": "a tape stop slowing down",
+          "category": "transitions",
+          "z": 2.85,
+          "cosine": 0.311,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a phone vibration buzz",
+          "category": "ui",
+          "z": 2.8,
+          "cosine": 0.243,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.08 s busy, 3.7 onsets/s (attack 3 ms, decays in 27 ms). Sounds most like: a camera shutter click (z +3.7), a tape stop slowing down (z +2.8), a phone vibration buzz (z +2.8) [clear reading]. Other readings: a power dri"
+    },
+    "C": {
+      "dur_trim": 1.08,
+      "crest_db": 22.8,
+      "lo_mid_hi": [
+        0.0,
+        0.2,
+        0.8
+      ],
+      "dom_hz": 2428.0,
+      "tonality": 32.5,
+      "bursts": 2,
+      "lufs": -18.3,
+      "attack_ms": 127.0,
+      "decay_ms": 30.0,
+      "harmonic_ratio": 0.063,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 3.52,
+          "cosine": 0.304,
+          "verdict": "strong"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 3.25,
+          "cosine": 0.326,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 2.86,
+          "cosine": 0.294,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.08 s busy, 6.5 onsets/s (attack 127 ms, decays in 30 ms). Sounds most like: a metal scrape (z +3.5), scissors cutting (z +3.2), a ratchet clicking (z +2.8) [clear reading]. Other readings: a camera shutter click (ui, z"
+    },
+    "D": {
+      "dur_trim": 0.707,
+      "crest_db": 20.3,
+      "lo_mid_hi": [
+        0.0,
+        0.72,
+        0.28
+      ],
+      "dom_hz": 2102.0,
+      "tonality": 121.4,
+      "bursts": 3,
+      "lufs": -17.2,
+      "attack_ms": 157.0,
+      "decay_ms": 57.0,
+      "harmonic_ratio": 0.067,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 4.3,
+          "cosine": 0.328,
+          "verdict": "strong"
+        },
+        {
+          "term": "a sword being drawn",
+          "category": "everyday",
+          "z": 3.56,
+          "cosine": 0.271,
+          "verdict": "strong"
+        },
+        {
+          "term": "a reverse cymbal swell",
+          "category": "transitions",
+          "z": 3.33,
+          "cosine": 0.29,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "1.08 s busy, 3.7 onsets/s (attack 157 ms, decays in 57 ms). Sounds most like: a metal scrape (z +4.3), a sword being drawn (z +3.5), a reverse cymbal swell (z +3.3) [clear reading]. Other readings: a triangle hit (chimes"
+    }
+  },
+  "hit_axe": {
+    "A": {
+      "dur_trim": 0.584,
+      "crest_db": 13.5,
+      "lo_mid_hi": [
+        0.75,
+        0.22,
+        0.03
+      ],
+      "dom_hz": 170.0,
+      "tonality": 271.1,
+      "bursts": 1,
+      "lufs": -14.3,
+      "attack_ms": 84.0,
+      "decay_ms": 184.0,
+      "harmonic_ratio": 0.029,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 4.53,
+          "cosine": 0.409,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 3.26,
+          "cosine": 0.292,
+          "verdict": "strong"
+        },
+        {
+          "term": "a body falling on the ground",
+          "category": "impacts",
+          "z": 2.81,
+          "cosine": 0.245,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 5.0 onsets/s (attack 84 ms, decays in 184 ms). Sounds most like: a punchy impact hit (z +4.5), a heavy thud (z +3.2), a body falling on the ground (z +2.8) [clear reading]. Other readings: a knife chopping o"
+    },
+    "B": {
+      "dur_trim": 0.594,
+      "crest_db": 17.0,
+      "lo_mid_hi": [
+        0.67,
+        0.28,
+        0.05
+      ],
+      "dom_hz": 153.0,
+      "tonality": 481.1,
+      "bursts": 1,
+      "lufs": -17.4,
+      "attack_ms": 12.0,
+      "decay_ms": 391.0,
+      "harmonic_ratio": 0.065,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.45,
+          "cosine": 0.254,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 3.29,
+          "cosine": 0.266,
+          "verdict": "strong"
+        },
+        {
+          "term": "a door slam",
+          "category": "impacts",
+          "z": 2.68,
+          "cosine": 0.204,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s short transient (attack 12 ms, decays in 391 ms). Sounds most like: a punchy impact hit (z +3.4), a heavy thud (z +3.2), a door slam (z +2.6) [clear reading]. Other readings: digging in soil (nature, z +2.4), a bo"
+    },
+    "C": {
+      "dur_trim": 0.358,
+      "crest_db": 16.6,
+      "lo_mid_hi": [
+        0.96,
+        0.04,
+        0.0
+      ],
+      "dom_hz": 137.0,
+      "tonality": 831.7,
+      "bursts": 1,
+      "lufs": -22.7,
+      "attack_ms": 8.0,
+      "decay_ms": 119.0,
+      "harmonic_ratio": 0.007,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.66,
+          "cosine": 0.34,
+          "verdict": "strong"
+        },
+        {
+          "term": "a knife chopping on a board",
+          "category": "foley",
+          "z": 2.91,
+          "cosine": 0.342,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a hammer hitting a nail",
+          "category": "everyday",
+          "z": 2.72,
+          "cosine": 0.321,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s short transient (attack 8 ms, decays in 119 ms). Sounds most like: a punchy impact hit (z +3.6), a knife chopping on a board (z +2.9), a hammer hitting a nail (z +2.7) [clear reading]. Other readings: an apple fal"
+    }
+  },
+  "hit_crit_ring": {
+    "A": {
+      "dur_trim": 0.68,
+      "crest_db": 16.8,
+      "lo_mid_hi": [
+        0.0,
+        0.19,
+        0.81
+      ],
+      "dom_hz": 4692.0,
+      "tonality": 28339.9,
+      "bursts": 1,
+      "lufs": -13.6,
+      "attack_ms": 0.0,
+      "decay_ms": 425.0,
+      "harmonic_ratio": 0.379,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 5.1,
+          "cosine": 0.433,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.79,
+          "cosine": 0.198,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a metallic clang",
+          "category": "impacts",
+          "z": 2.73,
+          "cosine": 0.219,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.68 s short transient (attack 0 ms, decays in 425 ms). Sounds most like: a triangle hit (z +5.1), a metal scrape (z +2.7), a metallic clang (z +2.7) [clear reading]. Other readings: a sword being drawn (everyday, z +2.7"
+    },
+    "B": {
+      "dur_trim": 0.68,
+      "crest_db": 20.0,
+      "lo_mid_hi": [
+        0.05,
+        0.12,
+        0.83
+      ],
+      "dom_hz": 4719.0,
+      "tonality": 16816.8,
+      "bursts": 1,
+      "lufs": -17.3,
+      "attack_ms": 0.0,
+      "decay_ms": 215.0,
+      "harmonic_ratio": 0.03,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 4.72,
+          "cosine": 0.434,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 2.91,
+          "cosine": 0.305,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a metallic clang",
+          "category": "impacts",
+          "z": 2.83,
+          "cosine": 0.253,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.68 s short transient (attack 0 ms, decays in 215 ms). Sounds most like: a triangle hit (z +4.7), a glass ting (z +2.9), a metallic clang (z +2.8) [clear reading]. Other readings: a sword being drawn (everyday, z +2.7),"
+    }
+  },
+  "hit_enemy": {
+    "A": {
+      "dur_trim": 0.231,
+      "crest_db": 14.7,
+      "lo_mid_hi": [
+        0.86,
+        0.13,
+        0.01
+      ],
+      "dom_hz": 130.0,
+      "tonality": 7247.8,
+      "bursts": 1,
+      "lufs": -18.3,
+      "attack_ms": 17.0,
+      "decay_ms": 83.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 4.03,
+          "cosine": 0.252,
+          "verdict": "strong"
+        },
+        {
+          "term": "a kick drum",
+          "category": "impacts",
+          "z": 3.47,
+          "cosine": 0.235,
+          "verdict": "strong"
+        },
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 3.08,
+          "cosine": 0.172,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 17 ms, decays in 83 ms). Sounds most like: a punchy impact hit (z +4.0), a kick drum (z +3.4), a snare hit (z +3.0) [clear reading]. Other readings: a box lid closing (foley, z +2.9). Unvali"
+    },
+    "B": {
+      "dur_trim": 0.462,
+      "crest_db": 16.6,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 102.0,
+      "tonality": 25470.7,
+      "bursts": 1,
+      "lufs": -26.5,
+      "attack_ms": 5.0,
+      "decay_ms": 86.0,
+      "harmonic_ratio": 0.085,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 2.93,
+          "cosine": 0.31,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a hammer hitting a nail",
+          "category": "everyday",
+          "z": 2.78,
+          "cosine": 0.291,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.72,
+          "cosine": 0.193,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 11.7 onsets/s (attack 5 ms, decays in 86 ms). Sounds most like: a glass ting (z +2.9), a hammer hitting a nail (z +2.7), a punchy impact hit (z +2.7) [plausible reading]. Other readings: a finger tapping on "
+    }
+  },
+  "hit_shield": {
+    "A": {
+      "dur_trim": 0.68,
+      "crest_db": 17.9,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 137.0,
+      "tonality": 500213.2,
+      "bursts": 1,
+      "lufs": -21.8,
+      "attack_ms": 5.0,
+      "decay_ms": 374.0,
+      "harmonic_ratio": 0.283,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a kick drum",
+          "category": "impacts",
+          "z": 4.02,
+          "cosine": 0.228,
+          "verdict": "strong"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.21,
+          "cosine": 0.11,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 3.13,
+          "cosine": 0.13,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.68 s short transient (attack 5 ms, decays in 374 ms). Sounds most like: a kick drum (z +4.0), a punchy impact hit (z +3.2), a heavy thud (z +3.1) [clear reading]. Other readings: a box lid closing (foley, z +2.0). Unva"
+    },
+    "B": {
+      "dur_trim": 0.68,
+      "crest_db": 15.1,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 118.0,
+      "tonality": 1930213.2,
+      "bursts": 2,
+      "lufs": -21.7,
+      "attack_ms": 0.0,
+      "decay_ms": 598.0,
+      "harmonic_ratio": 0.801,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a kick drum",
+          "category": "impacts",
+          "z": 3.8,
+          "cosine": 0.248,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 2.8,
+          "cosine": 0.138,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a sub bass drop",
+          "category": "impacts",
+          "z": 2.68,
+          "cosine": 0.161,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.68 s busy, 14.7 onsets/s, tonal, pitch ~50 Hz (G1) (attack 0 ms, decays in 598 ms). Sounds most like: a kick drum (z +3.8), a heavy thud (z +2.8), a sub bass drop (z +2.6) [clear reading]. Other readings: an electrical"
+    }
+  },
+  "hit_slash": {
+    "A": {
+      "dur_trim": 0.476,
+      "crest_db": 18.5,
+      "lo_mid_hi": [
+        0.0,
+        0.12,
+        0.87
+      ],
+      "dom_hz": 4889.0,
+      "tonality": 65.0,
+      "bursts": 1,
+      "lufs": -14.4,
+      "attack_ms": 290.0,
+      "decay_ms": 83.0,
+      "harmonic_ratio": 0.037,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 3.91,
+          "cosine": 0.392,
+          "verdict": "strong"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 2.71,
+          "cosine": 0.31,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.67,
+          "cosine": 0.265,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 290 ms, decays in 83 ms). Sounds most like: a metal scrape (z +3.9), scissors cutting (z +2.7), a triangle hit (z +2.6) [clear reading]. Other readings: a sword being drawn (everyday, z "
+    },
+    "B": {
+      "dur_trim": 0.48,
+      "crest_db": 19.4,
+      "lo_mid_hi": [
+        0.86,
+        0.02,
+        0.13
+      ],
+      "dom_hz": 2692.0,
+      "tonality": 419.8,
+      "bursts": 1,
+      "lufs": -15.9,
+      "attack_ms": 0.0,
+      "decay_ms": 247.0,
+      "harmonic_ratio": 0.146,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.95,
+          "cosine": 0.266,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.61,
+          "cosine": 0.133,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a bicycle bell",
+          "category": "everyday",
+          "z": 2.43,
+          "cosine": 0.149,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 0 ms, decays in 247 ms). Sounds most like: a triangle hit (z +3.9), a metal scrape (z +2.6), a bicycle bell (z +2.4) [clear reading]. Other readings: a metallic clang (impacts, z +2.2), an "
+    },
+    "C": {
+      "dur_trim": 0.48,
+      "crest_db": 24.1,
+      "lo_mid_hi": [
+        0.99,
+        0.0,
+        0.01
+      ],
+      "dom_hz": 200.0,
+      "tonality": 310.1,
+      "bursts": 1,
+      "lufs": -21.9,
+      "attack_ms": 0.0,
+      "decay_ms": 125.0,
+      "harmonic_ratio": 0.477,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.48,
+          "cosine": 0.142,
+          "verdict": "weak"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.31,
+          "cosine": 0.162,
+          "verdict": "weak"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.05,
+          "cosine": 0.069,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s busy, 10.4 onsets/s (attack 0 ms, decays in 125 ms). Sounds most like: a triangle hit (z +2.4), a soft key release click (z +2.3), a punchy impact hit (z +2.0) [weak reading]. Other readings: a reverse cymbal swel"
+    }
+  },
+  "hurt": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 23.5,
+      "lo_mid_hi": [
+        0.98,
+        0.01,
+        0.02
+      ],
+      "dom_hz": 100.0,
+      "tonality": 1612.2,
+      "bursts": 1,
+      "lufs": -23.1,
+      "attack_ms": 5.0,
+      "decay_ms": 88.0,
+      "harmonic_ratio": 0.017,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.39,
+          "cosine": 0.338,
+          "verdict": "strong"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 2.48,
+          "cosine": 0.332,
+          "verdict": "weak"
+        },
+        {
+          "term": "a knife chopping on a board",
+          "category": "foley",
+          "z": 2.29,
+          "cosine": 0.301,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 5 ms, decays in 88 ms). Sounds most like: a punchy impact hit (z +3.3), a box lid closing (z +2.4), a knife chopping on a board (z +2.2) [clear reading]. Other readings: a hammer hitting"
+    },
+    "B": {
+      "dur_trim": 0.39,
+      "crest_db": 16.3,
+      "lo_mid_hi": [
+        0.97,
+        0.01,
+        0.02
+      ],
+      "dom_hz": 2298.0,
+      "tonality": 28.4,
+      "bursts": 1,
+      "lufs": -24.0,
+      "attack_ms": 18.0,
+      "decay_ms": 94.0,
+      "harmonic_ratio": 0.063,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.85,
+          "cosine": 0.361,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a match being struck",
+          "category": "everyday",
+          "z": 2.55,
+          "cosine": 0.243,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 2.46,
+          "cosine": 0.242,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s short one-shot (attack 18 ms, decays in 94 ms). Sounds most like: a can opening (z +2.8), a match being struck (z +2.5), a spray can hissing (z +2.4) [plausible reading]. Other readings: a punchy impact hit (impac"
+    }
+  },
+  "lost": {
+    "A": {
+      "dur_trim": 0.67,
+      "crest_db": 24.1,
+      "lo_mid_hi": [
+        0.0,
+        0.11,
+        0.89
+      ],
+      "dom_hz": 3987.0,
+      "tonality": 312.3,
+      "bursts": 10,
+      "lufs": -21.4,
+      "attack_ms": 298.0,
+      "decay_ms": 26.0,
+      "harmonic_ratio": 0.111,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.5,
+          "cosine": 0.362,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 2.98,
+          "cosine": 0.315,
+          "verdict": "plausible"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 2.96,
+          "cosine": 0.289,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 8.8 onsets/s (attack 298 ms, decays in 26 ms). Sounds most like: a ratchet clicking (z +3.5), lego bricks clicking (z +2.9), ice cubes in a glass (z +2.9) [clear reading]. Other readings: a scroll wheel tick"
+    },
+    "B": {
+      "dur_trim": 0.8,
+      "crest_db": 10.5,
+      "lo_mid_hi": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "dom_hz": 632.0,
+      "tonality": 6137139.4,
+      "bursts": 1,
+      "lufs": -11.5,
+      "attack_ms": 37.0,
+      "decay_ms": 740.0,
+      "harmonic_ratio": 0.018,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "an error buzz",
+          "category": "ui",
+          "z": 2.57,
+          "cosine": 0.226,
+          "verdict": "plausible"
+        },
+        {
+          "term": "an explosion",
+          "category": "impacts",
+          "z": 2.4,
+          "cosine": 0.17,
+          "verdict": "weak"
+        },
+        {
+          "term": "a sub bass drop",
+          "category": "impacts",
+          "z": 2.4,
+          "cosine": 0.22,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.80 s busy, 10.0 onsets/s (attack 37 ms, decays in 740 ms). Sounds most like: an error buzz (z +2.5), an explosion (z +2.4), a sub bass drop (z +2.4) [plausible reading]. Other readings: a tape stop slowing down (transi"
+    }
+  },
+  "lure_hit": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 24.4,
+      "lo_mid_hi": [
+        0.94,
+        0.03,
+        0.03
+      ],
+      "dom_hz": 119.0,
+      "tonality": 178.4,
+      "bursts": 1,
+      "lufs": -22.1,
+      "attack_ms": 7.0,
+      "decay_ms": 95.0,
+      "harmonic_ratio": 0.037,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.91,
+          "cosine": 0.313,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.53,
+          "cosine": 0.191,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.4,
+          "cosine": 0.144,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 7 ms, decays in 95 ms). Sounds most like: a can opening (z +2.9), a triangle hit (z +2.5), a punchy impact hit (z +2.4) [plausible reading]. Other readings: a soft key release click (keyboa"
+    },
+    "B": {
+      "dur_trim": 0.48,
+      "crest_db": 17.9,
+      "lo_mid_hi": [
+        0.98,
+        0.02,
+        0.0
+      ],
+      "dom_hz": 200.0,
+      "tonality": 708.0,
+      "bursts": 4,
+      "lufs": -17.3,
+      "attack_ms": 0.0,
+      "decay_ms": null,
+      "harmonic_ratio": 0.546,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a metallic clang",
+          "category": "impacts",
+          "z": 2.47,
+          "cosine": 0.233,
+          "verdict": "weak"
+        },
+        {
+          "term": "a dripping tap",
+          "category": "water",
+          "z": 2.2,
+          "cosine": 0.248,
+          "verdict": "weak"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.14,
+          "cosine": 0.172,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s busy, 10.4 onsets/s (attack 0 ms). Sounds most like: a metallic clang (z +2.4), a dripping tap (z +2.2), a metal scrape (z +2.1) [weak reading]. Other readings: digging in soil (nature, z +2.1), a hammer hitting a"
+    }
+  },
+  "lure_set": {
+    "A": {
+      "dur_trim": 0.285,
+      "crest_db": 27.6,
+      "lo_mid_hi": [
+        0.06,
+        0.08,
+        0.86
+      ],
+      "dom_hz": 2324.0,
+      "tonality": 17.3,
+      "bursts": 2,
+      "lufs": -26.0,
+      "attack_ms": 4.0,
+      "decay_ms": 30.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.92,
+          "cosine": 0.44,
+          "verdict": "strong"
+        },
+        {
+          "term": "a pen click",
+          "category": "foley",
+          "z": 2.87,
+          "cosine": 0.37,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 2.81,
+          "cosine": 0.333,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 4 ms, decays in 30 ms). Sounds most like: a soft key release click (z +3.9), a pen click (z +2.8), a ratchet clicking (z +2.8) [clear reading]. Other readings: a toggle switch click (ui, z "
+    },
+    "B": {
+      "dur_trim": 0.17,
+      "crest_db": 21.1,
+      "lo_mid_hi": [
+        0.01,
+        0.04,
+        0.96
+      ],
+      "dom_hz": 4433.0,
+      "tonality": 19.2,
+      "bursts": 1,
+      "lufs": -21.5,
+      "attack_ms": 12.0,
+      "decay_ms": 84.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.33,
+          "cosine": 0.303,
+          "verdict": "strong"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 3.18,
+          "cosine": 0.28,
+          "verdict": "strong"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.9,
+          "cosine": 0.305,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 12 ms, decays in 84 ms). Sounds most like: a soft key release click (z +3.3), coins dropping (z +3.1), a can opening (z +2.9) [clear reading]. Other readings: keys jingling (everyday, z +2."
+    }
+  },
+  "nav_press": {
+    "A": {
+      "dur_trim": 0.556,
+      "crest_db": 29.6,
+      "lo_mid_hi": [
+        0.98,
+        0.02,
+        0.0
+      ],
+      "dom_hz": 176.0,
+      "tonality": 51812.8,
+      "bursts": 1,
+      "lufs": -26.2,
+      "attack_ms": 7.0,
+      "decay_ms": 281.0,
+      "harmonic_ratio": 0.139,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a light switch flicked",
+          "category": "ui",
+          "z": 2.92,
+          "cosine": 0.309,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a scroll wheel tick",
+          "category": "ui",
+          "z": 2.86,
+          "cosine": 0.309,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 2.7,
+          "cosine": 0.262,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 7 ms, decays in 281 ms). Sounds most like: a light switch flicked (z +2.9), a scroll wheel tick (z +2.8), a kalimba note (z +2.7) [plausible reading]. Other readings: an enter key press (ke"
+    },
+    "B": {
+      "dur_trim": 0.36,
+      "crest_db": 24.5,
+      "lo_mid_hi": [
+        0.0,
+        0.4,
+        0.6
+      ],
+      "dom_hz": 855.0,
+      "tonality": 33.6,
+      "bursts": 2,
+      "lufs": -22.1,
+      "attack_ms": 8.0,
+      "decay_ms": 77.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.03,
+          "cosine": 0.296,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.83,
+          "cosine": 0.238,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a latch clicking shut",
+          "category": "foley",
+          "z": 2.58,
+          "cosine": 0.248,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 8 ms, decays in 77 ms). Sounds most like: a soft key release click (z +3.0), a triangle hit (z +2.8), a latch clicking shut (z +2.5) [clear reading]. Other readings: a metallic clang (impac"
+    }
+  },
+  "node_hover": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 26.4,
+      "lo_mid_hi": [
+        0.01,
+        0.02,
+        0.97
+      ],
+      "dom_hz": 910.0,
+      "tonality": 1741.1,
+      "bursts": 2,
+      "lufs": -22.4,
+      "attack_ms": 4.0,
+      "decay_ms": 92.0,
+      "harmonic_ratio": 0.033,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 3.81,
+          "cosine": 0.415,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.36,
+          "cosine": 0.302,
+          "verdict": "strong"
+        },
+        {
+          "term": "glass clinking",
+          "category": "foley",
+          "z": 3.15,
+          "cosine": 0.282,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 4 ms, decays in 92 ms). Sounds most like: a glass ting (z +3.8), a triangle hit (z +3.3), glass clinking (z +3.1) [clear reading]. Other readings: ice cubes in a glass (water, z +2.8), a so"
+    },
+    "B": {
+      "dur_trim": 0.442,
+      "crest_db": 22.2,
+      "lo_mid_hi": [
+        0.0,
+        0.06,
+        0.94
+      ],
+      "dom_hz": 1553.0,
+      "tonality": 35.8,
+      "bursts": 4,
+      "lufs": -18.5,
+      "attack_ms": 55.0,
+      "decay_ms": 72.0,
+      "harmonic_ratio": 0.03,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.11,
+          "cosine": 0.309,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.09,
+          "cosine": 0.322,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.88,
+          "cosine": 0.241,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s short one-shot (attack 55 ms, decays in 72 ms). Sounds most like: a soft key release click (z +3.1), a ratchet clicking (z +3.0), a metal scrape (z +2.8) [clear reading]. Other readings: a triangle hit (chimes, z "
+    }
+  },
+  "pot_close": {
+    "A": {
+      "dur_trim": 0.275,
+      "crest_db": 20.3,
+      "lo_mid_hi": [
+        0.05,
+        0.89,
+        0.07
+      ],
+      "dom_hz": 353.0,
+      "tonality": 1157.2,
+      "bursts": 1,
+      "lufs": -21.9,
+      "attack_ms": 5.0,
+      "decay_ms": 104.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 3.87,
+          "cosine": 0.187,
+          "verdict": "strong"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.52,
+          "cosine": 0.252,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.82,
+          "cosine": 0.099,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s short transient (attack 5 ms, decays in 104 ms). Sounds most like: a snare hit (z +3.8), a can opening (z +3.5), a metal scrape (z +2.8) [clear reading]. Other readings: a kalimba note (chimes, z +2.6). Character:"
+    },
+    "B": {
+      "dur_trim": 0.391,
+      "crest_db": 16.7,
+      "lo_mid_hi": [
+        0.71,
+        0.28,
+        0.01
+      ],
+      "dom_hz": 212.0,
+      "tonality": 7401.6,
+      "bursts": 1,
+      "lufs": -19.1,
+      "attack_ms": 6.0,
+      "decay_ms": 239.0,
+      "harmonic_ratio": 0.418,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 4.08,
+          "cosine": 0.253,
+          "verdict": "strong"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 3.04,
+          "cosine": 0.223,
+          "verdict": "strong"
+        },
+        {
+          "term": "a plastic object falling on a table",
+          "category": "foley",
+          "z": 2.6,
+          "cosine": 0.174,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s short transient (attack 6 ms, decays in 239 ms). Sounds most like: a snare hit (z +4.0), a box lid closing (z +3.0), a plastic object falling on a table (z +2.6) [clear reading]. Other readings: an error buzz (ui,"
+    }
+  },
+  "pot_open": {
+    "A": {
+      "dur_trim": 0.475,
+      "crest_db": 22.9,
+      "lo_mid_hi": [
+        0.45,
+        0.53,
+        0.03
+      ],
+      "dom_hz": 255.0,
+      "tonality": 1151.3,
+      "bursts": 2,
+      "lufs": -22.4,
+      "attack_ms": 278.0,
+      "decay_ms": 82.0,
+      "harmonic_ratio": 0.062,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 3.2,
+          "cosine": 0.206,
+          "verdict": "strong"
+        },
+        {
+          "term": "digging in soil",
+          "category": "nature",
+          "z": 2.84,
+          "cosine": 0.149,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 2.56,
+          "cosine": 0.216,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 5.0 onsets/s (attack 278 ms, decays in 82 ms). Sounds most like: a metal scrape (z +3.2), digging in soil (z +2.8), a box lid closing (z +2.5) [clear reading]. Other readings: ice cubes in a glass (water, z "
+    },
+    "B": {
+      "dur_trim": 0.669,
+      "crest_db": 28.7,
+      "lo_mid_hi": [
+        0.07,
+        0.87,
+        0.05
+      ],
+      "dom_hz": 333.0,
+      "tonality": 252.3,
+      "bursts": 2,
+      "lufs": -25.9,
+      "attack_ms": 74.0,
+      "decay_ms": 38.0,
+      "harmonic_ratio": 0.001,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.86,
+          "cosine": 0.364,
+          "verdict": "strong"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 3.1,
+          "cosine": 0.278,
+          "verdict": "strong"
+        },
+        {
+          "term": "a metal scrape",
+          "category": "foley",
+          "z": 2.96,
+          "cosine": 0.191,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 6.2 onsets/s (attack 74 ms, decays in 38 ms). Sounds most like: a can opening (z +3.8), a box lid closing (z +3.1), a metal scrape (z +2.9) [clear reading]. Other readings: a snare hit (impacts, z +2.7), dig"
+    }
+  },
+  "radar": {
+    "A": {
+      "dur_trim": 1.6,
+      "crest_db": 25.0,
+      "lo_mid_hi": [
+        0.02,
+        0.98,
+        0.0
+      ],
+      "dom_hz": 1049.0,
+      "tonality": 753281.1,
+      "bursts": 4,
+      "lufs": -25.2,
+      "attack_ms": 0.0,
+      "decay_ms": 1139.0,
+      "harmonic_ratio": 0.873,
+      "onset_count": 10,
+      "top_tags": [
+        {
+          "term": "a singing bowl",
+          "category": "chimes",
+          "z": 2.39,
+          "cosine": 0.194,
+          "verdict": "weak"
+        },
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 2.3,
+          "cosine": 0.206,
+          "verdict": "weak"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 2.15,
+          "cosine": 0.219,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.60 s busy, 6.2 onsets/s, tonal, pitch ~1046 Hz (C6) (attack 0 ms, decays in 1139 ms). Sounds most like: a singing bowl (z +2.3), a wine glass ring (z +2.3), ice cubes in a glass (z +2.1) [weak reading]. Other readings:"
+    },
+    "B": {
+      "dur_trim": 1.6,
+      "crest_db": 16.9,
+      "lo_mid_hi": [
+        0.04,
+        0.95,
+        0.0
+      ],
+      "dom_hz": 3372.0,
+      "tonality": 363255.1,
+      "bursts": 1,
+      "lufs": -14.0,
+      "attack_ms": 0.0,
+      "decay_ms": 490.0,
+      "harmonic_ratio": 0.973,
+      "onset_count": 14,
+      "top_tags": [
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.58,
+          "cosine": 0.363,
+          "verdict": "strong"
+        },
+        {
+          "term": "a sustained glass harp tone",
+          "category": "chimes",
+          "z": 3.07,
+          "cosine": 0.285,
+          "verdict": "strong"
+        },
+        {
+          "term": "a glass ting",
+          "category": "chimes",
+          "z": 2.83,
+          "cosine": 0.334,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.60 s busy, 8.8 onsets/s, tonal, pitch ~1692 Hz (Ab6) (attack 0 ms, decays in 490 ms). Sounds most like: a wine glass ring (z +3.5), a sustained glass harp tone (z +3.0), a glass ting (z +2.8) [clear reading]. Other rea"
+    },
+    "C": {
+      "dur_trim": 1.6,
+      "crest_db": 14.5,
+      "lo_mid_hi": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "dom_hz": 942.0,
+      "tonality": 46075068.1,
+      "bursts": 1,
+      "lufs": -14.0,
+      "attack_ms": 0.0,
+      "decay_ms": null,
+      "harmonic_ratio": 0.996,
+      "onset_count": 17,
+      "top_tags": [
+        {
+          "term": "a wine glass ring",
+          "category": "chimes",
+          "z": 3.4,
+          "cosine": 0.318,
+          "verdict": "strong"
+        },
+        {
+          "term": "a doorbell",
+          "category": "chimes",
+          "z": 3.11,
+          "cosine": 0.353,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.08,
+          "cosine": 0.278,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "1.60 s busy, 10.6 onsets/s, tonal, pitch ~462 Hz (Bb4) (attack 0 ms). Sounds most like: a wine glass ring (z +3.4), a doorbell (z +3.1), a triangle hit (z +3.0) [clear reading]. Other readings: a success chime (ui, z +2."
+    }
+  },
+  "recon": {
+    "A": {
+      "dur_trim": 0.718,
+      "crest_db": 25.4,
+      "lo_mid_hi": [
+        0.0,
+        0.02,
+        0.97
+      ],
+      "dom_hz": 4141.0,
+      "tonality": 87.2,
+      "bursts": 9,
+      "lufs": -21.9,
+      "attack_ms": 153.0,
+      "decay_ms": 76.0,
+      "harmonic_ratio": 0.055,
+      "onset_count": 9,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.42,
+          "cosine": 0.364,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 3.16,
+          "cosine": 0.345,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 2.73,
+          "cosine": 0.276,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 11.2 onsets/s (attack 153 ms, decays in 76 ms). Sounds most like: a ratchet clicking (z +3.4), lego bricks clicking (z +3.1), ice cubes in a glass (z +2.7) [clear reading]. Other readings: a soft key release"
+    },
+    "B": {
+      "dur_trim": 0.724,
+      "crest_db": 25.5,
+      "lo_mid_hi": [
+        0.6,
+        0.39,
+        0.01
+      ],
+      "dom_hz": 127.0,
+      "tonality": 1848.3,
+      "bursts": 7,
+      "lufs": -25.7,
+      "attack_ms": 256.0,
+      "decay_ms": 22.0,
+      "harmonic_ratio": 0.052,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.92,
+          "cosine": 0.309,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a stutter glitch transition",
+          "category": "transitions",
+          "z": 2.65,
+          "cosine": 0.337,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a single mechanical keyboard key press",
+          "category": "keyboard",
+          "z": 2.62,
+          "cosine": 0.317,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.80 s busy, 6.2 onsets/s (attack 256 ms, decays in 22 ms). Sounds most like: a soft key release click (z +2.9), a stutter glitch transition (z +2.6), a single mechanical keyboard key press (z +2.6) [plausible reading]. "
+    }
+  },
+  "sink": {
+    "A": {
+      "dur_trim": 1.179,
+      "crest_db": 17.0,
+      "lo_mid_hi": [
+        0.96,
+        0.04,
+        0.0
+      ],
+      "dom_hz": 166.0,
+      "tonality": 221153311.9,
+      "bursts": 6,
+      "lufs": -17.8,
+      "attack_ms": 294.0,
+      "decay_ms": 162.0,
+      "harmonic_ratio": 0.436,
+      "onset_count": 12,
+      "top_tags": [
+        {
+          "term": "bubbles underwater",
+          "category": "water",
+          "z": 5.28,
+          "cosine": 0.53,
+          "verdict": "strong"
+        },
+        {
+          "term": "being underwater",
+          "category": "water",
+          "z": 3.68,
+          "cosine": 0.369,
+          "verdict": "strong"
+        },
+        {
+          "term": "a liquid bloop",
+          "category": "water",
+          "z": 2.87,
+          "cosine": 0.322,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.20 s busy, 10.0 onsets/s (attack 294 ms, decays in 162 ms). Sounds most like: bubbles underwater (z +5.2), being underwater (z +3.6), a liquid bloop (z +2.8) [clear reading]. Other readings: a bubble pop (foley, z +2.7"
+    },
+    "B": {
+      "dur_trim": 1.173,
+      "crest_db": 13.8,
+      "lo_mid_hi": [
+        0.68,
+        0.32,
+        0.0
+      ],
+      "dom_hz": 130.0,
+      "tonality": 82998647.7,
+      "bursts": 5,
+      "lufs": -14.0,
+      "attack_ms": 217.0,
+      "decay_ms": 580.0,
+      "harmonic_ratio": 0.539,
+      "onset_count": 13,
+      "top_tags": [
+        {
+          "term": "bubbles underwater",
+          "category": "water",
+          "z": 4.86,
+          "cosine": 0.494,
+          "verdict": "strong"
+        },
+        {
+          "term": "being underwater",
+          "category": "water",
+          "z": 3.17,
+          "cosine": 0.322,
+          "verdict": "strong"
+        },
+        {
+          "term": "a bubble pop",
+          "category": "foley",
+          "z": 2.95,
+          "cosine": 0.367,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.20 s busy, 10.8 onsets/s (attack 217 ms, decays in 580 ms). Sounds most like: bubbles underwater (z +4.8), being underwater (z +3.1), a bubble pop (z +2.9) [clear reading]. Other readings: a sub bass drop (impacts, z +"
+    }
+  },
+  "slash_swing": {
+    "A": {
+      "dur_trim": 0.395,
+      "crest_db": 17.6,
+      "lo_mid_hi": [
+        0.02,
+        0.19,
+        0.79
+      ],
+      "dom_hz": 4911.0,
+      "tonality": 48.1,
+      "bursts": 1,
+      "lufs": -15.8,
+      "attack_ms": 99.0,
+      "decay_ms": 128.0,
+      "harmonic_ratio": 0.011,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 3.73,
+          "cosine": 0.316,
+          "verdict": "strong"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.95,
+          "cosine": 0.306,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a fast whoosh",
+          "category": "transitions",
+          "z": 2.78,
+          "cosine": 0.233,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 6.7 onsets/s (attack 99 ms, decays in 128 ms). Sounds most like: a spray can hissing (z +3.7), a can opening (z +2.9), a fast whoosh (z +2.7) [clear reading]. Unvalidated hint: crisp hi-hats (z +3.0). AudioS"
+    },
+    "B": {
+      "dur_trim": 0.312,
+      "crest_db": 13.0,
+      "lo_mid_hi": [
+        0.95,
+        0.04,
+        0.0
+      ],
+      "dom_hz": 1373.0,
+      "tonality": 131.1,
+      "bursts": 1,
+      "lufs": -25.4,
+      "attack_ms": 19.0,
+      "decay_ms": 80.0,
+      "harmonic_ratio": 0.043,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a stick swung fast through the air",
+          "category": "transitions",
+          "z": 4.76,
+          "cosine": 0.452,
+          "verdict": "strong"
+        },
+        {
+          "term": "a fast whoosh",
+          "category": "transitions",
+          "z": 4.63,
+          "cosine": 0.438,
+          "verdict": "strong"
+        },
+        {
+          "term": "a whip pan transition",
+          "category": "transitions",
+          "z": 3.21,
+          "cosine": 0.353,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 19 ms, decays in 80 ms). Sounds most like: a stick swung fast through the air (z +4.7), a fast whoosh (z +4.6), a whip pan transition (z +3.2) [clear reading]. Other readings: a sword being "
+    }
+  },
+  "step": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 24.1,
+      "lo_mid_hi": [
+        0.17,
+        0.82,
+        0.02
+      ],
+      "dom_hz": 706.0,
+      "tonality": 360.3,
+      "bursts": 1,
+      "lufs": -23.3,
+      "attack_ms": 95.0,
+      "decay_ms": 160.0,
+      "harmonic_ratio": 0.057,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 3.63,
+          "cosine": 0.245,
+          "verdict": "strong"
+        },
+        {
+          "term": "a match being struck",
+          "category": "everyday",
+          "z": 3.06,
+          "cosine": 0.202,
+          "verdict": "strong"
+        },
+        {
+          "term": "an apple falling on grass",
+          "category": "nature",
+          "z": 2.56,
+          "cosine": 0.179,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 95 ms, decays in 160 ms). Sounds most like: a snare hit (z +3.6), a match being struck (z +3.0), an apple falling on grass (z +2.5) [clear reading]. Other readings: a box lid closing (fo"
+    },
+    "B": {
+      "dur_trim": 0.48,
+      "crest_db": 15.5,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 104.0,
+      "tonality": 6972.2,
+      "bursts": 2,
+      "lufs": -18.8,
+      "attack_ms": 6.0,
+      "decay_ms": 184.0,
+      "harmonic_ratio": 0.079,
+      "onset_count": 4,
+      "top_tags": [
+        {
+          "term": "a kick drum",
+          "category": "impacts",
+          "z": 4.16,
+          "cosine": 0.283,
+          "verdict": "strong"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 3.15,
+          "cosine": 0.137,
+          "verdict": "strong"
+        },
+        {
+          "term": "a heavy thud",
+          "category": "impacts",
+          "z": 2.74,
+          "cosine": 0.124,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s busy, 8.3 onsets/s (attack 6 ms, decays in 184 ms). Sounds most like: a kick drum (z +4.1), a punchy impact hit (z +3.1), a heavy thud (z +2.7) [clear reading]. Other readings: a box lid closing (foley, z +2.2), a"
+    }
+  },
+  "ui_cancel": {
+    "A": {
+      "dur_trim": 0.139,
+      "crest_db": 22.5,
+      "lo_mid_hi": [
+        0.0,
+        0.06,
+        0.94
+      ],
+      "dom_hz": 3969.0,
+      "tonality": 24.5,
+      "bursts": 2,
+      "lufs": -23.7,
+      "attack_ms": 3.0,
+      "decay_ms": 69.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 4.06,
+          "cosine": 0.406,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.57,
+          "cosine": 0.343,
+          "verdict": "strong"
+        },
+        {
+          "term": "a camera shutter click",
+          "category": "ui",
+          "z": 3.43,
+          "cosine": 0.357,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 3 ms, decays in 69 ms). Sounds most like: a ratchet clicking (z +4.0), a soft key release click (z +3.5), a camera shutter click (z +3.4) [clear reading]. Other readings: keys jingling (eve"
+    },
+    "B": {
+      "dur_trim": 0.354,
+      "crest_db": 21.9,
+      "lo_mid_hi": [
+        0.28,
+        0.72,
+        0.0
+      ],
+      "dom_hz": 203.0,
+      "tonality": 5652.3,
+      "bursts": 1,
+      "lufs": -22.3,
+      "attack_ms": 11.0,
+      "decay_ms": 150.0,
+      "harmonic_ratio": 0.023,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a wooden block hit",
+          "category": "foley",
+          "z": 4.73,
+          "cosine": 0.359,
+          "verdict": "strong"
+        },
+        {
+          "term": "a wooden knock",
+          "category": "impacts",
+          "z": 3.21,
+          "cosine": 0.214,
+          "verdict": "strong"
+        },
+        {
+          "term": "a knife chopping on a board",
+          "category": "foley",
+          "z": 3.14,
+          "cosine": 0.238,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 11 ms, decays in 150 ms). Sounds most like: a wooden block hit (z +4.7), a wooden knock (z +3.2), a knife chopping on a board (z +3.1) [clear reading]. Other readings: a hammer hitting a na"
+    }
+  },
+  "ui_click": {
+    "A": {
+      "dur_trim": 0.48,
+      "crest_db": 14.0,
+      "lo_mid_hi": [
+        0.98,
+        0.01,
+        0.0
+      ],
+      "dom_hz": 200.0,
+      "tonality": 5115.4,
+      "bursts": 1,
+      "lufs": -23.5,
+      "attack_ms": 11.0,
+      "decay_ms": null,
+      "harmonic_ratio": 0.856,
+      "onset_count": 5,
+      "top_tags": [
+        {
+          "term": "an error buzz",
+          "category": "ui",
+          "z": 3.16,
+          "cosine": 0.269,
+          "verdict": "strong"
+        },
+        {
+          "term": "a microwave beep",
+          "category": "everyday",
+          "z": 2.87,
+          "cosine": 0.243,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a kick drum",
+          "category": "impacts",
+          "z": 2.39,
+          "cosine": 0.18,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s busy, 10.4 onsets/s, tonal, pitch ~200 Hz (G3) (attack 11 ms). Sounds most like: an error buzz (z +3.1), a microwave beep (z +2.8), a kick drum (z +2.3) [clear reading]. Other readings: an enter key press (keyboar"
+    },
+    "B": {
+      "dur_trim": 0.237,
+      "crest_db": 24.4,
+      "lo_mid_hi": [
+        0.07,
+        0.12,
+        0.81
+      ],
+      "dom_hz": 4241.0,
+      "tonality": 54.0,
+      "bursts": 1,
+      "lufs": -23.5,
+      "attack_ms": 12.0,
+      "decay_ms": 36.0,
+      "harmonic_ratio": 0.003,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.04,
+          "cosine": 0.393,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.76,
+          "cosine": 0.315,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a match being struck",
+          "category": "everyday",
+          "z": 2.15,
+          "cosine": 0.21,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 12 ms, decays in 36 ms). Sounds most like: a can opening (z +3.0), a soft key release click (z +2.7), a match being struck (z +2.1) [clear reading]. Other readings: a camera shutter click ("
+    },
+    "C": {
+      "dur_trim": 0.198,
+      "crest_db": 24.0,
+      "lo_mid_hi": [
+        0.15,
+        0.26,
+        0.59
+      ],
+      "dom_hz": 1395.0,
+      "tonality": 59.2,
+      "bursts": 1,
+      "lufs": -24.4,
+      "attack_ms": 4.0,
+      "decay_ms": 89.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a single mechanical keyboard key press",
+          "category": "keyboard",
+          "z": 5.12,
+          "cosine": 0.539,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.52,
+          "cosine": 0.329,
+          "verdict": "strong"
+        },
+        {
+          "term": "an enter key press",
+          "category": "keyboard",
+          "z": 3.51,
+          "cosine": 0.402,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 4 ms, decays in 89 ms). Sounds most like: a single mechanical keyboard key press (z +5.1), a soft key release click (z +3.5), an enter key press (z +3.5) [clear reading]. Other readings: a "
+    },
+    "D": {
+      "dur_trim": 0.373,
+      "crest_db": 29.8,
+      "lo_mid_hi": [
+        0.01,
+        0.12,
+        0.87
+      ],
+      "dom_hz": 1948.0,
+      "tonality": 31.3,
+      "bursts": 2,
+      "lufs": -26.9,
+      "attack_ms": 265.0,
+      "decay_ms": 25.0,
+      "harmonic_ratio": 0.001,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.8,
+          "cosine": 0.415,
+          "verdict": "strong"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 3.41,
+          "cosine": 0.381,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.23,
+          "cosine": 0.37,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short swell (attack 265 ms, decays in 25 ms). Sounds most like: a soft key release click (z +3.8), scissors cutting (z +3.4), a ratchet clicking (z +3.2) [clear reading]. Other readings: a scroll wheel tick (ui, z"
+    }
+  },
+  "ui_close": {
+    "A": {
+      "dur_trim": 0.177,
+      "crest_db": 23.7,
+      "lo_mid_hi": [
+        0.02,
+        0.71,
+        0.27
+      ],
+      "dom_hz": 2918.0,
+      "tonality": 11.9,
+      "bursts": 1,
+      "lufs": -24.7,
+      "attack_ms": 24.0,
+      "decay_ms": 44.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a single mechanical keyboard key press",
+          "category": "keyboard",
+          "z": 2.79,
+          "cosine": 0.4,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.66,
+          "cosine": 0.275,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.64,
+          "cosine": 0.342,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 24 ms, decays in 44 ms). Sounds most like: a single mechanical keyboard key press (z +2.7), a punchy impact hit (z +2.6), a soft key release click (z +2.6) [plausible reading]. Other reading"
+    },
+    "B": {
+      "dur_trim": 0.322,
+      "crest_db": 24.2,
+      "lo_mid_hi": [
+        0.35,
+        0.0,
+        0.64
+      ],
+      "dom_hz": 202.0,
+      "tonality": 98.3,
+      "bursts": 1,
+      "lufs": -21.8,
+      "attack_ms": 11.0,
+      "decay_ms": 24.0,
+      "harmonic_ratio": 0.004,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.0,
+          "cosine": 0.326,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 2.78,
+          "cosine": 0.267,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a punchy impact hit",
+          "category": "impacts",
+          "z": 2.41,
+          "cosine": 0.192,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 11 ms, decays in 24 ms). Sounds most like: a soft key release click (z +3.0), a triangle hit (z +2.7), a punchy impact hit (z +2.4) [clear reading]. Other readings: coins dropping (foley, z"
+    }
+  },
+  "ui_confirm": {
+    "A": {
+      "dur_trim": 0.507,
+      "crest_db": 20.2,
+      "lo_mid_hi": [
+        0.05,
+        0.11,
+        0.84
+      ],
+      "dom_hz": 4880.0,
+      "tonality": 340.8,
+      "bursts": 1,
+      "lufs": -17.6,
+      "attack_ms": 9.0,
+      "decay_ms": 209.0,
+      "harmonic_ratio": 0.007,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "an old typewriter",
+          "category": "keyboard",
+          "z": 3.38,
+          "cosine": 0.373,
+          "verdict": "strong"
+        },
+        {
+          "term": "a doorbell",
+          "category": "chimes",
+          "z": 2.64,
+          "cosine": 0.327,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a box lid closing",
+          "category": "foley",
+          "z": 2.54,
+          "cosine": 0.308,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short transient (attack 9 ms, decays in 209 ms). Sounds most like: an old typewriter (z +3.3), a doorbell (z +2.6), a box lid closing (z +2.5) [clear reading]. Other readings: a microwave beep (everyday, z +2.5). "
+    },
+    "B": {
+      "dur_trim": 0.6,
+      "crest_db": 22.9,
+      "lo_mid_hi": [
+        0.0,
+        0.03,
+        0.96
+      ],
+      "dom_hz": 4140.0,
+      "tonality": 43.0,
+      "bursts": 1,
+      "lufs": -20.3,
+      "attack_ms": 223.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.185,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.51,
+          "cosine": 0.349,
+          "verdict": "strong"
+        },
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.1,
+          "cosine": 0.255,
+          "verdict": "strong"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 2.9,
+          "cosine": 0.26,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s busy, 11.7 onsets/s (attack 223 ms, decays in 27 ms). Sounds most like: a ratchet clicking (z +3.5), a triangle hit (z +3.1), coins dropping (z +2.9) [clear reading]. Other readings: a scroll wheel tick (ui, z +2."
+    }
+  },
+  "ui_error": {
+    "A": {
+      "dur_trim": 0.27,
+      "crest_db": 24.5,
+      "lo_mid_hi": [
+        0.19,
+        0.43,
+        0.38
+      ],
+      "dom_hz": 166.0,
+      "tonality": 329.8,
+      "bursts": 1,
+      "lufs": -23.4,
+      "attack_ms": 17.0,
+      "decay_ms": 69.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 1,
+      "top_tags": [
+        {
+          "term": "a clock ticking",
+          "category": "everyday",
+          "z": 2.78,
+          "cosine": 0.271,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a scroll wheel tick",
+          "category": "ui",
+          "z": 2.72,
+          "cosine": 0.308,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a light switch flicked",
+          "category": "ui",
+          "z": 2.52,
+          "cosine": 0.281,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 17 ms, decays in 69 ms). Sounds most like: a clock ticking (z +2.7), a scroll wheel tick (z +2.7), a light switch flicked (z +2.5) [plausible reading]. Other readings: a spacebar press (keyb"
+    },
+    "B": {
+      "dur_trim": 0.6,
+      "crest_db": 15.1,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 182.0,
+      "tonality": 3816722.6,
+      "bursts": 1,
+      "lufs": -18.8,
+      "attack_ms": 1.0,
+      "decay_ms": 442.0,
+      "harmonic_ratio": 0.88,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a kalimba note",
+          "category": "chimes",
+          "z": 3.36,
+          "cosine": 0.206,
+          "verdict": "strong"
+        },
+        {
+          "term": "a wooden block hit",
+          "category": "foley",
+          "z": 3.0,
+          "cosine": 0.167,
+          "verdict": "strong"
+        },
+        {
+          "term": "a phone vibration buzz",
+          "category": "ui",
+          "z": 2.41,
+          "cosine": 0.085,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "0.60 s busy, 11.7 onsets/s, tonal, pitch ~93 Hz (F#2) (attack 1 ms, decays in 442 ms). Sounds most like: a kalimba note (z +3.3), a wooden block hit (z +3.0), a phone vibration buzz (z +2.4) [clear reading]. Other readin"
+    }
+  },
+  "ui_hover": {
+    "A": {
+      "dur_trim": 0.251,
+      "crest_db": 22.7,
+      "lo_mid_hi": [
+        0.1,
+        0.67,
+        0.23
+      ],
+      "dom_hz": 103.0,
+      "tonality": 233.9,
+      "bursts": 2,
+      "lufs": -23.2,
+      "attack_ms": 7.0,
+      "decay_ms": 42.0,
+      "harmonic_ratio": 0.013,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a single mechanical keyboard key press",
+          "category": "keyboard",
+          "z": 4.2,
+          "cosine": 0.49,
+          "verdict": "strong"
+        },
+        {
+          "term": "an enter key press",
+          "category": "keyboard",
+          "z": 3.55,
+          "cosine": 0.447,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.0,
+          "cosine": 0.311,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 7 ms, decays in 42 ms). Sounds most like: a single mechanical keyboard key press (z +4.2), an enter key press (z +3.5), a soft key release click (z +3.0) [clear reading]. Other readings: a "
+    },
+    "B": {
+      "dur_trim": 0.372,
+      "crest_db": 27.6,
+      "lo_mid_hi": [
+        0.0,
+        0.04,
+        0.96
+      ],
+      "dom_hz": 2026.0,
+      "tonality": 19.8,
+      "bursts": 3,
+      "lufs": -24.6,
+      "attack_ms": 14.0,
+      "decay_ms": 29.0,
+      "harmonic_ratio": 0.001,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.5,
+          "cosine": 0.374,
+          "verdict": "strong"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 3.08,
+          "cosine": 0.336,
+          "verdict": "strong"
+        },
+        {
+          "term": "keys jingling",
+          "category": "everyday",
+          "z": 3.03,
+          "cosine": 0.308,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 14 ms, decays in 29 ms). Sounds most like: a soft key release click (z +3.5), scissors cutting (z +3.0), keys jingling (z +3.0) [clear reading]. Other readings: a scroll wheel tick (ui, z +"
+    }
+  },
+  "ui_open": {
+    "A": {
+      "dur_trim": 0.362,
+      "crest_db": 23.7,
+      "lo_mid_hi": [
+        0.0,
+        0.08,
+        0.92
+      ],
+      "dom_hz": 4530.0,
+      "tonality": 60.0,
+      "bursts": 1,
+      "lufs": -20.8,
+      "attack_ms": 51.0,
+      "decay_ms": 32.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.17,
+          "cosine": 0.371,
+          "verdict": "strong"
+        },
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 3.11,
+          "cosine": 0.339,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.11,
+          "cosine": 0.317,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short one-shot (attack 51 ms, decays in 32 ms). Sounds most like: a can opening (z +3.1), lego bricks clicking (z +3.1), a soft key release click (z +3.1) [clear reading]. Other readings: a camera shutter click (u"
+    },
+    "B": {
+      "dur_trim": 0.286,
+      "crest_db": 25.4,
+      "lo_mid_hi": [
+        0.0,
+        0.03,
+        0.97
+      ],
+      "dom_hz": 4879.0,
+      "tonality": 76.0,
+      "bursts": 1,
+      "lufs": -23.5,
+      "attack_ms": 197.0,
+      "decay_ms": 30.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.94,
+          "cosine": 0.432,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.68,
+          "cosine": 0.361,
+          "verdict": "strong"
+        },
+        {
+          "term": "a pen click",
+          "category": "foley",
+          "z": 3.25,
+          "cosine": 0.365,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.60 s short swell (attack 197 ms, decays in 30 ms). Sounds most like: a can opening (z +3.9), a soft key release click (z +3.6), a pen click (z +3.2) [clear reading]. Other readings: a toggle switch click (ui, z +2.4), "
+    }
+  },
+  "ui_tab": {
+    "A": {
+      "dur_trim": 0.17,
+      "crest_db": 25.9,
+      "lo_mid_hi": [
+        0.45,
+        0.16,
+        0.4
+      ],
+      "dom_hz": 106.0,
+      "tonality": 85.3,
+      "bursts": 1,
+      "lufs": -27.8,
+      "attack_ms": 26.0,
+      "decay_ms": 94.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 3,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 2.98,
+          "cosine": 0.381,
+          "verdict": "plausible"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 2.74,
+          "cosine": 0.359,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a camera shutter click",
+          "category": "ui",
+          "z": 2.54,
+          "cosine": 0.357,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s short one-shot (attack 26 ms, decays in 94 ms). Sounds most like: a soft key release click (z +2.9), scissors cutting (z +2.7), a camera shutter click (z +2.5) [plausible reading]. AudioSet tagger unsure (Scissors"
+    },
+    "B": {
+      "dur_trim": 0.221,
+      "crest_db": 27.0,
+      "lo_mid_hi": [
+        0.01,
+        0.23,
+        0.75
+      ],
+      "dom_hz": 3048.0,
+      "tonality": 18.3,
+      "bursts": 2,
+      "lufs": -26.5,
+      "attack_ms": 11.0,
+      "decay_ms": 98.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.73,
+          "cosine": 0.425,
+          "verdict": "strong"
+        },
+        {
+          "term": "a pen click",
+          "category": "foley",
+          "z": 3.2,
+          "cosine": 0.414,
+          "verdict": "strong"
+        },
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 2.79,
+          "cosine": 0.37,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 11 ms, decays in 98 ms). Sounds most like: a soft key release click (z +3.7), a pen click (z +3.2), a can opening (z +2.7) [clear reading]. Other readings: a toggle switch click (ui, z +2.6"
+    }
+  },
+  "victory": {
+    "A": {
+      "dur_trim": 0.983,
+      "crest_db": 12.0,
+      "lo_mid_hi": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "dom_hz": 476.0,
+      "tonality": 288693.7,
+      "bursts": 1,
+      "lufs": -10.5,
+      "attack_ms": 37.0,
+      "decay_ms": 792.0,
+      "harmonic_ratio": 0.988,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a celesta note",
+          "category": "chimes",
+          "z": 2.64,
+          "cosine": 0.275,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a car horn honking",
+          "category": "everyday",
+          "z": 2.35,
+          "cosine": 0.12,
+          "verdict": "weak"
+        },
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 2.24,
+          "cosine": 0.128,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "1.00 s short one-shot, tonal, pitch ~476 Hz (Bb4) (attack 37 ms, decays in 792 ms). Sounds most like: a celesta note (z +2.6), a car horn honking (z +2.3), a snare hit (z +2.2) [plausible reading]. Other readings: domino"
+    },
+    "B": {
+      "dur_trim": 1.0,
+      "crest_db": 20.2,
+      "lo_mid_hi": [
+        0.0,
+        0.03,
+        0.96
+      ],
+      "dom_hz": 2111.0,
+      "tonality": 25266.3,
+      "bursts": 1,
+      "lufs": -15.7,
+      "attack_ms": 0.0,
+      "decay_ms": 443.0,
+      "harmonic_ratio": 0.668,
+      "onset_count": 7,
+      "top_tags": [
+        {
+          "term": "a triangle hit",
+          "category": "chimes",
+          "z": 3.42,
+          "cosine": 0.37,
+          "verdict": "strong"
+        },
+        {
+          "term": "a doorbell",
+          "category": "chimes",
+          "z": 3.12,
+          "cosine": 0.405,
+          "verdict": "strong"
+        },
+        {
+          "term": "a bicycle bell",
+          "category": "everyday",
+          "z": 2.95,
+          "cosine": 0.337,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "1.00 s busy, 7.0 onsets/s (attack 0 ms, decays in 443 ms). Sounds most like: a triangle hit (z +3.4), a doorbell (z +3.1), a bicycle bell (z +2.9) [clear reading]. Other readings: a success chime (ui, z +2.5), coins drop"
+    }
+  },
+  "wire": {
+    "A": {
+      "dur_trim": 0.197,
+      "crest_db": 26.4,
+      "lo_mid_hi": [
+        0.29,
+        0.27,
+        0.44
+      ],
+      "dom_hz": 101.0,
+      "tonality": 27.6,
+      "bursts": 1,
+      "lufs": -27.5,
+      "attack_ms": 23.0,
+      "decay_ms": 28.0,
+      "harmonic_ratio": 0.002,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.57,
+          "cosine": 0.427,
+          "verdict": "strong"
+        },
+        {
+          "term": "a pen click",
+          "category": "foley",
+          "z": 3.04,
+          "cosine": 0.418,
+          "verdict": "strong"
+        },
+        {
+          "term": "a ratchet clicking",
+          "category": "foley",
+          "z": 3.03,
+          "cosine": 0.386,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short one-shot (attack 23 ms, decays in 28 ms). Sounds most like: a soft key release click (z +3.5), a pen click (z +3.0), a ratchet clicking (z +3.0) [clear reading]. Other readings: a toggle switch click (ui, z "
+    },
+    "B": {
+      "dur_trim": 0.325,
+      "crest_db": 27.9,
+      "lo_mid_hi": [
+        0.0,
+        0.43,
+        0.57
+      ],
+      "dom_hz": 2172.0,
+      "tonality": 80.6,
+      "bursts": 1,
+      "lufs": -25.8,
+      "attack_ms": 7.0,
+      "decay_ms": 21.0,
+      "harmonic_ratio": 0.0,
+      "onset_count": 2,
+      "top_tags": [
+        {
+          "term": "a can opening",
+          "category": "foley",
+          "z": 3.35,
+          "cosine": 0.389,
+          "verdict": "strong"
+        },
+        {
+          "term": "a soft key release click",
+          "category": "keyboard",
+          "z": 3.3,
+          "cosine": 0.336,
+          "verdict": "strong"
+        },
+        {
+          "term": "scissors cutting",
+          "category": "foley",
+          "z": 3.04,
+          "cosine": 0.315,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "0.48 s short transient (attack 7 ms, decays in 21 ms). Sounds most like: a can opening (z +3.3), a soft key release click (z +3.3), scissors cutting (z +3.0) [clear reading]. Other readings: ice cubes in a glass (water, "
+    }
+  },
+  "wx_fog": {
+    "A": {
+      "dur_trim": 3.56,
+      "crest_db": 13.6,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 162.0,
+      "tonality": 40022907.3,
+      "bursts": 20,
+      "lufs": -14.0,
+      "attack_ms": 42.0,
+      "decay_ms": 1718.0,
+      "harmonic_ratio": 0.965,
+      "onset_count": 32,
+      "top_tags": [
+        {
+          "term": "being underwater",
+          "category": "water",
+          "z": 3.09,
+          "cosine": 0.291,
+          "verdict": "strong"
+        },
+        {
+          "term": "a cow mooing",
+          "category": "everyday",
+          "z": 2.8,
+          "cosine": 0.204,
+          "verdict": "plausible"
+        },
+        {
+          "term": "bubbles underwater",
+          "category": "water",
+          "z": 2.72,
+          "cosine": 0.238,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 9.0 onsets/s, tonal, pitch ~174 Hz (F3) (attack 42 ms, decays in 1718 ms). Sounds most like: being underwater (z +3.0), a cow mooing (z +2.8), bubbles underwater (z +2.7) [clear reading]. Other readings: a s"
+    },
+    "B": {
+      "dur_trim": 3.56,
+      "crest_db": 14.1,
+      "lo_mid_hi": [
+        0.99,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 200.0,
+      "tonality": 38842.0,
+      "bursts": 26,
+      "lufs": -22.7,
+      "attack_ms": 221.0,
+      "decay_ms": 2628.0,
+      "harmonic_ratio": 0.962,
+      "onset_count": 28,
+      "top_tags": [
+        {
+          "term": "a phone vibration buzz",
+          "category": "ui",
+          "z": 3.43,
+          "cosine": 0.371,
+          "verdict": "strong"
+        },
+        {
+          "term": "an error buzz",
+          "category": "ui",
+          "z": 3.32,
+          "cosine": 0.372,
+          "verdict": "strong"
+        },
+        {
+          "term": "an electrical hum",
+          "category": "ambience",
+          "z": 3.06,
+          "cosine": 0.311,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "3.56 s busy, 7.9 onsets/s, tonal, pitch ~50 Hz (G1) (attack 221 ms, decays in 2.6 s). Sounds most like: a phone vibration buzz (z +3.4), an error buzz (z +3.3), an electrical hum (z +3.0) [clear reading]. Other readings:"
+    },
+    "C": {
+      "dur_trim": 3.143,
+      "crest_db": 15.3,
+      "lo_mid_hi": [
+        0.0,
+        0.1,
+        0.9
+      ],
+      "dom_hz": 5000.0,
+      "tonality": 145.5,
+      "bursts": 1,
+      "lufs": -10.3,
+      "attack_ms": 247.0,
+      "decay_ms": 1364.0,
+      "harmonic_ratio": 0.459,
+      "onset_count": 19,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 4.01,
+          "cosine": 0.25,
+          "verdict": "strong"
+        },
+        {
+          "term": "a reverse cymbal swell",
+          "category": "transitions",
+          "z": 3.01,
+          "cosine": 0.201,
+          "verdict": "strong"
+        },
+        {
+          "term": "a downlifter falling sweep",
+          "category": "transitions",
+          "z": 2.83,
+          "cosine": 0.185,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 5.3 onsets/s (attack 247 ms, decays in 1364 ms). Sounds most like: a spray can hissing (z +4.0), a reverse cymbal swell (z +3.0), a downlifter falling sweep (z +2.8) [clear reading]. Other readings: coins dr"
+    },
+    "D": {
+      "dur_trim": 3.56,
+      "crest_db": 14.3,
+      "lo_mid_hi": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "dom_hz": 177.0,
+      "tonality": 44584668.2,
+      "bursts": 23,
+      "lufs": -18.0,
+      "attack_ms": 281.0,
+      "decay_ms": 2605.0,
+      "harmonic_ratio": 0.849,
+      "onset_count": 33,
+      "top_tags": [
+        {
+          "term": "a sub bass drop",
+          "category": "impacts",
+          "z": 2.99,
+          "cosine": 0.277,
+          "verdict": "plausible"
+        },
+        {
+          "term": "being underwater",
+          "category": "water",
+          "z": 2.99,
+          "cosine": 0.28,
+          "verdict": "plausible"
+        },
+        {
+          "term": "bubbles underwater",
+          "category": "water",
+          "z": 2.72,
+          "cosine": 0.237,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 9.3 onsets/s, tonal, pitch ~56 Hz (A1) (attack 281 ms, decays in 2.6 s). Sounds most like: a sub bass drop (z +2.9), being underwater (z +2.9), bubbles underwater (z +2.7) [plausible reading]. Other readings"
+    }
+  },
+  "wx_hail": {
+    "A": {
+      "dur_trim": 3.241,
+      "crest_db": 30.4,
+      "lo_mid_hi": [
+        0.0,
+        0.41,
+        0.59
+      ],
+      "dom_hz": 1426.0,
+      "tonality": 141.4,
+      "bursts": 10,
+      "lufs": -26.3,
+      "attack_ms": 271.0,
+      "decay_ms": 27.0,
+      "harmonic_ratio": 0.009,
+      "onset_count": 30,
+      "top_tags": [
+        {
+          "term": "lego bricks clicking",
+          "category": "foley",
+          "z": 4.14,
+          "cosine": 0.405,
+          "verdict": "strong"
+        },
+        {
+          "term": "ice cubes in a glass",
+          "category": "water",
+          "z": 3.78,
+          "cosine": 0.348,
+          "verdict": "strong"
+        },
+        {
+          "term": "keys jingling",
+          "category": "everyday",
+          "z": 2.52,
+          "cosine": 0.219,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 8.4 onsets/s (attack 271 ms, decays in 27 ms). Sounds most like: lego bricks clicking (z +4.1), ice cubes in a glass (z +3.7), keys jingling (z +2.5) [clear reading]. Other readings: a crackling fire (ambien"
+    },
+    "B": {
+      "dur_trim": 3.472,
+      "crest_db": 26.1,
+      "lo_mid_hi": [
+        0.0,
+        0.07,
+        0.93
+      ],
+      "dom_hz": 4336.0,
+      "tonality": 86.9,
+      "bursts": 22,
+      "lufs": -22.0,
+      "attack_ms": 294.0,
+      "decay_ms": 2494.0,
+      "harmonic_ratio": 0.17,
+      "onset_count": 33,
+      "top_tags": [
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 2.88,
+          "cosine": 0.231,
+          "verdict": "plausible"
+        },
+        {
+          "term": "walking through dry leaves",
+          "category": "nature",
+          "z": 2.63,
+          "cosine": 0.192,
+          "verdict": "plausible"
+        },
+        {
+          "term": "leaves rustling",
+          "category": "nature",
+          "z": 2.59,
+          "cosine": 0.203,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 9.3 onsets/s (attack 294 ms, decays in 2.5 s). Sounds most like: coins dropping (z +2.8), walking through dry leaves (z +2.6), leaves rustling (z +2.5) [plausible reading]. Other readings: an old typewriter "
+    }
+  },
+  "wx_sand": {
+    "A": {
+      "dur_trim": 3.406,
+      "crest_db": 13.7,
+      "lo_mid_hi": [
+        0.0,
+        0.07,
+        0.93
+      ],
+      "dom_hz": 4600.0,
+      "tonality": 115.9,
+      "bursts": 1,
+      "lufs": -10.1,
+      "attack_ms": 210.0,
+      "decay_ms": 935.0,
+      "harmonic_ratio": 0.45,
+      "onset_count": 8,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 5.1,
+          "cosine": 0.341,
+          "verdict": "strong"
+        },
+        {
+          "term": "a kettle whistling",
+          "category": "everyday",
+          "z": 2.38,
+          "cosine": 0.042,
+          "verdict": "weak"
+        },
+        {
+          "term": "a snare hit",
+          "category": "impacts",
+          "z": 2.1,
+          "cosine": 0.041,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "3.56 s busy, 2.2 onsets/s (attack 210 ms, decays in 935 ms). Sounds most like: a spray can hissing (z +5.1), a kettle whistling (z +2.3), a snare hit (z +2.1) [clear reading]. Other readings: a balloon squeak (foley, z +"
+    },
+    "B": {
+      "dur_trim": 3.56,
+      "crest_db": 16.1,
+      "lo_mid_hi": [
+        0.0,
+        0.25,
+        0.75
+      ],
+      "dom_hz": 2052.0,
+      "tonality": 72.3,
+      "bursts": 1,
+      "lufs": -12.7,
+      "attack_ms": 96.0,
+      "decay_ms": 3265.0,
+      "harmonic_ratio": 0.466,
+      "onset_count": 17,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 2.78,
+          "cosine": 0.203,
+          "verdict": "plausible"
+        },
+        {
+          "term": "a rubber stretch",
+          "category": "foley",
+          "z": 2.44,
+          "cosine": 0.191,
+          "verdict": "weak"
+        },
+        {
+          "term": "coins dropping",
+          "category": "foley",
+          "z": 1.93,
+          "cosine": 0.148,
+          "verdict": "no match"
+        }
+      ],
+      "earshot": "3.56 s busy, 4.8 onsets/s (attack 96 ms, decays in 3.3 s). Sounds most like: a spray can hissing (z +2.7), a rubber stretch (z +2.4), coins dropping (z +1.9) [plausible reading]. Other readings: a snare hit (impacts, z +"
+    }
+  },
+  "wx_snow": {
+    "A": {
+      "dur_trim": 2.373,
+      "crest_db": 24.6,
+      "lo_mid_hi": [
+        0.06,
+        0.13,
+        0.81
+      ],
+      "dom_hz": 295.0,
+      "tonality": 127.9,
+      "bursts": 1,
+      "lufs": -18.7,
+      "attack_ms": 258.0,
+      "decay_ms": 639.0,
+      "harmonic_ratio": 0.142,
+      "onset_count": 20,
+      "top_tags": [
+        {
+          "term": "an apple falling on grass",
+          "category": "nature",
+          "z": 4.11,
+          "cosine": 0.37,
+          "verdict": "strong"
+        },
+        {
+          "term": "something falling into bushes",
+          "category": "nature",
+          "z": 3.68,
+          "cosine": 0.332,
+          "verdict": "strong"
+        },
+        {
+          "term": "a match being struck",
+          "category": "everyday",
+          "z": 3.0,
+          "cosine": 0.237,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "3.56 s busy, 5.6 onsets/s (attack 258 ms, decays in 639 ms). Sounds most like: an apple falling on grass (z +4.1), something falling into bushes (z +3.6), a match being struck (z +3.0) [clear reading]. AudioSet tagger un"
+    },
+    "B": {
+      "dur_trim": 3.559,
+      "crest_db": 15.0,
+      "lo_mid_hi": [
+        0.0,
+        0.02,
+        0.98
+      ],
+      "dom_hz": 5000.0,
+      "tonality": 564.6,
+      "bursts": 1,
+      "lufs": -11.0,
+      "attack_ms": 290.0,
+      "decay_ms": 1663.0,
+      "harmonic_ratio": 0.461,
+      "onset_count": 28,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 3.75,
+          "cosine": 0.247,
+          "verdict": "strong"
+        },
+        {
+          "term": "a balloon squeak",
+          "category": "foley",
+          "z": 2.41,
+          "cosine": 0.12,
+          "verdict": "weak"
+        },
+        {
+          "term": "a rubber stretch",
+          "category": "foley",
+          "z": 2.27,
+          "cosine": 0.131,
+          "verdict": "weak"
+        }
+      ],
+      "earshot": "3.56 s busy, 7.9 onsets/s (attack 290 ms, decays in 1663 ms). Sounds most like: a spray can hissing (z +3.7), a balloon squeak (z +2.4), a rubber stretch (z +2.2) [clear reading]. Other readings: a snare hit (impacts, z "
+    },
+    "C": {
+      "dur_trim": 3.535,
+      "crest_db": 14.2,
+      "lo_mid_hi": [
+        0.15,
+        0.85,
+        0.0
+      ],
+      "dom_hz": 662.0,
+      "tonality": 310461.9,
+      "bursts": 6,
+      "lufs": -14.1,
+      "attack_ms": 176.0,
+      "decay_ms": 1781.0,
+      "harmonic_ratio": 0.88,
+      "onset_count": 16,
+      "top_tags": [
+        {
+          "term": "a gust of wind rushing past",
+          "category": "transitions",
+          "z": 4.56,
+          "cosine": 0.446,
+          "verdict": "strong"
+        },
+        {
+          "term": "wind blowing",
+          "category": "ambience",
+          "z": 3.08,
+          "cosine": 0.255,
+          "verdict": "strong"
+        },
+        {
+          "term": "cloth whipping through the air",
+          "category": "transitions",
+          "z": 2.94,
+          "cosine": 0.269,
+          "verdict": "plausible"
+        }
+      ],
+      "earshot": "3.56 s busy, 4.5 onsets/s, tonal, pitch ~639 Hz (Eb5) (attack 176 ms, decays in 1781 ms). Sounds most like: a gust of wind rushing past (z +4.5), wind blowing (z +3.0), cloth whipping through the air (z +2.9) [clear read"
+    },
+    "D": {
+      "dur_trim": 3.24,
+      "crest_db": 22.1,
+      "lo_mid_hi": [
+        0.0,
+        0.04,
+        0.96
+      ],
+      "dom_hz": 600.0,
+      "tonality": 58.4,
+      "bursts": 1,
+      "lufs": -15.8,
+      "attack_ms": 281.0,
+      "decay_ms": 1163.0,
+      "harmonic_ratio": 0.246,
+      "onset_count": 12,
+      "top_tags": [
+        {
+          "term": "a spray can hissing",
+          "category": "everyday",
+          "z": 4.92,
+          "cosine": 0.334,
+          "verdict": "strong"
+        },
+        {
+          "term": "a match being struck",
+          "category": "everyday",
+          "z": 3.33,
+          "cosine": 0.19,
+          "verdict": "strong"
+        },
+        {
+          "term": "an apple falling on grass",
+          "category": "nature",
+          "z": 3.22,
+          "cosine": 0.206,
+          "verdict": "strong"
+        }
+      ],
+      "earshot": "3.56 s busy, 3.4 onsets/s (attack 281 ms, decays in 1163 ms). Sounds most like: a spray can hissing (z +4.9), a match being struck (z +3.3), an apple falling on grass (z +3.2) [clear reading]. Other readings: a crackling"
+    }
+  }
+}
