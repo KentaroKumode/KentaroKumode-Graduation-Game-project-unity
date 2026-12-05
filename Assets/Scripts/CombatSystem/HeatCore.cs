@@ -40,16 +40,24 @@ namespace CombatSystem
         /// <summary>爆発でボスの次の目盛りを上げる割合 (爆発の入ったダメージの %・2026-11-25 neon answer_gauge・旧: ひびを入れる)。</summary>
         public const int Threshold = 30, ThresholdFloor = 12, BurstBase = 25, DefensePenPct = 50;   // 序盤の危うさは維持 (ハイリスク・ハイリターン軸)
         public const int SuperAtPct = 150, SuperMulPct = 200, KilnSuperMulPct = 300;   // 2026-11-27: 超臨界 ×1.85→×2.0・暴れ窯 ×2.6→×3.0 (終盤ロマン強化)
-        public const int StoneTwo = 8, StoneAll = 16, BreastHeat = 4, BreastBlock = 2, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 過熱石 +6/+12 → +8/+16・スパナ +2 → +4・荒砥 +1 → +2 (final4)・スパナ +4 → +3 (final6)
-        public const int OvenRestart = 8, PrimerAdd = 6, PrimerMax = 80, CoalAdd = 1, CoalMax = 6, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // 2026-11-27: 雷管 +5/上限50 → +6/上限80
+        public const int StoneTwo = 8, StoneAll = 16, BreastHeat = 4, BreastBlock = 4, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 2026-12-03: 自然蓄積等倍化に伴い獲得量は据え置き・胸当てブロック 2→4
+        public const int OvenRestart = 10, PrimerAdd = 6, PrimerMax = 80, CoalAdd = 1, CoalMax = 6, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // 2026-12-03: 竈 8→10
         public const int SparkPctPerBurst = 12, SparkMaxPct = 160,   // 2026-11-27: 火花読みの眼鏡 +10%/上限100% → +12%/上限160%
                           AshenNeed = 40, AshenMulPct = 175, FlintPctPerBurst = 40, KilnStep = 4, KilnMax = 16, PillarDownMulPct = 300, LedgerChainPct = 40;   // 2026-11-27: 帳簿外 +30% → +40%
         /// <summary>〈燧石の指輪〉: 攻撃の撃 (攻撃の端子の発動・【再起動】の撃も 1 つ) がこの数以上のターン (2026-11-22 neon 収束: 攻撃の端子 2 枚 → 3 撃)。</summary>
         public const int FlintAttackHits = 3;
-        /// <summary>配線のとき (攻撃の前・2026-11-25〜・旧: ターンの終わり) の臨界 = 攻撃の端子に挿した出目の合計 (<see cref="TerminalOutcome.attackPips"/>) ÷ これ (切り捨て・2026-11-22 neon 収束: 旧 攻撃の端子の合計 attackAdd)。</summary>
-        public const int EndGainDiv = 2;
+        /// <summary>配線のとき (攻撃の前) の臨界 = 攻撃の端子に挿した出目の合計 (<see cref="TerminalOutcome.attackPips"/>) ÷ これ (2026-12-03: 2 → 1、出目合計と等倍)。</summary>
+        public const int EndGainDiv = 1;
         /// <summary>配線のとき (攻撃の前) に得る臨界 (本体 CombatManager.Terminals・<see cref="Forecast"/> が同じ式)。 基礎攻撃・端子の倍率・品の攻撃 +N は入らない。</summary>
         public static int EndGain(TerminalOutcome o) => o == null ? 0 : o.attackPips / EndGainDiv;
+        /// <summary>赤熱: 現在の臨界 <see cref="RedHeatDiv"/> ごとに基礎攻撃 +1 (【過熱】のターンは最低 +<see cref="RedHeatOverheatedAtk"/>)。</summary>
+        public const int RedHeatDiv = 6, RedHeatOverheatedAtk = 5;
+        public static int RedHeatAtk(int meter, bool overheated)
+        {
+            int a = meter > 0 ? meter / RedHeatDiv : 0;
+            if (overheated && a < RedHeatOverheatedAtk) a = RedHeatOverheatedAtk;
+            return a;
+        }
 
         /// <summary>[persistent・ctx の accumulatedValues] 〈暴れ窯の火床〉で下げた閾値 / [ターンごと] このターンの爆発の回数・〈焚き足しの炭〉を使った回数 / 〈燧石の指輪〉が働くターン。</summary>
         public const string KilnCutKey = "heat.kilnCut", TurnBurstsKey = "heat.turnBursts", CoalKey = "heat.coal", DoubleTurnKey = "heat.doubleTurn";
@@ -112,8 +120,13 @@ namespace CombatSystem
             b.excess = chain ? 0 : s.meter - s.threshold;
             s.meter = chain ? s.meter - s.threshold : 0;
             if (Has(s.items, HeatItems.Oven)) s.meter = System.Math.Max(s.meter, OvenRestart);
+            int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+            bool gateHeat = GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindHeat;
+            int gateTier = gateHeat ? GameLoop.GateBoons.RelicTier(gBoon) : 0;
+            if (gateHeat) s.meter += GameLoop.GateBoons.HeatBurstRefund[gateTier];
             s.burstsTurn++; s.burstsTotal++;
             b.damage = Damage(in s, in b);
+            if (gateHeat) b.damage = (int)((long)b.damage * (100 + GameLoop.GateBoons.HeatBurstBonusPct[gateTier]) / 100);
             b.landed = VsDefense(b.damage, s.enemyDefense, s.items);
             if (Has(s.items, HeatItems.Primer)) s.stack = System.Math.Min(PrimerMax, s.stack + PrimerAdd);
             if (b.super && Has(s.items, HeatItems.Kiln) && s.kilnCut < KilnMax)
@@ -121,6 +134,7 @@ namespace CombatSystem
                 int c = System.Math.Min(KilnStep, KilnMax - s.kilnCut);
                 s.kilnCut += c; s.threshold = System.Math.Max(ThresholdFloor, s.threshold - c);
             }
+            if (!chain && s.meter >= s.threshold) s.meter = s.threshold - 1;
             return true;
         }
 
@@ -148,9 +162,7 @@ namespace CombatSystem
         {
             var f = st.heatItems;
             if (f == HeatItems.None) return;
-            int blkFired = 0;
-            foreach (int s in o.fired) if (s >= 0 && s < defs.Length && defs[s]?.kind == TerminalKind.Block) blkFired++;
-            foreach (int s in o.rebooted) if (s >= 0 && s < defs.Length && defs[s]?.kind == TerminalKind.Block) blkFired++;
+            int blkFired = CountBlockSlots(o.fired, defs) + CountBlockSlots(o.rebooted, defs);
             if (Has(f, HeatItems.Stone))
             {
                 if (dice.Length >= 3 && o.attackDice >= dice.Length) o.heatGains.Add(StoneAll);
@@ -169,6 +181,17 @@ namespace CombatSystem
                 if (Has(f, HeatItems.Whetstone)) o.heatGains.Add(WhetPerHit);
             }
             o.heatDouble = Has(f, HeatItems.Flint) && o.attackHits.Count >= FlintAttackHits;      // 撃 = 攻撃の端子の発動 + 【再起動】の撃
+        }
+
+        private static int CountBlockSlots(System.Collections.Generic.List<int> slots, TerminalDef[] defs)
+        {
+            int count = 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int s = slots[i];
+                if (s >= 0 && s < defs.Length && defs[s]?.kind == TerminalKind.Block) count++;
+            }
+            return count;
         }
 
         /// <summary>見込みの結果: 配線の時 (攻撃の前・【過熱】になる) の爆発の回数 (攻撃に挿した出目の合計の半分も含む・2026-11-25〜)・

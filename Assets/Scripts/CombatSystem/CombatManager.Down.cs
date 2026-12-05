@@ -61,10 +61,8 @@ namespace CombatSystem
         {
             heavy = guard = omen = -1;
             if (e == null) return;
-            if (e.passiveSkills != null)
-                foreach (var ps in e.passiveSkills)
-                    if (ps != null && ps.internalName == ItemSystem.PassiveSkills.Effects.EmberOmen.Id)
-                    { omen = ItemSystem.PassiveSkills.Effects.EmberOmenTiming.TurnsToOmen(turn, bossHpRatio); break; }
+            if (HasEnemyPassive(e, ItemSystem.PassiveSkills.Effects.EmberOmen.Id))
+                omen = ItemSystem.PassiveSkills.Effects.EmberOmenTiming.TurnsToOmen(turn, bossHpRatio);
             heavy = Escalation.TurnsToHeavy(e, turn); guard = Escalation.TurnsToGuard(e, turn);
         }
 
@@ -377,6 +375,8 @@ namespace CombatSystem
             }
         }
 
+        private const string AshRegrowthSkillId = "AshRegrowth";
+
         /// <summary>[2026-11-26] ボス固有の混乱効果:
         /// 1. ヴェスカ〈解析演算〉: 混乱（大ダウン・よろめき問わず）で回避率を 0% にリセット。
         /// 2. 灰燼の王〈烈炎〉: 大ダウンで烈炎スタックを 0 にリセット。
@@ -396,19 +396,12 @@ namespace CombatSystem
                 ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.BlazeBrand.StackKey] = 0f;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] 大ダウンにより〈烈炎〉 {prev} → 0 にリセット");
             }
-            if (enemy.passiveSkills != null)
+            if (HasEnemyPassive(enemy, AshRegrowthSkillId))
             {
-                foreach (var ps in enemy.passiveSkills)
-                {
-                    if (ps != null && ps.internalName == "AshRegrowth")
-                    {
-                        int until = turn + ItemSystem.PassiveSkills.Effects.AshRegrowth.StaggerSuppressTurns;
-                        ctx.accumulatedValues.TryGetValue(ItemSystem.PassiveSkills.Effects.AshRegrowth.SuppressedUntilTurnKey, out var cur);
-                        if (until > (int)cur) ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.AshRegrowth.SuppressedUntilTurnKey] = until;
-                        if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] 混乱により〈灰の再生〉を T{until} まで停止");
-                        break;
-                    }
-                }
+                int until = turn + ItemSystem.PassiveSkills.Effects.AshRegrowth.StaggerSuppressTurns;
+                ctx.accumulatedValues.TryGetValue(ItemSystem.PassiveSkills.Effects.AshRegrowth.SuppressedUntilTurnKey, out var cur);
+                if (until > (int)cur) ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.AshRegrowth.SuppressedUntilTurnKey] = until;
+                if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] 混乱により〈灰の再生〉を T{until} まで停止");
             }
         }
 
@@ -469,14 +462,17 @@ namespace CombatSystem
 
         // ===== 灰燼の王の大技〈業火〉の烈炎の分 (2026-11-14・作者の決定) =====
 
-        /// <summary>この敵が〈烈炎〉を持ち、 大技を持つ (= 〈業火〉で烈炎を返す) か。 旧い形 (ashKingHeavy=False) では大技が無いので偽。</summary>
-        private static bool HasBlazeBurst(EnemyData e)
+        private static bool HasEnemyPassive(EnemyData e, string passiveId)
         {
-            if (e == null || e.heavyPeriod <= 0 || e.passiveSkills == null) return false;
-            foreach (var ps in e.passiveSkills)
-                if (ps != null && ps.internalName == ItemSystem.PassiveSkills.Effects.BlazeBrand.Id) return true;
+            if (e?.passiveSkills == null) return false;
+            for (int i = 0; i < e.passiveSkills.Count; i++)
+                if (e.passiveSkills[i] != null && e.passiveSkills[i].internalName == passiveId) return true;
             return false;
         }
+
+        /// <summary>この敵が〈烈炎〉を持ち、 大技を持つ (= 〈業火〉で烈炎を返す) か。 旧い形 (ashKingHeavy=False) では大技が無いので偽。</summary>
+        private static bool HasBlazeBurst(EnemyData e)
+            => e != null && e.heavyPeriod > 0 && HasEnemyPassive(e, ItemSystem.PassiveSkills.Effects.BlazeBrand.Id);
 
         /// <summary>ターン <paramref name="turn"/> が〈業火〉なら、 烈炎の分 (軽減無視) = 烈炎の数 × BlazeBurstPerStack。 それ以外・烈炎の無い敵は 0。
         /// 予告 (<see cref="MutualTurnTelegraph.heavyBurst"/>)・解決 (<see cref="ApplyBlazeBurst"/>)・BOT が同じ関数を読む。</summary>

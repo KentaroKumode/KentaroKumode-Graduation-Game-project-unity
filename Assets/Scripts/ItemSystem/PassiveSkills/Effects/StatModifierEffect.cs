@@ -64,6 +64,7 @@ namespace ItemSystem.PassiveSkills.Effects
         private readonly int[] _provisionMin;     // 物資段階の下限・上限 (-1 = 使わない)。 生成時に名前から引く
         private readonly int[] _provisionBelow;
         private readonly IPassiveSkillEffect _inner;
+        private readonly PassiveSkillTrigger[] _innerTriggers;
         /// <summary>包んでいる品の効果 (秘宝の列 #320 が見え方を読む)。</summary>
         public IPassiveSkillEffect Inner => _inner;
         private readonly PassiveSkillTrigger[] _triggers;
@@ -95,6 +96,7 @@ namespace ItemSystem.PassiveSkills.Effects
             _id = skillId;
             _stats = stats;
             _inner = inner;
+            _innerTriggers = inner?.Triggers;
             _armedKey = "hitArmed:" + skillId;
             _streakKey = "nonCritStreak:" + skillId;
             _amount = new float[stats.Length];
@@ -107,8 +109,8 @@ namespace ItemSystem.PassiveSkills.Effects
             _perEvery = new int[stats.Length];
             _perMax = new int[stats.Length];
             var ts = new List<PassiveSkillTrigger>();
-            if (inner != null)
-                foreach (var t in inner.Triggers) if (!ts.Contains(t)) ts.Add(t);
+            if (_innerTriggers != null)
+                foreach (var t in _innerTriggers) if (!ts.Contains(t)) ts.Add(t);
             for (int i = 0; i < stats.Length; i++)
             {
                 var s = stats[i];
@@ -259,7 +261,7 @@ namespace ItemSystem.PassiveSkills.Effects
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
-            if (_inner != null && System.Array.IndexOf(_inner.Triggers, trigger) >= 0)
+            if (_innerTriggers != null && System.Array.IndexOf(_innerTriggers, trigger) >= 0)
                 _inner.Execute(trigger, ctx);
 
             // 状態を持つ条件の記録。 自分の軽減より前の被ダメで判定する。
@@ -310,18 +312,14 @@ namespace ItemSystem.PassiveSkills.Effects
             if (w.hitLastTurn
                 && !(ctx.currentBuffs != null && ctx.currentBuffs.TryGetValue(_armedKey, out float armed) && armed > 0f))
                 return false;
-            if (w.enemyPoisoned && ctx.GetStatus(StatusTarget.Enemy, "poison") <= 0) return false;
+            if (w.enemyPoisoned && ctx.EnemyPoison <= 0) return false;
             if (w.enemyBleedMin > 0 && ctx.enemyBleedStacks < w.enemyBleedMin) return false;
             if (w.overcharged && !ctx.IsOvercharged()) return false;
             if (w.allEven && !AllEven(ctx.playerDice)) return false;
             if (w.kaleido && !Kaleido(ctx.playerDice)) return false;
             if (w.weaponPlusMin > 0 && (GameLoop.GameManager.Instance?.Run?.weaponPlus ?? 0) < w.weaponPlusMin) return false;
             if (w.nonCritStreakMin > 0 && ctx.GetAccumulated(_streakKey) < w.nonCritStreakMin) return false;
-            if (w.strongFoe)
-            {
-                var type = MapSystem.MapManager.Instance?.CurrentNode?.type;
-                if (type != MapSystem.TileType.EliteBattle && type != MapSystem.TileType.Boss) return false;
-            }
+            if (w.strongFoe && !Rw.StrongFoe()) return false;
             if (_provisionMin[i] >= 0 || _provisionBelow[i] >= 0)
             {
                 int tier = (int)GameLoop.ProvisionSystem.GetTier(GameLoop.GameManager.Instance?.Run);
@@ -334,28 +332,22 @@ namespace ItemSystem.PassiveSkills.Effects
         private static bool AllEven(int[] dice)
         {
             if (dice == null || dice.Length < 1) return false;
-            foreach (var d in dice) if (d % 2 != 0) return false;
+            for (int i = 0; i < dice.Length; i++) if (dice[i] % 2 != 0) return false;
             return true;
         }
 
-        /// <summary>全て同値 / 全て異なる / 連続 (3 個以上) のいずれか。 2 個未満は不成立。</summary>
+        /// <summary>全て同値 / 全て異なる / 連続 (3 個以上) のいずれか。 2 個未満は不成立 (連続は「全て異なる」に必ず含まれる)。</summary>
         private static bool Kaleido(int[] dice)
         {
             if (dice == null || dice.Length < 2) return false;
             bool allSame = true;
-            for (int i = 1; i < dice.Length; i++) if (dice[i] != dice[0]) { allSame = false; break; }
-            bool allDistinct = true;
-            var seen = new HashSet<int>();
-            foreach (var d in dice) if (!seen.Add(d)) { allDistinct = false; break; }
-            bool straight = dice.Length >= 3;
-            if (straight)
-            {
-                var sorted = (int[])dice.Clone();
-                System.Array.Sort(sorted);
-                for (int i = 1; i < sorted.Length; i++)
-                    if (sorted[i] != sorted[i - 1] + 1) { straight = false; break; }
-            }
-            return allSame || allDistinct || straight;
+            for (int i = 1; i < dice.Length; i++)
+                if (dice[i] != dice[0]) { allSame = false; break; }
+            if (allSame) return true;
+            for (int i = 0; i < dice.Length; i++)
+                for (int j = i + 1; j < dice.Length; j++)
+                    if (dice[i] == dice[j]) return false;
+            return true;
         }
 
         /// <param name="v">% のステータスは既に小数 (0.2 = 20%)、 被ダメ% は係数 (0.85)、 それ以外は画面の値そのまま。</param>

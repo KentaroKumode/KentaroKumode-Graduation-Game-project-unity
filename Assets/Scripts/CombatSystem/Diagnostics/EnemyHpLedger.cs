@@ -141,7 +141,7 @@ namespace CombatSystem
                     Cum[PoisonLost] += requested - landed;
                     return;
             }
-            if (channel != null && (channel.StartsWith("反射") || channel == "仕込み刃" || channel == "反攻" || channel == "反撃固定"))
+            if (channel != null && (channel.StartsWith("反射") || channel == GameLoop.ClassStarter.DaggerId || channel == "反攻" || channel == "反撃固定"))
             {
                 Push(Reflect, landed);
                 return;

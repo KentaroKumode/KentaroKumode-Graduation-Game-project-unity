@@ -18,10 +18,10 @@ namespace ItemSystem.PassiveSkills.Effects
             => gold > 0 && run != null && run.OwnsPassive(ItemIds.GoldCoinDish) ? (gold * (100 + Pct) + 99) / 100 : gold;
     }
 
-    /// <summary>戦果の天秤: 戦闘勝利時の獲得ゴールド +10% (切り上げ)・エリートかボスを倒したならさらに +5G (GameManager.Rewards が報酬に掛ける)。</summary>
+    /// <summary>戦果の天秤: 戦闘勝利時の獲得ゴールド +20% (切り上げ)・エリートかボスを倒したならさらに +8G (GameManager.Rewards が報酬に掛ける)。</summary>
     public static class SpoilsScale
     {
-        public const int Pct = 10, StrongBonus = 5;
+        public const int Pct = 20, StrongBonus = 8;
         /// <summary>戦闘の報酬 <paramref name="coins"/> に〈戦果の天秤〉を掛けた額 (<paramref name="strong"/> = エリート戦かボス戦)。</summary>
         public static int Apply(RunState run, int coins, bool strong)
         {
@@ -30,14 +30,14 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>幸運の硬貨: 同じ目が 2 個以上出たターン、 ゴールド +3 (1 戦闘最大 12G)。</summary>
+    /// <summary>幸運の硬貨: 同じ目が 2 個以上出たターン、 ゴールド +4 (1 戦闘最大 16G)。</summary>
     public class LuckyCoin : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.GoldLuckyCoin;
-        public const int Gold = 3, MaxPerBattle = 12;
+        public const int Gold = 4, MaxPerBattle = 16;
         /// <summary>[persistent] この戦闘で得た額。</summary>
         private const string Key = "gold.luckyCoin";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var d = ctx.playerDice;
@@ -55,26 +55,26 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>爆破祭の小切手: 3 ターン以内に戦闘に勝ったとき、 ゴールド +6。</summary>
+    /// <summary>爆破祭の小切手: 4 ターン以内に戦闘に勝ったとき、 ゴールド +8。</summary>
     public class BlastPrize : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.GoldBlastPrize;
-        public const int Turns = 3, Gold = 6;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleEnd };
+        public const int Turns = 4, Gold = 8;
+        public PassiveSkillTrigger[] Triggers => Rw.BattleEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Won(ctx) && ctx.currentTurn <= Turns) Rw.Gold(Gold, SkillId);
         }
     }
 
-    /// <summary>研ぎ代の領収書: 店または休憩で山札から端子を 1 枚抜くたび、 このラン中の全攻撃ヒットの基礎攻撃 +2 (累積・RunState.receiptRemovals・GameManager.NoteReceiptRemoval)。
+    /// <summary>研ぎ代の領収書: 店または休憩で山札から端子を 1 枚抜くたび、 このラン中の全攻撃ヒットの基礎攻撃 +3 (累積・RunState.receiptRemovals・GameManager.NoteReceiptRemoval)。
     /// 攻撃 +N (ctx.mutualAttackBonus) は撃ごとに乗る。</summary>
     public class MacroReceipt : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.MacroReceipt;
-        public const int PerRemoval = 2;
+        public const int PerRemoval = 3;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(PerRemoval * (Rw.Run?.receiptRemovals ?? 0));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Rw.Run?.receiptRemovals ?? 0;
@@ -89,7 +89,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.MacroAbacus;
         public const int BlockPer = 3, AtkPer = 2, MaxStacks = 10;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Run?.abacusStacks ?? 0);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Rw.Run?.abacusStacks ?? 0;
@@ -108,8 +108,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float PriceMul = 0.5f;
         private static string _grantedId;
         private static CombatContext _ctx;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBattleEnd };
 
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBattleEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var run = Rw.Run;

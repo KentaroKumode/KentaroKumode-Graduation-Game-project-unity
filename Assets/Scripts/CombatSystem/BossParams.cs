@@ -150,6 +150,8 @@ namespace CombatSystem
         /// <summary>id のボスの param を丸めた整数値。</summary>
         public static int ParamInt(string id, BossParam p) => Mathf.RoundToInt(Param(id, p));
 
+        private static readonly BossParam[] AllBossParams = (BossParam[])System.Enum.GetValues(typeof(BossParam));
+
         /// <summary>敵のパッシブの説明文の数字を、 その敵の param の今の値で埋める (2026-11-14)。
         /// <c>{名前}</c> = <see cref="Param"/> の値 (例 <c>{JudgmentDice}</c> → 12)、 <c>{名前%}</c> = 値 ×100 の % の数 (例 <c>{RegrowthRate%}</c> → 3)。
         /// enemies.json の説明文は数字を直書きせずこの印で持つ ── 測定の口で値を変えても、 画面の数字が実際の値と食い違わない。
@@ -157,8 +159,9 @@ namespace CombatSystem
         public static string Describe(string id, string text)
         {
             if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text;
-            foreach (BossParam p in System.Enum.GetValues(typeof(BossParam)))
+            for (int i = 0; i < AllBossParams.Length; i++)
             {
+                BossParam p = AllBossParams[i];
                 string name = p.ToString();
                 if (text.IndexOf("{" + name, System.StringComparison.Ordinal) < 0) continue;
                 float v = Param(id, p);
@@ -209,13 +212,13 @@ namespace CombatSystem
         private static readonly Dictionary<string, int[]> _signatureDefaults = new Dictionary<string, int[]>
         {
             // 5層 審判官「裁火のダイス」: 二極(赦免/断罪) 平均4.83 ×5 = E24.2
-            { "boss_layer5",        new[] { 2, 3, 3, 6, 7, 8 } },
+            { GameLoop.BossIds.Layer5Judgment, new[] { 2, 3, 3, 6, 7, 8 } },
             // 5層裏 シュヴァリエ「決闘のダイス」: 低分散・規律 平均5.5 ×5 = E27.5
-            { "boss_layer5_hidden", new[] { 4, 5, 5, 6, 6, 7 } },
+            { GameLoop.BossIds.Layer5Hidden,   new[] { 4, 5, 5, 6, 6, 7 } },
             // 6層 灰燼の王「薄火のダイス」: 上寄り 平均6.67 ×5 = E33.3 (+灰塵の威圧+3で実効E36)
-            { "boss_layer6",        new[] { 4, 6, 7, 7, 8, 8 } },
+            { GameLoop.BossIds.Layer6Ash,      new[] { 4, 6, 7, 7, 8, 8 } },
             // 7層 ヴェスカ「往生呪のダイス」: 高い床 平均8.5 ×5 = E42.5 (プレイヤー1T目天井に匹敵)
-            { "boss_layer7",        new[] { 7, 8, 8, 9, 9, 9 } },
+            { GameLoop.BossIds.VescaP1,        new[] { 7, 8, 8, 9, 9, 9 } },
         };
 
         public static bool IsSignatureDiceBoss(string id)

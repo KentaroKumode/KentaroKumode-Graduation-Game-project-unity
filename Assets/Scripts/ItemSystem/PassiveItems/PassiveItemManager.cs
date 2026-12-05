@@ -39,13 +39,19 @@ namespace ItemSystem.PassiveItems
             // 同じアイテムを複数所持している可能性に対応（List なので重複あり得る）
             // 効果はそのまま重複適用される（複数回 Apply）
             // 〈昇華〉済み永久パッシブ（グリッド外）も owned と同様に発動させる。
-            var items = new List<string>(run.ownedPassiveItems);
-            if (run.ascendedPassiveIds != null) items.AddRange(run.ascendedPassiveIds);
-            foreach (var id in items)
+            ApplyList(run.ownedPassiveItems, trigger, ctx, run, combat);
+            ApplyList(run.ascendedPassiveIds, trigger, ctx, run, combat);
+        }
+
+        private static void ApplyList(List<string> items, TimedEffectTrigger trigger, CombatContext ctx,
+            RunState run, CombatSystem.CombatManager combat)
+        {
+            if (items == null) return;
+            for (int i = 0; i < items.Count; i++)
             {
+                string id = items[i];
                 var effect = PassiveItemRegistry.Get(id);
-                if (effect == null) continue;
-                if (effect.Trigger != trigger) continue;
+                if (effect == null || effect.Trigger != trigger) continue;
                 var dsBefore = CombatSystem.DmgSourceDiag.Take(ctx);
                 // [計装 2026-11-05] ctx は戦闘の外 (層に入る時など) では null
                 int hlFixed = ctx != null ? ctx.fixedDamageToEnemy : 0;

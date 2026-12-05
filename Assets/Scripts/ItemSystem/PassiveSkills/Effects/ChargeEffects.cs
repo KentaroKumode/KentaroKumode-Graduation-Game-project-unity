@@ -15,13 +15,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public static int SpentTurn(CombatContext ctx) => (int)ctx.GetAccumulated(CombatContext.ChargeSpentThisTurnKey);
 
         /// <summary>このターンの数 (key に今のターンを控え、 違うターンなら 0 から)。</summary>
-        public static int TurnN(CombatContext ctx, string key)
-            => (int)ctx.GetAccumulated(key + ".t") == ctx.currentTurn ? (int)ctx.GetAccumulated(key) : 0;
-        public static void SetTurnN(CombatContext ctx, string key, int n)
-        {
-            ctx.accumulatedValues[key + ".t"] = ctx.currentTurn;
-            ctx.accumulatedValues[key] = n;
-        }
+        public static int TurnN(CombatContext ctx, string key) => Rw.TurnN(ctx, key);
+        public static void SetTurnN(CombatContext ctx, string key, int n) => Rw.SetTurnN(ctx, key, n);
 
         /// <summary>このターンの消費 every ごとに 1 段 (最大 max 段)。 新しく満ちた段の数を返す。</summary>
         public static int NewSteps(CombatContext ctx, string key, int every, int max)
@@ -50,7 +45,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "無限モーター";
         public const int Max = 8;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Count(ctx, MutualKeys.EnemyAtkPreDefense) <= 0) return;   // 敵が攻撃していない
@@ -65,7 +60,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "呼雷粉";
         public const int Per = 4, MaxPerTurn = 2;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = System.Math.Min(MaxPerTurn, ctx.rerollsThisTurn);
@@ -78,7 +73,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "帯電の胸甲";
         public const int Every = 5, Block = 5, MaxPerTurn = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
             => Chg.Block(ctx, Block * Chg.NewSteps(ctx, "chg.cuirass", Every, MaxPerTurn), SkillId);
     }
@@ -89,8 +84,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "十五年目の計測器";
         public const int Atk = 8;
         private const string Key = "chg.gauge";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnChargeGain, PassiveSkillTrigger.OnOvercharge, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Rw.Count(ctx, Key) > 0);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeGain, PassiveSkillTrigger.OnOvercharge, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t != PassiveSkillTrigger.OnWired)
@@ -109,7 +105,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "継ぎ足しの蓄電瓶";
         public const int PerDie = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Rw.Count(ctx, MutualKeys.ChargeDiceCount);
@@ -121,7 +117,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class SpareBattery : IPassiveSkillEffect
     {
         public string SkillId => "予備の蓄電池";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.AddCharge(10);
     }
 
@@ -130,7 +126,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "静電気の毛布";
         public const int PerDie = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Rw.Count(ctx, MutualKeys.BlockDiceCount);
@@ -143,7 +139,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "火打ちの針";
         public const int Per = 2, MaxPerTurn = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var o = CombatManager.Instance?.LastTerminalOutcome;
@@ -159,7 +155,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "避雷の鉢金";
         public const int Every = 5, Per = 2, Max = 8;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Count(ctx, MutualKeys.EnemyAtkPreDefense) <= 0) return;
@@ -176,8 +172,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => Id;
         public const int Pen = 8, Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)
         private const string Key = "chg.catfish";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.IsOvercharged());
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired)
@@ -198,7 +195,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "漏電する銅線";
         public const int Pct = 30, Max = 6;
         private const string Key = "chg.leak";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnTurnStart };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnTurnEnd) { ctx.accumulatedValues[Key] = Chg.SpentTurn(ctx); return; }
@@ -213,7 +211,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "蓄電の小手";
         public const int Every = 5, Atk = 4;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Chg.NewSteps(ctx, "chg.gauntlet", Every, int.MaxValue);
@@ -226,7 +224,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "引き直しの撃鉄";
         public const int AtkPerReroll = 7;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.rerollsThisTurn > 0) ctx.firstHitAttackBonus += AtkPerReroll * ctx.rerollsThisTurn;
@@ -239,7 +237,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "絶縁の外套";
         public const int Block = 5, Cut = 2;   // answer14: ブロック +8 → +5
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.IsOvercharged());
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsOvercharged()) return;
@@ -254,7 +252,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const string Id = "避雷の杭";
         public string SkillId => Id;
         public const int Need = 8, Gauge = 3, Block = 6;   // 2026-11-26: 目盛り 最大 HP 5% → 混乱 +3
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Chg.SpentTurn(ctx) < Need || !Rw.OncePerTurn(ctx, "chg.stake")) return;
@@ -271,9 +269,10 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "過負荷チューナー";
         public const string TurnCountKey = "chg.tuner.n";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnChargeSpend };
         public static int UsedThisTurn(CombatContext ctx) => ctx == null ? 0 : Chg.TurnN(ctx, TurnCountKey);
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(ChargeCore.TunerMaxPerTurn - UsedThisTurn(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.overloadChargeCut = true; return; }
@@ -285,15 +284,16 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>焦げ導線 (2026-11-26 再起動連動解放): 充電を消費するたび、 消費した量 × 3 の防御無視ダメージを敵に与える (基本 1 ターン最大 45)。
-    /// このターン【再起動】が発動するたび、 このターンの上限 +20・追加で 12 の防御無視ダメージを与える (充電Bや他軸では上限 45 のまま)。</summary>
+    /// <summary>焦げ導線 (2026-11-26 再起動連動解放・2026-12-03 強化): 充電を消費するたび、 消費した量 × 4 の防御無視ダメージを敵に与える (基本 1 ターン最大 90)。
+    /// このターン【再起動】が発動するたび、 このターンの上限 +30・追加で 16 の防御無視ダメージを与える (充電Bや他軸では上限 90 のまま)。</summary>
     public class ScorchedWire : IPassiveSkillEffect
     {
-        public string SkillId => "焦げ導線";
-        public const int Mul = 3, MaxPerTurn = 45, RebootCapAdd = 20, RebootZap = 12;
+        public string SkillId => GameLoop.ItemIds.ChargeScorchedWire;
+        public const int Mul = 4, MaxPerTurn = 90, RebootCapAdd = 30, RebootZap = 16;
         public const string HeldKey = "chg.scorch.held";
         private const string Key = "chg.scorch";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnChargeSpend };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[HeldKey] = 1f; return; }
@@ -318,7 +318,8 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ThunderJar : IPassiveSkillEffect
     {
         public string SkillId => "雷壷";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnTurnEnd };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.chargeCapRemoved = true; return; }
@@ -330,8 +331,8 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>雷鳴の太鼓: 充電の上限 +15。 【オーバークロック】は ChargeCore (旗 Drum・TerminalCards.Resolve の 5c と本体の撃の輪)。</summary>
     public class ThunderDrum : IPassiveSkillEffect
     {
-        public string SkillId => "雷鳴の太鼓";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public string SkillId => GameLoop.ItemIds.ChargeDrum;
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.chargeCapBonus += ChargeCore.DrumCapAdd;
     }
 
@@ -342,7 +343,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "雷神槍";
         public const int Need = 8, PctPer = 6;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int spent = Chg.SpentTurn(ctx);
@@ -357,7 +358,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Every = 15, MaxPerBattle = 4;
         private const string Key = "chg.lent", DoneKey = "chg.lent.done";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(MaxPerBattle - Rw.Count(ctx, DoneKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeSpend };
+        public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Kw.Tally(ctx, Key, Kw.EventAmount(ctx), Every);
@@ -375,13 +376,14 @@ namespace ItemSystem.PassiveSkills.Effects
     /// このターンの【再起動】の撃すべてと次の 1 撃の最終与ダメージ +50% (1 ターン最大 2 回)。</summary>
     public class FourthStrikeCore : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "溜め撃ちの誘導コイル";
+        public string SkillId => GameLoop.ItemIds.ChargeFourthCoil;
         public const int Every = 3, BaseDmg = 20, PerRebootDmg = 12, MaxDmg = 140, NextPct = 50, MaxPerTurn = 2;
         public const string CountKey = "chg.four";
         private const string PendingKey = "chg.four.next", TurnKey = "chg.four.turn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnChargeSpend, PassiveSkillTrigger.OnPreDealDamage };
         public static int DamageFor(int rebootsBattle) => System.Math.Min(MaxDmg, BaseDmg + PerRebootDmg * System.Math.Max(0, rebootsBattle));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Count(ctx, CountKey) % Every);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnChargeSpend, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPreDealDamage)
@@ -418,7 +420,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "黒錫のライデン瓶";
         public const int Need = 15, MaxPct = 12, DownBonusPct = 50, DownCharge = 10;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int spent = Chg.SpentTurn(ctx);

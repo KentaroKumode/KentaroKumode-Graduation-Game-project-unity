@@ -44,6 +44,8 @@ namespace ItemSystem.PassiveSkills
     /// <summary>ステータス定義のレジストリ。新ステータスはここに追加する。</summary>
     public static class StatusRegistry
     {
+        public const string PoisonId = "poison";
+
         public static readonly Dictionary<string, StatusDef> Defs = new Dictionary<string, StatusDef>
         {
             // burn (炎上) は 2026-07-18 削除: Burn キーワード全廃 → 臨界 (Rinkai) 軸に置換。
@@ -59,9 +61,9 @@ namespace ItemSystem.PassiveSkills
             // 2026-11-07 (同日): 基準を**最大 HP** に戻した。 現在 HP 基準では毒 12 本以上でも与ダメの 13% しか出ず、
             //   毒を積んだビルドが報われなかった (出血は無投資でも 17%)。 最大 HP 比は深い層ほど毒が伸びる
             //   (深さ 1 → 7 で ×33・主攻撃は ×2.2) ので、 測定で深い層の毒の比率を見張ること。
-            ["poison"] = new StatusDef
+            [PoisonId] = new StatusDef
             {
-                id = "poison",
+                id = PoisonId,
                 target = StatusTarget.Enemy,
                 tickTiming = StatusTick.TurnStart,
                 dotMaxHpPer10kPerStack = 10,  // 0.1% (2026-11-20 作者の決定: 旧 0.05%・2026-11-10 に 0.1% から 0.05% へ下げていた)

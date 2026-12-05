@@ -101,9 +101,12 @@ namespace ItemSystem.Helpers
         {
             if (run == null || string.IsNullOrEmpty(itemId)) return false;
 
+            var def = ItemDatabase.Instance?.GetItem(itemId);
+            bool isPassive = def != null && def.IsPassive;
+
             // パッシブアイテムの重複禁止: 現所持 or このランで取得済(売却/廃棄した物も含む)なら付与しない。
             // 武器/ダイス/消費は対象外（カテゴリで判定）。匿名取得("")やDB未登録は従来どおり許可。
-            if (IsPassiveCategory(itemId)
+            if (isPassive
                 && (run.ownedPassiveItems.Contains(itemId)
                     || (run.seenPassiveItemIds != null && run.seenPassiveItemIds.Contains(itemId))))
             {
@@ -111,20 +114,17 @@ namespace ItemSystem.Helpers
                 return false;
             }
 
+            if (def != null)
             {
-                var rdef = ItemDatabase.Instance?.GetItem(itemId);
-                if (rdef != null)
-                {
-                    int ri = (int)rdef.rarity;
-                    if (ri >= 0 && ri < AcquiredByRarity.Length) AcquiredByRarity[ri]++;
-                }
+                int ri = (int)def.rarity;
+                if (ri >= 0 && ri < AcquiredByRarity.Length) AcquiredByRarity[ri]++;
             }
             run.ownedPassiveItems.Add(itemId);
             run.seenPassiveItemIds?.Add(itemId); // 以後の重複取得を禁止（廃棄後も残す）
-            if (IsPassiveCategory(itemId))
+            if (isPassive)
             {
                 CombatSystem.DiePassives.OnPassiveAcquired(run, itemId);
-                AxisPool.NoteAcquired(run, ItemDatabase.Instance.GetItem(itemId).axis);   // 出現の枠 (動的 4 枠ロック): 8 軸の品なら空いた枠へ
+                AxisPool.NoteAcquired(run, def.axis);   // 出現の枠 (動的 4 枠ロック): 8 軸の品なら空いた枠へ
             }   // 呪物の賽: LEGENDARY の秘宝を手に入れるたび最大 HP −5
             PassiveSourceAudit.Note(run);        // どの経路から入ったかを数える (計装)
 
@@ -143,14 +143,6 @@ namespace ItemSystem.Helpers
             }
 
             return true;
-        }
-
-        /// <summary>itemId が「パッシブ」カテゴリか（重複禁止の対象）。DB未登録/匿名は false（=従来どおり許可）。</summary>
-        private static bool IsPassiveCategory(string itemId)
-        {
-            var def = ItemDatabase.Instance?.GetItem(itemId);
-            if (def == null) return false;
-            return def.category == ItemCategory.Passive || def.category == ItemCategory.PassiveItem;
         }
 
         /// <summary>所持リストから index 指定で除去。</summary>

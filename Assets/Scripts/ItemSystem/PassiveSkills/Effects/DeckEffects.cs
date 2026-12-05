@@ -17,7 +17,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.DeckTongs;
         public const int Damage = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTerminalDispose };
+        public PassiveSkillTrigger[] Triggers => Rw.TerminalDispose;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             Kw.DamageEnemy(ctx, Damage);
@@ -33,7 +33,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)
         public static bool Active() => (CombatManager.Instance?.LastTerminalOutcome?.firedNonBasic ?? 0) >= TerminalCards.SwitchboardNeed;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Active());
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.Hit(ctx) || !Active()) return;

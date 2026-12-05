@@ -35,7 +35,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.RoleChipped;
         public const int Gauge = 1;   // 2026-11-26: 目盛りへの削り 25% → 混乱 +1 (撃ごと)
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.Hit(ctx) || !RoleFx.FaceRoleThisTurn(ctx, TerminalCards.ChippedFaces)) return;
@@ -48,7 +48,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class MatchedClappers : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.RoleClapper;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRoleFired };
+        public PassiveSkillTrigger[] Triggers => Rw.RoleFired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var k = RoleFx.Last(ctx);
@@ -65,7 +65,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.RoleLosing;
         public const int Block = 6, Draw = 1;   // answer12: ブロック +6 → +8・手札 +1 → answer13: +6・手札は振り直したターンだけ
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.firedRolesThisTurn.Count > 0) return;
@@ -82,7 +82,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.RoleConduit;
         public const int Block = 4;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRoleFired };
+        public PassiveSkillTrigger[] Triggers => Rw.RoleFired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var k = RoleFx.Last(ctx);

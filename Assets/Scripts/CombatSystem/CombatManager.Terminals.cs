@@ -57,7 +57,7 @@ namespace CombatSystem
 
         private void BeginTerminalDeck()
         {
-            _termOutcome = null; _termRetain = null; _termDamageMul = 1f; _termKillPending = null;
+            _termOutcome = null; _termRetain = null; _termDamageMul = 1f; _termKillPending = null; _gateLastShuffles = 0;
             CardRules.Load();   // 挑戦カードの値 (端子の解決・軸の式・撃の輪が読む) を写す。 札が無ければ全部 0
             // 山札は常に有る (旧い配線の経路は 2026-11-11 に削除)。 ランが無い戦闘 (単体の試験など) は開始の山札で戦う。
             var run = GameLoop.GameManager.Instance?.Run;
@@ -89,6 +89,8 @@ namespace CombatSystem
             TerminalDiag.NoteBattle(runDeck);   // [計装 2026-11-12]
         }
 
+        private static readonly string[] CounterTerminalIds = { TerminalIds.Counter, TerminalIds.Upgraded(TerminalIds.Counter) };
+
         /// <summary>ターンの始め: 手札を引く。 持ち越し (条件無視・多く引く・溜めた攻撃・鋳造の出目) を今のターンへ移す。</summary>
         private void DrawTerminalHand(CombatContext ctx)
         {
@@ -119,8 +121,9 @@ namespace CombatSystem
             // 〈柔軟な戦略〉: 基本以外の発動が累計 N 回ごとに与ダメージ +10%。 このターンに引いて場にある時だけ効く
             //   (2026-11-20〜 説明文どおり「端子の効果」として。 旧: ランの山札に入っていれば、 引かなくても毎ターン効いた)。 累計は引いていない間も数える
             //   素と強化した〈柔軟な戦略＋〉は別の端子 (両方が場にあれば両方効く・同じ名前の 2 枚目は足さない)
-            foreach (var cid in new[] { TerminalIds.Counter, TerminalIds.Upgraded(TerminalIds.Counter) })
+            for (int i = 0; i < CounterTerminalIds.Length; i++)
             {
+                string cid = CounterTerminalIds[i];
                 if (!_deck.board.Contains(cid)) continue;
                 int stacks = _deck.state.firedTotal / (TerminalCards.Get(cid).upgraded ? TerminalCards.CounterEveryUp : TerminalCards.CounterEvery);
                 if (stacks > 0) ctx.AddOutgoingPct(TerminalCards.CounterPct * stacks);
@@ -236,18 +239,14 @@ namespace CombatSystem
             //   〈応急箱＋〉: 回復の量のうち、 最大 HP を超えた分 (回復する前の空きを超えた分) はシールドになる
             int overheal = o.overhealToShield > 0 ? Math.Max(0, o.overhealToShield - Math.Max(0, playerMaxHP - playerHP)) : 0;
             if (o.heal > 0) HealPlayer(o.heal);
-            if (overheal > 0) { ctx.consShield += overheal; ctx.shieldGainedTotal += overheal; ShieldDiag.Note("端子", overheal); }
+            GainPlayerShield(ctx, overheal, "端子");
             if (o.selfDamage > 0)
             {
                 playerHP = Math.Max(1, playerHP - o.selfDamage);
                 ctx.playerCurrentHP = playerHP;
             }
             if (o.shieldSpend > 0) ItemSystem.PassiveSkills.Keywords.Kw.SpendShield(ctx, o.shieldSpend);
-            if (o.shield > 0)
-            {
-                ctx.consShield += o.shield; ctx.shieldGainedTotal += o.shield;
-                ShieldDiag.Note("端子", o.shield);
-            }
+            GainPlayerShield(ctx, o.shield, "端子");
             if (o.poison > 0) ItemSystem.PassiveSkills.Effects.Rw.Poison(ctx, o.poison);
             //   臨界: 配線フェーズの臨界（端子・5g秘宝群・攻撃出目の半分）を一括でメーターに足してから爆発判定（2026-11-26・HeatCore.Forecast と同じ一括式。ここで閾値をまたげばそのターンの攻撃すべてに【過熱】が乗る）
             ItemSystem.PassiveSkills.Keywords.Kw.AddWiredHeat(ctx, o);
@@ -270,7 +269,7 @@ namespace CombatSystem
                 _secondaryAtkThisTurn = Math.Max(0, Mathf.RoundToInt(_secondaryAtkThisTurn * o.enemyAttackMul));
             }
 
-            if (_deck != null)
+            if (_deck != null && Debug.unityLogger.logEnabled)
             {
                 var sb = new System.Text.StringBuilder("[端子] ");
                 for (int i = 0; i < _deck.board.Count; i++)
@@ -285,10 +284,15 @@ namespace CombatSystem
         /// 判断の間に消耗品・品で引いて切り直した分の OnDeckShuffle もここで配る。 使い捨て = 1 枚につき OnTerminalDispose (量 1)・
         /// 補助 (基本を除く) = OnSupportTerminalUse・残す印で残した端子 = OnKeptTerminalUse (量 = 挿した出目の合計・最低 1・名前で数える)。
         /// ここはまだターンの解決中なので、 品が入れる敵へのダメージ (Kw.DamageEnemy) はこのターンの攻撃の固定ダメの枠で通る。</summary>
+        private int _gateLastShuffles;
+
         private void RaiseTerminalEvents(CombatContext ctx, TerminalOutcome o)
         {
             if (_deck == null || ctx == null || o == null) return;
             RaiseDeckShuffles(ctx);
+            int shufCount = _deck.state.shuffles - _gateLastShuffles;
+            _gateLastShuffles = _deck.state.shuffles;
+            int dispCount = 0;
             var kept = _deck.state.kept != null ? new List<string>(_deck.state.kept) : null;
             for (int i = 0; i < o.fired.Count; i++)
             {
@@ -298,9 +302,14 @@ namespace CombatSystem
                 var d = TerminalCards.Get(id);
                 if (d == null) continue;
                 int amt = Math.Max(1, i < o.firedSums.Count ? o.firedSums[i] : 0);
-                if (d.disposable) ItemSystem.PassiveSkills.Keywords.Kw.Raise(ctx, PassiveSkillTrigger.OnTerminalDispose, 1);
+                if (d.disposable) { dispCount++; ItemSystem.PassiveSkills.Keywords.Kw.Raise(ctx, PassiveSkillTrigger.OnTerminalDispose, 1); }
                 if (d.kind == TerminalKind.Support && !d.basic) ItemSystem.PassiveSkills.Keywords.Kw.Raise(ctx, PassiveSkillTrigger.OnSupportTerminalUse, amt);
                 if (kept != null && s >= _deck.permanent.Count && kept.Remove(id)) ItemSystem.PassiveSkills.Keywords.Kw.Raise(ctx, PassiveSkillTrigger.OnKeptTerminalUse, amt);
+            }
+            int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+            if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindDeck && shufCount + dispCount > 0)
+            {
+                ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, (shufCount + dispCount) * GameLoop.GateBoons.DeckCycleTrueDmg[GameLoop.GateBoons.RelicTier(gBoon)]);
             }
         }
 

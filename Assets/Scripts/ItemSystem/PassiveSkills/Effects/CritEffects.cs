@@ -124,7 +124,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int MinFace = 4;
         public const float Rate = 0.12f, Mul = 0.15f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Rw.Count(ctx, MutualKeys.AttackDiceMax) >= MinFace);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Count(ctx, MutualKeys.AttackDiceMax) < MinFace) return;
@@ -137,7 +137,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class AimNotch : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.CritAim;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck };
+        public PassiveSkillTrigger[] Triggers => Rw.CritCheck;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -154,9 +154,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float Rate = 0.18f;
         public const int DefCut = 8, Block = 5, NeedBlockTerminals = 1;
         private const string Key = "crit.parry", PenKey = "crit.parry.pen";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnCriticalDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Primed(ctx));
         public static bool Primed(CombatContext ctx) => Shd.LastTurn(ctx, Key);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             switch (t)
@@ -177,11 +178,12 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float RateMulPerStep = 0.05f, MulPerStep = 0f, MaxMul = 0f;
         /// <summary>[persistent] 戦闘の始めの歩数。</summary>
         private const string Key = "crit.surveyor.steps";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnCriticalCheck };
         public static int Steps(CombatContext ctx) => Rw.Count(ctx, Key);
         public static float RateMulNow(CombatContext ctx) => RateMulPerStep * Steps(ctx);
         public static float MulNow(CombatContext ctx) => 0f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Steps(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnCriticalCheck };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[Key] = System.Math.Max(0, Rw.Steps); return; }
@@ -194,7 +196,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class UnwhettedClub : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.CritIronClub;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.critToDamage = true;
     }
 
@@ -205,9 +207,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float Rate = 0.22f, Mul = 0.12f;
         /// <summary>[persistent] 直前の本物の撃が会心だった (1 / 0)。</summary>
         public const string Key = "crit.pulse";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnPostDealDamage };
         public static bool Primed(CombatContext ctx) => ctx != null && ctx.GetAccumulated(Key) > 0f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Primed(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -224,11 +227,12 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int MaxStacks = 8;
         /// <summary>[persistent] 積もった回数。</summary>
         private const string CountKey = "crit.lapis.n";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(System.Math.Min(MaxStacks, Rw.Count(ctx, CountKey)));
         /// <summary>次の撃に乗る会心率・会心倍率 (BOT の見積もり Crit.ForecastTurn・〈死相の面頬〉も読む)。</summary>
         public static float RateNow(CombatContext ctx) => Rate + RatePer * System.Math.Min(MaxStacks, Rw.Count(ctx, CountKey));
         public static float MulNow(CombatContext ctx) => MulPer * System.Math.Min(MaxStacks, Rw.Count(ctx, CountKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnCriticalCheck)
@@ -251,7 +255,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int NonCritKeepPct = 55;
         public const float Rate = 0.22f, BaseMul = 0.25f, MulPerRenki = 0.08f, MaxMul = 0.89f;
         public static float MulNow(CombatContext ctx) => System.Math.Min(MaxMul, BaseMul + MulPerRenki * Crit.Renki(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             ctx.critRatePctAdd += Rate;
@@ -274,7 +278,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>[persistent] この品を持っている。</summary>
         public const string HeldKey = "crit.deathMask.held";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(CutNow(ctx, false) > 0f);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.accumulatedValues[HeldKey] = 1;
 
         public static bool Held(CombatContext ctx) => ctx != null && ctx.GetAccumulated(HeldKey) > 0f;
@@ -309,7 +313,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public static float RateNow(CombatContext ctx) => RatePer * StacksNow(ctx);
         public static int BlockNow(CombatContext ctx) => BlockPer * StacksNow(ctx);
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(StacksNow(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int s = StacksNow(ctx);
@@ -326,7 +330,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float Rate = 0.14f, RateHigh = 0.20f;
         public const int HighRenki = 3, NeedHits = 2;
         public static float RateFor(int renki) => renki >= HighRenki ? RateHigh : Rate;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck };
+        public PassiveSkillTrigger[] Triggers => Rw.CritCheck;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit || ctx.hitCount < NeedHits || ctx.hitIndex < 1) return;
@@ -341,7 +345,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Block = 2, BonusBlock = 6;
         private const string BlockKey = "crit.whet.block", BonusKey = "crit.whet.heal";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Psn.TurnN(ctx, BlockKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.CritDamage;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -363,9 +367,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float MulPer = 0.08f;
         public const int DefPer = 1, MaxStacks = 6, KeepRenki = 5;
         private const string Key = "crit.scabbard";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnCriticalCheck };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Count(ctx, Key));
         public static float MulNow(CombatContext ctx) => MulPer * System.Math.Min(MaxStacks, Rw.Count(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnCriticalCheck };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = System.Math.Min(MaxStacks, Rw.Count(ctx, Key));
@@ -395,8 +400,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float BonusRate = 0.25f, MulPerRenki = 0.03f;
         public const int Block = 6;
         private const string StreakKey = "crit.layeredCut.streak", TurnKey = "crit.layeredCut.turn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnPostDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Streak(ctx) >= 2);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -421,8 +427,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "連なる閃き";
         public const int PctPerRenki = 2, MaxPct = 36, Block = 6, Need = 1;
         private const string BlockTurnKey = "crit.chainedFlash.blk";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnCriticalDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Crit.LastTurnCount(ctx) >= Need && Crit.ThisTurn(ctx) > 0);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit || Crit.LastTurnCount(ctx) < Need) return;
@@ -440,7 +447,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.CritWhiteBlade;
         public const float MulPerRenki = 0.04f;
         public const int Block = 6;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.CritDamage;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -466,8 +473,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Draw = 1, Block = 8, NeedRenki = 4;
         /// <summary>[persistent] 会心を 2 回以上出した直近のターン。</summary>
         private const string Key = "crit.clairvoyant";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnCriticalDamage)
@@ -491,7 +499,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float Mul = 0.90f, MulPerRenki = 0.25f, FaceMul = 0.50f;
         public const int MinFace = 5, CritBlock = 2;
         public static float MulFor(int spent, int face) => Mul + MulPerRenki * spent + (face >= MinFace ? FaceMul : 0f);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.CritDamage;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Crit.FocusCrit(ctx)) return;
@@ -509,11 +517,12 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float NextRate = 0.25f, MissNextRate = 0.15f;
         /// <summary>[persistent] 会心率・攻撃が乗るターンの番号と攻撃加算量・会心率加算量。</summary>
         public const string Key = "crit.firstStroke.turn", AtkKey = "crit.firstStroke.atk", RateKey = "crit.firstStroke.rate";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
         public static bool Primed(CombatContext ctx) => ctx != null && ctx.currentTurn > 0 && Rw.Count(ctx, Key) == ctx.currentTurn;
         public static int AtkNow(CombatContext ctx) => Primed(ctx) ? Rw.Count(ctx, AtkKey) : 0;
         public static float RateNow(CombatContext ctx) => Primed(ctx) ? ctx.GetAccumulated(RateKey) : 0f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Primed(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostRoll) { int a = AtkNow(ctx); if (a > 0) ctx.firstHitAttackBonus += a; return; }
@@ -542,7 +551,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.CritNarrow;
         public const int Pen = 15, PenPerRenki = 5, CritBlock = 2;
         public const float Mul = 0.35f;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.CritDamage;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Crit.FocusCrit(ctx)) return;
@@ -558,7 +567,8 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.CritNick;
         public const int Gauge = 3, Pen = 12;   // 2026-11-27: 会心Bハイリスク調整 混乱 +4 → +3
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnCriticalDamage) { if (Crit.FocusCrit(ctx)) ctx.hitArmorPen += Pen; return; }   // 防御の計算はこの後
@@ -573,8 +583,9 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.CritPommel;
         public const int FinalPct = 75, FinalPctPerRenki = 25, CritBlock = 2, MissBlock = 4;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
         public static int FinalPctFor(int spent) => FinalPct + FinalPctPerRenki * spent;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnCriticalDamage)
@@ -594,8 +605,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.CritQuickDraw;
         public const int StartRenki = 5;
         public const float FocusBonus = 0.12f, Mul = 1.40f;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnCriticalDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.currentTurn <= 1 || (CombatManager.Instance?.EnemyDownNow ?? false));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { Crit.AddRenki(ctx, StartRenki); return; }   // この品自体が会心の秘宝なので【練気】は溜まる
@@ -614,9 +626,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float MulPerRenki = 0.22f, MaxMul = 1.76f;
         /// <summary>[persistent] 積もった会心倍率。</summary>
         private const string Key = "crit.oneFlash.mul";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage };
         public static float MulNow(CombatContext ctx) => ctx == null ? 0f : System.Math.Min(MaxMul, ctx.GetAccumulated(Key));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count((int)System.Math.Round(MulNow(ctx) / MulPerRenki));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnCriticalCheck, PassiveSkillTrigger.OnCriticalDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnCriticalCheck) { ctx.criticalMultiplier += MulNow(ctx); return; }   // 撃ごとに戻るので撃ごとに足す
@@ -635,7 +648,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Gauge = 2;
         /// <summary>[persistent] この品を持っている (CombatManager が読む)。</summary>
         public const string HeldKey = "crit.tengan.held";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostDealDamage };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[HeldKey] = 1; return; }

@@ -198,7 +198,7 @@ namespace CombatSystem
         private static void ForceVescaDice(ItemSystem.PassiveSkills.CombatContext ctx, int[] playerDice, List<int> rerolled)
         {
             int v = GameLoop.GameHooks.VescaDiceForce;
-            if (v <= 0 || playerDice == null || ctx?.bossId == null || !ctx.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix)) return;
+            if (v <= 0 || playerDice == null || !IsVescaBossId(ctx?.bossId)) return;
             if (rerolled == null) for (int i = 0; i < playerDice.Length; i++) playerDice[i] = v;
             else foreach (int i in rerolled) playerDice[i] = v;
         }
@@ -511,9 +511,22 @@ namespace CombatSystem
             if (fate && ctx.firedRolesThisTurn.Count > 0) ctx.accumulatedValues[FateLastTurnKey] = ctx.currentTurn;
             if (ctx.firedRolesThisTurn.Count > 0)
             {
-                var names = new string[ctx.firedRolesThisTurn.Count];
-                for (int i = 0; i < names.Length; i++) names[i] = YachtRoles.NameOf(ctx.firedRolesThisTurn[i]);
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[役] T{ctx.currentTurn} 発動: {string.Join("/", names)}");
+                int gBoon = roleRun?.gateBoon ?? 0;
+                if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindRole)
+                {
+                    int rt = GameLoop.GateBoons.RelicTier(gBoon);
+                    int rCnt = Math.Min(GameLoop.GateBoons.RoleMaxStacks, Math.Max(1, _deck != null ? _deck.state.roleCount : 1));
+                    ctx.AddOutgoingPct((rCnt * GameLoop.GateBoons.RoleOutPerCountPct[rt]) * 0.01f);
+                    var lastRole = ctx.firedRolesThisTurn[ctx.firedRolesThisTurn.Count - 1];
+                    if (YachtRoles.IsBig(lastRole) || (_deck != null && _deck.state.roleStreak >= 2))
+                        YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.FreeRerollKey, GameLoop.GateBoons.RoleStreakFreeReroll[rt]);
+                }
+                if (Debug.unityLogger.logEnabled)
+                {
+                    var names = new string[ctx.firedRolesThisTurn.Count];
+                    for (int i = 0; i < names.Length; i++) names[i] = YachtRoles.NameOf(ctx.firedRolesThisTurn[i]);
+                    Debug.Log($"[役] T{ctx.currentTurn} 発動: {string.Join("/", names)}");
+                }
             }
             return outcome;
         }
@@ -586,13 +599,8 @@ namespace CombatSystem
             takenDmg = Mathf.Max(0, Mathf.RoundToInt(takenDmg * (1f - outcome.damageTakenCutPct / 100f)));
             int saved = before - takenDmg;
             if (Debug.unityLogger.logEnabled) Debug.Log($"[役] 守り: 被ダメ {before} → {takenDmg} (-{outcome.damageTakenCutPct}%)");
-            if (outcome.guardToShield && saved / 2 > 0 && ctx != null)
-            {
-                int sh = saved / 2;
-                ctx.consShield += sh;
-                ctx.shieldGainedTotal += sh;
-                ShieldDiag.Note("役〈守り〉", sh);
-            }
+            if (outcome.guardToShield && saved / 2 > 0)
+                GainPlayerShield(ctx, saved / 2, "役〈守り〉");
             return takenDmg;
         }
 
@@ -695,6 +703,15 @@ namespace CombatSystem
         /// <summary>今のエスカレーションの段階 (〈鎮静香〉の遅延・段階の戻しを差し引いた、 予告に出る段階・〈背水の錨〉が読む・2026-11-21)。</summary>
         public int EscalationStageNow(CombatContext ctx) => Escalation.EffectiveStage(EscalationTurn(ctx));
 
+        private void SyncHPToContext(CombatContext ctx)
+        {
+            if (ctx == null) return;
+            ctx.playerCurrentHP = playerHP;
+            ctx.playerMaxHP = playerMaxHP;
+            ctx.enemyCurrentHP = enemyHP;
+            EnemyHpLedger.CtxOverwritten();   // [計装]
+        }
+
         private void SyncHPFromContext(CombatContext ctx)
         {
             if (ctx == null) return;
@@ -706,20 +723,21 @@ namespace CombatSystem
 
         private void LogTurnResult(TurnResult r)
         {
+            if (!Debug.unityLogger.logEnabled) return;
             string playerDiceStr = r.playerDice != null ? string.Join("+", r.playerDice) : "?";
             string enemyDiceStr = r.enemyDice != null ? string.Join("+", r.enemyDice) : "?";
             string critStr = r.isCritical ? " ★CRITICAL★" : "";
             string winStr = r.isDraw ? "DRAW" : (r.playerWon ? "Player WIN" : "Enemy WIN");
 
-            if (Debug.unityLogger.logEnabled) Debug.Log($"[Turn {r.turnNumber}] {winStr}{critStr}");
-            if (Debug.unityLogger.logEnabled) Debug.Log($"  Player Dice: [{playerDiceStr}] = {r.playerDiceTotal}");
-            if (Debug.unityLogger.logEnabled) Debug.Log($"  Enemy  Dice: [{enemyDiceStr}] = {r.enemyDiceTotal}");
+            Debug.Log($"[Turn {r.turnNumber}] {winStr}{critStr}");
+            Debug.Log($"  Player Dice: [{playerDiceStr}] = {r.playerDiceTotal}");
+            Debug.Log($"  Enemy  Dice: [{enemyDiceStr}] = {r.enemyDiceTotal}");
             if (!r.isDraw)
             {
-                if (Debug.unityLogger.logEnabled) Debug.Log($"  Main: {r.mainDamage}, Pursuit: {r.pursuitDamage}, " +
+                Debug.Log($"  Main: {r.mainDamage}, Pursuit: {r.pursuitDamage}, " +
                           $"Total: {r.totalDamage}, Fixed: {r.fixedDamage}, Scratch: {r.scratchDamage}");
             }
-            if (Debug.unityLogger.logEnabled) Debug.Log($"  Player HP: {r.playerHPAfter}, Enemy HP: {r.enemyHPAfter}");
+            Debug.Log($"  Player HP: {r.playerHPAfter}, Enemy HP: {r.enemyHPAfter}");
         }
     }
 }

@@ -25,21 +25,21 @@ namespace CombatSystem
         /// <summary>錆釘: 攻撃に挿した目がこれ以上なら攻撃 +1。</summary>
         public const int RustyNailMin = 5;
         /// <summary>渡し守: 振り直した後の目を攻撃に挿すと攻撃 +N。</summary>
-        public const int FerryAttack = 2;
+        public const int FerryAttack = 3;
         /// <summary>夜番: 防御に挿した目が敵の出目の最大より大きければシールド +目 × N (2026-11-20: 旧 +3 固定)。</summary>
         public const int NightWatchShieldPerPip = 2;
         /// <summary>秤: 目がほかの 2 つの目の間の値なら、 挿した先に +N (2026-11-20: 旧 +1)。</summary>
         public const int ScaleBonus = 3;
         /// <summary>残り火: 挿さずに捨てた目の何倍を次のターンの攻撃に足すか。</summary>
-        public const int EmberMul = 2;
-        /// <summary>拾い物: ①が出たターンの終わりにゴールド +N (2026-11-21 台帳 §⑪: 旧 1)。</summary>
-        public const int ScavengerGold = 2;
+        public const int EmberMul = 3;
+        /// <summary>拾い物: ①が出たターンの終わりにゴールド +N (2026-12-03 Rebalance v4: 2 → 4)。</summary>
+        public const int ScavengerGold = 4;
         /// <summary>鈍色: 偶数を防御に挿すと防御 +N・奇数を攻撃に挿すと攻撃 +N (2026-11-21 台帳 §⑪: 旧 1)。</summary>
         public const int DullBonus = 2;
-        /// <summary>古銭: ⑧が出るたびゴールド +N (2026-11-21 Phase 4 較正: 台帳 §⑪ の 4 から 2 へ戻す)。</summary>
-        public const int OldCoinGold = 2;
+        /// <summary>古銭: ⑧が出るたびゴールド +N (2026-12-03 Rebalance v4: 2 → 4)。</summary>
+        public const int OldCoinGold = 4;
         /// <summary>古銭: そのターンの役〈癒し〉(⑧の役) の回復量 +N (YachtRoleEffects の〈癒し〉が読む・1 回働くごと)。</summary>
-        public const int OldCoinHeal = 1;
+        public const int OldCoinHeal = 3;
         public const int OldCoinFace = 8;
         /// <summary>呪物の賽 (2026-11-25 作者の決定・旧 2026-11-20 の LEGENDARY の重み ×3 と「LEGENDARY を手に入れるたび −5」は撤去):
         /// 店以外で決まった秘宝が GOLD 以下なら、 確率「その場所の LEGENDARY の出やすさ × これ」で呪いの LEGENDARY に変わる。</summary>
@@ -172,8 +172,8 @@ namespace CombatSystem
             string die = EquippedDie.IdOf(run);
             if (die == DieIds.Scavenger && Has(dice, 1))
             {
-                GoldIncome.Gain(run, ScavengerGold, "拾い物の賽");
-                if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[賽] 拾い物の賽: ①が出た → +{ScavengerGold}G");
+                GoldIncome.Gain(run, ScavengerGold, DieIds.Scavenger);
+                if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[賽] {DieIds.Scavenger}: ①が出た → +{ScavengerGold}G");
             }
             else if (die == DieIds.OldCoin)
             {
@@ -181,8 +181,8 @@ namespace CombatSystem
                 foreach (int d in dice) if (d == OldCoinFace) eights++;
                 if (eights > 0)
                 {
-                    GoldIncome.Gain(run, OldCoinGold * eights, "古銭の賽");
-                    if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[賽] 古銭の賽: ⑧ × {eights} → +{OldCoinGold * eights}G");
+                    GoldIncome.Gain(run, OldCoinGold * eights, DieIds.OldCoin);
+                    if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[賽] {DieIds.OldCoin}: ⑧ × {eights} → +{OldCoinGold * eights}G");
                 }
             }
         }
@@ -193,8 +193,8 @@ namespace CombatSystem
             return false;
         }
 
-        /// <summary>逆巻きの賽: 攻撃の種類の端子に入った目がこれ以上のターンに発動する。</summary>
-        public const int RewindNeed = 3;
+        /// <summary>逆巻きの賽: 攻撃の種類の端子に入った目がこれ以上のターンに発動する (2026-12-03 Rebalance v4: 3 → 2)。</summary>
+        public const int RewindNeed = 2;
 
         /// <summary>逆巻きの賽 (作者 2026-11-18): 攻撃に目を 3 つ挿したターン、 エスカレーションの段階を 1 つ下げる (2 → 1・0 → −1)。
         /// エスカレーションはふつうに進む (ターンの閾値で 1 つ上がる)。 段階がマイナスの間は、 そのターンの攻撃の最終与ダメージに同じ段の倍率を足す (−1 で +30%・2026-11-25 に与ダメの池から移した)。

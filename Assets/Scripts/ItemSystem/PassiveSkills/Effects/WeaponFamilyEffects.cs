@@ -87,10 +87,11 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public static readonly string[] Ids = { "猛りI", "猛りII", "猛りIII" };
         public static readonly int[] Caps = { 5, 9, 14 }, NotchPct = { 1, 1, 2 };   // 2026-11-26: 目盛りへの削り % → 混乱 +N (撃ごと)
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnPostDealDamage };
         private readonly int _lv;
         public Fervor(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostDealDamage) { Fam.Notch(ctx, NotchPct[_lv]); return; }
@@ -108,10 +109,11 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int PerTurn = 3;
         /// <summary>[persistent] 持っている段の削り量・割った後の % / 割った印 / [perTurn 相当] 今のターンの番号と削った回数。</summary>
         public const string AmountKey = "axe.breakAmt", PctKey = "axe.breakPct", ShatteredKey = "axe.shattered", TurnKey = "axe.breakTurn", CountKey = "axe.breakN";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
         private readonly int _lv;
         public ArmorBreak(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[AmountKey] = Amounts[_lv]; ctx.accumulatedValues[PctKey] = ShatterPct[_lv]; return; }
@@ -141,8 +143,9 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Recklessness : IPassiveSkillEffect
     {
         public const int Pct = 35;
-        public string SkillId => "捨て身";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        internal const string Id = "捨て身";
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { if (Fam.NoBlock(ctx)) Fam.Final(ctx, Pct); }
     }
 
@@ -156,14 +159,16 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int StorePct = 70, DownBlood = 12, HealDiv = 3;
         public const int BurstNeed = 20, BurstMaxPct = 60;
         public const int PermDiv = 5, PermMax = 10;
-        public string SkillId => "血令";
+        internal const string Id = "血令";
+        public string SkillId => Id;
         public static int BurstPctFor(int blood) => blood >= BurstNeed ? System.Math.Min(BurstMaxPct, blood * 3 / 2) : 0;
         public static int BurstForecast(CombatContext ctx) => ctx == null ? 0 : BurstPctFor((int)ctx.GetAccumulated(BloodKey));
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
         {
             PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnWired,
             PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnPostDealDamage, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnBossDown
         };
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -231,12 +236,11 @@ namespace ItemSystem.PassiveSkills.Effects
         public static readonly float[] DicePct = { 0.25f, 0.40f, 0.60f };
         public static readonly int[] PenNegate = { 3, 5, 8 };
         public const int SplitDraw = 1;
+        private static readonly PassiveSkillTrigger[] _triggersLv2 = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnWired };
         private readonly int _lv;
         public SwordReach(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => _lv == 2
-            ? new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnWired }
-            : new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _lv == 2 ? _triggersLv2 : Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired) { if (Fam.Split(ctx)) Rw.DrawNext(SplitDraw); return; }
@@ -250,10 +254,11 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public static readonly string[] Ids = { "一対一I", "一対一II" };
         public static readonly int[] FinalPct = { 10, 18 }, Def = { 3, 5 };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnPreDealDamage };
         private readonly int _lv;
         public Duelist(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.isPairEncounter) return;
@@ -267,8 +272,10 @@ namespace ItemSystem.PassiveSkills.Effects
     public class GuardCut : IPassiveSkillEffect
     {
         public const int RatePct = 60, FirstHitPen = 10;
-        public string SkillId => "切り返し";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        internal const string Id = "切り返し";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Fam.Split(ctx)) return;
@@ -286,8 +293,10 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string StreakKey = "undyingBladeStreak";
         public const int PerTurn = 12, MaxPct = 72;
-        public string SkillId => "不滅の刃";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        internal const string Id = "不滅の刃";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired)
@@ -309,10 +318,11 @@ namespace ItemSystem.PassiveSkills.Effects
         public static readonly string[] Ids = { "疾手I", "疾手II", "疾手III" };
         public static readonly int[] Atk = { 4, 6, 9 }, OpeningDraw = { 1, 1, 2 };
         public const int Window = 5;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostRoll };
         private readonly int _lv;
         public SwiftHand(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { Rw.DrawNext(OpeningDraw[_lv]); return; }   // 山札は OnBattleStart より前に作られる → 1 ターン目に引く
@@ -333,7 +343,7 @@ namespace ItemSystem.PassiveSkills.Effects
         private readonly int _lv;
         public ChainBlade(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             bool on = Fam.AttackTerminals() >= NeedTerminals;
@@ -353,8 +363,10 @@ namespace ItemSystem.PassiveSkills.Effects
     public class VitalStrike : IPassiveSkillEffect
     {
         public const string Key = "vitalStrikeIgnoresDefense";
-        public string SkillId => "急所";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        internal const string Id = "急所";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) ctx.accumulatedValues[Key] = 1f;
@@ -369,8 +381,10 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Execution : IPassiveSkillEffect
     {
         public const string Key = "dagger.execute";
-        public string SkillId => "処刑";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        internal const string Id = "処刑";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[Key] = 1f; return; }
@@ -394,7 +408,7 @@ namespace ItemSystem.PassiveSkills.Effects
         private readonly int _lv;
         public Bulwark(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int gain = CombatRules.BulwarkGain(ctx.blockSumThisTurn, (int)ctx.GetAccumulated(MutualKeys.EnemyAtk), RatePct[_lv], Shd.JustGuardNow(ctx), JustShield[_lv]);
@@ -411,10 +425,11 @@ namespace ItemSystem.PassiveSkills.Effects
         public static readonly bool[] SpendAll = { false, true };
         public const int NotchPct = 1;   // 2026-11-26: 目盛りへの削り 30% → 混乱 +1 (撃ごと)
         public const string TurnKey = "shield.bashTurn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
         private readonly int _lv;
         public ShieldBash(int lv) { _lv = lv; }
         public string SkillId => Ids[_lv];
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostDealDamage) { if ((int)ctx.GetAccumulated(TurnKey) == ctx.currentTurn) Fam.Notch(ctx, NotchPct); return; }
@@ -435,8 +450,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Cooldown = 3;   // 発動ターン + 3 から再び使える = 次の 2 ターンは不可
         /// <summary>次に使えるターン (accumulatedValues の鍵)。 BOT の配線評価も読む。</summary>
         public const string ReadyKey = "steadfastStanceReadyTurn";
-        public string SkillId => "堅守の構え";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        internal const string Id = "堅守の構え";
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Fam.BlockDice(ctx) < NeedBlockDice) return;
@@ -455,8 +471,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int PerUnit = 10, PctPerUnit = 5, JustPctPerUnit = 8, JustGauge = 3;   // 2026-11-26: 目盛り → 混乱 +3
         /// <summary>このターンに 1 体目へ入れた削り。 2 体戦で 2 体目へ同じ量を写すために CombatManager が読む (読んだら消す)。</summary>
         public const string DealtKey = "daybreakDealt";
-        public string SkillId => "黎明";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        internal const string Id = "黎明";
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int pre = (int)ctx.GetAccumulated(MutualKeys.EnemyAtkPreDefense);
@@ -486,9 +503,10 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int FinalPct = 300, RollMaxPct = 150, NotchPct = 5, RollMaxNotchPct = 2;   // 2026-11-27: 一刀両断個性特化 (+150%/+300%, 混乱 +2/+5)
         public const string TurnKey = "ryusen.garyoTurn", GaugeKey = "ryusen.garyoGauge", BrokeKey = "ryusen.garyoBroke";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnPostDealDamage };
         public const string Id = "画竜点睛";
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPreDealDamage)
@@ -534,7 +552,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int RatePct = 200, BlockPerDie = 5;   // 2026-11-27: 一刀両断個性特化 (150%→200%, +3→+5)
         public string SkillId => "無我無心";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var cm = CombatManager.Instance;

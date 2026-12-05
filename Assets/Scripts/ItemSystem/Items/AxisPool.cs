@@ -70,10 +70,10 @@ namespace ItemSystem
             return sb.ToString();
         }
 
-        /// <summary>見送り換金の額 (BRONZE 15 / SILVER 22 / GOLD 35 / LEGENDARY 50・仮)。</summary>
+        /// <summary>見送り換金の額 (BRONZE 8 / SILVER 12 / GOLD 18 / LEGENDARY 25・2026-12-03: 旧 15 / 22 / 35 / 50)。</summary>
         public static int SkipGold(ItemRarity r) => r switch
         {
-            ItemRarity.BRONZE => 15, ItemRarity.SILVER => 22, ItemRarity.GOLD => 35, _ => r >= ItemRarity.LEGENDARY ? 50 : 15,
+            ItemRarity.BRONZE => 8, ItemRarity.SILVER => 12, ItemRarity.GOLD => 18, _ => r >= ItemRarity.LEGENDARY ? 25 : 8,
         };
 
         /// <summary>提示 (id の並び) を見送った時の額: 提示の中で一番高いレア度の額 (〈銭皿〉を持っていれば +100%・切り上げ・<see cref="PassiveSkills.Effects.CoinDish"/>)・挑戦カードの増減 (<see cref="MetaProgression.MetaDebuffApplicator.ApplySkipGold"/>)。

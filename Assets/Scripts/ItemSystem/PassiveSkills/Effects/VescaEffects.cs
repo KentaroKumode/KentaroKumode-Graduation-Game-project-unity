@@ -207,7 +207,7 @@ namespace ItemSystem.PassiveSkills.Effects
             var e = CombatSystem.CombatManager.Instance?.CurrentEnemy;
             if (e?.passiveSkills == null) return false;
             foreach (var p in e.passiveSkills)
-                if (p != null && p.internalName == "DivineTalent") return true;
+                if (p != null && p.internalName == DivineTalent.Id) return true;
             return false;
         }
     }
@@ -236,8 +236,9 @@ namespace ItemSystem.PassiveSkills.Effects
         //   ターン頭だとパリィ入力より前に解決してしまい、 そのターンの判定結果を適用できない。
         //   ターン末なら PERFECT の軽減と生存保証が効く ── 「読み切ったターンは血も止まる」。
         //   遺物の抽選そのものは従来どおりターン頭のまま (予告が成立しなくなるため)。
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
             { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         private const string KeyLastStage = "vesca_last_stage";
 
@@ -401,7 +402,7 @@ namespace ItemSystem.PassiveSkills.Effects
         }
 
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new PassiveSkillTrigger[0];
+        public PassiveSkillTrigger[] Triggers => System.Array.Empty<PassiveSkillTrigger>();
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx) { }
     }
@@ -420,7 +421,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float Cap = 1.00f;
 
         public string SkillId => "AnalyticComputation";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollLose };
+        public PassiveSkillTrigger[] Triggers => Rw.RollLose;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -457,7 +458,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float PlayerLossRate = 0.01f;
 
         public string SkillId => "RiftHeldOpen";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -496,10 +497,11 @@ namespace ItemSystem.PassiveSkills.Effects
     /// ここはフラグを立てるだけ。</summary>
     public class RecurrentTruth : IPassiveSkillEffect
     {
-        public string SkillId => "RecurrentTruth";
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnTurnStart,
         };
+        public string SkillId => "RecurrentTruth";
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -509,7 +511,7 @@ namespace ItemSystem.PassiveSkills.Effects
                 ctx.enemyRecurrentTruth = true;
                 ctx.enemyCritMultReduction = CritMultReduction;
                 if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[回帰性真理] 出血を毎ターン半減・毒を毎ターン 3/4・受ける会心倍率 −{CritMultReduction:F2}"
-                                    + $" ・臨界メーター毎ターン −{RinkaiDrainPerTurn} ・処刑/最大HP変更を拒否");
+                                    + $" ・臨界メーター毎ターン {RinkaiKeepPct}% 維持・処刑/最大HP変更を拒否");
             }
             if (trigger != PassiveSkillTrigger.OnTurnStart) return;
 
@@ -517,22 +519,16 @@ namespace ItemSystem.PassiveSkills.Effects
             //   そのターンのダメージは通したうえで蓄積だけを削る。
             ctx.HalveEnemyDots();
 
-            // 2026-08-16 追加: 臨界メーターの毎ターン減衰。 遺物〈刻〉が持っていた
-            //   「臨界を全没収」を、 **抽選 1 枚の全損からパッシブの定常減衰へ**移したもの。
-            //   `rinkaiMeter` は視点反転の対象外なので、 敵パッシブから読んでも
-            //   常にプレイヤーのメーターを指す (本ファイル冒頭の remarks 参照)。
-            //   閾値に届かせるには毎ターン 10 を上回るペースで積む必要がある ＝
-            //   「溜めるか、 諦めて別の勝ち筋へ回すか」の判断がターンごとに立つ。
             if (ctx.rinkaiMeter > 0)
             {
                 int before = ctx.rinkaiMeter;
-                ctx.rinkaiMeter = System.Math.Max(0, ctx.rinkaiMeter - RinkaiDrainPerTurn);
+                ctx.rinkaiMeter = ctx.rinkaiMeter * RinkaiKeepPct / 100;
                 if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[回帰性真理] 臨界メーター {before} → {ctx.rinkaiMeter}");
             }
         }
 
-        /// <summary>毎ターン削る臨界メーター量。 遺物〈刻〉から移設 (2026-08-16)。</summary>
-        public const int RinkaiDrainPerTurn = 10;   // 2026-11-22 段 3 の較正 3: 5 → 10 (毒・出血の半減と会心 −0.5 に比べて臨界への備えが軽かった)
+        /// <summary>毎ターン維持する臨界メーターの割合 (%・切り捨て)。 出血 (50%)・毒 (75%) と同じ割合減衰。</summary>
+        public const int RinkaiKeepPct = 70;
 
         /// <summary>受ける会心の**倍率からの減算量**。 会心倍率 2.0 なら 1.5 になる (下限 1.0)。
         /// **乗算にしないこと。** ×0.5 だと 2.0 が 1.0 になって会心が無意味になり、
@@ -566,7 +562,7 @@ namespace ItemSystem.PassiveSkills.Effects
         }
 
         public string SkillId => "ContinuousExperiment";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
 
         /// <summary>遷移先。 index = 現在の段 - 1。 最終段 (4) には次が無い。</summary>
         private static readonly string[] NextStageId =
@@ -644,8 +640,9 @@ namespace ItemSystem.PassiveSkills.Effects
             return floorHp;
         }
 
-        public string SkillId => "DivineTalent";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public const string Id = "DivineTalent";
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {

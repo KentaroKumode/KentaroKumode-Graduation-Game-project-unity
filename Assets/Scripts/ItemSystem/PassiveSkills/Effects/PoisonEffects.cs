@@ -27,7 +27,7 @@ namespace ItemSystem.PassiveSkills.Effects
             if (p <= 0) return 0;
             int spent = PoisonCore.Spend(p);
             int remPoison = p - spent;
-            ctx.enemyStatusStacks["poison"] = remPoison;
+            ctx.enemyStatusStacks[StatusRegistry.PoisonId] = remPoison;
             int before = Count(ctx, DetonateCountKey);
             var flags = PoisonCore.ItemsOf(Rw.Run);
             int dmg = PoisonCore.Damage(spent, flags, before, BossDown.ActiveNow, ctx.enemyMaxHP, 100, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
@@ -60,14 +60,8 @@ namespace ItemSystem.PassiveSkills.Effects
         }
 
         /// <summary>このターン (key に今のターンを控え、 違うターンなら 0 から) の数。</summary>
-        public static int TurnN(CombatContext ctx, string key)
-            => Count(ctx, key + ".t") == ctx.currentTurn ? Count(ctx, key) : 0;
-        public static void AddTurnN(CombatContext ctx, string key, int n)
-        {
-            int cur = TurnN(ctx, key);
-            ctx.accumulatedValues[key + ".t"] = ctx.currentTurn;
-            ctx.accumulatedValues[key] = cur + n;
-        }
+        public static int TurnN(CombatContext ctx, string key) => Rw.TurnN(ctx, key);
+        public static void AddTurnN(CombatContext ctx, string key, int n) => Rw.AddTurnN(ctx, key, n);
 
         /// <summary>敵が攻撃してきた / ブロックとシールドで受けきった (HP を 1 も失っていない)。 ターンの終わりに読む。</summary>
         public static bool EnemyAttacked(CombatContext ctx) => Rw.Count(ctx, MutualKeys.EnemyAtkPreDefense) > 0;
@@ -85,7 +79,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "毒固めの腕環";
         public const int Every = 6, Per = 2, Max = 10;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= Every);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = System.Math.Min(Max, Per * (ctx.EnemyPoison / Every));
@@ -99,7 +93,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "毒塗りの楔";
         public const int Poison = 5;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(env.Block(ctx) >= 2);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Count(ctx, MutualKeys.BlockDiceCount) >= 2 && Psn.EnemyAttacked(ctx)) Rw.Poison(ctx, Poison);
@@ -111,8 +105,9 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "酸の小瓶";
         public const int Poison = 2, Need = 8, DefCut = 4;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnTurnEnd };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired) { if (ctx.EnemyPoison >= Need) ctx.playerArmorPen += DefCut; return; }
@@ -125,7 +120,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "毒針の指輪";
         public const int Poison = 3, PoisonIfPoisoned = 4;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.Hit(ctx) || !Rw.OncePerTurn(ctx, "psn.needle")) return;
@@ -139,7 +134,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "腐葉土の袋";
         public const int Line = 12, Poison = 4, Atk = 4;
         private const string AtkTurnKey = "psn.leafMoldAtkTurn";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPostRoll };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnTurnStart)
@@ -161,9 +157,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public const float PctPer = 0.06f, MaxPct = 0.60f;
         /// <summary>[persistent・戦闘開始で 0] 積もった回数 (率 = 回数 × 6%・float の足し算を重ねない)。</summary>
         private const string Key = "psn.censer";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPoisonTick, PassiveSkillTrigger.OnPoisonDetonate, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(Pct(ctx));
         private static float Pct(CombatContext ctx) => System.Math.Min(MaxPct, Psn.Count(ctx, Key) * PctPer);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPoisonTick, PassiveSkillTrigger.OnPoisonDetonate, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             switch (t)
@@ -180,7 +177,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "廃庭の霧吹き";
         public const int PowerPct = 50;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.poisonTickOnEnemyAttack = true;
     }
 
@@ -190,7 +187,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "毒草摘みの杖";
         public const int Max = 16;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(System.Math.Min(Max, Rw.Steps));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => Rw.Poison(ctx, System.Math.Min(Max, Rw.Steps));
     }
 
@@ -202,7 +199,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int HeavyNeed = 10, FlatNeed = 20, FlatCut = 2;
         public const float HeavyCut = 0.20f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= HeavyNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int p = ctx.EnemyPoison;
@@ -217,7 +214,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "瘴気溜まりの壺";
         public const int Poison = 4;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPoisonTick };
+        public PassiveSkillTrigger[] Triggers => Rw.PoisonTick;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Psn.Count(ctx, PoisonCore.DecayTickKey) > 0 && ctx.EnemyPoison >= 1) Rw.Poison(ctx, Poison);
@@ -227,9 +224,9 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>毒棘の小盾: 防御の端子に挿したターン、 ブロック +6 (2026-11-22・旧 +4・PoisonCore の旗・Resolve の 5d)。 そのターン、 ブロックで防いだダメージ 4 につき敵に毒 +1 (最大 +6)。</summary>
     public class ThornBuckler : IPassiveSkillEffect
     {
-        public string SkillId => "毒棘の小盾";
+        public string SkillId => GameLoop.ItemIds.PoisonThorn;
         public const int Every = 4, Max = 6;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.EnemyAttacked(ctx)) return;
@@ -245,12 +242,13 @@ namespace ItemSystem.PassiveSkills.Effects
     /// 代償: この品で起爆したターン、 自分が受ける直接ダメージ +20%。</summary>
     public class HollowPoisonRing : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "蓋付きの毒指輪";
+        public string SkillId => GameLoop.ItemIds.PoisonRing;
         public const int TakenBonusPct = 20;
         /// <summary>[persistent] 起爆したターン (Rw.OncePerTurn・BOT の見積もりも読む)。</summary>
         public const string TurnKey = "psn.ring";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostDealDamage, PassiveSkillTrigger.OnPreReceiveDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.currentTurn <= PoisonCore.RingAssassinTurns && ctx.EnemyPoison >= PoisonCore.RingNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostDealDamage, PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.poisonRingEarly = true; return; }
@@ -270,8 +268,9 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "水揚げの麻痺瓶";
         public const int Every = 4, MaxCut = 10, Poison = 5;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnTurnEnd };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(System.Math.Min(MaxCut, ctx.EnemyPoison / Every));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostRoll) { ctx.mutualEnemyAttackReduction += System.Math.Min(MaxCut, ctx.EnemyPoison / Every); return; }
@@ -285,9 +284,10 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "腐し刃";
         public const float PctPer = 0.015f, MaxPct = 0.45f;
         public const int Poison = 1;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(Pct(ctx));
         private static float Pct(CombatContext ctx) => System.Math.Min(MaxPct, ctx.EnemyPoison * PctPer);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired) { float p = Pct(ctx); if (p > 0f) ctx.AddOutgoingPct(p); return; }
@@ -300,17 +300,17 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "腐れ沼の苔玉";
         public const int KeepPct = 75;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.poisonKeepPct = KeepPct;
     }
 
     /// <summary>麻痺の吹き矢 (分岐 A): 敵の毒 2 につき敵の防御を 1 無視する (OnWired・貫通)。 毒 12 以上なら全部無視 (PoisonCore の旗・Resolve の 5d)。</summary>
     public class Blowpipe : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "麻痺の吹き矢";
-       public const int Every = 2;
+        public string SkillId => GameLoop.ItemIds.PoisonBlowpipe;
+        public const int Every = 2;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(ctx.EnemyPoison / Every);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.playerArmorPen += ctx.EnemyPoison / Every;
     }
 
@@ -318,12 +318,13 @@ namespace ItemSystem.PassiveSkills.Effects
     /// 代償: この品で起爆したターン、 自分が受ける直接ダメージ +25%。</summary>
     public class PoisonMagazine : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "劇毒の火薬庫";
+        public string SkillId => GameLoop.ItemIds.PoisonMagazine;
         public const int TakenBonusPct = 25;
         /// <summary>[ターンごと] このターンに与えた毒 / 起爆したターン (BOT の見積もりも読む)。</summary>
         public const string GivenKey = "psn.magazine.given", TurnKey = "psn.magazine";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPoisonGain, PassiveSkillTrigger.OnPreReceiveDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Psn.TurnN(ctx, GivenKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPoisonGain, PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPreReceiveDamage)
@@ -343,10 +344,10 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>遅効の毒刃【規則】: 【起爆】のダメージが、 この戦闘で起爆した回数 1 回につき +30% (PoisonCore.Damage・旗)。 攻撃が当たるたび、 敵に毒 +2。</summary>
     public class SlowPoisonBlade : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "遅効の毒刃";
+        public string SkillId => GameLoop.ItemIds.PoisonSlowBlade;
         public const int Poison = 2;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Psn.Count(ctx, Psn.DetonateCountKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Psn.Hit(ctx)) Rw.Poison(ctx, Poison);
@@ -357,9 +358,9 @@ namespace ItemSystem.PassiveSkills.Effects
     /// ターンの終わり、 敵の毒が 25 以上なら、 毒を消費せずに【起爆】の 50% のダメージ (起爆の回数には数えない・ボスの目盛りは上げない)。</summary>
     public class MiasmaMantle : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "瘴気の外套";
+        public string SkillId => GameLoop.ItemIds.PoisonMantle;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= PoisonCore.MantleNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int p = ctx.EnemyPoison;
@@ -375,7 +376,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "毒溜まりの主";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= PoisonCore.PoolNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.poisonDoubleTick = true;
     }
 
@@ -383,7 +384,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class CorrosionCrown : IPassiveSkillEffect
     {
         public string SkillId => "腐蝕の王冠";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.poisonCrown = true;
     }
 
@@ -392,9 +393,10 @@ namespace ItemSystem.PassiveSkills.Effects
     /// ボスを通常攻撃でダウンさせたとき (OnBossDown のひびの印 0)、 敵の毒 +8。</summary>
     public class BoneMeltOil : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "骨溶かしの黒油";
+        public string SkillId => GameLoop.ItemIds.PoisonOil;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBossDown };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(BossDown.ActiveNow);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBossDown };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.poisonDownDouble = true; return; }

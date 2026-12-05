@@ -436,29 +436,29 @@ namespace CombatSystem
         //   2 倍のまま残したのは: 受け流し・身代わり札・二重障壁・包帯・打ち直し・鎮静香・柔軟な戦略・激昂・致命の一撃・一閃・弱点看破・重装突撃。
         //   作り替え: 大結界 (充電 6)・鎮静香 (段階を戻す)・千刃 (使うたび +1)・重装突撃 (足した分のシールドを払う)・
         //             剛腕 (条件なし)・先読み (2 枚)・有効活用 (出目をブロックに)。
-        public const int DetectorMul = 2, RectifierMul = 2;
-        public const int IgniterAttack = 7, FuseBlock = 8, GroundCutPct = 60, BreakerCutPct = 75, ReliefCutPct = 90;
-        public const int DischargeCost = 3, DischargeMul = 3, BreakerCost = 6, DeathwishMul = 3, RelayPerFired = 8, OscPerStreak = 5;
-        public const int CapacitorNeed = 9, CapacitorAttack = 50, ArresterNeed = 6, FoundryNeed = 7, CoolantNeed = 8;
+        public const int DetectorMul = 2, RectifierMul = 2, RectifierBonus = 3, TransformerBlockMul = 2;
+        public const int IgniterAttack = 10, FuseBlock = 11, GroundCutPct = 60, BreakerCutPct = 75, ReliefCutPct = 90;
+        public const int DischargeCost = 2, DischargeMul = 5, BreakerCost = 4, DeathwishMul = 5, RelayPerFired = 8, OscPerStreak = 5, TwinPairBonus = 5;
+        public const int CapacitorNeed = 5, CapacitorAttack = 65, ArresterNeed = 5, FoundryNeed = 4, CoolantNeed = 8;
         /// <summary>〈打ち直し〉で出目が増えるのは 1 ターンにこの回数まで (2026-11-21・作者の決定)。 溜まりの余りは次のターンへ持ち越す。
         /// 旧: 届いた回数だけ増えたので、 増えた出目がさらに溜まりを速めて複利で膨らんだ (ラン #1012542 で出目 2,600 万)。 今は 1 ターンに +1 の直線。</summary>
         public const int FoundryMaxPerTurn = 1;
-        public const float AmplifierPerPip = 0.20f, ResonatorMul = 1.8f, VacuumCritMult = 2.0f;
+        public const float AmplifierPerPip = 0.30f, ResonatorMul = 2.1f, VacuumCritMult = 2.0f;
         public const int CounterEvery = 10; public const float CounterPct = 0.10f;
-        public const int TwinShotMul = 3, DetonatorMul = 3, FirstAidMul = 1, HealMul = 1, BatteryBonus = 4, InsulatorBonus = 4;
+        public const int TwinShotMul = 4, DetonatorMul = 3, PiercerMul = 4, CrushMul = 3, FirstAidMul = 1, HealMul = 1, BatteryBonus = 5, InsulatorBonus = 4;
         /// <summary>〈火葬の剣〉: 挿した出目の合計に掛けて攻撃に足す倍率 (2026-11-14・作者の決定)。</summary>
         public const int BurnOutMul = 2;
-        public const int HarvesterMaxHp = 2, WhetGain = 1, LootGold = 5;
+        public const int HarvesterMaxHp = 2, WhetGain = 2, LootGold = 5;
         /// <summary>〈剥ぎ取り〉: 撃破したターンに、 戦闘後の端子の選択肢が増える数 (RunState.terminalExtraChoices に足す)。</summary>
         public const int StripperChoices = 1;
         /// <summary>軸の端子 (2026-11-22・偏重から戦闘の状態へ・§24): 〈一閃〉〈弱点看破〉この戦闘の会心 1 回あたりの会心倍率 / 〈裁きの雷〉このターンの充電の消費 1 回あたりの倍率 /
         /// 〈重装突撃〉攻撃に回す今のシールドの割合。 *Up = 強化した端子。</summary>
         public const float SightPerCrit = 0.08f, SightPerCritUp = 0.10f, VitalPerCrit = 0.08f, VitalPerCritUp = 0.10f, BigDischargePerSpend = 0.25f, ShieldPushPct = 0.50f, ShieldPushPctUp = 0.75f;
-        public const float BloodTapPct = 0.05f;
-        /// <summary>〈鉤爪〉出血 = 敵の出血 ÷ N (下限 Min・強化は MinUp) / 〈毒霧〉毒 +出目 +Base (敵に毒があれば Poisoned) / 〈火種〉臨界 +出目 +Base (前のターンかこのターンに爆発していれば Hot) /
+        public const float BloodTapPct = 0.06f;
+        /// <summary>〈鉤爪〉出血 = 敵の出血 ÷ N (下限 Min・強化は MinUp・上限 Max / MaxUp) / 〈毒霧〉毒 +出目 +Base (敵に毒があれば Poisoned) / 〈火種〉臨界 +出目 +Base (前のターンかこのターンに爆発していれば Hot) /
         /// 〈招雷〉充電 +出目 +Base (過充電なら Over) / 〈装甲板〉シールド +Base (前のターンに【ジャスト防御】なら Just)。 強化の上乗せは *BonusUp。</summary>
-        public const int BarbDiv = 4, BarbMin = 2, BarbMinUp = 3, MisterBase = 3, MisterPoisoned = 5, StokerBase = 5, StokerHot = 10, LeakBase = 3, LeakOver = 6, PatchBase = 4, PatchJust = 8;
-        public const int BloodTapPer = 5, PoisonScalePer = 10, PoisonScaleAttack = 3, AfterHeatPerBurst = 3;
+        public const int BarbDiv = 6, BarbMin = 2, BarbMinUp = 3, BarbMax = 8, BarbMaxUp = 10, MisterBase = 6, MisterPoisoned = 10, StokerBase = 9, StokerHot = 16, LeakBase = 6, LeakOver = 12, PatchBase = 4, PatchJust = 8;
+        public const int BloodTapPer = 5, BloodTapHealPer = 1, BloodTapHealMax = 5, BloodTapHealMaxUp = 8, PoisonScalePer = 6, PoisonScaleAttack = 5, AfterHeatPerBurst = 6;
         // 2026-11-12 (3): 端子の ITT (Optimal / Super・各 5 万ラン・AutoRunLogs/terminal_itt/) で、 両方そろって強すぎ・弱すぎの物だけを動かした。
         //   強すぎ (Δクリア率 Optimal / Super): 応急箱 +13.0 / +16.0 → ×3→×2・包帯 +7.8 / +12.8 → ×4→×2・柔軟な戦略 +2.9 / +5.6 → 20%→10%・
         //     賞金狩り +1.9 / +3.6 → 10G→5G・二重障壁 +1.7 / +2.7 → +6→+4。
@@ -472,8 +472,8 @@ namespace CombatSystem
         //   千刃・諸刃の剣・号令の剣・力溜め・受け流し・剥ぎ取り・火葬の剣は据え置き。 腕から元の値へ戻す口は GameHooks.Terminal* (AutoRunner.terminal*)。
         // 2026-11-14: 〈応急箱〉の「使うとランの山札から抜ける」を取り下げた (作者の決定:「使い捨ては全部『その戦闘で山札に戻らない』でいい」)。
         //   使い捨ての決まりは disposable だけ。 旧い決まりへ戻す測定の口は GameHooks.TerminalFirstAidLeavesRunDeck (AutoRunner.terminalFirstAidLeavesRunDeck)。
-        /// <summary>〈千刃〉: この戦闘で使うたび、 以後のこの端子の攻撃 +N (2026-11-26: 常設ナシ・+1 → +2)。 / 〈先読み〉: 次のターンに多く引く枚数。</summary>
-        public const int MainsPerUse = 2, SwitchboardDraw = 2;
+        /// <summary>〈千刃〉: この戦闘で使うたび、 以後のこの端子の攻撃 +N (2026-12-03 Rebalance v4: +2 → +4)。 / 〈先読み〉: 次のターンに多く引く枚数。</summary>
+        public const int MainsPerUse = 4, SwitchboardDraw = 2;
 
         // ===== 山札の軸の品の数値 (2026-11-21・full-item-rework-ledger §⑦・未測定) =====
         /// <summary>〈焼き入れの挟み〉使い捨て 1 枚につき各撃 +N / 〈留め金の栞〉各撃 +N / 〈備えの鐘〉ブロック・1 ターンの回数 / 〈空回りの錘〉多く引く上限 /
@@ -514,20 +514,20 @@ namespace CombatSystem
         /// 役の回数 = この戦闘で役が成立した回数 (このターンの役を含む・役の軸の品と同じ数え方・台帳 §⑧)。 *Up = 強化した端子。</summary>
         public const int DiceTableCap = 6, DiceTableCapUp = 8, RoleDropPer = 3, RoleDropPerUp = 4;
         // ===== 采配と共通の端子 (2026-11-20・段 1-e・未測定) =====
-        /// <summary>〈焼却斬り〉出目の倍率 / 使い捨て 1 回あたり (2026-11-22・旧 max(2, 采配)) / 〈一刀両断〉出目の倍率 / 〈歯車の軸〉挿した目 1 つあたり / 〈崩し斬り〉最大 HP の %。 *Up = 強化した端子。</summary>
-        public const int BurnSlashMul = 2, BurnSlashMulUp = 3, BurnSlashPer = 2, BurnSlashPerUp = 3, OneCutMul = 3, OneCutMulUp = 4, GearPip = 2, GearPipUp = 3, CrushPct = 5, CrushPctUp = 6;
+        /// <summary>〈焼却斬り〉出目の倍率 / 使い捨て 1 回あたり (2026-11-22・旧 max(2, 采配)) / 〈一刀両断〉出目の倍率 / 〈歯車の軸〉挿した目 1 つあたり / 〈見切りの構え〉固定加算 / 〈崩し斬り〉最大 HP の %。 *Up = 強化した端子。</summary>
+        public const int BurnSlashMul = 2, BurnSlashMulUp = 3, BurnSlashPer = 2, BurnSlashPerUp = 3, OneCutMul = 4, OneCutMulUp = 5, GearPip = 2, GearPipUp = 3, MikiriBonus = 3, CrushPct = 8, CrushPctUp = 10;
 
         // ===== 強化した端子 (＋) の数値 (2026-11-20・作者承認の表 Captures/overhaul/work/terminal_upgrades_draft.md・未測定) =====
         //   強化した端子は基の端子の定義を写して、 表の分だけ変えた別の端子 (TerminalIds.Upgraded)。 効果の式は Effect の up の枝。
         /// <summary>基本 (攻撃・防御・充電)・〈後の先〉〈攻防一体〉のブロック: 出目 +1。 / 〈無形の構え〉〈有効活用〉のブロック: 出目 +2。</summary>
         public const int UpPip = 1, UpPipBlock2 = 2;
-        public const int DetectorBonusUp = 2, DischargeCostUp = 2, RelayPerFiredUp = 10, OscPerStreakUp = 7, TwinPairBonusUp = 3;
-        public const int FuseBlockUp = 10, InsulatorBonusUp = 5, BreakerCostUp = 5, RectifierBonusUp = 2, BatteryBonusUp = 6, HealShieldUp = 2;
-        public const int CapacitorNeedUp = 7, ArresterNeedUp = 5, SwitchboardDrawUp = 3;
+        public const int IgniterAttackUp = 12, DetectorBonusUp = 2, DischargeCostUp = 1, RelayPerFiredUp = 10, OscPerStreakUp = 7, TwinPairBonusUp = 8;
+        public const int FuseBlockUp = 14, InsulatorBonusUp = 5, BreakerCostUp = 3, RectifierBonusUp = 5, BatteryBonusUp = 7, HealShieldUp = 2;
+        public const int CapacitorNeedUp = 4, ArresterNeedUp = 4, SwitchboardDrawUp = 3;
         public const float VacuumCritMultUp = 2.5f;
-        public const int CoolantNeedUp = 6, CounterEveryUp = 8, TwinShotMulUp = 4, HarvesterMaxHpUp = 3, WhetLowHpAttackUp = 4, LootGoldUp = 7, StripperChoicesUp = 2;
-        public const int MisterBonusUp = 2, PoisonScaleAttackUp = 4, StokerBonusUp = 3, AfterHeatPerBurstUp = 4, LeakBonusUp = 2, PatchBonusUp = 2;
-        public const int DetonatorMulUp = 4, FirstAidBonusUp = 2, PiercerMulUp = 2, ReliefShieldUp = 4, FullChargeCapUp = 5, BurnOutMulUp = 3;
+        public const int CoolantNeedUp = 6, CounterEveryUp = 8, TwinShotMulUp = 5, HarvesterMaxHpUp = 3, WhetLowHpAttackUp = 8, LootGoldUp = 7, StripperChoicesUp = 2;
+        public const int MisterBonusUp = 2, PoisonScaleAttackUp = 7, StokerBonusUp = 5, AfterHeatPerBurstUp = 8, LeakBonusUp = 4, PatchBonusUp = 2;
+        public const int DetonatorMulUp = 4, FirstAidBonusUp = 2, PiercerMulUp = 5, ReliefShieldUp = 4, FullChargeCapUp = 5, BurnOutMulUp = 3;
 
         /// <summary>強化できない端子 (作者の決定 2026-11-20)。 〈時計〉は山札に入らないので対象にならない。</summary>
         private static readonly HashSet<string> NotUpgradable = new HashSet<string>
@@ -541,7 +541,7 @@ namespace CombatSystem
             [TerminalIds.Attack] = "出目 +" + UpPip + " を攻撃に。",
             [TerminalIds.Block] = "出目 +" + UpPip + " をブロックに。",
             [TerminalIds.Charge] = "出目 +" + UpPip + " を充電に。",
-            [TerminalIds.Igniter] = "攻撃 +" + IgniterAttack + "。",
+            [TerminalIds.Igniter] = "攻撃 +" + IgniterAttackUp + "。",
             [TerminalIds.Detector] = "出目 ×" + DetectorMul + " +" + DetectorBonusUp + " を攻撃に。",
             [TerminalIds.DischargeTube] = "充電 " + DischargeCostUp + " を払い、出目 ×" + DischargeMul + " を攻撃に。",
             [TerminalIds.Deathwish] = "出目の半分 (切り上げ) の HP を払い、出目 ×" + DeathwishMul + " を攻撃に。HP が足りなければ発動しない。このターンに敵を倒すと、払った HP が戻る。",
@@ -554,12 +554,12 @@ namespace CombatSystem
             [TerminalIds.Insulator] = "シールド +出目 +" + InsulatorBonusUp + "。",
             [TerminalIds.Parry] = "出目 +" + UpPip + " をブロックに。防いだ量を、次に攻撃するターンの攻撃に足す。",
             [TerminalIds.Breaker] = "充電 " + BreakerCostUp + " を払い、このターンの敵の攻撃 −" + BreakerCutPct + "%。",
-            [TerminalIds.Rectifier] = "充電 +出目 ×" + RectifierMul + " +" + RectifierBonusUp + "。",
-            [TerminalIds.Battery] = "充電 +出目 +" + BatteryBonusUp + "。",
+            [TerminalIds.Rectifier] = "出目をブロックに。充電 +出目 ×" + RectifierMul + " +" + RectifierBonusUp + "。",
+            [TerminalIds.Battery] = "出目をブロックに。充電 +出目 +" + BatteryBonusUp + "。",
             [TerminalIds.Heal] = (HealMul == 1 ? "HP +出目。" : "HP +出目 ×" + HealMul + "。") + "シールド +" + HealShieldUp + "。",
-            [TerminalIds.Capacitor] = "出目を溜める。" + CapacitorNeedUp + " で次の攻撃 +" + CapacitorAttack + "。",
-            [TerminalIds.Arrester] = "出目の半分 (切り上げ) をブロックに。出目を溜める。" + ArresterNeedUp + " でそのターンの被ダメージ半分。",
-            [TerminalIds.Transformer] = "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目 +" + UpPipBlock2 + " も攻撃に足す。",
+            [TerminalIds.Capacitor] = "出目をブロックに。出目を溜める。" + CapacitorNeedUp + " で次の攻撃 +" + CapacitorAttack + "。",
+            [TerminalIds.Arrester] = "出目 +" + UpPip + " をブロックに。出目を溜める。" + ArresterNeedUp + " でそのターンの被ダメージ半分。",
+            [TerminalIds.Transformer] = "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目 +" + UpPipBlock2 + " を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。",
             [TerminalIds.Switchboard] = "出目 +" + UpPipBlock2 + " をブロックに。次のターン、カードを " + SwitchboardDrawUp + " 枚多く引く。",
             [TerminalIds.VacuumTube] = "このターンの攻撃は必ず会心し、会心倍率 +" + VacuumCritMultUp.ToString("0.0") + "。",
             [TerminalIds.Coolant] = "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeedUp + " ごとにエスカレーションの段階を 1 つ戻す。",
@@ -575,13 +575,13 @@ namespace CombatSystem
             [TerminalIds.Fork] = "出目を攻撃に、出目 +" + UpPip + " をブロックに入れる。",
             [TerminalIds.Sight] = "出目を攻撃に。このターンの会心倍率 +この戦闘の会心の回数 ×" + SightPerCritUp.ToString("0.0#") + "。",
             [TerminalIds.VitalRead] = "このターンの攻撃は必ず会心。会心倍率 +この戦闘の会心の回数 ×" + VitalPerCritUp.ToString("0.0#") + "。",
-            [TerminalIds.Barb] = "出目を攻撃に。攻撃が通れば出血 +敵の出血 ÷" + BarbDiv + " (最低 +" + BarbMinUp + ")。",
-            [TerminalIds.BloodTap] = "敵の出血 " + BloodTapPer + " につき、このターンの与ダメージ +" + (int)(BloodTapPct * 100) + "%。",
-            [TerminalIds.Mister] = "敵に毒 +出目 +" + (MisterBase + MisterBonusUp) + " (敵に毒があれば +" + (MisterPoisoned + MisterBonusUp) + ")。",
+            [TerminalIds.Barb] = "出目を攻撃に。攻撃が通れば出血 +敵の出血 ÷" + BarbDiv + " (最低 +" + BarbMinUp + "・最大 +" + BarbMaxUp + ")。",
+            [TerminalIds.BloodTap] = "敵の出血 " + BloodTapPer + " につき、このターンの与ダメージ +" + (int)Math.Round(BloodTapPct * 100) + "%・HP +" + BloodTapHealPer + " (回復は最大 +" + BloodTapHealMaxUp + ")。",
+            [TerminalIds.Mister] = "出目をブロックに。敵に毒 +出目 +" + (MisterBase + MisterBonusUp) + " (敵に毒があれば +" + (MisterPoisoned + MisterBonusUp) + ")。",
             [TerminalIds.PoisonScale] = "出目を攻撃に。敵の毒 " + PoisonScalePer + " につき攻撃 +" + PoisonScaleAttackUp + "。",
             [TerminalIds.Stoker] = "臨界 +出目 +" + (StokerBase + StokerBonusUp) + " (前のターンかこのターンに爆発していれば +" + (StokerHot + StokerBonusUp) + ")。",
             [TerminalIds.AfterHeat] = "出目を攻撃に。この戦闘の爆発 1 回につき攻撃 +" + AfterHeatPerBurstUp + "。",
-            [TerminalIds.Leak] = "充電 +出目 +" + (LeakBase + LeakBonusUp) + " (過充電なら +" + (LeakOver + LeakBonusUp) + ")。",
+            [TerminalIds.Leak] = "出目をブロックに。充電 +出目 +" + (LeakBase + LeakBonusUp) + " (過充電なら +" + (LeakOver + LeakBonusUp) + ")。",
             [TerminalIds.BigDischarge] = "充電をすべて払い、払った充電を攻撃に足す (このターンに先に充電を使った 1 回につき +" + (int)(BigDischargePerSpend * 100) + "%)。挿した出目も攻撃に足す。",
             [TerminalIds.Patch] = "出目をブロックに。シールド +" + (PatchBase + PatchBonusUp) + " (前のターンに【ジャスト防御】なら +" + (PatchJust + PatchBonusUp) + ")。",
             [TerminalIds.ShieldPush] = "出目を攻撃に。今のシールドの " + (int)Math.Round(ShieldPushPctUp * 100) + "% を攻撃に足し、足した分のシールドを払う。",
@@ -599,11 +599,11 @@ namespace CombatSystem
             [TerminalIds.OneCut] = "出目 ×" + OneCutMulUp + " を攻撃に。この撃は敵の防御を無視。挿した攻撃のカードがこれ 1 枚だけのターンにだけ発動する。",
             [TerminalIds.Gear] = "出目は挿せない。場にあれば、毎ターン最初に発動した基本以外のカード (場の左から) の挿した目 1 つにつき +" + GearPipUp + "。一度引くとこの戦闘中ずっと場に残る。",
             [TerminalIds.Bell] = "この戦闘の残りの間、山札を切り直すたび、次のターンにカードを 1 枚多く引く。出目 +" + UpPipBlock2 + " を充電に。",
-            [TerminalIds.Mikiri] = "出目をブロックに。敵が大技を予告したターンなら 2 倍。",
+            [TerminalIds.Mikiri] = "出目 +" + MikiriBonus + " をブロックに。敵が大技を予告したターンなら 2 倍。",
             // 役の軸の端子 (2026-11-21)
-            [TerminalIds.DiceTable] = "充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCapUp + ", この戦闘で役が成立した回数)。",
+            [TerminalIds.DiceTable] = "出目の半分 (切り上げ) をブロックに、充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCapUp + ", この戦闘で役が成立した回数)。",
             [TerminalIds.RoleDrop] = "出目を攻撃に。このターン役が成立していれば、攻撃 +この戦闘で役が成立した回数 ×" + RoleDropPerUp + " (ゾロ目・連なりなら 2 倍)。",
-            [TerminalIds.Crush] = "出目 +" + UpPip + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPctUp + "% の軽減不可ダメージ。",
+            [TerminalIds.Crush] = "出目 ×" + CrushMul + " +" + UpPipBlock2 + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPctUp + "% の軽減不可ダメージ。",
         };
 
         /// <summary>基の端子の定義を写して、 強化した端子を作る (名前・説明文と、 表で変える条件・払う充電だけ変える)。</summary>
@@ -708,24 +708,24 @@ namespace CombatSystem
                 D(TerminalIds.Relay, A, "出目を攻撃に。このターンに発動した基本以外のカード 1 つにつき攻撃 +" + RelayPerFired + "。"),
                 D(TerminalIds.Grinder, A, "出目を攻撃に。他の出目すべて +1。"),
                 D(TerminalIds.Oscillator, A, "出目を攻撃に。前にこれを挿した目と同じなら攻撃 +" + OscPerStreak + " × 連続回数。"),
-                Cap(D(TerminalIds.Twin, A, "出目を攻撃に。出目 2 個まで挿せる。"), 2),
+                Cap(D(TerminalIds.Twin, A, "出目を攻撃に。出目 2 個まで挿せる。2 個挿したら攻撃 +" + TwinPairBonus + "。"), 2),
                 D(TerminalIds.Fuse, B, "ブロック +" + FuseBlock + "。", TerminalCond.AtMost3),
                 D(TerminalIds.Ground, B, "このターンの被ダメージ −" + GroundCutPct + "%。", TerminalCond.AtMost3),
                 D(TerminalIds.Insulator, B, "シールド +出目 +" + InsulatorBonus + "。", TerminalCond.Even),
                 D(TerminalIds.Parry, B, "出目をブロックに。防いだ量を、次に攻撃するターンの攻撃に足す。"),
                 Cost(D(TerminalIds.Breaker, B, "充電 " + BreakerCost + " を払い、このターンの敵の攻撃 −" + BreakerCutPct + "%。"), BreakerCost),
-                D(TerminalIds.Rectifier, C, "充電 +出目 ×" + RectifierMul + "。", TerminalCond.Even),
-                D(TerminalIds.Battery, C, "充電 +出目 +" + BatteryBonus + "。"),
+                D(TerminalIds.Rectifier, C, "出目をブロックに。充電 +出目 ×" + RectifierMul + " +" + RectifierBonus + "。", TerminalCond.Even),
+                D(TerminalIds.Battery, C, "出目をブロックに。充電 +出目 +" + BatteryBonus + "。"),
                 D(TerminalIds.Heal, S, (HealMul == 1 ? "HP +出目。" : "HP +出目 ×" + HealMul + "。"), TerminalCond.AtMost3),
-                D(TerminalIds.Capacitor, S, "出目を溜める。" + CapacitorNeed + " で次の攻撃 +" + CapacitorAttack + "。"),
-                D(TerminalIds.Arrester, S, "出目の半分 (切り上げ) をブロックに。出目を溜める。" + ArresterNeed + " でそのターンの被ダメージ半分。"),
-                D(TerminalIds.Transformer, S, "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目も攻撃に足す。"),
+                D(TerminalIds.Capacitor, S, "出目をブロックに。出目を溜める。" + CapacitorNeed + " で次の攻撃 +" + CapacitorAttack + "。"),
+                D(TerminalIds.Arrester, B, "出目をブロックに。出目を溜める。" + ArresterNeed + " でそのターンの被ダメージ半分。"),
+                D(TerminalIds.Transformer, S, "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。"),
                 D(TerminalIds.Switchboard, S, "出目をブロックに。次のターン、カードを " + SwitchboardDraw + " 枚多く引く。"),
                 // ── レア ──
-                Rare(D(TerminalIds.Amplifier, S, "出目 1 につき与ダメージ +" + (int)(AmplifierPerPip * 100) + "% (別枠)。", TerminalCond.AtLeast4)),
+                Rare(D(TerminalIds.Amplifier, S, "出目 1 につき与ダメージ +" + (int)Math.Round(AmplifierPerPip * 100) + "% (別枠)。", TerminalCond.AtLeast4)),
                 Rare(D(TerminalIds.VacuumTube, S, "このターンの攻撃は必ず会心し、会心倍率 +" + VacuumCritMult.ToString("0.0") + "。", TerminalCond.AtLeast5)),
                 Rare(D(TerminalIds.Resonator, S, "このターンの与ダメージ ×" + ResonatorMul.ToString("0.0") + " (別枠)。", TerminalCond.SameElsewhere)),
-                Rare(D(TerminalIds.Foundry, S, "出目を溜める。" + FoundryNeed + " ごとにこの戦闘中の全部の出目 +1 (1 ターンに " + FoundryMaxPerTurn + " 回まで・余りは持ち越す。このターンは、まだ効果の出ていないカードの出目から)。")),
+                Rare(D(TerminalIds.Foundry, S, "出目をブロックに。出目を溜める。" + FoundryNeed + " ごとにこの戦闘中の全部の出目 +1 (1 ターンに " + FoundryMaxPerTurn + " 回まで・余りは持ち越す。このターンは、まだ効果の出ていないカードの出目から)。")),
                 Rare(D(TerminalIds.Coolant, S, "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeed + " ごとにエスカレーションの段階を 1 つ戻す。")),
                 Rare(D(TerminalIds.Counter, A, "出目を攻撃に。基本以外の発動が累計 " + CounterEvery + " 回になるごとに、この戦闘中の与ダメージ +" + (int)(CounterPct * 100) + "%。")),
                 Rare(D(TerminalIds.Preheater, B, "出目をブロックに。次のターン、カードの条件を無視する。")),
@@ -747,13 +747,13 @@ namespace CombatSystem
                 // ── 軸 ──
                 D(TerminalIds.Sight, A, "出目を攻撃に。このターンの会心倍率 +この戦闘の会心の回数 ×" + SightPerCrit.ToString("0.0#") + "。", TerminalCond.None, ax),
                 D(TerminalIds.VitalRead, S, "このターンの攻撃は必ず会心。会心倍率 +この戦闘の会心の回数 ×" + VitalPerCrit.ToString("0.0#") + "。", TerminalCond.Odd, ax),
-                D(TerminalIds.Barb, A, "出目を攻撃に。攻撃が通れば出血 +敵の出血 ÷" + BarbDiv + " (最低 +" + BarbMin + ")。", TerminalCond.None, ab),
-                D(TerminalIds.BloodTap, S, "敵の出血 " + BloodTapPer + " につき、このターンの与ダメージ +" + (int)(BloodTapPct * 100) + "%。", TerminalCond.AtMost3, ab),
-                D(TerminalIds.Mister, S, "敵に毒 +出目 +" + MisterBase + " (敵に毒があれば +" + MisterPoisoned + ")。", TerminalCond.None, ap),
+                D(TerminalIds.Barb, A, "出目を攻撃に。攻撃が通れば出血 +敵の出血 ÷" + BarbDiv + " (最低 +" + BarbMin + "・最大 +" + BarbMax + ")。", TerminalCond.None, ab),
+                D(TerminalIds.BloodTap, S, "敵の出血 " + BloodTapPer + " につき、このターンの与ダメージ +" + (int)Math.Round(BloodTapPct * 100) + "%・HP +" + BloodTapHealPer + " (回復は最大 +" + BloodTapHealMax + ")。", TerminalCond.AtMost3, ab),
+                D(TerminalIds.Mister, B, "出目をブロックに。敵に毒 +出目 +" + MisterBase + " (敵に毒があれば +" + MisterPoisoned + ")。", TerminalCond.None, ap),
                 D(TerminalIds.PoisonScale, A, "出目を攻撃に。敵の毒 " + PoisonScalePer + " につき攻撃 +" + PoisonScaleAttack + "。", TerminalCond.None, ap),
                 D(TerminalIds.Stoker, S, "臨界 +出目 +" + StokerBase + " (前のターンかこのターンに爆発していれば +" + StokerHot + ")。", TerminalCond.None, ah),
                 D(TerminalIds.AfterHeat, A, "出目を攻撃に。この戦闘の爆発 1 回につき攻撃 +" + AfterHeatPerBurst + "。", TerminalCond.None, ah),
-                D(TerminalIds.Leak, C, "充電 +出目 +" + LeakBase + " (過充電なら +" + LeakOver + ")。", TerminalCond.None, ac),
+                D(TerminalIds.Leak, C, "出目をブロックに。充電 +出目 +" + LeakBase + " (過充電なら +" + LeakOver + ")。", TerminalCond.None, ac),
                 // 2026-11-19: 使い捨てに (作者の決定)。 〈繋ぎの賽〉で毎ターン撃ち続けられ、 溜めて撃つ判断が消えていた
                 Once(D(TerminalIds.BigDischarge, A, "充電をすべて払い、払った充電を攻撃に足す (このターンに先に充電を使った 1 回につき +" + (int)(BigDischargePerSpend * 100) + "%)。", TerminalCond.None, ac)),
                 D(TerminalIds.Patch, B, "出目をブロックに。シールド +" + PatchBase + " (前のターンに【ジャスト防御】なら +" + PatchJust + ")。", TerminalCond.None, asx),
@@ -761,7 +761,7 @@ namespace CombatSystem
                 // ── 使い捨て ──
                 //   2026-11-22 (neon 最終仕上げ §2-1): 使い捨ての機会を出目の条件と発動の条件で絞る (上限でなく機会)
                 Once(D(TerminalIds.Detonator, A, "出目 ×" + DetonatorMul + " を攻撃に。", TerminalCond.AtLeast5)),
-                Once(D(TerminalIds.Piercer, A, "出目を攻撃に。このターン敵の防御を無視。", TerminalCond.Odd)),
+                Once(D(TerminalIds.Piercer, A, "出目 ×" + PiercerMul + " を攻撃に。このターン敵の防御を無視。")),
                 Sit(Once(D(TerminalIds.ReliefValve, B, "敵が攻撃を予告したターンだけ発動。このターンの被ダメージ −" + ReliefCutPct + "%。", TerminalCond.AtMost3)), "予告"),
                 Sit(RunOnce(D(TerminalIds.FirstAid, S, "この戦闘で HP を失った後だけ発動。HP +出目" + (FirstAidMul == 1 ? "" : " ×" + FirstAidMul) + "。", TerminalCond.AtMost3)), "被弾後"),
                 Once(D(TerminalIds.FullCharge, C, "充電を上限まで満たす。")),
@@ -778,11 +778,11 @@ namespace CombatSystem
                 //   〈歯車の軸〉: 挿せない常設 (capacity 0)。 場にあれば効く (Resolve の 5.)。 2 枚あれば 2 枚分 (2026-11-30 レア化)
                 Cap(Rare(Perm(D(TerminalIds.Gear, S, "出目は挿せない。場にあれば、毎ターン最初に発動した基本以外のカード (場の左から) の挿した目 1 つにつき +" + GearPip + "。一度引くとこの戦闘中ずっと場に残る。"))), 0),
                 Rare(Once(D(TerminalIds.Bell, S, "この戦闘の残りの間、山札を切り直すたび、次のターンにカードを 1 枚多く引く。出目を充電に。"))),
-                D(TerminalIds.Mikiri, B, "出目をブロックに。敵が大技を予告したターンなら 2 倍。", TerminalCond.AtMost3),
-                D(TerminalIds.Crush, A, "出目を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPct + "% の軽減不可ダメージ。", TerminalCond.AtLeast5),
+                D(TerminalIds.Mikiri, B, "出目 +" + MikiriBonus + " をブロックに。敵が大技を予告したターンなら 2 倍。", TerminalCond.AtMost3),
+                D(TerminalIds.Crush, A, "出目 ×" + CrushMul + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPct + "% の軽減不可ダメージ。", TerminalCond.AtLeast4),
                 // ── 役の軸の端子 (2026-11-21・段 1-f・item-overhaul-spec §8-1 / §12-4) ──
                 //   〈賽振り台〉: 配線は振り直しの後なので、 安くするのは次のターンの最初の振り直し (§12-4)
-                D(TerminalIds.DiceTable, C, "充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCap + ", この戦闘で役が成立した回数)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Role),
+                D(TerminalIds.DiceTable, C, "出目の半分 (切り上げ) をブロックに、充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCap + ", この戦闘で役が成立した回数)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Role),
                 D(TerminalIds.RoleDrop, A, "出目を攻撃に。このターン役が成立していれば、攻撃 +この戦闘で役が成立した回数 ×" + RoleDropPer + " (ゾロ目・連なりなら 2 倍)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Role),
             };
         }
@@ -886,8 +886,9 @@ namespace CombatSystem
         public static readonly List<string> NoLog = new List<string>();
 
         // 速度 (Phase 3i・結果は変えない): Resolve の中だけで使う作業用の配列を使い回す (外へ出さない・Resolve は入れ子に呼ばれない)。 スレッドごと。
-        [ThreadStatic] private static int[] _sV, _sCnt, _sSum, _sRaw, _sNum, _sAtk, _sBlk;
+        [ThreadStatic] private static int[] _sV, _sCnt, _sSum, _sRaw, _sNum, _sAtk, _sBlk, _sPlugKey;
         [ThreadStatic] private static TerminalDef[] _sDefs;
+        [ThreadStatic] private static List<string> _sKeptLeft;
         private static int[] Scratch(ref int[] buf, int len)
         {
             if (buf == null || buf.Length != len) buf = new int[len]; else Array.Clear(buf, 0, len);
@@ -1054,7 +1055,7 @@ namespace CombatSystem
                 int times = doubler && id != TerminalIds.Doubler ? 2 : 1;
                 int atkBefore = o.attackAdd, chgBefore = charge, blkBefore = o.blockAdd;
                 int fBefore = state.foundryBonus;
-                for (int t = 0; t < times; t++) Effect(id, d.upgraded, board[s], s, sum, raw, num, paidAll, env, state, o, ref charge, emptyF);
+                for (int t = 0; t < times; t++) Effect(id, d.upgraded, board[s], s, sum, raw, num, paidAll, in env, state, o, ref charge, emptyF);
                 //   采配の品 (2026-11-20): 端子 1 枚の発動につき 1 回 (〈残響〉で効果が 2 回走っても 1 回)
                 if (d.disposable) o.disposedNow++;
                 if ((state.deckItems & DeckItems.Mold) != 0 && d.cond != TerminalCond.None)      // 〈型合わせの古鍵〉: 条件のある端子の攻撃・ブロック +4・補助はブロック +6 (条件を無視したターンも条件のある端子に数える)
@@ -1080,7 +1081,7 @@ namespace CombatSystem
             void Refire(int s, string tag)
             {
                 var d = defs[s]; int a0 = o.attackAdd, b0 = o.blockAdd;
-                Effect(d.baseId, d.upgraded, board[s], s, fSum[s], fRaw[s], fNum[s], 0, env, state, o, ref charge, emptyF);
+                Effect(d.baseId, d.upgraded, board[s], s, fSum[s], fRaw[s], fNum[s], 0, in env, state, o, ref charge, emptyF);
                 if (d.kind == TerminalKind.Attack) { o.attackHits.Add(o.attackAdd - a0); o.attackHitDice.Add(0); o.attackHitIds.Add(board[s]); o.attackHitSlot.Add(s); }
                 else if (d.kind == TerminalKind.Block) o.blockTerminals++;
                 atkD[s] += o.attackAdd - a0; blkD[s] += o.blockAdd - b0;
@@ -1120,7 +1121,7 @@ namespace CombatSystem
                 {
                     Pay(o, ref charge, cost); o.takenFlatCut += ChargeCore.RodCut;
                     int tgt = Best(false, true);
-                    if (tgt >= 0) Refire(tgt, "逆さ避雷針");
+                    if (tgt >= 0) Refire(tgt, GameLoop.ItemIds.ChargeRod);
                 }
             }
             //   〈雷鳴の太鼓〉【オーバークロック】: 攻撃の端子を挿したターン、 充電 15 以上なら 12 を払う (1 ターン 1 回)。 掛けるのは本体の撃の輪 (最初の 1 撃)
@@ -1137,9 +1138,9 @@ namespace CombatSystem
                 int tgt = Best(true, false);
                 if (tgt >= 0)
                 {
-                    Refire(tgt, "灼線鞭");
+                    Refire(tgt, GameLoop.ItemIds.ChargeWhip);
                     if (hadOtherReboot && env.chargeSpendsTurn + o.chargePays.Count >= ChargeCore.WhipSpendsSecond)
-                        Refire(tgt, "灼線鞭・連");
+                        Refire(tgt, GameLoop.ItemIds.ChargeWhip + "・連");
                 }
             }
 
@@ -1183,10 +1184,10 @@ namespace CombatSystem
             if (o.logAttack && o.attackAdd != atkDie) o.attackLog.Add($"賽:+{o.attackAdd - atkDie}");
 
             // ── 6c. 山札の品 (full-item-rework-ledger §⑦)。 攻撃 +N は攻撃の端子の撃 1 つずつに足す (ADR-0016・品の攻撃 +N と同じく全部の撃へ・攻撃しないターンは入らない) ──
-            ApplyDeckItems(board, defs, env, state, o);
+            ApplyDeckItems(board, defs, state, o);
 
             // ── 6d. 賽目の品 (2026-11-21・段 1-f)。 役が立ったターン、 攻撃 +N は撃 1 つずつに (6c と同じ形) ──
-            ApplyRoleItems(env, state, o, roleKind, dice);
+            ApplyRoleItems(in env, state, o, roleKind);
 
             // ── 6e. 挑戦カードの裏 (2026-11-22・CardRules)。 札が無ければ何もしない ──
             ApplyCardBuffs(state, o);
@@ -1201,7 +1202,7 @@ namespace CombatSystem
         private static void SortHitsByPlug(TerminalOutcome o, int[] plugRank, int n)
         {
             int c = o.attackHits.Count;
-            var key = new int[c];
+            var key = Scratch(ref _sPlugKey, c);
             for (int h = 0; h < c; h++)
             {
                 int k = int.MaxValue, s = o.attackHitSlot[h];
@@ -1219,21 +1220,39 @@ namespace CombatSystem
                 }
         }
 
+        private static void AddBonusPerAttackHit(TerminalOutcome o, int each, string logSource)
+        {
+            if (each <= 0 || o.attackHits.Count <= 0) return;
+            for (int h = 0; h < o.attackHits.Count; h++) o.attackHits[h] += each;
+            o.attackAdd += each * o.attackHits.Count;
+            if (o.logAttack) o.attackLog.Add($"{logSource}:+{each}×{o.attackHits.Count}撃");
+        }
+
         /// <summary>山札の品のうち、 全部の発動が決まった後に効く物 (Resolve の 6c)。 旗は <see cref="TerminalBattleState.deckItems"/>。</summary>
-        private static void ApplyDeckItems(List<string> board, TerminalDef[] defs, TerminalEnv env, TerminalBattleState st, TerminalOutcome o)
+        private static void ApplyDeckItems(List<string> board, TerminalDef[] defs, TerminalBattleState st, TerminalOutcome o)
         {
             var f = st.deckItems;
             // 残す印で残した端子を、 このターンに発動したか (名前で数える ── 同じ名前の 2 枚目は区別しない・常設は残せない)。 続いた数は品が無くても数える
             int keptUsed = 0;
             if (st.kept != null)
             {
-                var left = new List<string>(st.kept);
-                foreach (int s in o.fired) if (defs[s] != null && !defs[s].permanent && left.Remove(board[s])) keptUsed++;
+                var left = _sKeptLeft ?? (_sKeptLeft = new List<string>(8));
+                left.Clear();
+                left.AddRange(st.kept);
+                for (int i = 0; i < o.fired.Count; i++)
+                {
+                    int s = o.fired[i];
+                    if (defs[s] != null && !defs[s].permanent && left.Remove(board[s])) keptUsed++;
+                }
             }
             st.keptStreak = keptUsed > 0 ? st.keptStreak + 1 : 0;
             if (f == DeckItems.None) return;
             int supports = 0;      // 発動した補助の端子 (基本の〈時計〉は数えない)
-            foreach (int s in o.fired) if (defs[s] != null && defs[s].kind == TerminalKind.Support && !defs[s].basic) supports++;
+            for (int i = 0; i < o.fired.Count; i++)
+            {
+                int s = o.fired[i];
+                if (defs[s] != null && defs[s].kind == TerminalKind.Support && !defs[s].basic) supports++;
+            }
             int perms = 0;      // 〈常設の作業台〉: 場の常設の端子 (止まっていない・基本の〈時計〉を除く)
             if ((f & DeckItems.Workbench) != 0)
                 for (int s = 0; s < defs.Length; s++) if (defs[s] != null && defs[s].permanent && !defs[s].basic && !st.IsStopped(s)) perms++;
@@ -1262,12 +1281,7 @@ namespace CombatSystem
             }
             if (perms > 0) { int n = Math.Min(WorkbenchMax, perms); each += WorkbenchPer * n; o.blockAdd += WorkbenchBlock * n; o.damageMul *= 1f + WorkbenchFinalPct * n; }   // 〈常設の作業台〉 (上限 WorkbenchMax 枚)
             if ((f & DeckItems.Ash) != 0 && st.disposedTotal >= AshNeed) o.damageMul *= 1f + AshPer * st.disposedTotal;       // 〈廃材組みの蒸気機関〉
-            if (each > 0 && o.attackHits.Count > 0)
-            {
-                for (int h = 0; h < o.attackHits.Count; h++) o.attackHits[h] += each;
-                o.attackAdd += each * o.attackHits.Count;
-                if (o.logAttack) o.attackLog.Add($"山札の品:+{each}×{o.attackHits.Count}撃");
-            }
+            AddBonusPerAttackHit(o, each, "山札の品");
             if ((f & DeckItems.Folded) != 0 && keptUsed > 0) o.damageMul *= 1f + FoldedPerStreak * st.keptStreak;   // 〈取っておきの銀弾〉別枠の最終与ダメージ・続いたターン数 × 25%・上限なし (answer13)
             if ((f & DeckItems.Switchboard) != 0 && o.firedNonBasic >= SwitchboardNeed) st.extraDrawNext += SwitchboardItemDraw;   // 〈仕込みの切替器〉 (目盛りの削りは DeckEffects.cs)
             if ((f & DeckItems.IdleWeight) != 0)                                                // 〈空回りの錘〉: どの端子にも挿さなかった出目 (条件に合わず外れた目も)
@@ -1284,12 +1298,7 @@ namespace CombatSystem
         private static void ApplyCardBuffs(TerminalBattleState st, TerminalOutcome o)
         {
             int each = CardRules.BladeAtk + (BossDown.ActiveNow ? CardRules.PursuitAtk : 0);
-            if (each > 0 && o.attackHits.Count > 0)
-            {
-                for (int h = 0; h < o.attackHits.Count; h++) o.attackHits[h] += each;
-                o.attackAdd += each * o.attackHits.Count;
-                if (o.logAttack) o.attackLog.Add($"挑戦カード:+{each}×{o.attackHits.Count}撃");
-            }
+            AddBonusPerAttackHit(o, each, "挑戦カード");
             if (CardRules.DisposeBlock > 0 && o.disposedNow > 0) o.blockAdd += CardRules.DisposeBlock * o.disposedNow;
             if (CardRules.RoleBlock > 0 && o.roleNow > 0) o.blockAdd += CardRules.RoleBlock;
             if (CardRules.FirstStrikeBleed > 0 && st.turn == 1)
@@ -1297,7 +1306,7 @@ namespace CombatSystem
         }
 
         /// <summary>役の軸の品のうち、 端子の解決の中で効く物 (Resolve の 6d)。 旗は <see cref="TerminalBattleState.roleItems"/>。 役の回数はこのターンの役を足して数える。</summary>
-        private static void ApplyRoleItems(TerminalEnv env, TerminalBattleState st, TerminalOutcome o, RoleKind? rk, int[] dice)
+        private static void ApplyRoleItems(in TerminalEnv env, TerminalBattleState st, TerminalOutcome o, RoleKind? rk)
         {
             var f = st.roleItems;
             if (f == RoleItems.None) return;
@@ -1316,12 +1325,7 @@ namespace CombatSystem
             else if ((f & RoleItems.Thunder) != 0 && env.diceRerolled) { o.damageMul *= 1f + ThunderRerollPct; o.blockAdd += ThunderRerollBlock; }   // 〈轟きの鉄球〉振り直したターンの他の役 (answer12)
             if ((f & RoleItems.Bloodmark) != 0 && BloodmarkFires(k))                                                         // 〈連勝の銀杯〉どの役でも (回数はどの役も・answer9)
                 o.damageMul *= 1f + BloodmarkPer * count;
-            if (each > 0 && o.attackHits.Count > 0)
-            {
-                for (int h = 0; h < o.attackHits.Count; h++) o.attackHits[h] += each;
-                o.attackAdd += each * o.attackHits.Count;
-                if (o.logAttack) o.attackLog.Add($"役の品:+{each}×{o.attackHits.Count}撃");
-            }
+            AddBonusPerAttackHit(o, each, "役の品");
         }
 
         /// <summary>役 <paramref name="k"/> の目 (2 個そろい・ゾロ目の目・連なりは 0)。 役の軸の品の条件 (2026-11-22)。</summary>
@@ -1371,16 +1375,16 @@ namespace CombatSystem
         public static RoleItems RoleItemsOf(GameLoop.RunState run)
         {
             var f = RoleItems.None;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleWoodTag)) f |= RoleItems.WoodTag;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleNotchBoard)) f |= RoleItems.NotchBoard;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleChipped)) f |= RoleItems.Chipped;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleGear)) f |= RoleItems.Gear;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleClapper)) f |= RoleItems.Clapper;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleThunder)) f |= RoleItems.Thunder;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleBloodmark)) f |= RoleItems.Bloodmark;
-            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.RoleBag)) f |= RoleItems.Pouch;
+            foreach (var (id, flag) in RoleItemTable) if (ItemSystem.PassiveSkills.AxisRules.Owns(run, id)) f |= flag;
             return f;
         }
+        private static readonly (string id, RoleItems flag)[] RoleItemTable =
+        {
+            (GameLoop.ItemIds.RoleWoodTag, RoleItems.WoodTag), (GameLoop.ItemIds.RoleNotchBoard, RoleItems.NotchBoard),
+            (GameLoop.ItemIds.RoleChipped, RoleItems.Chipped), (GameLoop.ItemIds.RoleGear, RoleItems.Gear),
+            (GameLoop.ItemIds.RoleClapper, RoleItems.Clapper), (GameLoop.ItemIds.RoleThunder, RoleItems.Thunder),
+            (GameLoop.ItemIds.RoleBloodmark, RoleItems.Bloodmark), (GameLoop.ItemIds.RoleBag, RoleItems.Pouch),
+        };
 
         /// <summary>所持品から山札の品の旗を作る (戦闘の始め・CombatManager.BeginTerminalDeck)。</summary>
         public static DeckItems DeckItemsOf(GameLoop.RunState run)
@@ -1458,7 +1462,7 @@ namespace CombatSystem
 
         /// <summary>端子 1 つの効果 (id = 基の名前・up = 強化した端子・name = 場の名前 (溜まりは名前ごと)・sum = 挿した出目の合計・raw = 〈剛腕〉で 2 倍にする前・num = 挿した出目の数・
         /// paidAll = 〈裁きの雷〉が払った充電)。 払う物 (充電・HP) は呼び手が 1 回だけ払う (ここは〈残響〉で 2 回走る)。</summary>
-        private static void Effect(string id, bool up, string name, int slot, int sum, int raw, int num, int paidAll, TerminalEnv env, TerminalBattleState st, TerminalOutcome o, ref int charge, Func<int, int> empty)
+        private static void Effect(string id, bool up, string name, int slot, int sum, int raw, int num, int paidAll, in TerminalEnv env, TerminalBattleState st, TerminalOutcome o, ref int charge, Func<int, int> empty)
         {
             int p1 = up ? UpPip : 0, p2 = up ? UpPipBlock2 : 0;      // 強化した端子の「出目 +1」「出目 +2」
             switch (id)
@@ -1471,14 +1475,14 @@ namespace CombatSystem
                 case TerminalIds.Relay:
                 case TerminalIds.Grinder: case TerminalIds.Counter:
                     o.attackAdd += sum; break;
-                case TerminalIds.Twin: o.attackAdd += sum + (up && num >= 2 ? TwinPairBonusUp : 0); break;
+                case TerminalIds.Twin: o.attackAdd += sum + (num >= 2 ? (up ? TwinPairBonusUp : TwinPairBonus) : 0); break;
                 case TerminalIds.Harvester: o.attackAdd += sum; o.killMaxHp += up ? HarvesterMaxHpUp : HarvesterMaxHp; break;
                 case TerminalIds.LootBox: o.attackAdd += sum; o.killGold += up ? LootGoldUp : LootGold; break;
                 case TerminalIds.Stripper: o.attackAdd += sum; o.killChoices += up ? StripperChoicesUp : StripperChoices; break;
                 case TerminalIds.Block: o.blockAdd += sum + p1; break;
                 case TerminalIds.Charge: o.chargeAdd += sum + p1; break;
                 // コモン
-                case TerminalIds.Igniter: o.attackAdd += IgniterAttack; break;      // 強化は条件 (4 以下) だけ
+                case TerminalIds.Igniter: o.attackAdd += up ? IgniterAttackUp : IgniterAttack; break;
                 case TerminalIds.Detector: o.attackAdd += sum * DetectorMul + (up ? DetectorBonusUp : 0); break;
                 case TerminalIds.DischargeTube: o.attackAdd += sum * DischargeMul; break;      // 強化は払う充電 (定義の chargeCost) だけ
                 case TerminalIds.Deathwish: o.attackAdd += sum * DeathwishMul; break;      // HP は呼び手 (5.) が 1 回だけ払う (出目の半分 (切り上げ)・足りなければ不発)
@@ -1507,12 +1511,12 @@ namespace CombatSystem
                     st.storedAttackNext += est; o.parryStore += est; break;
                 }
                 case TerminalIds.Breaker: o.enemyAttackMul *= 1f - BreakerCutPct / 100f; break;      // 強化は払う充電だけ
-                case TerminalIds.Rectifier: o.chargeAdd += sum * RectifierMul + (up ? RectifierBonusUp : 0); break;
-                case TerminalIds.Battery: o.chargeAdd += sum + (up ? BatteryBonusUp : BatteryBonus); break;
+                case TerminalIds.Rectifier: o.blockAdd += sum; o.chargeAdd += sum * RectifierMul + (up ? RectifierBonusUp : RectifierBonus); break;
+                case TerminalIds.Battery: o.blockAdd += sum; o.chargeAdd += sum + (up ? BatteryBonusUp : BatteryBonus); break;
                 case TerminalIds.Heal: o.heal += sum * HealMulNow; if (up) o.shield += HealShieldUp; break;
-                case TerminalIds.Capacitor: st.storedAttack += CapacitorAttack * Gauge(st, name, sum, GaugeNeed(name)); break;
-                case TerminalIds.Arrester: o.blockAdd += (sum + 1) / 2; if (Gauge(st, name, sum, GaugeNeed(name)) > 0) o.takenMul *= 0.5f; break;
-                case TerminalIds.Transformer: o.attackAdd += sum + p2; break;      // 2 倍は 5. の頭 (pipMul)。 2026-11-26: 素から挿した出目も攻撃に足す (強化は +2)
+                case TerminalIds.Capacitor: o.blockAdd += sum; st.storedAttack += CapacitorAttack * Gauge(st, name, sum, GaugeNeed(name)); break;
+                case TerminalIds.Arrester: o.blockAdd += sum + p1; if (Gauge(st, name, sum, GaugeNeed(name)) > 0) o.takenMul *= 0.5f; break;
+                case TerminalIds.Transformer: o.attackAdd += sum + p2; o.blockAdd += sum * TransformerBlockMul; break;
                 case TerminalIds.Switchboard: o.blockAdd += sum + p2; st.extraDrawNext += up ? SwitchboardDrawUp : SwitchboardDraw; break;
                 // レア
                 case TerminalIds.Amplifier: o.damageMul *= 1f + AmplifierPerPip * sum; break;
@@ -1520,6 +1524,7 @@ namespace CombatSystem
                 case TerminalIds.Resonator: o.damageMul *= ResonatorMul; break;
                 case TerminalIds.Foundry:      // 1 ターンに FoundryMaxPerTurn 回まで (何枚・〈残響〉で何回走っても合わせて・余りは溜まりに残る)
                 {
+                    o.blockAdd += sum;
                     int got = Gauge(st, name, sum, GaugeNeed(name), FoundryMaxPerTurn - st.foundryFiredTurn);
                     st.foundryFiredTurn += got; st.foundryBonus += got; break;
                 }
@@ -1541,13 +1546,13 @@ namespace CombatSystem
                 // 軸の端子 (2026-11-22): 偏重 (軸の品の数) でなく戦闘の状態を読む (§24)
                 case TerminalIds.Sight: o.attackAdd += sum; o.critMultAdd += (up ? SightPerCritUp : SightPerCrit) * env.critsBattle; break;
                 case TerminalIds.VitalRead: o.forceCrit = true; o.critMultAdd += (up ? VitalPerCritUp : VitalPerCrit) * env.critsBattle; break;
-                case TerminalIds.Barb: o.attackAdd += sum; o.bleedOnHit += Math.Max(up ? BarbMinUp : BarbMin, env.enemyBleed / BarbDiv); break;
-                case TerminalIds.BloodTap: o.outgoingPctAdd += BloodTapPct * (env.enemyBleed / BloodTapPer); break;      // 強化は条件 (4 以下) だけ
-                case TerminalIds.Mister: o.poison += sum + (env.enemyPoison > 0 ? MisterPoisoned : MisterBase) + (up ? MisterBonusUp : 0); break;
+                case TerminalIds.Barb: { int b = Math.Min(up ? BarbMaxUp : BarbMax, Math.Max(up ? BarbMinUp : BarbMin, env.enemyBleed / BarbDiv)); o.attackAdd += sum; o.bleedOnHit += b; break; }
+                case TerminalIds.BloodTap: { int stacks = env.enemyBleed / BloodTapPer; o.outgoingPctAdd += BloodTapPct * stacks; o.heal += Math.Min(up ? BloodTapHealMaxUp : BloodTapHealMax, stacks * BloodTapHealPer); break; }
+                case TerminalIds.Mister: o.blockAdd += sum; o.poison += sum + (env.enemyPoison > 0 ? MisterPoisoned : MisterBase) + (up ? MisterBonusUp : 0); break;
                 case TerminalIds.PoisonScale: o.attackAdd += sum + (up ? PoisonScaleAttackUp : PoisonScaleAttack) * (env.enemyPoison / PoisonScalePer); break;
                 case TerminalIds.Stoker: o.heat += sum + (env.heatHot ? StokerHot : StokerBase) + (up ? StokerBonusUp : 0); break;
                 case TerminalIds.AfterHeat: o.attackAdd += sum + (up ? AfterHeatPerBurstUp : AfterHeatPerBurst) * env.bursts; break;
-                case TerminalIds.Leak: o.chargeAdd += sum + (env.charge >= ChargeCore.OverchargeAt ? LeakOver : LeakBase) + (up ? LeakBonusUp : 0); break;
+                case TerminalIds.Leak: o.blockAdd += sum; o.chargeAdd += sum + (env.charge >= ChargeCore.OverchargeAt ? LeakOver : LeakBase) + (up ? LeakBonusUp : 0); break;
                 case TerminalIds.BigDischarge:      // 払うのは呼び手 (5.) が 1 回だけ (paidAll)。 回数 = このターンの充電の消費のうち、 これより前の分 (振り直し・先に払った端子)
                     o.attackAdd += (int)Math.Floor(paidAll * (1f + BigDischargePerSpend * Math.Max(0, env.chargeSpendsTurn + o.chargePays.Count - 1))) + (up ? sum : 0); break;      // 〈裁きの雷＋〉は挿した出目も攻撃に
                 case TerminalIds.Patch: o.blockAdd += sum; o.shield += (env.justGuardLast ? PatchJust : PatchBase) + (up ? PatchBonusUp : 0); break;
@@ -1560,7 +1565,7 @@ namespace CombatSystem
                 }
                 // 使い捨て
                 case TerminalIds.Detonator: o.attackAdd += sum * (up ? DetonatorMulUp : DetonatorMul); break;
-                case TerminalIds.Piercer: o.attackAdd += sum * (up ? PiercerMulUp : 1); o.ignoreDefense = true; break;
+                case TerminalIds.Piercer: o.attackAdd += sum * (up ? PiercerMulUp : PiercerMul); o.ignoreDefense = true; break;
                 case TerminalIds.ReliefValve: o.takenMul *= 1f - ReliefCutPct / 100f; if (up) o.shield += ReliefShieldUp; break;
                 case TerminalIds.FirstAid: { int h = sum * FirstAidMul + (up ? FirstAidBonusUp : 0); o.heal += h; if (up) o.overhealToShield += h; break; }
                 case TerminalIds.FullCharge: o.chargeFill = true; if (up) o.chargeCapAdd += FullChargeCapUp; break;
@@ -1572,10 +1577,10 @@ namespace CombatSystem
                 case TerminalIds.Reload: o.chargeAdd += sum + p2; break;      // 戻す 1 枚は 5b
                 case TerminalIds.OneCut: o.attackAdd += sum * (up ? OneCutMulUp : OneCutMul); o.ignoreDefense = true; break;      // 攻撃の端子は 1 枚だけ (4.) なので撃は 1 つ
                 case TerminalIds.Bell: st.bells++; o.chargeAdd += sum + p2; break;
-                case TerminalIds.Mikiri: o.blockAdd += sum * (env.heavyTurn ? 2 : 1); break;      // 強化は条件 (4 以下) だけ
-                case TerminalIds.Crush: o.attackAdd += sum + p1; break;      // 目盛りを割った時の追加は本体の撃の輪 (attackHitIds)
+                case TerminalIds.Mikiri: o.blockAdd += (sum + MikiriBonus) * (env.heavyTurn ? 2 : 1); break;      // 強化は条件 (4 以下) だけ
+                case TerminalIds.Crush: o.attackAdd += sum * CrushMul + p2; break;      // 目盛りを割った時の追加は本体の撃の輪 (attackHitIds)
                 // 役の軸の端子 (2026-11-21)。 立つ役は Resolve の 5. の頭で決めた o.roleNow (ResolveRoles と同じ判定)
-                case TerminalIds.DiceTable: o.chargeAdd += sum; o.rerollDiscountNext += Math.Min(up ? DiceTableCapUp : DiceTableCap, st.roleCount + (o.roleNow > 0 ? 1 : 0)); break;
+                case TerminalIds.DiceTable: o.blockAdd += (sum + 1) / 2; o.chargeAdd += sum; o.rerollDiscountNext += Math.Min(up ? DiceTableCapUp : DiceTableCap, st.roleCount + (o.roleNow > 0 ? 1 : 0)); break;
                 case TerminalIds.RoleDrop:
                     o.attackAdd += sum + (o.roleNow > 0 ? (st.roleCount + 1) * (up ? RoleDropPerUp : RoleDropPer) * (o.roleNow >= 2 ? 2 : 1) : 0);
                     break;
@@ -1713,6 +1718,8 @@ namespace CombatSystem
             var stoppedHand = new List<int>();   // hand の添字
             var drawnHand = forceStop > 0 ? new List<int>() : null;   // このターンに引いた手札の添字 (挑戦カード〈目詰まり〉・クェシナの怠惰)
             int guard = 0, drawn = 0;
+            bool gateDeckStop = GameLoop.GateBoons.RelicKind(GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0) == GameLoop.GateBoons.KindDeck;
+            int gateStopNegated = 0;
             LastDrawnIds.Clear();
             while (hand.Count < size && guard++ < 64)
             {
@@ -1722,6 +1729,7 @@ namespace CombatSystem
                 drawn++;
                 LastDrawnIds.Add(id);   // [計装 #106]
                 bool stop = stopChance > 0f && GameLoop.GameRng.Chance(stopChance, StopRngKey);
+                if (stop && gateDeckStop && gateStopNegated < permanent.Count) { stop = false; gateStopNegated++; }
                 var d = TerminalCards.Get(id);
                 if (d != null && d.permanent) { if (stop) stoppedPerm.Add(permanent.Count); permanent.Add(id); continue; }
                 if (stop) stoppedHand.Add(hand.Count);

@@ -53,7 +53,7 @@ namespace ItemSystem.PassiveSkills
             foreach (var f in _num)
             {
                 object o = f.GetValue(ctx);
-                ulong v = o is int i ? (ulong)(uint)i : o is float fl ? (ulong)BitConverter.ToInt32(BitConverter.GetBytes(fl), 0) : o is bool b ? (b ? 1UL : 0UL)
+                ulong v = o is int i ? (ulong)(uint)i : o is float fl ? (ulong)BitConverter.SingleToInt32Bits(fl) : o is bool b ? (b ? 1UL : 0UL)
                         : o is long l ? (ulong)l : o is double d ? (ulong)BitConverter.DoubleToInt64Bits(d) : 0UL;
                 h = Mix(h, v);
             }

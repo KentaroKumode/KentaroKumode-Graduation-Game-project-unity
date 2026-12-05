@@ -47,7 +47,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>nextTurnBuffs の専用キー (このクラスだけが読み書きする)。</summary>
         private const string NextTurnKey = "enemy.trapper.atkDown";
         public string SkillId => "Trapper";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollWin, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => EnemyNextTurnAttackDown.Triggers;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
             => EnemyNextTurnAttackDown.Execute(trigger, ctx, NextTurnKey, AttackDown, "罠師");
@@ -56,12 +56,13 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>〈罠師〉〈呪縛〉の共通処理: 収支で勝った (敵視点 OnRollWin) 次のターン、 プレイヤーの攻撃 −N。</summary>
     internal static class EnemyNextTurnAttackDown
     {
+        internal static readonly PassiveSkillTrigger[] Triggers = { PassiveSkillTrigger.OnRollWin, PassiveSkillTrigger.OnTurnStart };
+
         public static void Execute(PassiveSkillTrigger trigger, CombatContext ctx, string key, int amount, string label)
         {
             if (trigger == PassiveSkillTrigger.OnRollWin)
             {
-                ctx.nextTurnBuffs.TryGetValue(key, out float cur);
-                ctx.nextTurnBuffs[key] = cur + amount;
+                ctx.AddNextTurnBuff(key, amount);
                 return;
             }
             // OnTurnStart: 前のターンに積んだ分 (BeginNewTurn が nextTurnBuffs → currentBuffs へ移したもの) を、 このターンの攻撃から引く
@@ -70,25 +71,27 @@ namespace ItemSystem.PassiveSkills.Effects
             ctx.playerAttackPowerPenalty += down;
             if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[{label}] このターンのプレイヤーの攻撃 −{down}");
         }
+
+        public static void HealSelf(CombatContext ctx, int rawHeal)
+        {
+            ctx.enemyCurrentHP = System.Math.Min(ctx.enemyMaxHP, ctx.enemyCurrentHP + ctx.ReduceEnemyHeal(rawHeal));
+        }
     }
 
     /// <summary>不死者 — 毎ターン開始時、HP1回復</summary>
     public class Undying : IPassiveSkillEffect
     {
         public string SkillId => "Undying";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
 
-        public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
-        {
-            ctx.enemyCurrentHP = System.Math.Min(ctx.enemyMaxHP, ctx.enemyCurrentHP + ctx.ReduceEnemyHeal(1));
-        }
+        public void Execute(PassiveSkillTrigger trigger, CombatContext ctx) => EnemyNextTurnAttackDown.HealSelf(ctx, 1);
     }
 
     /// <summary>疾駆 — 1 ターン目、 攻撃 +2 (敵視点の playerDiceTotal = 敵の攻撃値に入る出目の合計)</summary>
     public class Sprint : IPassiveSkillEffect
     {
         public string SkillId => "Sprint";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -109,7 +112,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BruteForce : IPassiveSkillEffect
     {
         public string SkillId => "BruteForce";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -130,7 +133,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Flight : IPassiveSkillEffect
     {
         public string SkillId => "Flight";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPrePursuitDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PrePursuit;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -151,7 +154,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Defense = 4;
         public string SkillId => "HardScales";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -167,7 +170,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Crack = 4;
         public string SkillId => "CrackingArmor";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -181,7 +184,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Grow = 3, Cap = 24;
         public string SkillId => "StackingArmor";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -199,7 +202,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Damage = 1;
         public string SkillId => "TailStrike";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollLose };
+        public PassiveSkillTrigger[] Triggers => Rw.RollLose;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -218,15 +221,15 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Bonus = 3;
         /// <summary>nextTurnBuffs の専用キー (書くのはこのクラスだけ。 BOT の先読みが読む)。</summary>
         public const string NextTurnKey = "enemy.rampage.atkUp";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPostRoll };
         public string SkillId => "Rampage";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (trigger == PassiveSkillTrigger.OnRollLose)
             {
-                ctx.nextTurnBuffs.TryGetValue(NextTurnKey, out float cur);
-                ctx.nextTurnBuffs[NextTurnKey] = cur + Bonus;
+                ctx.AddNextTurnBuff(NextTurnKey, Bonus);
                 return;
             }
             // OnPostRoll (敵視点): playerDiceTotal = この敵の出目の合計
@@ -242,7 +245,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Ethereal : IPassiveSkillEffect
     {
         public string SkillId => "Ethereal";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -262,7 +265,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>nextTurnBuffs の専用キー (このクラスだけが読み書きする)。</summary>
         private const string NextTurnKey = "enemy.curse.atkDown";
         public string SkillId => "Curse";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollWin, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => EnemyNextTurnAttackDown.Triggers;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
             => EnemyNextTurnAttackDown.Execute(trigger, ctx, NextTurnKey, AttackDown, "呪縛");
@@ -272,7 +275,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Immovable : IPassiveSkillEffect
     {
         public string SkillId => "Immovable";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPrePursuitDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PrePursuit;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -291,15 +294,15 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Bonus = 3;
         /// <summary>nextTurnBuffs の専用キー (書くのはこのクラスだけ。 BOT の先読みが読む)。</summary>
         public const string NextTurnKey = "enemy.counterStance.dmgUp";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPreDealDamage };
         public string SkillId => "CounterStance";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (trigger == PassiveSkillTrigger.OnRollLose)
             {
-                ctx.nextTurnBuffs.TryGetValue(NextTurnKey, out float cur);
-                ctx.nextTurnBuffs[NextTurnKey] = cur + Bonus;
+                ctx.AddNextTurnBuff(NextTurnKey, Bonus);
                 return;
             }
             // OnPreDealDamage (敵視点): playerWonRoll = この敵が攻撃している計算
@@ -323,7 +326,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class HoningDuel : IPassiveSkillEffect
     {
         public string SkillId => "HoningDuel";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (!ctx.playerLostRoll) return;   // 敵視点: この敵が攻撃している計算だけ
@@ -341,8 +344,9 @@ namespace ItemSystem.PassiveSkills.Effects
     /// T1-2:+0 / T3-5:+1 / T6-8:+2 / T9-11:+3 …</summary>
     public class EliteVigor : IPassiveSkillEffect
     {
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnBattleStart };
         public string SkillId => "EliteVigor";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (trigger == PassiveSkillTrigger.OnBattleStart)
@@ -370,11 +374,11 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteDecree13 : IPassiveSkillEffect
     {
         public string SkillId => "EliteDecree13";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             // Decree13th が OnTurnStart に立てる宣告フラグ。立っているターンのみ+13。
-            if (ctx.currentBuffs.TryGetValue("decree13th_armed", out var armed) && armed > 0f)
+            if (ctx.currentBuffs.TryGetValue(Decree13th.FlagKey, out var armed) && armed > 0f)
                 ctx.enemyDiceTotal += 13;
         }
     }
@@ -387,9 +391,9 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Defense = 4;
         public const int Reflect = 1;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnRollLose };
         public string SkillId => "EliteLizard";
-        public PassiveSkillTrigger[] Triggers => new[] {
-            PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnRollLose };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (trigger == PassiveSkillTrigger.OnBattleStart) ctx.enemyDefense += Defense;
@@ -401,16 +405,16 @@ namespace ItemSystem.PassiveSkills.Effects
     /// すべての被ダメージを1に減少。霊体でないターンはダイス数+1。</summary>
     public class EliteWraith : IPassiveSkillEffect
     {
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPreReceiveDamage };
         public string SkillId => "EliteWraith";
-        public PassiveSkillTrigger[] Triggers => new[] {
-            PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             bool ghost = ctx.currentTurn > 0 && ctx.currentTurn % 2 == 0; // 2ターンに1度
             if (trigger == PassiveSkillTrigger.OnTurnStart)
             {
                 // 霊体でないときダイス数+1（NightLord と同じ extraDice 機構）
-                ctx.accumulatedValues["extraDice"] = ghost ? 0f : 1f;
+                ctx.accumulatedValues[NightLord.ExtraDiceKey] = ghost ? 0f : 1f;
             }
             else if (ghost && ctx.playerWonRoll && ctx.finalDamage > 1)
             {
@@ -425,7 +429,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteGolem : IPassiveSkillEffect
     {
         public string SkillId => "EliteGolem";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         private const string WillKey = "egolem_will";
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -446,7 +450,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteMinotaur : IPassiveSkillEffect
     {
         public string SkillId => "EliteMinotaur";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.enemyDiceTotal += 1;
     }
 
@@ -455,7 +459,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteDarkKnight : IPassiveSkillEffect
     {
         public string SkillId => "EliteDarkKnight";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         { if (ctx.playerLostRoll) ctx.finalDamage += 2; }
     }
@@ -472,7 +476,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class MultiHead : IPassiveSkillEffect
     {
         public string SkillId => "MultiHead";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -485,19 +489,16 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         // キメラを 6F→4F に降格した際に +2→+1 へ控えめ化（現在唯一の利用元）。
         public string SkillId => "Regeneration";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
 
-        public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
-        {
-            ctx.enemyCurrentHP = System.Math.Min(ctx.enemyMaxHP, ctx.enemyCurrentHP + ctx.ReduceEnemyHeal(1));
-        }
+        public void Execute(PassiveSkillTrigger trigger, CombatContext ctx) => EnemyNextTurnAttackDown.HealSelf(ctx, 1);
     }
 
     /// <summary>魔王の威圧 — 戦闘開始時、相手の最大HPを3減少</summary>
     public class DemonAura : IPassiveSkillEffect
     {
         public string SkillId => "DemonAura";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -514,7 +515,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Damage = 2;
         public string SkillId => "Hellfire";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRollWin };
+        public PassiveSkillTrigger[] Triggers => Rw.RollWin;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -530,14 +531,13 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Lifesteal : IPassiveSkillEffect
     {
         public string SkillId => "Lifesteal";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.playerLostRoll && ctx.finalDamage > 0)
             {
-                int heal = ctx.ReduceEnemyHeal(ctx.finalDamage / 2);
-                ctx.enemyCurrentHP = System.Math.Min(ctx.enemyMaxHP, ctx.enemyCurrentHP + heal);
+                EnemyNextTurnAttackDown.HealSelf(ctx, ctx.finalDamage / 2);
             }
         }
     }
@@ -545,15 +545,16 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>夜の王 — 5ターン目以降、 攻撃の出目を 1 つ多く振る (extraDice → RollEnemyAttack が攻撃ロールをもう 1 回引いて足す)</summary>
     public class NightLord : IPassiveSkillEffect
     {
+        internal const string ExtraDiceKey = "extraDice";
         public string SkillId => "NightLord";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.currentTurn >= 5)
             {
                 // extraDice をコンテキスト蓄積で管理（毎ターンリフレッシュ）
-                ctx.accumulatedValues["extraDice"] = 1;
+                ctx.accumulatedValues[ExtraDiceKey] = 1;
             }
         }
     }
@@ -563,7 +564,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class DeathSentence : IPassiveSkillEffect
     {
         public string SkillId => "DeathSentence";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -587,7 +588,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class IntimidatePlus : IPassiveSkillEffect
     {
         public string SkillId => "IntimidatePlus";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // ボスの数値 (BossParams): 威圧の加算をボス別に直接調整 (基準3)。
@@ -604,7 +605,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "Storm";
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             ctx.enemyDiceTotalBonus += MapSystem.FreeMove.FreeMapParams.StormEnemyAttack;
@@ -617,7 +618,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class GreedyMerchant : IPassiveSkillEffect
     {
         public string SkillId => "GreedyMerchant";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx) { }
     }
 
@@ -645,7 +646,7 @@ namespace ItemSystem.PassiveSkills.Effects
             => $"{EnrageTurn}ターン経過後、攻撃+{DiceBonus} (以後 {StepTurns} ターンごとにさらに +{StepBonus})・攻撃は防御・ブロック・シールド・軽減を無視して HP に入る・相手の回復を封じる・受ける攻撃のダメージ{(int)EnemyDamageTakenMult}倍";
 
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.currentTurn <= EnrageTurn) return;
@@ -687,7 +688,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class GoblinKingsCall : IPassiveSkillEffect
     {
         public string SkillId => "GoblinKingsCall";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // 敵視点なので playerDiceTotal = ボス自身のダイス合計。 加算量は BossParams.GoblinCall (基準3)。
@@ -702,7 +703,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "MiasmaCorrosion";
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         private const string Key = "miasma_poison_stack";
 
         /// <summary>ダウンに入った時 (2026-11-20・docs/system-overhaul-spec.md §3-1): この侵蝕の毒スタック −2 (0 未満にしない)。
@@ -762,10 +763,11 @@ namespace ItemSystem.PassiveSkills.Effects
             return sb.ToString().TrimEnd();
         }
 
-        public string SkillId => "MirrorTwinsResponse";
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnPostReceiveDamage, PassiveSkillTrigger.OnTurnStart,
         };
+        public string SkillId => "MirrorTwinsResponse";
+        public PassiveSkillTrigger[] Triggers => _triggers;
         private const string Key = "mirror_pending";
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
@@ -839,7 +841,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class JudgmentFlames : IPassiveSkillEffect
     {
         public string SkillId => "JudgmentFlames";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             var run = GameLoop.GameManager.Instance?.Run;
@@ -879,10 +881,11 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         /// <summary>パッシブの id (enemies.json の internalName)。 〈業火〉で烈炎を返す CombatManager も読む。</summary>
         public const string Id = "BlazeBrand";
-        public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnTurnEnd,
         };
+        public string SkillId => Id;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         /// <summary>この本数以上をブロック端子へ配線するとスタックが増える。</summary>
         public const int BlockDiceThreshold = 2;
         public const string StackKey = "blaze_stack";
@@ -890,7 +893,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>[計装 2026-11-14] この戦闘で積もった烈炎の通算 (業火で 0 に戻しても減らない・accumulatedValues は戦闘ごとに作り直される)。</summary>
         public const string GainedKey = "blaze_gained_total";
         /// <summary>配線本数の参照先 (CombatManager が毎ターン書き込む)。</summary>
-        private const string BlockCountKey = "mutualBlockDiceCount";
+        private const string BlockCountKey = MutualKeys.BlockDiceCount;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -960,13 +963,15 @@ namespace ItemSystem.PassiveSkills.Effects
     /// 鎧貫通の確定反撃18をボスへ。</summary>
     public class JudgmentBlaze : IPassiveSkillEffect
     {
-        public string SkillId => "JudgmentBlaze";
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnTurnStart,
             PassiveSkillTrigger.OnPreDealDamage,
             PassiveSkillTrigger.OnRollLose,
             PassiveSkillTrigger.OnTurnEnd };
+        public string SkillId => "JudgmentBlaze";
+        public PassiveSkillTrigger[] Triggers => _triggers;
         private const string CtrKey = "ek_counter";
+        private const string JudgKey = "judg_counter";
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             switch (trigger)
@@ -980,8 +985,8 @@ namespace ItemSystem.PassiveSkills.Effects
                         int jdice = CombatSystem.BossParams.ParamInt(ctx.bossId, CombatSystem.BossParam.JudgmentDice);
                         ctx.enemyDiceTotalBonus += jdice; // 断罪Tは敵ダイス上乗せ (見切り難度)
                         // 断罪Tの累積回数 (この戦闘で何回目か) をカウント
-                        int n = (int)ctx.GetAccumulated("judg_counter") + 1;
-                        ctx.accumulatedValues["judg_counter"] = n;
+                        int n = (int)ctx.GetAccumulated(JudgKey) + 1;
+                        ctx.accumulatedValues[JudgKey] = n;
                         if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[灰の予兆] 業火の断罪 第{n}回（T{ctx.currentTurn}・周期{EmberKing.Period(ctx)}）—敵ダイス+{jdice}、ロール勝利で間一髪回避");
                     }
                     break;
@@ -992,7 +997,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     // ctx.finalDamage = base × coef + coef （軽減/シールド有効経路）。
                     if (ctx.playerLostRoll && EmberKing.IsJudgment(ctx))
                     {
-                        int n = (int)ctx.GetAccumulated("judg_counter");
+                        int n = (int)ctx.GetAccumulated(JudgKey);
                         if (n < 1) n = 1;
                         // ボスの数値 (BossParams): 断罪係数の基礎を直接調整
                         // (低い=即死性が下がり、 断罪ロールに負けても耐えられる=易化)。 係数 = base + 2n、 基準base=2。
@@ -1027,7 +1032,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class AshArmor : IPassiveSkillEffect
     {
         public string SkillId => "AshArmor";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // 断罪ターンは鎧無効（ロール勝利の差分ダメが素通り＝削りの本命）
@@ -1059,7 +1064,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const int Threshold = 15;
         public string SkillId => "AshCarapace";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.finalDamage <= Threshold) return;
@@ -1084,7 +1089,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>パッシブの id (enemies.json の internalName)。 ボスのダウンの判定 (CombatManager.Down) も読む。</summary>
         public const string Id = "EmberOmen";
         public string SkillId => Id;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             int bonus = CombatSystem.BossParams.ParamInt(ctx.bossId, CombatSystem.BossParam.JudgmentDice);
@@ -1131,7 +1136,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const string SuppressedUntilTurnKey = "ash_regrowth_suppressed_until";
         public const int StaggerSuppressTurns = 2;
         public string SkillId => "AshRegrowth";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.enemyMaxHP <= 0) return;
@@ -1167,7 +1172,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>前ターンに自分が enemyDiceTotalBonus へ積んだ量 (差分更新用)。 "ember_" 始まりなので形態の差し替えで消える。</summary>
         private const string KeyApplied = "ember_fury_applied";
         public string SkillId => "EmberFury";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.enemyMaxHP <= 0) return;
@@ -1203,10 +1208,11 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>1 スタックあたりの敵攻撃加算。 2026-07-28 に 2 → 1。
         /// β (ダイス寄与率 0.3) 撤去で、 この値がそのまま攻撃値へ届くようになったため。</summary>
         public const int AttackPerStack = 1;
-        public string SkillId => "ScorchedPact";
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnTurnStart,
             PassiveSkillTrigger.OnRollWin };
+        public string SkillId => "ScorchedPact";
+        public PassiveSkillTrigger[] Triggers => _triggers;
         private const string Key = "scorched_stack";
         /// <summary>前ターンに自分が enemyDiceTotalBonus へ積んだ量。 差分更新用。</summary>
         private const string KeyApplied = "scorched_applied";
@@ -1222,12 +1228,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     // **自分が前ターンに積んだ分との差分だけ**を足し引きする。
                     int stack = (int)ctx.GetAccumulated(Key);
                     int now   = stack * AttackPerStack;
-                    int prev  = (int)ctx.GetAccumulated(KeyApplied);
-                    if (now != prev)
-                    {
-                        ctx.enemyDiceTotalBonus += (now - prev);
-                        ctx.accumulatedValues[KeyApplied] = now;
-                    }
+                    EmberBonus.SetApplied(ctx, KeyApplied, now);
                     if (now > 0)
                         if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[焦土契約] T{ctx.currentTurn} スタック{stack}/{StackCap} → 敵攻撃+{now} (累積ではなく現在値)");
                     break;
@@ -1244,15 +1245,16 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>13番目の死神の宣告。即死級ではないが層を問わず事故率が固定で残る。</summary>
     public class Decree13th : IPassiveSkillEffect
     {
-        public string SkillId => "Decree13th";
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
         {
             PassiveSkillTrigger.OnTurnStart,
             PassiveSkillTrigger.OnTurnEnd,
         };
+        public string SkillId => "Decree13th";
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         // currentBuffs に格納するキー（同ターン内のみ有効）
-        private const string FlagKey = "decree13th_armed";
+        internal const string FlagKey = "decree13th_armed";
 
         /// <summary>宣告ダメージの倍率。 **定数**であって、 プレイヤーの会心倍率ではない。
         /// 2.0 は <see cref="MetaProgression.MetaBuffApplicator.GetCriticalMultiplier"/> の
@@ -1349,14 +1351,15 @@ namespace ItemSystem.PassiveSkills.Effects
     /// </summary>
     public class SaintGeorgesPhases : IPassiveSkillEffect
     {
-        public string SkillId => "SaintGeorgesPhases";
-        public PassiveSkillTrigger[] Triggers => new[] {
+        private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnBattleStart,
             PassiveSkillTrigger.OnTurnStart,
             PassiveSkillTrigger.OnPostRoll,
             PassiveSkillTrigger.OnPreReceiveDamage,
             PassiveSkillTrigger.OnTurnEnd,
         };
+        public string SkillId => "SaintGeorgesPhases";
+        public PassiveSkillTrigger[] Triggers => _triggers;
 
         private const string KPhase           = "sg_phase";           // 1 = コントラタック / 2 = オポジション
         private const string KP2Left          = "sg_p2_left";         // 構え 2 の残りターン
@@ -1442,7 +1445,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     bool enemyAttacked = (int)ctx.GetAccumulated(MutualKeys.EnemyAtkPreDefense) > 0;
                     bool shutout = enemyAttacked && hpLoss <= 0;
                     bool justGuard = Shd.JustGuardNow(ctx);
-                    bool contreOn = ctx.GetAccumulated("player_contre") > 0f;
+                    bool contreOn = ctx.GetAccumulated(GameLoop.Consumables.ContreKey) > 0f;
 
                     // 1. 構え 1 のカウンター（ダウン中は発動しない）
                     int counterHpLoss = 0;

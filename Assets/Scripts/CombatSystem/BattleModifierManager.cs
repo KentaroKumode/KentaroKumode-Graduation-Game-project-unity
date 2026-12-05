@@ -60,47 +60,6 @@ namespace CombatSystem
 
         void OnApplicationQuit() => _shuttingDown = true;
 
-        /// <summary>修飾子プール（有効な修飾子の定義）</summary>
-        private static readonly BattleModifier[] modifierPool = new BattleModifier[]
-        {
-            new BattleModifier(BattleModifierId.Downpour,    "豪雨",   "全ダイス最大値-2"),
-            new BattleModifier(BattleModifierId.LunarEclipse,"月蝕",   "会心率+15%"),
-            new BattleModifier(BattleModifierId.CursedFog,   "呪霧",   "威圧の削りダメージ2倍"),
-            new BattleModifier(BattleModifierId.BloodTide,   "血潮",   "出血ダメージ2倍"),
-            new BattleModifier(BattleModifierId.IronCurtain, "鉄壁",   "被ダメージ上限5/ターン"),
-            new BattleModifier(BattleModifierId.Deathmatch,  "死闘",   "引き分けなし（同値=プレイヤー敗北）"),
-            new BattleModifier(BattleModifierId.Fortune,     "幸運",   "戦闘報酬2倍"),
-            new BattleModifier(BattleModifierId.Adversity,   "逆境",   "敵の威圧値+3"),
-        };
-
-        /// <summary>
-        /// 修飾子の即時効果を適用
-        /// </summary>
-        private void ApplyImmediateEffects(CombatContext ctx)
-        {
-            foreach (var mod in ctx.activeModifiers)
-            {
-                switch (mod.id)
-                {
-                    case BattleModifierId.Downpour:
-                        // 豪雨: ダイス最大値-2（最低2を保証）
-                        ctx.playerDiceMax = System.Math.Max(2, ctx.playerDiceMax - 2);
-                        ctx.enemyDiceMax = System.Math.Max(2, ctx.enemyDiceMax - 2);
-                        break;
-
-                    case BattleModifierId.LunarEclipse:
-                        // 月蝕: 会心率 +15%（バフとして永続）
-                        ctx.currentBuffs[CombatContext.CritRateBuffKey] = ctx.GetBuff(CombatContext.CritRateBuffKey) + 0.15f;
-                        break;
-
-                    case BattleModifierId.Adversity:
-                        // 逆境: 敵threat+3
-                        ctx.enemyThreat += 3;
-                        break;
-                }
-            }
-        }
-
         /// <summary>
         /// 出血ダメージに対する修飾子効果を適用
         /// </summary>

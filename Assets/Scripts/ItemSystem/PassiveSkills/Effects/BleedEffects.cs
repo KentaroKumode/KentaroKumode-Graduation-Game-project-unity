@@ -21,8 +21,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Bleed = 3, Atk = 4;
         /// <summary>[persistent] 受けきったターンの番号 (次のターンに読む)。</summary>
         private const string Key = "bld.thornGlove";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnTurnStart) { if (Shd.LastTurn(ctx, Key)) ctx.firstHitAttackBonus += Atk; return; }
@@ -39,7 +40,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Need = 8, Heal = 1, MaxPerTurn = 3;
         private const string Key = "bld.dripping";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.Hit(ctx) || ctx.enemyBleedStacks < Need) return;
@@ -60,8 +61,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int MaxPerTurn = 12;
         /// <summary>[ターンごと] このターンに得たブロック (Psn.TurnN) / [persistent] 次のターンに入れるブロック。</summary>
         private const string Key = "bld.soul", PendingKey = "bld.soul.pending";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Psn.TurnN(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             switch (t)
@@ -92,8 +94,8 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodFate : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.BleedFirstBlood;
-       public const int Opening = 3;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public const int Opening = 3;
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.AddEnemyBleed(Opening);
     }
 
@@ -105,7 +107,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => Id;
         public const int Need = 15, Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.Hit(ctx) || ctx.enemyBleedStacks < Need) return;
@@ -118,7 +120,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "止血禁じの軟膏";
         public const int DivisorBonus = 15;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.bleedDecayDivisorBonus += DivisorBonus;
     }
 
@@ -130,7 +132,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "逆締めの止血帯";
         public const int Mul = 1, MulMulti = 2, MinHits = 2, MultiHits = 3;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks > 0 && ctx.hitCount >= MinHits);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int b = ctx.enemyBleedStacks;
@@ -145,7 +147,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class AntiClotting : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.BleedOpenNeedle;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.bleedDecayDisabled = true;
     }
 
@@ -154,7 +156,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "血車";
         public const int Mul = 2, Draw = 1;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBleedConsume };
+        public PassiveSkillTrigger[] Triggers => Rw.BleedConsume;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int n = Kw.EventAmount(ctx);
@@ -171,7 +173,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Need = 20, HeavyNeed = 30;
         public const float Cut = 0.20f, HeavyMulCut = 0.5f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int b = ctx.enemyBleedStacks;
@@ -192,7 +194,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => GameLoop.ItemIds.BleedSakura;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= BleedCore.SakuraNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int b = ctx.enemyBleedStacks;
@@ -210,7 +212,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "血脈の災環";
         public const int Mul = 3, HealPct = 20, HealMax = 10;
         private const string Key = "bld.bloodline";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int dmg = Kw.EventAmount(ctx) * Mul;
@@ -231,7 +234,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>[persistent] 搾ったターン (Rw.OncePerTurn・BOT の見積もりも読む)。</summary>
         public const string TurnKey = "bld.press";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= BleedCore.PressNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int b = ctx.enemyBleedStacks;
@@ -249,7 +252,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => GameLoop.ItemIds.BleedCrystal;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= BleedCore.CrystalNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.bleedDouble = true;
     }
 
@@ -261,8 +264,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int ReturnPct = 60;
         /// <summary>[persistent] 次のターンの頭に戻す量 / このターンに使った分の 60% / その「このターン」の番号。</summary>
         private const string ReadyKey = "bld.sickle.ready", CurKey = "bld.sickle.cur", TurnKey = "bld.sickle.turn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Psn.Count(ctx, ReadyKey) + Psn.Count(ctx, CurKey));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBleedConsume)
@@ -295,9 +299,10 @@ namespace ItemSystem.PassiveSkills.Effects
     /// (<see cref="CombatContext.WedgeEnemyGain"/>・0 にはならない)。 敵の出血が 20 以上の間、 すべての撃の最終与ダメージ +40% (ctx.hitFinalDamagePct)。</summary>
     public class BloodWedge : IPassiveSkillEffect, IRelicDisplay
     {
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
         public string SkillId => GameLoop.ItemIds.BleedWedge;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= BleedCore.WedgeNeed);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.bleedWedge = true; return; }

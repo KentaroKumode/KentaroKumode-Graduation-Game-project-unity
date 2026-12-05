@@ -168,6 +168,7 @@ namespace ItemSystem.Shop
         public const int PassUpgradeSlots = 2;
         /// <summary>この棚の作り (入店・リロール) で、 あと何枠の秘宝を 1 段上のレア度で引くか。</summary>
         private int _passUpSlotsLeft;
+        private int _diceSilverSlotsLeft;
         /// <summary>〈黄金の通行手形〉の値引き (秘宝・消耗品・武器・賽の枠の値段に掛ける)。</summary>
         private static int PassPrice(int price)
             => price > 0 && ItemSystem.PassiveSkills.AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.MacroPass)
@@ -278,44 +279,43 @@ namespace ItemSystem.Shop
             _shelfIds.Clear();
 
             // フロア価格倍率（FloorModifier.shopPriceMultiplier）× メタデバフ Lv1
+            var run = GameLoop.GameManager.Instance?.Run;
             var floorMod = MapSystem.FloorModifierDatabase.Get(floor);
             float baseMul = floorMod != null ? floorMod.shopPriceMultiplier : 1f;
             inv.priceMultiplier = baseMul * MetaProgression.MetaDebuffApplicator.GetShopPriceMultiplier();
-            inv.priceMultiplier *= ProgressPriceMultiplier(GameLoop.GameManager.Instance?.Run);   // 進行に合わせた値上げ
+            inv.priceMultiplier *= ProgressPriceMultiplier(run);   // 進行に合わせた値上げ
             // (商人の符牒 半額フックは 2026-07-18 アイテム削除に伴い除去)
 
             // 値下げ交渉(=強盗) の代償: 以降のショップは足元を見られる (2026-09-12)。
             //   旧仕様の「出禁」を置き換えたもの。 詳細は RunState.shopRobberyDone。
-            var rsRob = GameLoop.GameManager.Instance?.Run;
-            if (rsRob != null && rsRob.shopRobberyDone && RobberySurcharge != 1f)
+            if (run != null && run.shopRobberyDone && RobberySurcharge != 1f)
             {
                 inv.priceMultiplier *= RobberySurcharge;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 値下げ交渉の代償: 全価格 ×{RobberySurcharge:F2}");
             }
 
             // 消費: 商人の鈴（次ショップ全価格半額）/ 鑑定の眼鏡（最低レア保証）
-            var rsCons = GameLoop.GameManager.Instance?.Run;
-            if (rsCons != null && rsCons.nextShopHalfPrice)
+            if (run != null && run.nextShopHalfPrice)
             {
                 inv.priceMultiplier *= 0.5f;
-                rsCons.nextShopHalfPrice = false;
+                run.nextShopHalfPrice = false;
                 Debug.Log("[ShopManager] 商人の鈴: 全価格-50%");
             }
             // イベント「次の店の値段-N%」(2026-11-12): 次の 1 店だけ。 使ったら戻す
-            if (rsCons != null && rsCons.nextShopPriceMul != 1f)
+            if (run != null && run.nextShopPriceMul != 1f)
             {
-                inv.priceMultiplier *= rsCons.nextShopPriceMul;
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] イベントの値引き: 全価格 ×{rsCons.nextShopPriceMul:F2}");
-                rsCons.nextShopPriceMul = 1f;
+                inv.priceMultiplier *= run.nextShopPriceMul;
+                if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] イベントの値引き: 全価格 ×{run.nextShopPriceMul:F2}");
+                run.nextShopPriceMul = 1f;
             }
-            _spentAtOpen = rsCons != null ? rsCons.coinsSpent : 0;
+            _spentAtOpen = run != null ? run.coinsSpent : 0;
             // 〈黄金の通行手形〉: 秘宝の棚の最初の 2 枠が 1 段上のレア度 (秘宝の 5 枠を並べ終えたら 0 に戻す)
-            _passUpSlotsLeft = PassUpSlotsFor(rsCons);
+            _passUpSlotsLeft = PassUpSlotsFor(run);
             _apprMinRarity = null;
-            if (rsCons != null && rsCons.nextLootMinRarity >= 0)
+            if (run != null && run.nextLootMinRarity >= 0)
             {
-                _apprMinRarity = (ItemRarity)rsCons.nextLootMinRarity;
-                rsCons.nextLootMinRarity = -1; // ショップで消費
+                _apprMinRarity = (ItemRarity)run.nextLootMinRarity;
+                run.nextLootMinRarity = -1; // ショップで消費
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 鑑定の眼鏡: 最低レア {_apprMinRarity}");
             }
 
@@ -335,9 +335,7 @@ namespace ItemSystem.Shop
             //   回復が並ばない店があると消費で耐久を賄う設計が成立しないので 1 枠目は固定。 Tier は T1〜4 から一様。 物資は棚ではなく「物資の包」で買う。
             //   旧 (2026-08-05〜11-20): 枠 1・2 にシールドと攻撃強化を両方並べた。
             {
-                int tier0 = GameLoop.GameRng.Range(1, GameLoop.ItemIds.ConsumableMaxTier + 1, "shop.consTier");
-                inv.slots.Add(BuildConsumableSlot(
-                    GameLoop.ItemIds.ConsId(GameLoop.ItemIds.ConsumableFixedFamily, tier0), inv.priceMultiplier));
+                inv.slots.Add(BuildConsumableSlot(RollFixedConsumableId(), inv.priceMultiplier));
                 inv.slots.Add(BuildConsumableSlot(RollGuardOrPowerId(), inv.priceMultiplier));
                 string tactic = RollTacticId();
                 if (tactic != null) inv.slots.Add(BuildConsumableSlot(tactic, inv.priceMultiplier));
@@ -355,11 +353,13 @@ namespace ItemSystem.Shop
             //   買うと装備が替わる (持つ賽は 1 個)。
             if (!SuppressFacePartOffers)
             {
+                _diceSilverSlotsLeft = run != null && run.Depth >= 5 ? 1 : 0;
                 for (int i = 0; i < 2; i++)
                 {
                     var slot = BuildSlot(ShopSlotKind.Dice, inv.priceMultiplier);
                     if (slot.itemId != null) inv.slots.Add(slot);
                 }
+                _diceSilverSlotsLeft = 0;
             }
 
             // 武器強化素材 ×1（在庫無限、価格は base × 2^N × priceMultiplier）
@@ -461,6 +461,14 @@ namespace ItemSystem.Shop
         public static void ResetSaleStats()
         { SaleShops = SaleWanted = SaleCandidates = SaleApplied = SaleDiscountSum = 0; }
 
+        private static int RollBasePrice(CompleteItemData item)
+            => item?.buyPrice != null && item.buyPrice.max >= item.buyPrice.min
+                ? GameLoop.GameRng.Range(item.buyPrice.min, item.buyPrice.max + 1, "shop.price")
+                : 10;
+
+        private static int ScaleSlotPrice(CompleteItemData item, int basePrice, float priceMultiplier)
+            => Mathf.CeilToInt(basePrice * ItemPriceScale * (item != null ? RarityPriceMul(item.rarity) : 1f) * priceMultiplier) + ItemPriceAdd;
+
         private ShopSlot BuildSlot(ShopSlotKind kind, float priceMultiplier)
         {
             var item = PickItemByKind(kind);
@@ -469,14 +477,9 @@ namespace ItemSystem.Shop
             if (item != null)
             {
                 id = item.internalName;
-                int basePrice;
-                if (item.buyPrice != null && item.buyPrice.max >= item.buyPrice.min)
-                    basePrice = GameLoop.GameRng.Range(item.buyPrice.min, item.buyPrice.max + 1, "shop.price");
-                else
-                    basePrice = 10;
-                price = PassPrice(Mathf.CeilToInt(basePrice * ItemPriceScale * RarityPriceMul(item.rarity) * priceMultiplier) + ItemPriceAdd);
+                price = PassPrice(ScaleSlotPrice(item, RollBasePrice(item), priceMultiplier));
+                if (id != null) _shelfIds.Add(id);
             }
-            if (id != null) _shelfIds.Add(id);
             return new ShopSlot { kind = kind, itemId = id, price = price, sold = false };
         }
 
@@ -496,6 +499,12 @@ namespace ItemSystem.Shop
             return Mathf.CeilToInt(basePrice * ItemPriceScale * RarityPriceMul(item.rarity) * prog) + ItemPriceAdd;
         }
 
+        private static int RollConsumableTier()
+            => GameLoop.GameRng.Range(1, GameLoop.ItemIds.ConsumableMaxTier + 1, "shop.consTier");
+
+        private static string RollFixedConsumableId()
+            => GameLoop.ItemIds.ConsId(GameLoop.ItemIds.ConsumableFixedFamily, RollConsumableTier());
+
         /// <summary>消費の枠 1: シールドか攻撃強化 (<see cref="GameLoop.ItemIds.ConsumableRandomFamilies"/>) から 1 系統 ("shop.consFamily")、 Tier は一様 ("shop.consTier")。
         /// 古い手紙 (2026-10-31): シールドで LEGENDARY を引いたとき、 OldLetterShopChance で〈惜別の護符〉と入れ替わる
         /// (系統を持たない単品なので、 抽選に入る道はここだけ・乱数は専用キー "shop.oldLetter")。</summary>
@@ -503,7 +512,7 @@ namespace ItemSystem.Shop
         {
             var fams = GameLoop.ItemIds.ConsumableRandomFamilies;
             string fam = fams[GameLoop.GameRng.Range(0, fams.Length, "shop.consFamily")];
-            int tier = GameLoop.GameRng.Range(1, GameLoop.ItemIds.ConsumableMaxTier + 1, "shop.consTier");
+            int tier = RollConsumableTier();
             string consId = GameLoop.ItemIds.ConsId(fam, tier);
             if (fam == GameLoop.ItemIds.ConsShieldFamily && tier == GameLoop.ItemIds.ConsumableMaxTier
                 && GameLoop.GameRng.Range(0, 100, "shop.oldLetter") < OldLetterShopChancePct)
@@ -532,10 +541,7 @@ namespace ItemSystem.Shop
         private ShopSlot BuildConsumableSlot(string id, float priceMultiplier)
         {
             var item = ItemDatabase.Instance?.GetItem(id);
-            int basePrice = 10;
-            if (item?.buyPrice != null && item.buyPrice.max >= item.buyPrice.min)
-                basePrice = GameLoop.GameRng.Range(item.buyPrice.min, item.buyPrice.max + 1, "shop.price");
-            int price = Mathf.CeilToInt(basePrice * ItemPriceScale * (item != null ? RarityPriceMul(item.rarity) : 1f) * priceMultiplier) + ItemPriceAdd;
+            int price = ScaleSlotPrice(item, RollBasePrice(item), priceMultiplier);
             // 〈行商人の見本箱〉(2026-11-20): 戦術消耗品の値段 −50% (切り上げ・下限 1G)
             if (item != null && item.consFamily == GameLoop.ItemIds.ConsTacticFamily
                 && ItemSystem.PassiveSkills.AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.LinkSampleBox))
@@ -573,11 +579,12 @@ namespace ItemSystem.Shop
             pool = pool.FindAll(EventOnlyItemFilter.IsAllowed);
             if (pool.Count == 0) return null;
 
+            var run = GameLoop.GameManager.Instance?.Run;
+
             // 賽 (ADR-0015): 最初の賽と、 いま装備している賽は並べない。
             if (kind == ShopSlotKind.Dice)
             {
-                var runD = GameLoop.GameManager.Instance?.Run;
-                pool = pool.FindAll(it => GameLoop.EquippedDie.Offerable(it, runD));
+                pool = pool.FindAll(it => GameLoop.EquippedDie.Offerable(it, run));
                 if (pool.Count == 0) return null;
             }
 
@@ -589,34 +596,30 @@ namespace ItemSystem.Shop
             }
 
             // パッシブはラン重複排除（所持済みは並べない）。枯渇時は元プール（重複許可）。
-            if (category.Value == ItemCategory.Passive)
+            if (category.Value == ItemCategory.Passive && run?.ownedPassiveItems != null)
             {
-                var run = GameLoop.GameManager.Instance?.Run;
-                if (run?.ownedPassiveItems != null)
+                // 現所持に加え「このランで一度取得した(=捨てた物も含む)」パッシブも陳列しない（重複禁止）。
+                var owned = new HashSet<string>(run.ownedPassiveItems);
+                if (run.seenPassiveItemIds != null) owned.UnionWith(run.seenPassiveItemIds);
+                var dd = pool.FindAll(it => !owned.Contains(it.internalName));
+                if (dd.Count > 0) pool = dd;
+
+                // 佯狂者の鈴(ADR-0002): 払底中 (物資 0)、他の[佯狂者]アイテムがショップに出やすい (2026-11-09: 段の撤去で「絶望帯」→「払底」)。
+                // 2026-06-23c: 60% 短絡で全レア無差別ピックではなく、 60% でプール自体を佯狂者に絞る (Tier 重みは下流の RollTier に委譲)。
+                // これにより [佯狂者] セット組み立てを後押ししつつ LEG 出現率は 0.05 のまま維持される。
+                if (owned.Contains(GameLoop.YokyoSet.Bell)
+                    && GameLoop.ProvisionSystem.IsExhausted(run))
                 {
-                    // 現所持に加え「このランで一度取得した(=捨てた物も含む)」パッシブも陳列しない（重複禁止）。
-                    var owned = new HashSet<string>(run.ownedPassiveItems);
-                    if (run.seenPassiveItemIds != null) owned.UnionWith(run.seenPassiveItemIds);
-                    var dd = pool.FindAll(it => !owned.Contains(it.internalName));
-                    if (dd.Count > 0) pool = dd;
-
-                    // 佯狂者の鈴(ADR-0002): 払底中 (物資 0)、他の[佯狂者]アイテムがショップに出やすい (2026-11-09: 段の撤去で「絶望帯」→「払底」)。
-                    // 2026-06-23c: 60% 短絡で全レア無差別ピックではなく、 60% でプール自体を佯狂者に絞る (Tier 重みは下流の RollTier に委譲)。
-                    // これにより [佯狂者] セット組み立てを後押ししつつ LEG 出現率は 0.05 のまま維持される。
-                    if (owned.Contains(GameLoop.YokyoSet.Bell)
-                        && GameLoop.ProvisionSystem.IsExhausted(run))
-                    {
-                        var yokyo = pool.FindAll(it => System.Array.IndexOf(GameLoop.YokyoSet.All, it.internalName) >= 0);
-                        if (yokyo.Count > 0 && GameLoop.GameRng.Chance(0.6f, "shop.yokyo")) pool = yokyo;
-                    }
-
-                    // [撤去 2026-09-14] サーベル・ワルツの「プール全体を剣の舞へ絞る」。
-                    //   **帯をまたぐ差し替えだったのが自己加速の正体。** 剣の舞は当時
-                    //   BRONZE 2 / SILVER 1 / LEGENDARY 1 で、 プールを絞ると RollTier が
-                    //   BRONZE を 47.5% で引く ＝ 7G の札が次々出て 4 枚が揃ってしまう。
-                    //   実測 4 枚集約 27.9% (3 層で既に 86/2000 成立)。 撤去すると 3.1%。
-                    //   差し替えは **同一レアリティ内**へ移した (下の RollTier の後)。
+                    var yokyo = pool.FindAll(it => System.Array.IndexOf(GameLoop.YokyoSet.All, it.internalName) >= 0);
+                    if (yokyo.Count > 0 && GameLoop.GameRng.Chance(0.6f, "shop.yokyo")) pool = yokyo;
                 }
+
+                // [撤去 2026-09-14] サーベル・ワルツの「プール全体を剣の舞へ絞る」。
+                //   **帯をまたぐ差し替えだったのが自己加速の正体。** 剣の舞は当時
+                //   BRONZE 2 / SILVER 1 / LEGENDARY 1 で、 プールを絞ると RollTier が
+                //   BRONZE を 47.5% で引く ＝ 7G の札が次々出て 4 枚が揃ってしまう。
+                //   実測 4 枚集約 27.9% (3 層で既に 86/2000 成立)。 撤去すると 3.1%。
+                //   差し替えは **同一レアリティ内**へ移した (下の RollTier の後)。
             }
 
             // 鑑定の眼鏡: 最低レア保証（該当無しなら無視）
@@ -625,11 +628,17 @@ namespace ItemSystem.Shop
                 var hi = pool.FindAll(p => p.rarity >= _apprMinRarity.Value);
                 if (hi.Count > 0) pool = hi;
             }
+            if (kind == ShopSlotKind.Dice && _diceSilverSlotsLeft > 0)
+            {
+                _diceSilverSlotsLeft--;
+                var hiD = pool.FindAll(p => p.rarity >= ItemRarity.SILVER);
+                if (hiD.Count > 0) pool = hiD;
+            }
 
             // 秘宝: 出現の枠と 2 段階の軸均等の抽選 (軸か枠外に絞ってからレア度で引く・full-item-rework-spec §1-2)。 軸指定リロールは指定の軸を重み ×4・前の AxisRerollGuaranteed 枠は確定
             if (kind == ShopSlotKind.Passive)
             {
-                pool = AxisPool.Narrow(GameLoop.GameManager.Instance?.Run, pool, "shop.axis", _focusAxis, _focusForceLeft > 0);
+                pool = AxisPool.Narrow(run, pool, "shop.axis", _focusAxis, _focusForceLeft > 0);
                 if (_focusForceLeft > 0) _focusForceLeft--;
                 if (pool.Count == 0) return null;
             }
@@ -643,7 +652,7 @@ namespace ItemSystem.Shop
 
             // Tier重みで抽選 (武器は専用重みで T4 を超レア化)
             var weights = kind == ShopSlotKind.Weapon ? weaponTierWeights
-                        : kind == ShopSlotKind.Passive ? PassiveTierWeights(GameLoop.GameManager.Instance?.Run?.Depth ?? 0) : tierWeights;
+                        : kind == ShopSlotKind.Passive ? PassiveTierWeights(run?.Depth ?? 0) : tierWeights;
             ItemRarity targetRarity = RollTier(pool, weights);
             // 〈黄金の通行手形〉: 棚の最初の 2 枠は引いたレア度の 1 段上 (LEGENDARY は据え置き・その段の品が棚に出せなければ引いた段のまま)。 乱数は引き足さない
             if (kind == ShopSlotKind.Passive && _passUpSlotsLeft > 0)
@@ -671,12 +680,11 @@ namespace ItemSystem.Shop
             }
             if (kind == ShopSlotKind.Passive && targetRarity == ItemRarity.LEGENDARY)
             {
-                var run2 = GameLoop.GameManager.Instance?.Run;
                 // **入口は「剣の舞を 1 枚でも持っていれば」** (2026-09-14)。
                 //   〈サーベル・ワルツ〉所持を条件にしていたが、 4 枚とも LEGENDARY にした結果
                 //   そのワルツ自体が出ず<b>差し替えが一度も起動しなかった</b> (実測 集約 0/4000、
                 //   確率を 0.0→0.6 に上げても 0 のまま＝鶏と卵)。 どの 1 枚からでも始まる形にする。
-                if (run2 != null && GameLoop.SwordDanceSet.OwnedCount(run2) > 0)
+                if (run != null && GameLoop.SwordDanceSet.OwnedCount(run) > 0)
                 {
                     var dance = byTier.FindAll(it => GameLoop.SwordDanceSet.IsDance(it.internalName));
                     if (dance.Count > 0
@@ -801,18 +809,16 @@ namespace ItemSystem.Shop
             // 行動台帳 (RunChronicle): 買った品を 1 行積む。
             //   強化素材は上で早期 return しているのでここには来ない
             //   ──「物語の山」にならないので台帳にも載せない。
+            string code = slot.kind switch
             {
-                string code = null;
-                switch (slot.kind)
-                {
-                    case ShopSlotKind.Weapon:     code = GameLoop.RunChronicle.BuyWeapon;     break;
-                    case ShopSlotKind.Dice:       code = GameLoop.RunChronicle.BuyDice;       break;
-                    case ShopSlotKind.Consumable: code = GameLoop.RunChronicle.BuyConsumable; break;
-                    case ShopSlotKind.Passive:    code = GameLoop.RunChronicle.BuyPassive;    break;
-                }
-                if (code != null)
-                    GameLoop.RunChronicle.Buy(run, code, slot.itemId, pay);
-            }
+                ShopSlotKind.Weapon     => GameLoop.RunChronicle.BuyWeapon,
+                ShopSlotKind.Dice       => GameLoop.RunChronicle.BuyDice,
+                ShopSlotKind.Consumable => GameLoop.RunChronicle.BuyConsumable,
+                ShopSlotKind.Passive    => GameLoop.RunChronicle.BuyPassive,
+                _                       => null,
+            };
+            if (code != null)
+                GameLoop.RunChronicle.Buy(run, code, slot.itemId, pay);
 
             // ショップ購入記録 (BOT 売却判定で「ショップ由来」 のみ売却可)
             if (slot.kind == ShopSlotKind.Passive || slot.kind == ShopSlotKind.Consumable
@@ -875,6 +881,7 @@ namespace ItemSystem.Shop
             _focusAxis = focusAxis;
             _focusForceLeft = focusAxis != null ? AxisRerollGuaranteed : 0;
             _passUpSlotsLeft = PassUpSlotsFor(run);   // 〈黄金の通行手形〉: 振り直す秘宝の枠の最初の 2 枠
+            _diceSilverSlotsLeft = run.Depth >= 5 ? 1 : 0;
             try {
             for (int i = 0; i < Current.slots.Count; i++)
             {
@@ -891,11 +898,9 @@ namespace ItemSystem.Shop
                     case ShopSlotKind.Consumable:
                     {
                         string fam = GameLoop.ItemIds.ConsFamilyOf(s.itemId) ?? GameLoop.ItemIds.ConsShieldFamily;   // 惜別の護符はシールド枠の差し替え
-                        string consId;
-                        if (fam == GameLoop.ItemIds.ConsTacticFamily) consId = RollTacticId();
-                        else if (fam == GameLoop.ItemIds.ConsumableFixedFamily)
-                            consId = GameLoop.ItemIds.ConsId(fam, GameLoop.GameRng.Range(1, GameLoop.ItemIds.ConsumableMaxTier + 1, "shop.consTier"));
-                        else consId = RollGuardOrPowerId();
+                        string consId = fam == GameLoop.ItemIds.ConsTacticFamily ? RollTacticId()
+                                      : fam == GameLoop.ItemIds.ConsumableFixedFamily ? RollFixedConsumableId()
+                                      : RollGuardOrPowerId();
                         fresh = consId != null ? BuildConsumableSlot(consId, Current.priceMultiplier) : s;
                         break;
                     }
@@ -906,7 +911,7 @@ namespace ItemSystem.Shop
                 Current.slots[i] = fresh;
                 rerolled++;
             }
-            } finally { _focusAxis = null; _focusForceLeft = 0; _passUpSlotsLeft = 0; }
+            } finally { _focusAxis = null; _focusForceLeft = 0; _passUpSlotsLeft = 0; _diceSilverSlotsLeft = 0; }
 
             // **リロールは特売を消していた** (2026-09-17 発見)。 ApplySaleDiscounts は棚生成時に
             //   1 回だけ呼ばれ、 TryReroll は BuildSlot で作り直すだけなので割引が失われる。

@@ -38,38 +38,14 @@ namespace ItemSystem.PassiveSkills
             AddIfNotNull(list, weaponItem);
             AddIfNotNull(list, diceItem);
 
-            // ラン中所持パッシブ（イベント・ボス追加報酬・ショップ購入で増える）
-            if (run != null && run.ownedPassiveItems != null && db != null)
+            // ラン中所持パッシブ（イベント・ボス追加報酬・ショップ購入で増える）＋〈昇華〉済み永久パッシブ（グリッド外）
+            // **武器は装備枠からだけ効かせる (2026-09-20 修正)。** 購入・入手した武器も ownedPassiveItems に入るため、
+            //   ここで拾うと予備武器の発動や段階式武器の二重発火が起きる。
+            // 名前付き固有パッシブ（PassiveItemRegistry に登録済み）は PassiveItemManager で別経路発動するため流さない。
+            if (run != null && db != null)
             {
-                foreach (var id in run.ownedPassiveItems)
-                {
-                    var data = db.GetItem(id);
-                    if (data?.passiveSkills == null || data.passiveSkills.Count == 0) continue;
-                    // **武器は装備枠からだけ効かせる (2026-09-20 修正)。** 購入・入手した武器も
-                    //   ownedPassiveItems に入るため、 ここで拾うと (a) 装備していない予備の武器のスキルが発動し、
-                    //   (b) 装備中の段階式武器は静的 skills と動的付与 (WeaponProgression) で二重に発火していた。
-                    //   実測: 攻撃の 97% で武器が所持一覧にあり、 〈果たし合い〉はほぼ常時 2 重 (額面の 2 倍)。
-                    if (data.category == ItemCategory.Weapon) continue;
-
-                    // 名前付き固有パッシブ（PassiveItemRegistry に登録済み）は PassiveItemManager で
-                    // 別経路発動するため、PassiveSkillManager 側には流さず二重発火を防ぐ。
-                    if (PassiveItems.PassiveItemRegistry.Get(id) != null) continue;
-
-                    list.Add(data);
-                }
-            }
-
-            // 〈昇華〉済み永久パッシブ（グリッド外）も戦闘では owned と同様に発動させる。
-            if (run != null && run.ascendedPassiveIds != null && db != null)
-            {
-                foreach (var id in run.ascendedPassiveIds)
-                {
-                    var data = db.GetItem(id);
-                    if (data?.passiveSkills == null || data.passiveSkills.Count == 0) continue;
-                    if (data.category == ItemCategory.Weapon) continue;   // 武器は装備枠からだけ (上と同じ)
-                    if (PassiveItems.PassiveItemRegistry.Get(id) != null) continue; // ITimedEffectは別経路
-                    list.Add(data);
-                }
+                CollectPassives(db, run.ownedPassiveItems, list);
+                CollectPassives(db, run.ascendedPassiveIds, list);
             }
 
             PassiveSkillManager.Instance?.RefreshActiveSkills(list);
@@ -80,6 +56,20 @@ namespace ItemSystem.PassiveSkills
                 int plus = run?.weaponPlus ?? 0;
                 foreach (var id in WeaponProgression.Compute(weaponId, plus))
                     PassiveSkillManager.Instance?.AddSkillById(id, id);   // id = 表示名 (2026-09-22)
+            }
+        }
+
+        private static void CollectPassives(ItemDatabase db, List<string> ids, List<CompleteItemData> into)
+        {
+            if (ids == null) return;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                string id = ids[i];
+                var data = db.GetItem(id);
+                if (data?.passiveSkills == null || data.passiveSkills.Count == 0) continue;
+                if (data.category == ItemCategory.Weapon) continue;
+                if (PassiveItems.PassiveItemRegistry.Get(id) != null) continue;
+                into.Add(data);
             }
         }
 

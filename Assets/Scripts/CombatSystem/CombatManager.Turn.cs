@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using ItemSystem;
 using ItemSystem.PassiveSkills;
@@ -35,6 +34,8 @@ namespace CombatSystem
         /// <summary>現在の配線 (ダイス index → 端子)。「配線は残る」= 戦闘中は自動適用。
         /// TODO(W7): ラン跨ぎの既定値保存は RunState へ (ADR-0008 残タスク #5)。</summary>
         private DiceTerminal[] mutualWiring;
+        private readonly List<int> _hitBases = new List<int>(8), _hitDealt = new List<int>(8), _hitSpent = new List<int>(8), _hitRenki = new List<int>(8);
+        private readonly List<bool> _hitCrit = new List<bool>(8), _hitFocus = new List<bool>(8), _hitReboot = new List<bool>(8);
 
         /// <summary>1 ターンを実行して結果を返す (ADR-0009 相互攻撃パイプライン)。</summary>
         public TurnResult ExecuteTurn()
@@ -69,10 +70,7 @@ namespace CombatSystem
                 playerHP = 0;
 
             // コンテキストにHP同期
-            ctx.playerCurrentHP = playerHP;
-            ctx.playerMaxHP = playerMaxHP;
-            ctx.enemyCurrentHP = enemyHP;
-            EnemyHpLedger.CtxOverwritten();   // [計装]
+            SyncHPToContext(ctx);
             ctx.enemyMaxHP = currentEnemy.maxHP;
 
             // ラストスタンド: **combatLethalThisTurn の確定より前**。 ここを後ろへ動かすと
@@ -406,10 +404,21 @@ namespace CombatSystem
             // ここからターンの最後の HP 同期までは、 品が入れる敵へのダメージを預かる (Kw.DamageEnemy)。
             if (ctx != null) ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 1;
             psm.BeginTurn();
+            ApplyGateTurnStart(ctx, GameLoop.GameManager.Instance?.Run);
             LethalParry.BeginTurn(GameLoop.GameManager.Instance?.Run?.lethalParrySuccessCount ?? 0);
             GameLoop.Consumables.ApplyRapierRelease(ctx);   // 〈シュヴァリエのレイピア〉を解いた次のターン: 攻撃は会心確定 (BeginNewTurn が戻した後に立てる)
             BeginBossDownTurn(ctx);   // ボスのダウン (2026-11-13): 待っているダウンがあれば、 このターンは行動不能・受けるダメージ ×1.5 (ターン番号を進めた後・敵が振る前)
             DrawTerminalHand(ctx);   // 端子の山札 (ADR-0014): 5 枚引く (振り直しの判断より前 ── 手札を見て振り直すか決められる)
+            if (ctx != null && _deck != null)
+            {
+                int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+                if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindDeck && _deck.permanent.Count > 0)
+                {
+                    int add = _deck.permanent.Count * GameLoop.GateBoons.DeckPermAtkBlk[GameLoop.GateBoons.RelicTier(gBoon)];
+                    ctx.mutualAttackBonus += add;
+                    ctx.itemBlockBonus += add;
+                }
+            }
 
             // 装備維持費 (2026-08-15): **所持パッシブ 10 個につき充電 1** を毎ターン消費する。
             //   §7-3 の仕様として決まっていたが実装されていなかった。
@@ -724,7 +733,7 @@ namespace CombatSystem
             if (ctx.bossId == GameLoop.BossIds.VescaFinal)
                 BossDmgDiag.P4Turn(ctx.playerHighDiceCrushed, ctx.vescaExecuteArmed,
                                    ctx.vescaMaxHpBiteOnHit, ctx.vescaDrawnRelics);
-            if (!string.IsNullOrEmpty(ctx.bossId) && ctx.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix))
+            if (IsVescaBossId(ctx.bossId))
                 BossDmgDiag.V7Turn(ctx.vescaDrawnRelics);
             if (Debug.unityLogger.logEnabled) Debug.Log($"[相互攻撃] T{tele.turn} 予告: 敵攻撃 {enemyAtkValue} (段階{tele.escalationStage}" +
                       $"{(tele.nextThresholdTurn > 0 ? $"・次段階T{tele.nextThresholdTurn}" : "・最終段階")})" +
@@ -820,11 +829,7 @@ namespace CombatSystem
                 HealPlayer(roleOutcome.healAmount);
                 int over = Math.Max(0, roleOutcome.healAmount - missing);
                 if (roleOutcome.healOverflowToShield && over > 0)
-                {
-                    ctx.consShield += over;
-                    ctx.shieldGainedTotal += over;
-                    ShieldDiag.Note("役〈癒し〉", over);
-                }
+                    GainPlayerShield(ctx, over, "役〈癒し〉");
             }
 
             // 配線結果をパッシブから参照可能に (武器家系の効果などが攻撃端子の本数を読む)
@@ -880,7 +885,7 @@ namespace CombatSystem
             //   端子の出力 = 端子の結果 (TerminalOutcome.attackHits) + 端子調律の 1 本あたり +N。
             //   端子に紐づかない攻撃の加算 (連係・変圧・溜めた攻撃・賽の加算・〈電流〉の②) は最初の 1 撃に入れる。
             int itemAtk = ctx.mutualAttackBonus;   // 品の攻撃 +N (下の出目 +% は足す前に控える ── 出目 +% は端子ごとの 1 撃に入れる)
-            var hitBases = new List<int>();
+            var hitBases = _hitBases; hitBases.Clear();
             attackSum += ctx.firstHitAttackBonus;      // 〈引き直しの撃鉄〉: 最初の 1 撃へ (端子に紐づかない加算と同じく下の rest に入る)
             {
                 int metaPerDie = MetaProgression.MetaBuffApplicator.GetAttackTerminalPerDice();
@@ -918,7 +923,7 @@ namespace CombatSystem
                 if (cb > 0 && hitBases.Count >= ItemSystem.PassiveSkills.Effects.ChainBlade.NeedTerminals) { hitBases.Add(cb); chainHit = hitBases.Count - 1; WeaponChainFired++; }
             }
             // atkBase = 1 撃ずつの合計 (画面・計装が読む)。 1 撃ずつの量は hitBases
-            int atkBase = hitBases.Sum();
+            int atkBase = SumInts(hitBases);
 
             // 攻撃端子への配線が 0 本なら、**このターンは攻撃を行わない** (2026-07-28)。
             //   意図: 端子への配線を「威力を足す作業」ではなく **攻撃するかどうかの宣言** にする。
@@ -950,7 +955,7 @@ namespace CombatSystem
             {
                 int before = atkBase;
                 for (int h = 0; h < hitBases.Count; h++) hitBases[h] = Math.Max(0, hitBases[h] - ctx.playerAttackPowerPenalty);
-                atkBase = hitBases.Sum();
+                atkBase = SumInts(hitBases);
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[攻撃力の減算] 攻撃力 {before} → {atkBase} (-{ctx.playerAttackPowerPenalty}, 0で床)");
             }
             // 〈不完全な起動〉(門を不完全に起動した罰・2026-09-14)。
@@ -964,7 +969,7 @@ namespace CombatSystem
                 var igRun = GameLoop.GameManager.Instance?.Run;
                 int beforeIg = atkBase;
                 for (int h = 0; h < hitBases.Count; h++) hitBases[h] = GameLoop.GateFlaws.ApplyIgnitionCut(igRun, hitBases[h]);
-                atkBase = hitBases.Sum();
+                atkBase = SumInts(hitBases);
                 if (atkBase != beforeIg)
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[不完全な起動] 出力不足 atkBase {beforeIg} → {atkBase}");
             }
@@ -982,8 +987,8 @@ namespace CombatSystem
             float afterPool = hitPool, afterCritMul = hitCritMul, afterCritAdd = hitCritAdd;
             int lbStage = GameLoop.GameManager.Instance?.Run?.limitBreakStage ?? 0;
             int dealtDmg = 0, dealtFixed = 0; bool isCrit = false;
-            var hitDealt = new List<int>(); var hitCrit = new List<bool>();
-            var hitFocus = new List<bool>(); var hitSpent = new List<int>(); var hitRenki = new List<int>();   // 撃ごとの集中会心・使った【練気】・会心で +1 した後の【練気】(〈死相の面頬〉〈白濁の義眼〉が読む・2026-11-23)
+            var hitDealt = _hitDealt; hitDealt.Clear(); var hitCrit = _hitCrit; hitCrit.Clear(); var hitReboot = _hitReboot; hitReboot.Clear();
+            var hitFocus = _hitFocus; hitFocus.Clear(); var hitSpent = _hitSpent; hitSpent.Clear(); var hitRenki = _hitRenki; hitRenki.Clear();   // 撃ごとの集中会心・使った【練気】・会心で +1 した後の【練気】(〈死相の面頬〉〈白濁の義眼〉が読む・2026-11-23)
             int nHits = Math.Max(1, hitBases.Count);
             ctx.hitCount = hitBases.Count;   // 撃ごとの品が読む (攻撃しないターンは 0 ── 下の 1 回は固定ダメの枠を取り出すだけ)
             //   〈必殺の照準器〉(CritCore・2026-11-23): 攻撃の端子が 1 枚だけのターン、 その撃が集中会心なら同じ撃をもう 1 回発火する (1 ターン 1 回・会心は実際の会心率で振る・
@@ -1026,7 +1031,7 @@ namespace CombatSystem
                 if (needle || oc) ctx.playerArmorPen = needlePen;
                 if (d > 0 && h < hitBases.Count) ItemSystem.PassiveSkills.Effects.ArmorBreak.OnHit(ctx);   // 斧〈鎧砕き〉: 撃が当たったら敵の防御 −N (この撃の防御の計算の後)
                 if (h == 0) { afterPool = ctx.outgoingDamageMultiplier; afterCritMul = ctx.criticalMultiplier; afterCritAdd = ctx.critRatePctAdd; }
-                hitDealt.Add(d); hitCrit.Add(c);
+                hitDealt.Add(d); hitCrit.Add(c); hitReboot.Add(h < hitBases.Count && h < term.attackHitDice.Count && term.attackHitDice[h] == 0 && !refire);
                 hitFocus.Add(c && ctx.hitIsFocused); hitSpent.Add(ctx.hitFocusSpentRenki); hitRenki.Add(c ? ItemSystem.PassiveSkills.Effects.Crit.HitRenki(ctx) : 0);
                 dealtDmg += d; dealtFixed += f; isCrit |= c;
                 if (refire) { refire = false; CritRefireFired++; Debug.Log($"[必殺の照準器] 会心の撃をもう 1 回発火 → {d}"); }
@@ -1047,7 +1052,7 @@ namespace CombatSystem
             //   主攻撃へ加算していたので、 攻撃しないはずのターンに 1 以上のダメージが入っていた。 会心も立てない。
             //   逃げるターンは固定ダメの枠も捨てる (atkBase の確定後に足された臨界爆発・品が預けた分を含む)。
             //   役の追撃も攻撃に付くものなので、 攻撃しないターンには乗せない。
-            if (skipAttack) { dealtDmg = 0; isCrit = false; hitDealt.Clear(); hitCrit.Clear(); hitFocus.Clear(); hitSpent.Clear(); hitRenki.Clear(); }
+            if (skipAttack) { dealtDmg = 0; isCrit = false; hitDealt.Clear(); hitCrit.Clear(); hitReboot.Clear(); hitFocus.Clear(); hitSpent.Clear(); hitRenki.Clear(); }
             // [読むための欄・実績〈鎧通し〉] 主攻撃が通り、 敵の防御を貫通で 0 にした (ProcessDamage の中の防御の計算と同じ式で読むだけ)
             result.defensePiercedToZero = !skipAttack && dealtDmg > 0 && ctx.enemyDefense > 0
                 && DefenseFormula.Effective(ctx.enemyDefense, ctx.playerArmorPen + (isCrit ? ctx.critArmorPen : 0)) == 0;
@@ -1132,8 +1137,7 @@ namespace CombatSystem
             // [計装] 7層 4 段の端子別ダイス配分。 p4 だけ実火力が 1/4.5 になる理由を
             //   「ブロックに本数を取られているのか」で切る。 与ダメも同じ行に載せて、
             //   本数比とダメージ比が一致するか (＝本数で説明しきれるか) を見る。
-            if (ctx != null && !string.IsNullOrEmpty(ctx.bossId)
-                && ctx.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix))
+            if (ctx != null && IsVescaBossId(ctx.bossId))
             {
                 // **段の判定は ctx.bossId から取る。** VescaRelicPool.ResolveStage() は
                 //   CombatManager.Instance.CurrentEnemy を読む実装で、 取れないと既定 1 を返すため
@@ -1150,12 +1154,13 @@ namespace CombatSystem
             // ADR-0016: 主攻撃は 1 撃ずつ HP へ入れ、 首落とし (白濁の義眼) とボスの目盛りを割る判定も 1 撃ごと。
             //   合計 (dealtDmg) は役〈追撃〉・ヴェスカの守りで変わっているので配り直す: 減った分は後ろの撃から削り、 増えた分は最後の撃に乗せる。
             int hitLeft = dealtDmg;
-            LastHits.Clear(); LastHitsTurn = ctx.currentTurn;
+            LastHits.Clear(); LastHitReboots.Clear(); LastHitsTurn = ctx.currentTurn;
             for (int h = 0; h < hitDealt.Count; h++)
             {
                 int hitDmg = h == hitDealt.Count - 1 ? hitLeft : Math.Min(hitDealt[h], hitLeft);
                 hitLeft -= hitDmg;
                 LastHits.Add((hitDmg, hitCrit[h]));
+                LastHitReboots.Add(h < hitReboot.Count && hitReboot[h]);
                 HpLossDiag.Lose(ref enemyHP, hitDmg, "通常攻撃");
                 // 〈白濁の義眼〉(2026-11-23): 集中会心の一撃のあと、 敵の HP が「(会心倍率 × 5 ＋ 使った【練気】× 3)%」(ボスはその半分・上限なし) 以下なら倒す。 〈百人切りの鉈〉と同じく CanExecuteEnemy で止まる
                 if (hitCrit[h] && hitFocus[h] && hitDmg > 0 && enemyHP > 0)
@@ -1163,11 +1168,8 @@ namespace CombatSystem
                     int line = ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.KillLine(ctx, hitSpent[h]);
                     if (line >= 0 && enemyHP <= line && ctx.CanExecuteEnemy())
                     {
-                        int left = enemyHP;
-                        enemyHP = 0;
                         CritExecuteFired++;
-                        HpLossDiag.Add("経路:処刑(白濁の義眼)", left);
-                        EnemyHpLedger.Land("処刑(白濁の義眼)", left, left);
+                        int left = ExecuteEnemy("経路:処刑(白濁の義眼)", "処刑(白濁の義眼)");
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[白濁の義眼] 集中会心のあと敵 HP {left} ≤ {line} → 倒す");
                     }
                 }
@@ -1177,11 +1179,8 @@ namespace CombatSystem
                     int line = BleedCore.CleaverKillLine(ctx.enemyBleedStacks, ctx.enemyMaxHP, GameLoop.BossIds.IsBoss(currentEnemy.id));
                     if (line >= 0 && enemyHP <= line && ctx.CanExecuteEnemy())
                     {
-                        int left = enemyHP;
-                        enemyHP = 0;
                         BleedExecuteFired++;
-                        HpLossDiag.Add("経路:処刑(百人切りの鉈)", left);
-                        EnemyHpLedger.Land("処刑(百人切りの鉈)", left, left);
+                        int left = ExecuteEnemy("経路:処刑(百人切りの鉈)", "処刑(百人切りの鉈)");
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[百人切りの鉈] 出血 {ctx.enemyBleedStacks} の敵 HP {left} ≤ {line} → 倒す");
                     }
                 }
@@ -1189,11 +1188,8 @@ namespace CombatSystem
                 if (hitDmg > 0 && enemyHP > 0 && currentEnemy != null
                     && ItemSystem.PassiveSkills.Effects.Execution.Kills(ctx, enemyHP, ctx.enemyMaxHP, GameLoop.BossIds.IsBoss(currentEnemy.id)))
                 {
-                    int left = enemyHP;
-                    enemyHP = 0;
                     WeaponExecuteFired++;
-                    HpLossDiag.Add("経路:処刑(短剣)", left);
-                    EnemyHpLedger.Land("処刑(短剣)", left, left);
+                    int left = ExecuteEnemy("経路:処刑(短剣)", "処刑(短剣)");
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[処刑] 敵 HP {left}/{ctx.enemyMaxHP} → 倒す");
                 }
                 NoteBossDownMainHit(hitDmg, ctx.currentTurn);   // 旧: 目盛り (2026-11-26 に混乱ゲージへ・目盛りが無いので何もしない)
@@ -1286,6 +1282,9 @@ namespace CombatSystem
             if (ctx.enemyBleedStacks > 0)
             {
                 int bleedDmg = BattleModifierManager.ApplyBleedModifiers(ctx, ctx.enemyBleedStacks);
+                int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+                if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindBleed)
+                    bleedDmg = (int)((long)bleedDmg * (100 + GameLoop.GateBoons.BleedDotBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100);
                 if (_diagKind == SkillDiag.Boss && currentEnemy != null)
                     SkillDiag.BossDmgOf(currentEnemy.id)[5] += Math.Min(bleedDmg, enemyHP);
                 RaiseDotDamage(DotKind.Bleed, Math.Min(bleedDmg, enemyHP));      // 入った分だけ (攻撃で倒れていれば 0 = 鳴らない)
@@ -1306,10 +1305,7 @@ namespace CombatSystem
             //   この仕組みそのものが無意味になる。
             if (!roleOutcome.yachtFired)
             {
-                int hpBeforeClamp = enemyHP;
-                enemyHP = ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(
-                    ctx, enemyHP, currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP);
-                EnemyHpLedger.Restore(enemyHP - hpBeforeClamp);   // [計装] 踏みとどまりで戻した
+                ClampDivineTalentThreshold(ctx);
                 ctx.enemyCurrentHP = enemyHP;
                 EnemyHpLedger.CtxOverwritten();
             }
@@ -1323,12 +1319,7 @@ namespace CombatSystem
             if (ctx.shieldOnWinPct > 0f && dealtDmg > 0)
             {
                 int sh = Mathf.CeilToInt(dealtDmg * ctx.shieldOnWinPct);
-                if (sh > 0)
-                {
-                    ShieldDiag.Note("与ダメのシールド化", sh);
-                    ctx.consShield += sh;
-                    ctx.shieldGainedTotal += sh;
-                }
+                GainPlayerShield(ctx, sh, "与ダメのシールド化");
             }
 
             //   配線の後に品が足したブロック (OnWired・会心のたび・爆発のたび) を、 このターンの敵の攻撃に間に合わせる (〈狂暴化〉ならブロックは何も受けない)
@@ -1448,9 +1439,9 @@ namespace CombatSystem
                     if (takenDmg > 0)
                     {
                         int reflect = takenDmg * DaggerReflectMultiplier;
-                        if (Debug.unityLogger.logEnabled) Debug.Log($"[仕込み刃] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
+                        if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ClassStarter.DaggerId}] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
                         takenDmg = 0;
-                        HpLossDiag.Lose(ref enemyHP, reflect, "仕込み刃");
+                        HpLossDiag.Lose(ref enemyHP, reflect, GameLoop.ClassStarter.DaggerId);
                     }
                     ctx.daggerArmed = false;
                 }
@@ -1459,14 +1450,13 @@ namespace CombatSystem
                 //   このターン限りで、 被弾しなくても失効する。 仕込み刃が先に 0 にしていれば何もしない。
                 if (ctx.GetAccumulated(GameLoop.Consumables.OldLetterGuardKey) > 0f)
                 {
-                    if (takenDmg > 0) Debug.Log($"[古い手紙] 被ダメ {takenDmg} を無効化");
+                    if (takenDmg > 0) Debug.Log($"[{GameLoop.ItemIds.OldLetter}] 被ダメ {takenDmg} を無効化");
                     takenDmg = 0;
                     ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);
                 }
 
                 // 整備パネル〈装甲〉r10〈不動〉: 1 回の攻撃で受けるダメージは最大 HP の 35% まで (2026-11-10)
-                { int cap = MetaProgression.MetaBuffApplicator.GetArmorHitCap(playerMaxHP); if (cap > 0 && takenDmg > cap) takenDmg = cap; }
-                takenDmg = ItemSystem.PassiveSkills.Effects.HarmlessLamp.Apply(ctx, takenDmg);   // 〈無害灯〉【規則】: 臨界で被ダメージを半減 (1 ターン 1 回)
+                takenDmg = ApplyArmorCapAndLamp(ctx, takenDmg);
                 if (guardless) takenDmg = enemyAtkValue;   // 〈狂暴化〉: 防御・ブロック・シールド・軽減を通さず HP へ
 
                 // [2026-11-26] 致死パリィ: 敵の攻撃パケット（主攻撃＋付随固定＋業火烈炎）で HP<=0 になる瞬間に発動（痛覚遮断剤より先）
@@ -1475,32 +1465,21 @@ namespace CombatSystem
                     int estBlazeNet = estBlazeRaw > 0 && CombatContext.ShieldAbsorbsUnmitigable && ctx.consShield > 0
                         ? Math.Max(0, estBlazeRaw - ctx.consShield) : estBlazeRaw;
                     int estTotalLethal = takenDmg + Math.Max(0, ctx.fixedDamageToPlayer) + estBlazeNet;
-                    if (GameLoop.GameHooks.LethalParryEnabled && !LethalParry.InvincibleThisTurn && estTotalLethal >= playerHP && playerHP > 0)
+                    if (ShouldAttemptLethalParry(estTotalLethal))
                     {
                         var parryRun = GameLoop.GameManager.Instance?.Run;
                         int parrySucc = parryRun != null ? parryRun.lethalParrySuccessCount : 0;
                         bool parryOk;
-                        if (_interactiveTurn && GameLoop.GameHooks.ManualParrySetting && !Application.isBatchMode)
+                        if (CanPauseForManualParry())
                         {
                             _pause.SetLethalParry(LethalParry.WindowFramesFor(parrySucc), LethalParry.WindowSecondsFor(parrySucc), parrySucc);
                             yield return _pause;
                             parryOk = _pause.parrySucceeded;
                         }
-                        else
+                        else parryOk = RollAutoLethalParry(parrySucc);
+                        if (ResolveLethalParryOutcome(ctx, parryRun, parrySucc, parryOk, savedShieldPrimary, isSecondary: false))
                         {
-                            parryOk = GameLoop.GameRng.Chance(LethalParry.AutoParryChance(parrySucc), "combat.parry", RngIdx(4));
-                        }
-                        if (parryOk)
-                        {
-                            if (parryRun != null) parryRun.lethalParrySuccessCount = parrySucc + 1;
-                            LethalParry.OnParrySucceeded(parrySucc + 1);
-                            ctx.consShield = savedShieldPrimary;
                             takenDmg = 0; takenApplied = 0; diagHitMain = 0; diagBurst = 0;
-                            if (Debug.unityLogger.logEnabled) Debug.Log($"[致死パリィ] 成功 ({parrySucc + 1}回目・猶予{LethalParry.WindowFramesFor(parrySucc)}f) → このターン完全無敵・次ターン〈決死〉+{LethalParry.DesperateBonusPct(parrySucc + 1)}%");
-                        }
-                        else
-                        {
-                            LethalParry.OnParryFailed(parrySucc);
                         }
                     }
                 }
@@ -1544,8 +1523,7 @@ namespace CombatSystem
                     }
 
                     // [計測] 7層でこのターンにプレイヤーが落ちたなら、 出ていた遺物を致死側へ計上する。
-                    if (playerHP <= 0 && !string.IsNullOrEmpty(ctx.bossId)
-                        && ctx.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix))
+                    if (playerHP <= 0 && IsVescaBossId(ctx.bossId))
                         BossDmgDiag.V7Death(ctx.vescaDrawnRelics);
 
                     ctx.playerCurrentHP = playerHP;
@@ -1555,10 +1533,7 @@ namespace CombatSystem
                     if (counterFixed > 0)
                         HpLossDiag.Lose(ref enemyHP, counterFixed, "反撃固定");
 
-                    ctx.playerCurrentHP = playerHP;
-                    ctx.playerMaxHP = playerMaxHP;
-                    ctx.enemyCurrentHP = enemyHP;
-                    EnemyHpLedger.CtxOverwritten();   // [計装]
+                    SyncHPToContext(ctx);
                     ctx.finalDamage = takenDmg;
                     psm.FireEnemyTrigger(PassiveSkillTrigger.OnPostDealDamage);
                     SyncHPFromContext(ctx);
@@ -1620,37 +1595,22 @@ namespace CombatSystem
                     // 役の被ダメ側は 1 体目と**同じ扱い**にする。 片方にしか効かないと
                     //   〈守り〉の価値が 2 体戦でだけ半減してしまう。
                     secTaken = ApplyRoleGuard(ctx, secTaken, roleOutcome);
+                    secTaken = ApplyArmorCapAndLamp(ctx, secTaken);   // 〈装甲〉r10〈不動〉・〈無害灯〉 (1 体目で使っていれば何もしない)
 
-                    { int cap = MetaProgression.MetaBuffApplicator.GetArmorHitCap(playerMaxHP); if (cap > 0 && secTaken > cap) secTaken = cap; }   // 〈装甲〉r10〈不動〉
-                    secTaken = ItemSystem.PassiveSkills.Effects.HarmlessLamp.Apply(ctx, secTaken);   // 〈無害灯〉 (1 体目で使っていれば何もしない)
-
-                    if (GameLoop.GameHooks.LethalParryEnabled && !LethalParry.InvincibleThisTurn && secTaken >= playerHP && playerHP > 0)
+                    if (ShouldAttemptLethalParry(secTaken))
                     {
                         var parryRun = GameLoop.GameManager.Instance?.Run;
                         int parrySucc = parryRun != null ? parryRun.lethalParrySuccessCount : 0;
                         bool parryOk;
-                        if (_interactiveTurn && GameLoop.GameHooks.ManualParrySetting && !Application.isBatchMode)
+                        if (CanPauseForManualParry())
                         {
                             _pause.SetLethalParry(LethalParry.WindowFramesFor(parrySucc), LethalParry.WindowSecondsFor(parrySucc), parrySucc);
                             yield return _pause;
                             parryOk = _pause.parrySucceeded;
                         }
-                        else
-                        {
-                            parryOk = GameLoop.GameRng.Chance(LethalParry.AutoParryChance(parrySucc), "combat.parry", RngIdx(4));
-                        }
-                        if (parryOk)
-                        {
-                            if (parryRun != null) parryRun.lethalParrySuccessCount = parrySucc + 1;
-                            LethalParry.OnParrySucceeded(parrySucc + 1);
-                            ctx.consShield = savedShieldSec;
+                        else parryOk = RollAutoLethalParry(parrySucc);
+                        if (ResolveLethalParryOutcome(ctx, parryRun, parrySucc, parryOk, savedShieldSec, isSecondary: true))
                             secTaken = 0;
-                            if (Debug.unityLogger.logEnabled) Debug.Log($"[致死パリィ] 成功(2撃目・{parrySucc + 1}回目) → このターン完全無敵・次ターン〈決死〉+{LethalParry.DesperateBonusPct(parrySucc + 1)}%");
-                        }
-                        else
-                        {
-                            LethalParry.OnParryFailed(parrySucc);
-                        }
                     }
 
                     if (secTaken > 0 && !LethalParry.InvincibleThisTurn)
@@ -1705,21 +1665,13 @@ namespace CombatSystem
                     int sbLine = PoisonCore.SlowBladeKillLine(ctx.EnemyPoison, currentEnemy != null && GameLoop.BossIds.IsBoss(currentEnemy.id));
                     if (sbLine >= 0 && enemyHP <= sbLine)
                     {
-                        int left = enemyHP;
-                        enemyHP = 0;
-                        HpLossDiag.Add("経路:処刑(遅効の毒刃)", left);
-                        EnemyHpLedger.Land("処刑(遅効の毒刃)", left, left);
+                        int left = ExecuteEnemy("経路:処刑(遅効の毒刃)", "処刑(遅効の毒刃)");
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {sbLine} (毒 {ctx.EnemyPoison}) → 倒す");
                     }
                 }
             }
             if (!roleOutcome.yachtFired)
-            {
-                int hpBeforeClamp2 = enemyHP;
-                enemyHP = ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(
-                    ctx, enemyHP, currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP);
-                EnemyHpLedger.Restore(enemyHP - hpBeforeClamp2);   // [計装] 踏みとどまりで戻した
-            }
+                ClampDivineTalentThreshold(ctx);
             ctx.enemyCurrentHP = enemyHP;
             EnemyHpLedger.CtxOverwritten();
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;   // 以降は品が HP を直接減らす
@@ -1752,10 +1704,7 @@ namespace CombatSystem
             // 収支トリガーの中で敵のパッシブが動かす HP (〈尾撃〉〈地獄の業火〉〈重甲〉の固定ダメージ・シュヴァリエの反撃と「ボスへ 15」) を残す (2026-11-11 #104)。
             //   鳴らす前に ctx の HP を CombatManager の値へ揃え、 鳴らした後に拾う。 揃えるのは FinishTurnCommon の頭の書き戻しと同じ値
             //   なので、 それ以外の挙動は変わらない。 旧実装は ctx にだけ書かれ、 FinishTurnCommon の書き戻しで消えていた。
-            ctx.playerCurrentHP = playerHP;
-            ctx.playerMaxHP = playerMaxHP;
-            ctx.enemyCurrentHP = enemyHP;
-            EnemyHpLedger.CtxOverwritten();   // [計装]
+            SyncHPToContext(ctx);
             if (ctx.playerWonRoll)
                 psm.FireEnemyTrigger(PassiveSkillTrigger.OnRollLose);
             else if (ctx.playerLostRoll)
@@ -1825,6 +1774,64 @@ namespace CombatSystem
             else if (Escalation.IsAfterGuardTurn(currentEnemy, ctx.currentTurn)) delta = -ctx.enemyDefense;      // 構えを解いた隙
             ctx.enemyDefense = Math.Max(0, ctx.enemyDefense + delta);
             ctx.accumulatedValues[Key] = delta;
+        }
+
+        private static int SumInts(List<int> list)
+        {
+            int sum = 0;
+            for (int i = 0; i < list.Count; i++) sum += list[i];
+            return sum;
+        }
+
+        private int ExecuteEnemy(string diagPath, string ledgerChannel)
+        {
+            int left = enemyHP;
+            enemyHP = 0;
+            HpLossDiag.Add(diagPath, left);
+            EnemyHpLedger.Land(ledgerChannel, left, left);
+            return left;
+        }
+
+        private void ClampDivineTalentThreshold(CombatContext ctx)
+        {
+            int hpBeforeClamp = enemyHP;
+            enemyHP = ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(
+                ctx, enemyHP, currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP);
+            EnemyHpLedger.Restore(enemyHP - hpBeforeClamp);   // [計装] 踏みとどまりで戻した
+        }
+
+        private int ApplyArmorCapAndLamp(CombatContext ctx, int takenDmg)
+        {
+            int cap = MetaProgression.MetaBuffApplicator.GetArmorHitCap(playerMaxHP);
+            if (cap > 0 && takenDmg > cap) takenDmg = cap;
+            return ItemSystem.PassiveSkills.Effects.HarmlessLamp.Apply(ctx, takenDmg);
+        }
+
+        private bool ShouldAttemptLethalParry(int incomingDamage)
+            => GameLoop.GameHooks.LethalParryEnabled && !LethalParry.InvincibleThisTurn && incomingDamage >= playerHP && playerHP > 0;
+
+        private bool CanPauseForManualParry()
+            => _interactiveTurn && GameLoop.GameHooks.ManualParrySetting && !Application.isBatchMode;
+
+        private bool RollAutoLethalParry(int parrySucc)
+            => GameLoop.GameRng.Chance(LethalParry.AutoParryChance(parrySucc), "combat.parry", RngIdx(4));
+
+        private static bool ResolveLethalParryOutcome(CombatContext ctx, GameLoop.RunState parryRun, int parrySucc, bool parryOk, int savedShield, bool isSecondary)
+        {
+            if (parryOk)
+            {
+                if (parryRun != null) parryRun.lethalParrySuccessCount = parrySucc + 1;
+                LethalParry.OnParrySucceeded(parrySucc + 1);
+                ctx.consShield = savedShield;
+                if (Debug.unityLogger.logEnabled)
+                {
+                    string prefix = isSecondary ? $"2撃目・{parrySucc + 1}回目" : $"{parrySucc + 1}回目・猶予{LethalParry.WindowFramesFor(parrySucc)}f";
+                    Debug.Log($"[致死パリィ] 成功{(isSecondary ? "(" : " (")}{prefix}) → このターン完全無敵・次ターン〈決死〉+{LethalParry.DesperateBonusPct(parrySucc + 1)}%");
+                }
+                return true;
+            }
+            LethalParry.OnParryFailed(parrySucc);
+            return false;
         }
     }
 }

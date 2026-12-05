@@ -23,8 +23,8 @@ namespace ItemSystem.Shop
             GameLoop.ConvictionSystem.IdResolve,
             GameLoop.ConvictionSystem.IdConviction,
             GameLoop.ConvictionSystem.IdTruth,
-            "幸運の硬貨",
-            "相棒の魂",   // 忠犬ノクトの話の結末 (〈最後の咆哮〉) で預かる品なので残す
+            GameLoop.ItemIds.GoldLuckyCoin,
+            GameLoop.ItemIds.CompanionSoul,   // 忠犬ノクトの話の結末 (〈最後の咆哮〉) で預かる品なので残す
             // "記憶の砂時計" 2026-07-17 削除
             // [2026-11-22・neon 最終仕上げ §1-5] 8 軸の品 英雄の意志 / 毒草摘みの杖 / 激情の刃 / 燐晶 / 十五年目の計測器 は通常の動的 4 枠のプール (店・宝箱・報酬) へ合流 (イベントでも今までどおり得られる)
             // 博士の時計 (2026-11-13・〈さびれた観測所・再訪・写し〉の 5 つ目だけで預かる秘宝)

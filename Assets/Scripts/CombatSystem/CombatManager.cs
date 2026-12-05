@@ -30,6 +30,8 @@ namespace CombatSystem
 
         /// <summary>[画面だけが読む] 直近の主攻撃の 1 撃ずつ (HP に入れた量・会心か)。 <see cref="LastHitsTurn"/> のターンの物 (2026-11-27・1 撃ずつの着弾の演出)。 計算には使わない。</summary>
         public readonly List<(int dmg, bool crit)> LastHits = new List<(int, bool)>();
+        /// <summary>[画面だけが読む] <see cref="LastHits"/> の各撃が【再起動】による撃か (同じ添字・同じ長さ)。 計算・乱数には一切使わない。</summary>
+        public readonly List<bool> LastHitReboots = new List<bool>();
         public int LastHitsTurn { get; private set; } = -1;
 
         // ===== シングルトン (CLAUDE.md の規約: _shuttingDown + RuntimeInitializeOnLoadMethod・GameManager と同じ形) =====
@@ -387,6 +389,10 @@ namespace CombatSystem
         public int SecondaryEnemyHP => secondaryHP;
         public EnemyData SecondaryEnemy => secondaryEnemy;
         public bool IsPairEncounter => secondaryEnemy != null;
+        /// <summary>このターンの 2 回目の攻撃が挑戦カード〈連撃〉の追撃か (BOT の配線評価用)。</summary>
+        public bool TwinStrikeThisTurn => _twinStrikeThisTurn;
+        /// <summary>挑戦カード〈鋼の皮膚〉の初回の致命傷耐えがまだ残っているか (BOT の配線評価用)。</summary>
+        public bool ChallengeSteelReady => MetaProgression.MetaDebuffApplicator.EnemySurvivesFirstLethal() && !metaLethalSurviveUsed;
 
         /// <summary>2 体目を私物化して整える。 1 体目と同じ前処理 (BossParams.Apply・厚い皮膚) を通す ──
         /// 通さないと挑戦デバフが 1 体目にしか掛からず、 高難度ほどペアが相対的に軽くなる。
@@ -541,12 +547,11 @@ namespace CombatSystem
             // [計装 2026-08-22] **7層だけの与ダメ倍率内訳を切り出す。**
             //   7層は 4 形態が 1 戦闘なので、 戦闘の開始と終了で差分を採れば連戦全体が採れる。
             //   書き込み地点 (19 箇所) には一切触らない ── 触ると本体の計測が壊れる危険がある。
-            _bd7F = enemy != null && !string.IsNullOrEmpty(enemy.id)
-                 && enemy.id.StartsWith(GameLoop.BossIds.Layer7Prefix);
+            _bd7F = enemy != null && IsVescaBossId(enemy.id);
             if (_bd7F) System.Array.Copy(CombatStats.DamageBreakdown, _bdAtCombatStart, CombatStats.DamageBreakdown.Length);
             enemyHP = enemy.maxHP;
             EnemyHpLedger.BeginForm();   // [計装 2026-11-10] 予約を持ち越さない
-            EnemyHpLedger.SourceScope = enemy.id != null && enemy.id.StartsWith(GameLoop.BossIds.Layer7Prefix) ? enemy.id : "他";
+            EnemyHpLedger.SourceScope = IsVescaBossId(enemy.id) ? enemy.id : "他";
             // [計測] 7層連戦の 1 段目突入。 2 段目以降との比較の基準になる。
             if (enemy != null && enemy.id == GameLoop.BossIds.VescaP1)
                 BossDmgDiag.PhaseEntry(enemy.id, this.playerMaxHP > 0 ? (double)playerHP / this.playerMaxHP : 1.0);
@@ -722,9 +727,7 @@ namespace CombatSystem
                 if (openingShield > 0)
                 {
                     int gained = openingShield;
-                    ctx.consShield += gained;
-                    ShieldDiag.Note("剛胆の持ち越し", gained);
-                    ctx.shieldGainedTotal += gained;
+                    GainPlayerShield(ctx, gained, "剛胆の持ち越し");
                     // 開幕シールドは戦闘中持続
                     if (ctx.consShieldExpireTurn == 0) ctx.consShieldExpireTurn = -1;
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[MetaBuff] 開幕シールド +{gained} (持ち越し)");
@@ -754,6 +757,14 @@ namespace CombatSystem
                 combatCtx.currentEnemyKind = node != null
                     ? node.EffectiveType.ToEnemyKind()
                     : EnemyKind.Normal;
+                // 〈門〉②起動 (堅牢): シールド獲得量 +%・自然減衰の維持率 +% (OnBattleStart より前に立てる)
+                int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+                if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindShield)
+                {
+                    int rt = GameLoop.GateBoons.RelicTier(gBoon);
+                    combatCtx.shieldGainPct += GameLoop.GateBoons.ShieldGainBonusPct[rt];
+                    combatCtx.shieldKeepBonusPct += GameLoop.GateBoons.ShieldKeepBonusPct[rt];
+                }
             }
 
             // 魔王の威圧 等の戦闘開始時スキル処理
@@ -797,7 +808,7 @@ namespace CombatSystem
             var runForWrath = GameLoop.GameManager.Instance?.Run;
             var nodeForWrath = MapSystem.MapManager.Instance?.CurrentNode;
             if (runForWrath != null && nodeForWrath != null && nodeForWrath.type == MapSystem.TileType.Boss)
-                ApplyWrathHpCut("戦闘開始");
+                if (ApplyWrathHpCut("戦闘開始") && ctx != null) ctx.playerCurrentHP = playerHP;
 
             if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] ===== COMBAT START: {enemy.displayName} =====");
             if (Debug.unityLogger.logEnabled) Debug.Log($"  Player HP: {playerHP}/{this.playerMaxHP}, Dice: {playerDiceCount}d{playerDiceMax}, Crit: {playerCritBaseRate * 100f:F1}%");
@@ -827,7 +838,7 @@ namespace CombatSystem
             //   旧: TryAdvanceVescaChain 内でのみ記録していたが、 あれは OnTurnEnd より前に
             //   削り切った取りこぼし用の経路なので、 正常経路 (連続実験の予約 → SwapEnemy) を
             //   通る大多数が記録から漏れていた (実測 3380 件に対し 36 件しか拾えず)。
-            if (!string.IsNullOrEmpty(newEnemyId) && newEnemyId.StartsWith(GameLoop.BossIds.Layer7Prefix) && playerMaxHP > 0)
+            if (IsVescaBossId(newEnemyId) && playerMaxHP > 0)
             {
                 BossDmgDiag.PhaseEntry(newEnemyId, playerHP / (double)playerMaxHP);
                 if (newEnemyId == GameLoop.BossIds.VescaFinal) BossDmgDiag.P4Entry(playerHP / (double)playerMaxHP);
@@ -856,7 +867,7 @@ namespace CombatSystem
                 var ledgerCtx = PassiveSkillManager.Instance?.Context;
                 if (ledgerCtx != null) EnemyHpLedger.CtxSync(enemyHP, Math.Max(0, ledgerCtx.enemyCurrentHP));
                 EnemyHpLedger.BeginForm();
-                EnemyHpLedger.SourceScope = newEnemy.id != null && newEnemy.id.StartsWith(GameLoop.BossIds.Layer7Prefix) ? newEnemy.id : "他";
+                EnemyHpLedger.SourceScope = IsVescaBossId(newEnemy.id) ? newEnemy.id : "他";
             }
             currentEnemy = newEnemy;
             enemyHP = newEnemy.maxHP;
@@ -895,9 +906,16 @@ namespace CombatSystem
                 // ctx 敵パラメータも更新（プレイヤー視点で書く: enemy = ボス、player = プレイヤー）
                 ctx.enemyMaxHP = newEnemy.maxHP;
                 ctx.enemyCurrentHP = newEnemy.maxHP;
-                // 段の交代で敵の毒は消える。 〈腐蝕の王冠〉は半分 (切り捨て) が次の段へ残る (2026-11-21・full-item-rework-ledger §②)
+                // 段の交代で敵の毒は消える。 〈腐蝕の王冠〉は 50%、 〈門〉②毒起動は 30/50/75/100% (大きい方・切り捨て) が次の段へ残る
                 int poisonLeft = ctx.EnemyPoison;
-                if (poisonLeft > 0) ctx.enemyStatusStacks["poison"] = ctx.poisonCrown ? poisonLeft / 2 : 0;
+                if (poisonLeft > 0)
+                {
+                    int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+                    int keepPct = ctx.poisonCrown ? 50 : 0;
+                    if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
+                        keepPct = Math.Max(keepPct, GameLoop.GateBoons.PoisonStageKeepPct[GameLoop.GateBoons.RelicTier(gBoon)]);
+                    ctx.enemyStatusStacks["poison"] = poisonLeft * keepPct / 100;
+                }
                 ctx.enemyThreat = newEnemy.threat;
                 ctx.enemyDiceMax = newEnemy.EffectiveRollMax;
                 ctx.enemyDiceTotalBonus = 0;
@@ -907,8 +925,7 @@ namespace CombatSystem
                 ctx.enemyArmorPen = GameLoop.GameHooks.EnemyArmorPen(newEnemy.id, newEnemy.armorPen);
                 // [計装] 出ていく段の実長を締める。 currentTurn は連戦で通算なので、
                 //   開始点 (phaseStartTurn) との差でしか段の長さは出せない。
-                if (!string.IsNullOrEmpty(ctx.bossId)
-                    && ctx.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix))
+                if (IsVescaBossId(ctx.bossId))
                 {
                     GameLoop.RunChronicle.NotePhaseDuration(
                         Math.Max(1, GameLoop.BossIds.VescaStageOf(ctx.bossId)),
@@ -933,6 +950,50 @@ namespace CombatSystem
             // (AutoRunner 等がチェーン途中フォームのスタッツを取れるようにする)
             GameLoop.GameManager.Instance?.RaiseEnemyEncountered(newEnemy);
             return true;
+        }
+
+        /// <summary>〈門〉の決戦調律バフ (段階開始 ＆ 毎ターン開始・2026-12-02)。
+        /// <c>psm.BeginTurn()</c> の直後 (= シールド・出血の減衰と毒の Tick が済んだ後) に 1 か所で適用する。
+        /// 段階開始 (<c>currentTurn == phaseStartTurn</c>) なら第 1〜4 段それぞれの開幕分もここで入るため、
+        /// 第 2〜4 段突入直後の減衰で開幕シールドや出血が削られる不整合が起きない。</summary>
+        private void ApplyGateTurnStart(CombatContext ctx, GameLoop.RunState run)
+        {
+            int boon = run?.gateBoon ?? 0;
+            if (boon == 0 || ctx == null) return;
+
+            bool stageStart = ctx.currentTurn == ctx.phaseStartTurn;
+            int rk = GameLoop.GateBoons.RelicKind(boon);
+            int rt = GameLoop.GateBoons.RelicTier(boon);
+
+            if (stageStart)
+            {
+                int ss = GameLoop.GateBoons.StageShield(boon);
+                if (ss > 0) ctx.consShield += ss;
+                int sc = GameLoop.GateBoons.StageCharge(boon);
+                if (sc > 0) ctx.AddCharge(sc);
+            }
+
+            if (rk == GameLoop.GateBoons.KindCharge)
+            {
+                int sh = ctx.GetCharge() * GameLoop.GateBoons.ChargeTurnShieldPct[rt] / 100;
+                if (sh > 0) ctx.consShield += sh;
+            }
+            else if (rk == GameLoop.GateBoons.KindShield)
+            {
+                int atk = (ctx.consShield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkPerStep[rt];
+                if (atk > 0) ctx.mutualAttackBonus += atk;
+            }
+        }
+
+        private static bool IsVescaBossId(string id)
+            => !string.IsNullOrEmpty(id) && id.StartsWith(GameLoop.BossIds.Layer7Prefix);
+
+        private static void GainPlayerShield(CombatContext ctx, int amount, string diagSource)
+        {
+            if (ctx == null || amount <= 0) return;
+            ctx.consShield += amount;
+            ctx.shieldGainedTotal += amount;
+            ShieldDiag.Note(diagSource, amount);
         }
 
         void OnDestroy()

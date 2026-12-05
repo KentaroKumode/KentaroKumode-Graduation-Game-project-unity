@@ -75,12 +75,21 @@ namespace CombatSystem
         /// <summary>封じ: 敵のパッシブ・ターン効果を止めるターン (BeginNewTurn で 1 ずつ減る → 2 で「このターンの残り + 次のターン」)。 旧 T4 を本体へ移した。</summary>
         const int SealPassiveTurns = 2;
 
+        private static readonly string[] RoleDiagKeys = BuildRoleDiagKeys();
+        private static string[] BuildRoleDiagKeys()
+        {
+            var keys = new string[YachtRoles.Count];
+            for (int i = 0; i < keys.Length; i++) keys[i] = "役〈" + YachtRoles.NameOf((RoleKind)i) + "〉";
+            return keys;
+        }
+
         /// <summary>役を適用する。 <paramref name="tier"/> は使わない (ADR-0015 で Tier をやめた・呼び手の互換のため残す)。</summary>
         public static void Apply(RoleKind role, DiceFaceParts.Tier tier, CombatContext ctx, ref RoleOutcome outcome)
         {
             if (ctx == null) return;
             // [計装] 与ダメ出どころ別。
-            string dsKey = "役〈" + YachtRoles.NameOf(role) + "〉";
+            int roleIdx = (int)role;
+            string dsKey = roleIdx >= 0 && roleIdx < RoleDiagKeys.Length ? RoleDiagKeys[roleIdx] : "役〈" + YachtRoles.NameOf(role) + "〉";
             DmgSourceDiag.Universal.Add(dsKey);
             var dsBefore = DmgSourceDiag.Take(ctx);
             ApplyCore(role, ctx, ref outcome);
@@ -182,10 +191,6 @@ namespace CombatSystem
             if (turns <= 0) return;
             ctx.accumulatedValues[CombatManager.CoolantDelayKey] = ctx.GetAccumulated(CombatManager.CoolantDelayKey) + turns;
         }
-
-        /// <summary>現在 (このターン) のエスカレーションの段階。</summary>
-        static int CurrentStage(CombatContext ctx)
-            => Escalation.StageOf(Mathf.Max(1, ctx.currentTurn - Delay(ctx)));
 
         /// <summary>次のターンの段階を 1 つ戻すのに要る遅延の追加量。 既に段階 0 なら 0。</summary>
         public static int TurnsToRetreatOneStage(CombatContext ctx)

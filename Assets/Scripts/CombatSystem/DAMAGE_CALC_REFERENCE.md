@@ -727,7 +727,7 @@ CombatManager に預け、 プレイヤーの攻撃の直前に固定ダメ枠�
 
 | 計算の位置 | 式 |
 |---|---|
-| 撃ごとの出血 (5f・`BleedCore.ApplyToTerminals`) | 撃 h (攻撃の端子 1 枚・【再起動】の撃は元の端子の目) ごとに `attackHitBleed[h]` = 〈欠け刃のナイフ〉1 + 〈百人切りの鉈〉1 + 〈鉛入りの手斧〉挿した目の最大 ≥ 4 で 2 + 〈裂け目の楔〉挿した目の最小 1〜3 で 3 + 〈返し刃の留め金〉攻撃の端子の発動 ≥ 2 枚で 1 (旧 2) + 〈鋸刃の山刀〉敵の HP ≥ 50% 1・< 50% 2・< 25% 4 + 〈医家の反り刃〉HP 満タンか ≤ 50% で 2 (1 ターン 3 撃まで) + 〈血呼びの腕輪〉h = 0 で 1 (旧 2・開始時の出血も 4 → 3) + 〈血に澄む紅玉〉h = 0・出血 ≥ 6 で 3 → 〈血止め知らずの針箱〉h ≥ 1 かつここまでが > 0 なら +1。 敵の HP・出血は配線の時点 (`TerminalEnv`) |
+| 撃ごとの出血 (5f・`BleedCore.ApplyToTerminals`) | 撃 h (攻撃の端子 1 枚・【再起動】の撃は元の端子の目) ごとに `attackHitBleed[h]` = 〈欠け刃のナイフ〉1 + 〈百人切りの鉈〉1 + 〈鉛入りの手斧〉挿した目の最大 ≥ 4 で 2 + 〈裂け目の楔〉挿した目の最小 1〜3 で 2 (2026-12-03: 旧 3) + 〈返し刃の留め金〉攻撃の端子の発動 ≥ 2 枚で 1 (旧 2) + 〈鋸刃の山刀〉敵の HP ≥ 50% 1・< 50% 2・< 25% 4 + 〈医家の反り刃〉HP 満タンか ≤ 50% で 2 (1 ターン 3 撃まで) + 〈血呼びの腕輪〉h = 0 で 1 (旧 2・開始時の出血も 4 → 3) + 〈血に澄む紅玉〉h = 0・出血 ≥ 6 で 2 (2026-12-03: 旧 3) → 〈血止め知らずの針箱〉h ≥ 1 かつここまでが > 0 なら +1。 敵の HP・出血は配線の時点 (`TerminalEnv`) |
 | 撃ごとの攻撃 +N (5f) | `attackHits[h] +=` 〈血に澄む紅玉〉h = 0・出血 ≥ 6 で 3 / 〈医書の隠し針〉`2 × floor(出血 / 10)` / 〈激情の刃〉h ≥ 2 で `min(15, floor(出血 / 2))` (出血は配線の時点)。 `attackAdd` にも足す |
 | 出血を入れる所 | 本体の撃の輪 (CombatManager.Turn): 撃 h の ProcessDamage の後、 与ダメ > 0 なら `AddEnemyBleed(attackHitBleed[h])` (次の撃の OnPreDealDamage は増えた出血を見る)。 〈涸れぬ血晶〉`bleedDouble`: 今の出血 ≥ 14 (2026-11-22 neon 収束: 旧 5 → 10 → final5 14) なら与える出血 ×2 (`AddEnemyBleed` の中・`BleedCore.CrystalGain`・全部の経路) |
 | 処刑 | 〈百人切りの鉈〉撃を HP に入れた直後 (〈白濁の義眼〉と同じ輪): 出血 ≥ 12 で線 = `最大 HP × min(250, 出血 × 12 (ボスは ÷ 2)) / 1000` (`BleedCore.CleaverKillLine`)・HP ≤ 線なら 0 (`CanExecuteEnemy` で止まる) |
@@ -745,17 +745,17 @@ CombatManager に預け、 プレイヤーの攻撃の直前に固定ダメ枠�
 
 | 計算の位置 | 式 |
 |---|---|
-| 有効化 | 臨界の品を 1 つ以上持つ戦闘は戦闘開始時 (品の OnBattleStart の前) に `Kw.EnableHeat`: 閾値 = `max(12, 30 − (〈早沸かし釜〉? 5 : 0))` (2026-11-25 作者: 旧 32 / 4。 answer12: 旧 6) (`HeatCore.Threshold`・2026-11-22 段 3 で 30 → 36・neon 収束で 36 → 32)・〈恒温の竈〉は臨界 = 閾値の半分から。 端子が臨界を出した戦闘も同じ |
+| 有効化 | 臨界の品を 1 つ以上持つ戦闘は戦闘開始時 (品の OnBattleStart の前) に `Kw.EnableHeat`: 閾値 = `max(12, 30 − (〈早沸かし釜〉? 5 : 0))` (`HeatCore.Threshold`)・〈恒温の竈〉は臨界 = 閾値の半分から。 端子が臨界を出した戦闘も同じ |
 | 臨界を得る (`HeatCore.Gain`) | `n` → 〈焚き足しの炭〉+1 (1 ターン 6 回まで・2026-11-22 段 3: 旧 +2) → 〈燧石の指輪〉の倍のターンは ×2 → 遺物〈炉温〉2 個 +20% (切り上げ)。 1 回の `Kw.AddHeat` が 1 回の「得る」 |
-| 爆発 (`HeatCore.TryBurst`) | 臨界 ≥ 閾値で 1 回。 超臨界 = 臨界 ≥ 閾値 × 1.5。 臨界 → 0 (〈帳簿外の爆薬〉は 閾値ぶんだけ減らし、 届けば続けて・そのターン 5 回まで)。 〈恒温の竈〉は爆発の後 `max(残り, 8)`。 〈二度詰めの雷管〉爆発の後 `stack += 5` (減らない・上限なし・2026-11-22 final4: 旧 min(32, +4) → +6 → final5 +3 → answer9 +5 → answer12 +4 → answer15 +5)。 〈暴れ窯の火床〉超臨界の後 閾値 −4 (この戦闘で −16 まで・下限 12) |
-| 爆発のダメージ (`HeatCore.Damage`) | `25 + stack + burstFlatBonus (final6: 基礎 30 → 24 → answer9 26 → answer12 25) (〈天工開物〉8 × 強化) + 〈溢れ取りの鋳型〉3 × 溢れ (answer12: 旧 2) (閾値を超えた臨界・帳簿外は 0)` → 超臨界 ×1.85 (answer15・answer9 ×1.65・旧 ×1.5・〈暴れ窯の火床〉×2.60・final4 ×2.5 → final5 ×2.0 → final6 ×2.25 → answer12 ×2.60) → 〈火花読みの眼鏡〉×(1 + 0.10 × この戦闘の爆発の回数 (この爆発を含む)) (2026-11-22 neon 収束: 旧 天工 12・鋳型 3・眼鏡 0.08 → 0.05 → final4 0.08 → final5 0.05 → answer9 0.07 → answer13 0.10) → 〈帳簿外の爆薬〉×(1 + 0.30 × このターンのそれより前の爆発) (answer14) → 〈燧石の指輪〉の倍のターン ×(1 + 0.40 × このターンのそれより前の爆発) (answer14: 旧 0.25) → 〈八日目の灰燼〉臨界 ≥ 40 で起きた爆発 ×1.75 (answer12: 旧 ×1.6) → 〈柱折りの発破筒〉ダウン中の敵 ×3.0 (answer15・final6 ×2.5・旧 ×2.0) (各段 切り捨て) |
-| 敵の防御 (`HeatCore.VsDefense`) | `DefenseFormula.Apply(ダメージ, 敵の防御 − floor(敵の防御 × 50 / 100))` (防御の 50% を無視・挑戦カード〈予熱〉で +15/30/50% = 計 65/80/100%・`CardRules.BurstPenAddPct`)。 〈火花読みの眼鏡〉は防御を全部無視。 〈予熱〉III は爆発の基礎 +10 (`HeatCore.Damage` の BurstBase に足す)。 会心・与ダメの池は乗らない。 その後 `CombatManager.LandBurst` → HpLossDiag.Lose が最終与ダメ倍率・怠惰・ダウンの ×1.5・遺物〈炉温〉の現在 HP の % を掛ける |
+| 爆発 (`HeatCore.TryBurst`) | 臨界 ≥ 閾値で 1 回。 超臨界 = 臨界 ≥ 閾値 × 1.5。 臨界 → 0 (〈帳簿外の爆薬〉は 閾値ぶんだけ減らし、 届けば続けて・そのターン 5 回まで)。 〈恒温の竈〉は爆発の後 `max(残り, 10)` (2026-12-03: 旧 8)。 〈二度詰めの雷管〉爆発の後 `stack += 6` (最大 +80・2026-11-27)。 〈暴れ窯の火床〉超臨界の後 閾値 −4 (この戦闘で −16 まで・下限 12) |
+| 爆発のダメージ (`HeatCore.Damage`) | `25 + stack + burstFlatBonus (〈天工開物〉8 × 強化) + 〈溢れ取りの鋳型〉3 × 溢れ (閾値を超えた臨界・帳簿外は 0)` → 超臨界 ×2.0 (〈暴れ窯の火床〉×3.0) → 〈火花読みの眼鏡〉×(1 + min(1.60, 0.12 × この戦闘の爆発の回数 (この爆発を含む))) → 〈帳簿外の爆薬〉×(1 + 0.40 × このターンのそれより前の爆発) → 〈燧石の指輪〉の倍のターン ×(1 + 0.40 × このターンのそれより前の爆発) → 〈八日目の灰燼〉臨界 ≥ 40 で起きた爆発 ×1.75 → 〈柱折りの発破筒〉ダウン中の敵 ×3.0 (各段 切り捨て) |
+| 敵の防御 (`HeatCore.VsDefense`) | `DefenseFormula.Apply(ダメージ, 敵の防御 − floor(敵の防御 × 50 / 100))` (防御の 50% を無視・挑戦カード〈予熱〉で +15/30/50% = 計 65/80/100%・`CardRules.BurstPenAddPct`)。 〈火花読みの眼鏡〉は防御を全部無視。 〈予熱〉III は爆発の基礎 +10 (`HeatCore.Damage` の BurstBase に足す)。 会心・与ダメの池は乗らない。 その後 `CombatManager.LandBurst` → HpLossDiag.Lose が最終与ダメ倍率・怠惰・ダウンの ×2.0・遺物〈炉温〉の現在 HP の % を掛ける |
 | ボスの目盛り | 爆発のたび `RaiseBossNextNotch(floor(landed × 40 / 100))` (`HeatCore.BurstNotchPct`・ひびは入れない・2026-11-25。 旧: `CrackBossNotch`)。 〈柱折りの発破筒〉は超臨界の爆発で `ExtendNextBossDown` (次のダウンの最初のターンに待ちを 1 足す・1 戦闘 2 回まで・旧: `BreakBossCrack`) |
-| 端子の解決の 5g (`HeatCore.ApplyToTerminals`) | `heatGains` (1 つ = 1 回の得る) に: 〈過熱石〉攻撃に挿した目 ≥ 2 で 8・3 個とも攻撃なら 16 (final4: 旧 6 / 12) / 〈燻りの革胸当て〉防御の端子の発動 (再起動も) 1 回ごとに 4 (と `blockAdd += 2`) / 〈火守りの火掻き棒〉`6 × (防御 + 充電 + 補助に挿した目)` / 〈点火スパナ〉撃ごとに 3 (final6: 旧 4) / 〈荒砥〉撃ごとに 2 (final4: 旧 2 / 1) (臨界の品の値は 2026-11-22 Phase 4 較正: 旧 10 / 18・4・2)。 `heatDouble` = 〈燧石の指輪〉かつ攻撃の撃 (`attackHits.Count`・【再起動】の撃を含む) ≥ 3 (2026-11-22 neon 収束: 旧 攻撃の端子の発動 ≥ 2 枚) |
-| 本体の順 | 配線を反映する所 (`ApplyTerminalOutcome`・OnWired と撃より前): 倍のターンを立てる → 端子の `heat` → `heatGains` を 1 つずつ `Kw.AddHeat` → 続けて `HeatCore.EndGain` = `floor(TerminalOutcome.attackPips / 2)` (攻撃の種類の端子に挿した出目の合計・〈号令の剣〉〈歯車の軸〉の出目 +N は入る・〈剛腕〉の倍・端子の倍率・基礎攻撃・品の攻撃 +N・端子調律・【再起動】〈残響〉は入らない) を `Kw.AddHeat` (2026-11-25 作者: ターンの終わり → 配線のとき・2026-11-22 neon 収束: 旧 攻撃の端子の合計 attackSum)。 ここでの爆発は全部そのターンの撃より前 (【過熱】がそのターンの撃に間に合う)。 ターンの終わりに入るのは品の分 (〈早沸かし釜〉〈炉番の外套〉など) だけ |
+| 端子の解決の 5g (`HeatCore.ApplyToTerminals`) | `heatGains` (1 つ = 1 回の得る) に: 〈過熱石〉攻撃に挿した目 ≥ 2 で 8・3 個とも攻撃なら 16 / 〈燻りの革胸当て〉防御の端子の発動 (再起動も) 1 回ごとに 4 (と `blockAdd += 4`・2026-12-03: 旧ブロック +2) / 〈火守りの火掻き棒〉`6 × (防御 + 充電 + 補助に挿した目)` / 〈点火スパナ〉撃ごとに 3 / 〈荒砥〉撃ごとに 2。 `heatDouble` = 〈燧石の指輪〉かつ攻撃の撃 (`attackHits.Count`・【再起動】の撃を含む) ≥ 3 |
+| 本体の順 | 配線を反映する所 (`ApplyTerminalOutcome`・OnWired と撃より前): 倍のターンを立てる → 端子の `heat` → `heatGains` を 1 つずつ `Kw.AddHeat` → 続けて `HeatCore.EndGain` = `TerminalOutcome.attackPips` (2026-12-03: 旧 `floor(attackPips / 2)`、攻撃の種類の端子に挿した出目の合計と等倍・〈号令の剣〉〈歯車の軸〉の出目 +N は入る・〈剛腕〉の倍・端子の倍率・基礎攻撃・品の攻撃 +N・端子調律・【再起動】〈残響〉は入らない) を `Kw.AddHeat`。 ここでの爆発は全部そのターンの撃より前 (【過熱】がそのターンの撃に間に合う)。 その直後に **赤熱** (`HeatCore.RedHeatAtk(meter, Overheated)` = `max(floor(meter / 6), Overheated ? 5 : 0)`) を `ctx.AddPlayerAttackOrDiceBonus` で撃ごとの基礎攻撃へ足す。 ターンの終わりに入るのは品の分 (〈早沸かし釜〉〈炉番の外套〉など) だけ |
 | 【過熱】 | このターンに爆発した (`Kw.Overheated`・`BurstTurnKey == currentTurn`) |
-| 品 (出来事) | 〈工廠の材料箱〉爆発で `playerDefense +2` (この戦闘 +10 まで・毎ターン積み直す) / 〈乾き火口箱〉開始時 +14 (answer13: final4 の +20 から) / 〈炉番の外套〉ターンの終わり `min(12, floor(EnemyAtkPreDefense / 2))` / 〈火打ち底の旅靴〉開始時 `min(20, 歩数 × 2)` / 〈荒砥〉爆発で与ダメの池 +4% (上限なし・final5: final4 +7%・旧 +5%・30% まで・OnPostRoll で足す = 次のターンから) / 〈点火スパナ〉爆発したターン 次のターンの手札 +1 (1 ターン 1 回) / 〈余熱の炉壁〉爆発で `itemBlockBonus += floor(防御の後のダメージ × 12 / 100)` (上限なし・final6: 旧 min(14, × 25%)) / 〈二度目の打金〉【過熱】と次のターン OnWired で `AddPlayerAttackOrDiceBonus(3)` (撃ごと) / 〈溢れ取りの鋳型〉爆発で `4 × 溢れ` % を溜め、 次の本物の撃の OnPreDealDamage で `hitFinalDamagePct` へ (その撃だけ・別枠の最終与ダメ・answer13: 旧 3 × 溢れ を与ダメの池へ) / 〈早沸かし釜〉敵が攻撃したターンの終わり +2 (閾値 −6・2026-11-22 段 3: 旧 +3・−8) / 〈天工開物〉上の表 / 〈燐晶〉爆発 ≥ 2 回で勝つと最大 HP +2・【過熱】のターンの終わり HP +2 (answer13: 旧 +3・+3) / 〈八日目の灰燼〉OnPreReceiveDamage で致死・臨界 ≥ 25 なら HP 1 で止め、 臨界を全部使って `使った量 × 3` を `LandBurst` (防御を通さない・1 戦闘 1 回) / 〈烈刃〉【過熱】の本物の撃の `hitFinalDamagePct += 25 × この戦闘の爆発の回数` (上限なし・answer13: 旧 min(150, 15 × 回数)) / 〈無害灯〉臨界 ≥ 15 なら敵の直接攻撃で失う HP を 0 にし臨界 −15・`VsDefense(floor((30 + stack + flat) × 30 / 100))` を `LandBurst` (1 戦闘 2 回・1 ターン 1 回・CombatManager の敵の攻撃・`HarmlessLamp.Apply`) |
-| BOT・画面 | 配線の見積もり (AutoRunner.DeckSums) と戦闘の右の列 (`Game2DBattleSim.HeatState`) は `Kw.HeatState(ctx)` の写しで `HeatCore.Forecast(写し, 端子の結果)` (本体と同じ順で Gain / TryBurst・`EndGain` も配線の段・爆発の回数は `burstsWired` に全部)。 BOT: 爆発のダメージを軽減不可の分へ・溜まりの増減を `臨界 × 30 / 閾値 × DeckGaugeShare`・配線の時の爆発か【過熱】なら〈二度目の打金〉+6 × 撃・〈烈刃〉の % × 1 ターンの見込み・〈無害灯〉が使えるターンは被ダメ 0 |
+| 品 (出来事) | 〈工廠の材料箱〉開始時 +10・爆発で `playerDefense +3` (この戦闘 +12 まで・毎ターン積み直す・2026-12-03: 旧 +2/+10) / 〈乾き火口箱〉開始時 +16 / 〈炉番の外套〉ターンの終わり `min(12, floor(EnemyAtkPreDefense / 2))` / 〈火打ち底の旅靴〉開始時 `min(20, 8 + 歩数 × 2)` / 〈荒砥〉爆発で与ダメの池 +4% (最大 +40%・OnPostRoll で足す = 次のターンから) / 〈点火スパナ〉爆発したターン 次のターンの手札 +1 (1 ターン 1 回) / 〈余熱の炉壁〉開始時 +10・爆発で `itemBlockBonus += min(28, floor(防御の後のダメージ × 20 / 100))` (2026-12-03: 旧 20/12%) / 〈二度目の打金〉【過熱】と次のターン OnWired で `AddPlayerAttackOrDiceBonus(5)` (撃ごと・2026-12-03: 旧 3) / 〈溢れ取りの鋳型〉爆発で `4 × 溢れ` % を溜め、 次の本物の撃の OnPreDealDamage で `hitFinalDamagePct` へ (その撃だけ・別枠の最終与ダメ) / 〈早沸かし釜〉敵が攻撃したターンの終わり +2 (閾値 −5・2026-12-03: 旧 +1) / 〈天工開物〉上の表 / 〈燐晶〉爆発 ≥ 2 回で勝つと最大 HP +2・【過熱】のターンの終わり HP +2 / 〈八日目の灰燼〉OnPreReceiveDamage で致死・臨界 ≥ 25 なら HP 1 で止め、 臨界を全部使って `使った量 × 3` を `LandBurst` (防御を通さない・1 戦闘 1 回) / 〈烈刃〉【過熱】の本物の撃の `hitFinalDamagePct += min(200, 25 × この戦闘の爆発の回数)` / 〈無害灯〉臨界 ≥ 15 なら敵の直接攻撃で失う HP を 0 にし臨界 −15・`VsDefense(floor((25 + stack + flat) × 30 / 100))` を `LandBurst` (1 戦闘 1 回・1 ターン 1 回・CombatManager の敵の攻撃・`HarmlessLamp.Apply`) |
+| BOT・画面 | 配線の見積もり (AutoRunner.DeckSums) と戦闘の右の列 (`Game2DBattleSim.HeatState`) は `Kw.HeatState(ctx)` の写しで `HeatCore.Forecast(写し, 端子の結果)` (本体と同じ順で Gain / TryBurst・`EndGain` も配線の段・爆発の回数は `burstsWired` に全部)。 BOT: 爆発のダメージを軽減不可の分へ・溜まりの増減を `臨界 × 25 / 閾値 × DeckGaugeShare`・配線の時の爆発か【過熱】なら〈二度目の打金〉+5 × 撃・〈烈刃〉の % × 1 ターンの見込み・〈無害灯〉が使えるターンは被ダメ 0 |
 | 計装 | `CombatManager.BurstFired` (爆発の回数) / `BurstBreakFired` (〈柱折りの発破筒〉でダウンを延ばした回数・2026-11-25〜) → ランの記録 `burstFired` / `burstBreakFired` |
 
 個々の品の数値は `HeatEffects.cs` / `HeatCore.cs` の定数と XML コメントが正本。
@@ -767,7 +767,7 @@ CombatManager に預け、 プレイヤーの攻撃の直前に固定ダメ枠�
 | 計算の位置 | 式 |
 |---|---|
 | 合算の会心率 (`PassiveSkillManager.ProcessDamage`) | `critAdd = max(0, 武器 + critRatePctAdd + 整備パネル)` → `× (1 + ctx.hitCritRateMulAdd)` (乗算の枠・〈測量師の片眼鏡〉が OnCriticalCheck で書く・撃ごとに 0) |
-| 【集中】(`CritCore.FocusedRate`) | 入口: 集中の品 (9 品・`CritCore.FocusIds`) を 3 つ以上・攻撃の端子 1 枚の撃 (`hitCount == 1`)・〈必殺の照準器〉のもう 1 回でない。 集中の会心率 `= critAdd − 賭け金 + 〈抜き打ちの作法〉の +0.12 (1 ターン目・ダウン中)` が 0.01 以上なら `ctx.hitIsFocused = true` でその率で振る。 未満なら集中にならない (賭け金も集中の効果も無し・会心率はそのまま) |
+| 【集中】(`CritCore.FocusedRate`) | 入口: 集中の品 (9 品・`CritCore.FocusIds`) を 2 つ以上 (2026-12-03: 旧 3 つ以上)・攻撃の端子 1 枚の撃 (`hitCount == 1`)・〈必殺の照準器〉のもう 1 回でない。 集中の会心率 `= critAdd − 賭け金 + 〈抜き打ちの作法〉の +0.12 (1 ターン目・ダウン中)` が 0.01 以上なら `ctx.hitIsFocused = true` でその率で振る。 未満なら集中にならない (賭け金も集中の効果も無し・会心率はそのまま) |
 | 賭け金 (`CritCore.FocusCost(f, k)`) | `max(0, 0.25 + Σ 品の賭け金 − Σ 品の相殺 × k)` (k = 会心の秘宝の所持数・集中の品を含む 27 品・answer10。 旧 `÷ (1 + 0.2 × max(0, k − 3))` の割り算は廃止)。 0 で止まり会心率の加点にはならない。 品の賭け金 / 相殺: BRONZE・SILVER 0 / 0 (一の矢・初太刀・細目・刃毀れ・渾身) / GOLD 0.18 / 0.02 (抜き打ち・一閃) / LEGENDARY 0.24 / 0.03 (天眼・照準器)。 武器 25%・k = 3 ではどの 3 品の組でも集中の会心率 ≤ 0 (他軸の遮断)。 会心の品の数は items.json の axis = 会心 の所持数 (`AxisRules.Count`) |
 | 【練気】(`Crit.GainOnCrit`) | 会心の秘宝を 1 つ以上持つ戦闘で、 プレイヤーの撃が会心するたび (OnCriticalDamage の前) +1 (戦闘の中だけ・減らない・上限なし・持たなければ溜まらない)。 基礎の効果 (answer9 案 A): 会心した撃の `criticalMultiplier += 0.06 × 練気` (`CritCore.RenkiMulPer`・+1 した後・集中会心は使う前・PassiveSkillManager.ProcessDamage)。 集中の撃が会心したら、 +1 した後の値 r から `ceil(r / 2)` (`CritCore.RenkiSpend`) を使い `ctx.hitFocusSpentRenki` に書く。 〈抜き打ちの作法〉は戦闘の始めに +3 |
 | 会心倍率 (`CritCore.EffectiveMul`) | `m = max(1, criticalMultiplier − 敵の会心耐性)` → `m += 超過会心率 × 1.5` (1% ごとに +0.015・answer9・〈寸鉄〉は ×2・挑戦カード〈急所読み〉III ×1.25)。 OnCriticalDamage が倍率を足す品 (集中会心の品・〈白刃の鏡砥〉) は、 ProcessDamage が OnCriticalDamage の後で倍率を掛けるのでその撃に乗る。 旧〈白濁の義眼〉の確定会心 ×1.25 は撤去 |
@@ -840,10 +840,10 @@ big = ゾロ目か連なり。 品が働く目 (2026-11-22〜・前はどの役�
 | 背水の錨 | 段階 (`CombatManager.EscalationStageNow`) 2 以上: OnTurnStart で `itemBlockBonus += 4`・OnWired で `AddOutgoingPct(0.25)` |
 | 帯革の薬嚢 | OnConsumableUse: `DrawIntoHand(1)`・`itemBlockBonus += 6` |
 | 気圧計のペンダント | OnBattleStart: 嵐のフェーズ × 5 をシールドへ (開幕のバリア・台帳 §⑩ の「維持可」)。 OnPostRoll: `AddPlayerAttackOrDiceBonus(2 × フェーズ)` |
-| 研ぎ代の領収書 | OnPostRoll: `AddPlayerAttackOrDiceBonus(2 × RunState.receiptRemovals)` (攻撃 +N は撃ごとに乗る = 全攻撃ヒット) |
+| 研ぎ代の領収書 | OnPostRoll: `AddPlayerAttackOrDiceBonus(3 × RunState.receiptRemovals)` (2026-12-03: 旧 2・攻撃 +N は撃ごとに乗る = 全攻撃ヒット) |
 | 相場師の算盤 | 1 ターン目の OnTurnStart: `itemBlockBonus += 3 × abacusStacks`・`firstHitAttackBonus += 2 × abacusStacks` (neon 収束: 2 / 1) (abacusStacks = 店のリロール 1 回ごとに +1・最大 10・ShopManager.TryReroll) |
 | 溶金の領主剣 | stats: `dmgPct` 10 × ⌊所持ゴールド / 50⌋ (最大 8 = +80%・与ダメ % の池・攻撃が通る時) / `atk` 2 × ⌊swordShopSpent / 100⌋ |
-| 経済 (与ダメに入らない) | 見送り換金 ×2.0 (final4: ×1.5 → ×1.8 → ×2.0・〈銭皿〉`CoinDish.Apply`・`AxisPool.SkipGoldFor`) / 勝利の報酬 ×1.10 切り上げ + 強敵 5 (〈戦果の天秤〉`SpoilsScale.Apply`・GameManager.Rewards の〈富〉の後) / 〈幸運の硬貨〉同じ目 2 個以上で +3 (1 戦闘 12 まで) / 〈爆破祭の小切手〉3 ターン以内の勝利 +6 / 〈黄金色の封蝋〉層 +18 / 〈合札〉2 品目以降 −10 (下限 1) / 〈黄金の通行手形〉所持中 店の秘宝・消耗品・武器・賽の値段 ×0.75 (切り上げ・下限 1G・強化素材・物資・リロールは除く)・入店とリロールのたび秘宝の棚の最初の 2 枠が 1 段上 (final5 で作り直し・旧: 店で 40G ごと次の店 1 軒) / 〈目利きの紹介状〉軸指定 −3 |
+| 経済 (与ダメに入らない) | 見送り換金 ×2.0 (final4: ×1.5 → ×1.8 → ×2.0・〈銭皿〉`CoinDish.Apply`・`AxisPool.SkipGoldFor`) / 勝利の報酬 ×1.20 切り上げ + 強敵 8 (2026-12-03: 旧 ×1.10/+5・〈戦果の天秤〉`SpoilsScale.Apply`・GameManager.Rewards の〈富〉の後) / 〈幸運の硬貨〉同じ目 2 個以上で +4 (1 戦闘 16 まで・2026-12-03: 旧 +3/12) / 〈爆破祭の小切手〉4 ターン以内の勝利 +8 (2026-12-03: 旧 3T/+6) / 〈黄金色の封蝋〉層 +18 / 〈合札〉2 品目以降 −10 (下限 1) / 〈黄金の通行手形〉所持中 店の秘宝・消耗品・武器・賽の値段 ×0.75 (切り上げ・下限 1G・強化素材・物資・リロールは除く)・入店とリロールのたび秘宝の棚の最初の 2 枠が 1 段上 (final5 で作り直し・旧: 店で 40G ごと次の店 1 軒) / 〈目利きの紹介状〉軸指定 −3 |
 | BOT | 与ダメに入る分は ctx の口 (攻撃 +N・`itemBlockBonus`・池) なので配線の見積もりに自動で入る。 〈加重の拳套〉は `AutoRunner.ReadOutOneHit` で 2 撃目以降の最終与ダメ % に +25 (answer15)。 〈銭皿〉を持つと一番の軸でない BRONZE を見送る (`BotHooks.WantsPassive`)。 乱数は引かない |
 | 計装 | 見送り換金の回数 / 額 → ランの記録 `skipFired` / `skipGold` (`AxisPool.RunSkips` / `RunSkipGold`) |
 
@@ -920,7 +920,7 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
 | StagnantTime(停滞する時間) | —（トリガーなし） | **2026-11-12 #103 作り直し。** 端子を引くたび 1 枚ごとに確率 p で止める（`TerminalDeckState.DrawTurn`・乱数は専用キー `vesca.stagnant`）。p = `BossParam.Stagnation` %（基準 p1 10 / p2 15 / p3 20 / p4 20（p4 は 2026-11-23 に 25 → 20）・範囲 0〜50）。止まった端子はそのターン挿せず（`Resolve` の 0. で外す）、捨て札に行かず次のターンも手札に残って解ける（もう一度は止まらない・その分 新しく引く枚数が減る）。止まった常設はそのターンだけ挿せない。**敵の攻撃・ダメージの式には何も足さない**。旧: 攻撃 < ブロックのTに停滞+1（上限10）・1 スタックあたり敵攻撃 +1 |
 | AnalyticComputation(解析演算) | OnRollLose | 収支プラスごとに回避率 +2%（上限40%）。回避はその攻撃の通常・固定ダメを丸ごと消し、次Tは回避しない（`ApplyVescaDefense`） |
 | RiftHeldOpen(裂け目) | OnTurnStart | ヴェスカ 最大HPの2% / プレイヤー 最大HPの1%（軽減無視・シールドは肩代わり） |
-| RecurrentTruth(回帰性真理) | OnBattleStart/OnTurnStart | 出血を毎T半減・毒を毎T 3/4 (切り捨て・`CombatContext.RecurrentTruthPoisonKeepPct`・2026-11-22 neon 収束: 旧 毒も半減) / 受ける会心倍率 −0.5（下限1.0） / 臨界メーター −10/T (2026-11-22 段 3: 旧 −5) / 最大HP変更と処刑を拒否 |
+| RecurrentTruth(回帰性真理) | OnBattleStart/OnTurnStart | 出血を毎T半減・毒を毎T 3/4 (切り捨て・`CombatContext.RecurrentTruthPoisonKeepPct`) / 受ける会心倍率 −0.5（下限1.0） / 臨界メーターを毎T 70% 維持 (−30% 割合減衰・切り捨て・`RecurrentTruth.RinkaiKeepPct`) / 最大HP変更と処刑を拒否 |
 | ContinuousExperiment(連続実験) | OnTurnEnd | HP0 で次段へ差し替えを予約（p4 は持たない） |
 | DivineTalent(天与の才) | OnTurnEnd | 最大HPの 66%/33% を跨ぐ一撃を閾値で止め（`ClampToThreshold`）、初めて割った次Tに遺物 2 枚 |
 
@@ -929,19 +929,34 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
 2026-07-27 に廃止、`AwakenedP1..P7` / `FlawlessRobe` のクラスも 2026-10-17 までに削除（GAME.md §24）。
 連戦の差し替えと死因（大出血・裂け目）はヴェスカが流用している（上の表）。
 
-### 〈門〉の不完全起動（`GameLoop.GateFlaws` / GAME.md §4-3）
+### 〈門〉の決戦調律バフ（`GameLoop.GateBoons`）と不完全起動（`GameLoop.GateFlaws` / GAME.md §1-3）
 
-**2026-09-14: 旧 SinAltar 由来の敵パッシブ 3 種（boss6_golgotha / boss6_severed_time /
-boss6_ashen）は撤去した。** 罰は敵強化ではなく**プレイヤー側の規則**になったので、
-パッシブ表には載らない。効くのは門をくぐった後の戦闘＝ 8 層ヴェスカ戦のみ。
+第 5 層（深さ 7）のボス直前マス `Gate` で決まるプレイヤー側の規則。効くのは門をくぐった後のヴェスカ 4 連戦のみ。
+
+#### 代償を捧げた側の決戦バフ (`RunState.gateBoon` / `GateBoons`)
+
+| 区分 | 掛かる位置 | 計算式 |
+|---|---|---|
+| ① 外縁の再構成 | `CombatContext.BeginNewTurn` | `mutualAttackBonus += max(6, floor(ceil(MaxHP × 0.25) × 0.4))` |
+| ③ 転移 | `CombatManager.ApplyGateTurnStart` (`currentTurn == phaseStartTurn`: 第 1〜4 段開幕・減衰の後) | `G = clamp(coins, 60, 300)` に対し `consShield += round(G × 40 / 300)`・`AddCharge(round(G × 10 / 300))` |
+| ② 会心 | `CombatContext.BeginNewTurn` | `critRatePctAdd += 練気 × {1.5, 2.5, 4, 6}%`・`criticalMultiplier += 練気 × {0.03, 0.05, 0.08, 0.12}` |
+| ② 出血 | `AddEnemyBleed` / `Turn.cs` 出血解決 | 既に出血中の敵へ付与時 `+{1, 2, 3, 5}`（〈涸れぬ血晶〉倍化の前）・ターン終了時の出血ダメージ `floor(× (100 + {35, 65, 100, 150}) / 100)` |
+| ② 毒 | `SwapEnemy` / `DotDamage` / `PoisonCore.Damage` | 形態移行時に毒 `floor(× max(王冠50, {30, 50, 75, 100}) / 100)` 維持・毒継続および【劇症】ダメージ `floor(× (100 + {20, 35, 55, 85}) / 100)` |
+| ② 臨界 | `HeatCore.TryBurst` | 爆発ごとに `meter += {4, 7, 10, 15}`・防御前の爆発ダメージ `floor(× (100 + {30, 55, 90, 140}) / 100)` |
+| ② 充電 | `BeginNewTurn` / `ApplyGateTurnStart` | `outgoingDamageMultiplier += min(8, charge / 5) × {3, 5, 8, 12}%`・毎T開始時 `consShield += floor(charge × {20, 30, 40, 50} / 100)` |
+| ② シールド | `StartCombat` / `ApplyGateTurnStart` | `shieldGainPct += {20, 35, 55, 80}`・`shieldKeepBonusPct += {8, 14, 22, 30}`・毎T開始時 `mutualAttackBonus += (consShield / 6) × {1, 2, 3, 5}` |
+| ② 山札 | `DrawTurn` / `Turn.cs` / `RaiseTerminalEvents` | 毎T `permanent.Count` 枚まで〈停滞する時間〉停止無効・引いた後に `mutualAttackBonus, itemBlockBonus += permanent.Count × {1, 2, 3, 5}`・使い捨て使用/切り直しのたび `{6, 11, 18, 28}` 防御無視ダメージ |
+| ② 役 | `ResolveRoles` | 役成立ターンに `AddOutgoingPct(min(10, roleCount) × {3, 5, 8, 12}%)`・大役または `roleStreak >= 2` で次T無料振り直し `+{1, 1, 2, 2}` |
+| ② 金 | `CombatContext.BeginNewTurn` | `g = min(4, 所持[金]秘宝数)` に対し `outgoingDamageMultiplier += g × {4, 7, 11, 16}%`・`playerDefense += g × {1, 1, 2, 3}` |
+| ② 軸なし | `CombatContext.BeginNewTurn` | `mutualAttackBonus += {2, 4, 6, 9}`・`playerDefense += {1, 2, 3, 5}` |
+
+#### 拒んだ側の欠陥 (`RunState.gateFlaws` / `GateFlaws`)
 
 | 欠陥 | 掛かる位置 | 効果 |
 |---|---|---|
-| 〈不完全な修復〉 | `ExecuteTurnMutual` ターン終了（充電の獲得より後・次Tの消費より前） | `ConsumeHalfCharge()`（切り捨て）。**支出には計上しない** ── `ConsumeCharge` を使うと〈短絡〉と充電経済の計装が汚れる |
-| 〈不完全な起動〉 | `atkBase` 確定の直後（`GateFlaws.ApplyIgnitionCut`） | 1 撃ごとに `hitBases[h] -= floor(hitBases[h] × IgnitionAttackCutPct)`（既定 0.12・ADR-0016）。旧「1 端子 2 本まで」（`SanitizeWiring`）は 2026-09-14 に撤去・`SanitizeWiring` 自体も 2026-11-11 に削除 |
-| 〈不完全な転移〉 | `blockSum` 確定後・〈貫きの錐〉の**直後** | `blockSum -= floor(blockSum × 0.50)`。錐（敵攻撃値に比例）と違い**ブロック量に比例**するので、厚く配線した分は必ず一定割合残る。両方掛かるときは錐で削られた残りへ乗る |
-
-> 〈不完全な転移〉の 0.50 は**未計測の仮置き**。8 層ボス戦のブロック／被ダメ分布を採ってから決めること。
+| 〈不完全な修復〉 | `HealPlayer` / `FinishTurnCommon` ターン終了 | 回復量 `floor(× 0.5)`・毎ターン終了時に軽減不可で `max(1, floor(MaxHP × 0.02))` HP 喪失 |
+| 〈不完全な起動〉 | `atkBase` 確定の直後（`GateFlaws.ApplyIgnitionCut`） | 1 撃ごとに `hitBases[h] -= floor(hitBases[h] × IgnitionAttackCutPct)`（既定 0.12・ADR-0016） |
+| 〈不完全な転移〉 | `FinalBlockSum` の最後・〈貫きの錐〉の**後** | `blockSum -= floor(blockSum × TransferPierceRate)`（既定 0.30） |
 
 ---
 
@@ -1124,7 +1139,7 @@ boss6_ashen）は撤去した。** 罰は敵強化ではなく**プレイヤー�
                           … 極 (yachtFired + yachtChunkPct: 敵最大HP の 面数×30% (ボス・ヴェスカは ×15%) を軽減無視) /
                             追撃 (extraDamageRatio 0.5 / 1.5・ゾロ目は確定ダメージ) /
                             守り (damageTakenCutPct 40 / 100) /
-                            癒し (healAmount 2 / 6・〈古銭の賽〉を装備中は 1 回ごとに +1 = DiePassives.RoleHealBonus・Phase 4 較正: 旧 +3)
+                            癒し (healAmount 2 / 6・〈古銭の賽〉を装備中は 1 回ごとに +3 = DiePassives.RoleHealBonus・2026-12-03: 旧 +1)
            富             … RunState.roleGoldBonusPct (+5% / +30%) を勝利報酬の割合先に掛ける (9 の面を持つ賽は今は無い)
          旧 T4 の固有効果のうち、 攻め=防御無視・守り=軽減分をシールド・時間=段階を攻撃・充電=超過を攻撃・癒し=超過をシールド・富=所持金を攻撃 は 2026-11-18 に無くなった。
          同じターンに役の効果が 2 回働く時 (2026-11-21): 追撃は割合を足す (確定はどちらかがゾロ目なら)・守りは掛け合わせる (−40% を 2 回で −64%)・
@@ -1277,7 +1292,7 @@ boss6_ashen）は撤去した。** 罰は敵強化ではなく**プレイヤー�
          blockSum  = 端子の結果の blockAdd → 遺物〈堅牢の環〉+ceil(×率) → カイロスの傲慢 round(×(1 − 率)) → + 端子調律メタ(ブロックの個数×N)
                      → + ctx.itemBlockBonus (品のブロック +N・〈帯電の胸甲〉〈絶縁の外套〉〈避雷の杭〉・perTurn)
                      → 〈貫きの錐〉: blockSum −= enemyAtk × PierceAwlPerAttack   (enemyAtk は防御を引いた後の値)
-                     → 〈不完全な転移〉(門・§4-3): blockSum −= floor(blockSum × 0.50)
+                     → 〈不完全な転移〉(門・§1-3): blockSum −= floor(blockSum × 0.30)
          lossBase  = max(0, enemyAtk − blockSum)
          → ProcessDamage(lossBase, 0, enemyCriticalNumerator, attackerIsEnemy: true, fireEnemyDealTriggers: true)
            ※ attackerIsEnemy: true = **会心判定を飛ばす**。 これが無いと敵の攻撃が
@@ -1302,12 +1317,12 @@ boss6_ashen）は撤去した。** 罰は敵強化ではなく**プレイヤー�
          消費 (2026-11-21〜・充電 = 戦闘のマナ): 振り直し (⓪)・充電を払う端子・【再起動】・【オーバークロック】・〈逆さ避雷針〉 (Resolve の 5c)。
                どれも ctx.ConsumeCharge を 1 回ずつ通り、 OnChargeSpend (量 = 払った量) と perTurn の ChargeSpentThisTurnKey (量) / ChargeSpendsThisTurnKey (回数) を積む
          過充電: charge >= ChargeCore.OverchargeAt (=10) で IsOvercharged()=true (2026-11-21〜・旧 7)
-         品の式は ChargeEffects.cs (26 品・full-item-rework-ledger §①) の各クラスの XML コメント
+         品の式は ChargeEffects.cs (26 品・full-item-rework-ledger §①) の各クラスの XML コメント (2026-12-03: 〈焦げ導線〉消費 ×4・基本 1 ターン最大 90・【再起動】たび上限 +30・追加 16 防御無視ダメージ)
 
 臨界     (Rinkai メーター・2026-07-16 追加。 2026-11-21 フルリワークで式を CombatSystem.HeatCore へ・詳細は §3-M)
-         溜める処理は Kw.AddHeat の 1 か所 (中で HeatCore.Gain / TryBurst)。 配線のとき (撃より前・2026-11-25〜・旧 ターンの終わり) に meter += floor(攻撃に挿した出目の合計 / 2) (`HeatCore.EndGain`・2026-11-22 neon 収束: 旧 attackSum)、 品・端子の分はその出来事の時点。
+         溜める処理は Kw.AddHeat の 1 か所 (中で HeatCore.Gain / TryBurst)。 配線のとき (撃より前・2026-11-25〜) に meter += 攻撃に挿した出目の合計 (`HeatCore.EndGain`・2026-12-03: 旧 `floor(attackPips / 2)`)、 品・端子の分はその出来事の時点。
          meter >= 閾値 (既定 30・〈早沸かし釜〉−5・〈暴れ窯の火床〉で下がる・下限 12) でその場で爆発 → CombatManager.LandBurst、 OnRinkaiBurst を配る。
-         爆発 1 回 = HeatCore.Damage (基礎 25 + 上乗せ → 超臨界 ×1.85 ほか) を HeatCore.VsDefense (敵の防御の 50% を無視) に通した量。
+         爆発 1 回 = HeatCore.Damage (基礎 25 + 上乗せ → 超臨界 ×2.0 ほか) を HeatCore.VsDefense (敵の防御の 50% を無視) に通した量。
            会心・与ダメの池は乗らない。 最終与ダメージ倍率・大罪:怠惰・ダウンの ×1.5 は HpLossDiag.Lose (channel "臨界の爆発") が掛ける。 遺物 (§15-5) の臨界軸: 爆発 1 回ごとに + floor(その時の敵の現在HP × N%)。
          爆発のたびボスの次の目盛りを爆発のダメージの 40% 上げる (RaiseBossNextNotch・2026-11-25)。
          超臨界爆発: 閾値を引く前の meter が閾値の 1.5 倍以上 (2026-11-21・旧 2 倍)。 OnRinkaiBurst の直後に OnSuperBurst。 出来事の間は Kw.BurstDamageNowKey (防御の後の量) / BurstExcessKey が読める。

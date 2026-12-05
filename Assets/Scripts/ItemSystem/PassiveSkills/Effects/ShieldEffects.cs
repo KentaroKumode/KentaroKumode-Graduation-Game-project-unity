@@ -47,7 +47,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const string Id = "鏡返しの小盾";
         public string SkillId => Id;
         public const int Pct = 80, JustPct = 130, ShieldScaleDiv = 25;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Psn.EnemyAttacked(ctx)) return;
@@ -68,8 +68,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => Id;
         public const int Atk = 8;
         private const string Key = "shd.catch";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnJustGuard, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnJustGuard, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnJustGuard) { ctx.accumulatedValues[Key] = ctx.currentTurn; return; }
@@ -83,7 +84,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "重ね札の盾";
         public const int Need = 12, Cut = 3;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.consShield >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.playerWonRoll || ctx.finalDamage <= 0 || ctx.consShield < Need) return;
@@ -100,7 +101,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Max = 20, StepsPer = 2;
         public static int Stored(int steps) => System.Math.Min(Max, steps / StepsPer);
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Stored(Rw.Steps));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => Rw.Shield(ctx, Stored(Rw.Steps), SkillId);
     }
 
@@ -112,14 +113,15 @@ namespace ItemSystem.PassiveSkills.Effects
         public const string Id = "英雄の意志";
         public string SkillId => Id;
         public const int Shield = 18, DownBonusPct = 50, DownShield = 20;
-        private const string Key = "shd.heroTurn";
+        private const string Key = "shd.heroTurn", JgKey = "shd.heroTurn.jg";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnJustGuard };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Rw.StrongFoe() && (CombatManager.Instance?.EnemyHeavyOrChargeNow(ctx.currentTurn) ?? false));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnJustGuard };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnJustGuard)
             {
-                if (Shd.Count(ctx, Key) == ctx.currentTurn && Rw.OncePerTurn(ctx, Key + ".jg"))
+                if (Shd.Count(ctx, Key) == ctx.currentTurn && Rw.OncePerTurn(ctx, JgKey))
                     CombatManager.Instance?.BuffNextBossDown(SkillId, DownBonusPct, DownShield, 0);
                 return;
             }
@@ -137,7 +139,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "油染みの盾革";
         public const int KeepBonus = 20;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.shieldKeepBonusPct >= KeepBonus);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
             => ctx.shieldKeepBonusPct = Shd.JustGuardNow(ctx) || Psn.Shutout(ctx) ? KeepBonus : 0;   // 次のターンの頭の減衰 (BeginNewTurn) が読む
     }
@@ -149,8 +151,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "割れ盾の仕返し";
         public const float Pct = 0.35f;
         private const string Key = "shd.grudge";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldBreak, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldBreak, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnShieldAbsorb)
@@ -185,8 +188,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "力みの小手";
         public const int Every = 10, AtkPer = 5;
         private const string Stk = "shd.strain", Tally = "shd.strainTally";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldGain, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Shd.Count(ctx, Stk));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnShieldGain, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnShieldGain)
@@ -210,8 +214,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Every = 8, Max = 10;
         public const float PctPer = 0.10f;
         private const string Stk = "shd.veteran", Tally = "shd.veteranTally";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Shd.Count(ctx, Stk));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostRoll)
@@ -232,8 +237,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const string Id = "重装兵の隠し刃";
         public string SkillId => Id;
         public const int ReturnPct = 220;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnJustGuard };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(BossDown.ActiveNow);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnJustGuard };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.shieldKeepOnBossDown = true; return; }
@@ -246,11 +252,12 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>相棒の魂: シールドが割られて 0 になったとき、 割られる前の量の 70% (切り捨て) で張り直す (1 戦闘 1 回)。 張り直した次のターン、 全撃の基礎攻撃 +10。</summary>
     public class CompanionSoul : IPassiveSkillEffect, IRelicDisplay
     {
-        public string SkillId => "相棒の魂";
+        public string SkillId => GameLoop.ItemIds.CompanionSoul;
         public const int Pct = 70, Atk = 10;
         private const string Once = "shd.companion", TurnKey = "shd.companionTurn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldBreak, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Shd.Count(ctx, Once) > 0, true);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnShieldBreak, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnWired)
@@ -271,7 +278,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "盾押しの心得";
         public const int Pct = 35;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!Shd.AttackedWithTerminal(ctx) || ctx.consShield <= 0) return;
@@ -287,8 +294,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => Id;
         public const int Pct = 60, JustPct = 130;   // answer14: ジャスト防御 +100% → +130%
         private const string TurnKey = "shd.still", PctKey = "shd.stillPct";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnPreDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.Count(ctx, TurnKey) == ctx.currentTurn);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnTurnEnd)
@@ -313,7 +321,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int MinShield = 20, PerHitShield = 6, FinalPct = 130;
         private const string TurnKey = "shd.siegeAxe.turn";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.consShield >= MinShield);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (!ctx.IsRealHit) return;
@@ -333,8 +341,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => "二拍目の心臓";
         public const int ShieldPct = 30, GainPct = 50;
         private const string Once = "shd.secondBeat";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostReceiveDamage, PassiveSkillTrigger.OnShieldAbsorb };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Shd.Count(ctx, Once) > 0, true);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostReceiveDamage, PassiveSkillTrigger.OnShieldAbsorb };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnShieldAbsorb)
@@ -368,7 +377,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int StartShield = 4, PerWin = 1, NoDecayAt = 50;
         public string SkillId => Id;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Run?.pulselessHeartShield ?? StartShield);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             Rw.Shield(ctx, Rw.Run?.pulselessHeartShield ?? StartShield, SkillId);
@@ -391,10 +400,11 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Need = 12, FinalPct = 80, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-11-26: 目盛り → 失ったシールド 5 につき混乱 +1 (1 ターン 4 まで)   // 2026-11-22 neon 収束: 失うシールド 20 → 12・final6: +60% → +80%
         /// <summary>このターンに失ったシールド (Psn.TurnN) / 上乗せが働くターン / その攻撃 +N。</summary>
         private const string LostKey = "shd.castle.lost", TurnKey = "shd.castle.turn", AtkKey = "shd.castle.atk";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
         public static bool Primed(CombatContext ctx) => ctx != null && ctx.currentTurn > 0 && Shd.Count(ctx, TurnKey) == ctx.currentTurn;
         public static int AttackNow(CombatContext ctx) => Primed(ctx) ? Shd.Count(ctx, AtkKey) : 0;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Primed(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             switch (t)
@@ -439,7 +449,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>ジャスト防御 1 回の上乗せ (%)。 本体と BOT の見積もりが同じ式を読む。</summary>
         public static int PctPerGuard(CombatContext ctx) => ctx != null ? PctPerShieldItem * ctx.AxisDepth(AxisRules.Shield) : 0;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(ctx.finalDamagePct / 100f);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnJustGuard };
+        public PassiveSkillTrigger[] Triggers => Rw.JustGuard;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int pct = PctPerGuard(ctx);

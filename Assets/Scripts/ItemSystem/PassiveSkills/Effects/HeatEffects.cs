@@ -14,17 +14,19 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── B: 起点 ── (〈過熱石〉〈燻りの革胸当て〉〈火守りの火掻き棒〉は端子の解決の 5g だけ・HeatCore の旗)
 
-    /// <summary>工廠の材料箱: 爆発するたび、 この戦闘中の自分の防御 +2 (最大 +10)。</summary>
+    /// <summary>工廠の材料箱: 戦闘開始時、 臨界 +10。 爆発するたび、 この戦闘中の自分の防御 +3 (最大 +12)。</summary>
     public class ArsenalCrate : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "工廠の材料箱";
-        public const int Per = 2, Max = 10;
+        public const int StartHeat = 10, Per = 3, Max = 12;
         /// <summary>[persistent] この戦闘で得た防御。</summary>
         private const string Key = "heat.arsenal";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Count(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnTurnStart };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
+            if (t == PassiveSkillTrigger.OnBattleStart) { Kw.AddHeat(ctx, StartHeat); return; }
             int cur = Rw.Count(ctx, Key);
             if (t == PassiveSkillTrigger.OnTurnStart) { ctx.playerDefense += cur; return; }   // 防御は毎ターン基礎値から組み直されるので積み直す
             int add = System.Math.Min(Per, Max - cur);
@@ -34,12 +36,12 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>乾き火口箱: 戦闘開始時、 臨界 +14 (answer13: final4 の +20 → +14)。</summary>
+    /// <summary>乾き火口箱: 戦闘開始時、 臨界 +16。</summary>
     public class DryTinderbox : IPassiveSkillEffect
     {
         public string SkillId => "乾き火口箱";
-        public const int Heat = 14;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public const int Heat = 16;
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => Kw.AddHeat(ctx, Heat);
     }
 
@@ -48,7 +50,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "炉番の外套";
         public const int Max = 12;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int e = Rw.Count(ctx, MutualKeys.EnemyAtkPreDefense);
@@ -56,14 +58,14 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>火打ち底の旅靴: マップを 1 歩進むごとに臨界 +2 を蓄積 (最大 20)。 次の戦闘の開始時、 蓄積分の臨界を得て 0 に戻す (歩数は戦闘で 0 に戻る)。</summary>
+    /// <summary>火打ち底の旅靴: 戦闘開始時、 臨界 +8。 さらにマップを 1 歩進むごとに臨界 +2 を蓄積 (合計最大 20)。 次の戦闘の開始時、 蓄積分の臨界を得て 0 に戻す (歩数は戦闘で 0 に戻る)。</summary>
     public class PatchedBoots : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "火打ち底の旅靴";
-        public const int PerStep = 2, Max = 20;
-        public static int Stored => System.Math.Min(Max, Rw.Steps * PerStep);
+        public const int BaseHeat = 8, PerStep = 2, Max = 20;
+        public static int Stored => System.Math.Min(Max, BaseHeat + Rw.Steps * PerStep);
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Stored);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => Kw.AddHeat(ctx, Stored);
     }
 
@@ -74,8 +76,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int PctPerBurst = 4, MaxPct = 40;
         /// <summary>[persistent] 積もった与ダメージの % 。</summary>
         private const string Key = "heat.whet";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(Rw.Count(ctx, Key) / 100f);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int cur = Rw.Count(ctx, Key);
@@ -92,32 +95,36 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => GameLoop.ItemIds.HeatSpanner;
         private const string TurnKey = "heat.spanner";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRinkaiBurst };
+        public PassiveSkillTrigger[] Triggers => Rw.RinkaiBurst;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.OncePerTurn(ctx, TurnKey)) Rw.DrawNext(1);
         }
     }
 
-    /// <summary>余熱の炉壁: 爆発するたび、 その爆発のダメージ (敵の防御の後) の 12% (1 回最大 20・2026-11-26 上限追加) をそのターンのブロックとして得る (配線より後の爆発の分は CombatManager.Turn が敵の攻撃の前に足す)。</summary>
+    /// <summary>余熱の炉壁: 戦闘開始時、 臨界 +10。 爆発するたび、 その爆発のダメージ (敵の防御の後) の 20% (1 回最大 28) をそのターンのブロックとして得る (配線より後の爆発の分は CombatManager.Turn が敵の攻撃の前に足す)。</summary>
     public class HeatWall : IPassiveSkillEffect
     {
         public string SkillId => "余熱の炉壁";
-        public const int Pct = 12, MaxBlock = 20;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRinkaiBurst };
+        public const int StartHeat = 10, Pct = 20, MaxBlock = 28;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnRinkaiBurst };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-            => ctx.itemBlockBonus += System.Math.Min(MaxBlock, Rw.Count(ctx, Kw.BurstDamageNowKey) * Pct / 100);
+        {
+            if (t == PassiveSkillTrigger.OnBattleStart) { Kw.AddHeat(ctx, StartHeat); return; }
+            ctx.itemBlockBonus += System.Math.Min(MaxBlock, Rw.Count(ctx, Kw.BurstDamageNowKey) * Pct / 100);
+        }
     }
 
-    /// <summary>二度目の打金: 【過熱】(爆発が起きたターン) と、 その次のターン、 すべての撃の攻撃 +3 (配線で起きた爆発はそのターンの撃に間に合う)。</summary>
+    /// <summary>二度目の打金: 【過熱】(爆発が起きたターン) と、 その次のターン、 すべての撃の攻撃 +5 (配線で起きた爆発はそのターンの撃に間に合う)。</summary>
     public class SecondStrike : IPassiveSkillEffect, IRelicDisplay
     {
         public const string Id = "二度目の打金";
         public string SkillId => Id;
-       public const int Atk = 3;
+        public const int Atk = 5;
         public static bool On(CombatContext ctx) { int b = Rw.Count(ctx, Kw.BurstTurnKey); return b > 0 && (b == ctx.currentTurn || b == ctx.currentTurn - 1); }
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(On(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (On(ctx)) ctx.AddPlayerAttackOrDiceBonus(Atk);   // 品の攻撃 +N は撃ごとに乗る
@@ -133,8 +140,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int PctPerExcess = 4;   // answer12: +2 → +3・answer13: +3% (与ダメの池) → +4% (最終与ダメ)
         /// <summary>[persistent・次の 1 撃で 0] 溜まっている与ダメージの % 。</summary>
         private const string Key = "heat.mold";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnPreDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(Rw.Count(ctx, Key) / 100f);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnRinkaiBurst, PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnRinkaiBurst) { Kw.Add(ctx, Key, PctPerExcess * Rw.Count(ctx, Kw.BurstExcessKey)); return; }
@@ -145,12 +153,12 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>早沸かし釜 (分岐 A): 敵が攻撃したターンの終わり、 臨界 +2。 閾値 −6 (下限 12) は HeatCore の旗 (2026-11-22 段 3 の較正 2: +3・−8 → +2・−6)。</summary>
+    /// <summary>早沸かし釜 (分岐 A): 敵が攻撃したターンの終わり、 臨界 +2。 閾値 −5 (下限 12) は HeatCore の旗。</summary>
     public class QuickKettle : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.HeatKettle;
-       public const int Heat = 1;   // answer12: +2 → +1
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd };
+        public const int Heat = 2;   // 2026-12-03: +1 → +2
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Psn.EnemyAttacked(ctx)) Kw.AddHeat(ctx, Heat);
@@ -163,8 +171,9 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => GameLoop.ItemIds.HeavenlyCraft;
         public const int PerUpgrade = 8, Pen = 12;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(PerUpgrade * (Rw.Run?.heavenlyCraftUpgrades ?? 0));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.burstFlatBonus += PerUpgrade * (Rw.Run?.heavenlyCraftUpgrades ?? 0); return; }
@@ -177,7 +186,8 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "燐晶";
         public const int NeedBursts = 2, MaxHp = 2, Heal = 2;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnBattleEnd };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnBattleEnd };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnTurnEnd) { if (Kw.Overheated(ctx)) Rw.Heal(ctx, Heal); return; }
@@ -200,7 +210,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>[persistent] この戦闘で使った (1/0)。</summary>
         private const string UsedKey = "heat.ashen.used";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Rw.Count(ctx, UsedKey) > 0, ctx.rinkaiMeter >= Need);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreReceiveDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.finalDamage <= 0 || ctx.finalDamage < ctx.playerCurrentHP || ctx.rinkaiMeter < Need || Rw.Count(ctx, UsedKey) > 0) return;
@@ -222,7 +232,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public static int PctForBursts(int bursts) => System.Math.Min(MaxPct, PctPerBurst * bursts);
         public static int PctNow(CombatContext ctx) => PctForBursts(Rw.Count(ctx, Kw.BurstTotalKey));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Kw.Overheated(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.IsRealHit && Kw.Overheated(ctx)) ctx.hitFinalDamagePct += PctNow(ctx);   // この撃だけ (撃ごとに 0 へ戻る)
@@ -239,7 +249,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>[persistent] この品を持っている / [1 ターン 1 回] 使ったターンの番号 / [persistent] この戦闘で使った回数。</summary>
         private const string HeldKey = "heat.lamp.held", TurnKey = "heat.lamp.turn", UsesKey = "heat.lamp.uses";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Ready(ctx));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.accumulatedValues[HeldKey] = 1;
 
         /// <summary>このターン、 次の敵の直接攻撃を無効にできる (BOT の見積もりも読む)。</summary>

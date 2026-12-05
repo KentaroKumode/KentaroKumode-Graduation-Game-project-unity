@@ -57,7 +57,7 @@ namespace CombatSystem
         // ---- 【集中】(2026-11-23) ----
 
         /// <summary>集中の品の数の入口 / 集中の会心率の下限・上限 (2026-11-27: 最大 85%) / 基礎の賭け金 (20%)・最低賭け金下限 (15%)。</summary>
-        public const int FocusNeedCount = 3;
+        public const int FocusNeedCount = 2;
         public const float FocusMinRate = 0.01f, FocusMaxRate = 0.85f, FocusBaseCost = 0.20f, FocusMinWager = 0.15f;
         /// <summary>【集中】が外れた時のペナルティ: その撃の与ダメ 70% (−30%)。 被ダメージ増加は 2026-11-27 に撤廃 (0f)。</summary>
         public const int FocusMissKeepPct = 70;
@@ -122,7 +122,7 @@ namespace CombatSystem
             return pool > FocusMinWager ? pool : FocusMinWager;
         }
 
-        /// <summary>集中の撃の会心率。 集中にならない時は −1 (入口: 集中の品 3 つ以上・攻撃の端子 1 枚の撃・照準器のもう 1 回でない・集中の会心率 1% 以上)。
+        /// <summary>集中の撃の会心率。 集中にならない時は −1 (入口: 集中の品 2 つ以上・攻撃の端子 1 枚の撃・照準器のもう 1 回でない・集中の会心率 1% 以上)。
         /// <paramref name="preFocus"/> = 乗算まで済んだ合算の会心率 / <paramref name="bonus"/> = 〈抜き打ちの作法〉の上乗せ。</summary>
         public static float FocusedRate(float preFocus, bool soloHit, bool refire, FocusItems f, int critRelicCount, float bonus)
         {

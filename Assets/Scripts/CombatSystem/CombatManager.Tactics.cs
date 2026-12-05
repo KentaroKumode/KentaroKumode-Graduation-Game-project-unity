@@ -23,12 +23,12 @@ namespace CombatSystem
         {
             if (!isCombatActive || ctx == null || enemyHP <= 0 || dmg <= 0) return false;
             int before = enemyHP;
-            HpLossDiag.Lose(ref enemyHP, dmg, "瞬光ランタン");
+            HpLossDiag.Lose(ref enemyHP, dmg, GameLoop.ItemIds.TacticChisel);
             int dealt = before - enemyHP;
             ctx.enemyCurrentHP = enemyHP;
             EnemyHpLedger.CtxOverwritten();   // [計装]
             if (enemyHP > 0) AddBossGauge(ChiselGauge);   // 2026-11-26: 目盛り → 混乱ゲージ
-            if (Debug.unityLogger.logEnabled) Debug.Log($"[瞬光ランタン] 敵に {dealt}・混乱 +{ChiselGauge} → 敵HP {enemyHP}");
+            if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ItemIds.TacticChisel}] 敵に {dealt}・混乱 +{ChiselGauge} → 敵HP {enemyHP}");
             return true;
         }
 

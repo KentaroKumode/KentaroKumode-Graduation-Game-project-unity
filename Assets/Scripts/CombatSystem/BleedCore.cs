@@ -35,8 +35,8 @@
     public static class BleedCore
     {
         /// <summary>5f の量。</summary>
-        public const int LeadAxeBleed = 2, LeadAxeFace = 4, PendantNeed = 6, PendantBleed = 3, PendantAtk = 3, SurgeonBleed = 2, SurgeonMax = 3,
-            ClaspBleed = 1, ClaspNeed = 2, ChippedBleed = 1, RiftBleed = 3, RiftFaceMax = 3, FirstBloodBleed = 1, NeedlesBleed = 1,
+        public const int LeadAxeBleed = 2, LeadAxeFace = 4, PendantNeed = 6, PendantBleed = 2, PendantAtk = 3, SurgeonBleed = 2, SurgeonMax = 3,
+            ClaspBleed = 1, ClaspNeed = 2, ChippedBleed = 1, RiftBleed = 2, RiftFaceMax = 3, FirstBloodBleed = 1, NeedlesBleed = 1,
             OpenNeedleEvery = 10, OpenNeedleAtk = 2, FuryFromHit = 2, FuryMax = 15, CleaverBleed = 1;
         /// <summary>〈鋸刃の山刀〉: 敵の HP 50% 以上 / 50% 未満 / 25% 未満の出血。</summary>
         public const int SawHigh = 1, SawMid = 2, SawLow = 4;

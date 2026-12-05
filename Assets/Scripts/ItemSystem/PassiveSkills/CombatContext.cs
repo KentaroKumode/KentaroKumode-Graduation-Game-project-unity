@@ -43,14 +43,20 @@ namespace ItemSystem.PassiveSkills
         public int enemyMaxHP;
 
         // ===== ダイスロール結果 =====
-        public int[] playerDice;        // [persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) プレイヤーが振った各ダイスの値
-        public int[] enemyDice;         // [persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) 敵が振った各ダイスの値
-        public int playerDiceTotal;     // [persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) プレイヤーのダイス合計値
-        public int enemyDiceTotal;      // [persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) 敵のダイス合計値
+        /// <summary>[persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) プレイヤーが振った各ダイスの値</summary>
+        public int[] playerDice;
+        /// <summary>[persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) 敵が振った各ダイスの値</summary>
+        public int[] enemyDice;
+        /// <summary>[persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) プレイヤーのダイス合計値</summary>
+        public int playerDiceTotal;
+        /// <summary>[persistent] (BeginNewTurn では戻さない。 毎ターンの振り (PassiveSkillManager) が上書きする) 敵のダイス合計値</summary>
+        public int enemyDiceTotal;
         
         // ===== ダイス設定値 =====  
-        public int playerDiceMax;       // [persistent] (戦闘開始で設定・CombatManager.Turn.cs が毎ターン入れ直す) プレイヤーのダイス最大出目（装備武器由来）
-        public int enemyDiceMax;        // [persistent] (戦闘開始・段の差し替えで設定) 敵のダイス最大出目
+        /// <summary>[persistent] (戦闘開始で設定・CombatManager.Turn.cs が毎ターン入れ直す) プレイヤーのダイス最大出目（装備武器由来）</summary>
+        public int playerDiceMax;
+        /// <summary>[persistent] (戦闘開始・段の差し替えで設定) 敵のダイス最大出目</summary>
+        public int enemyDiceMax;
 
         // ===== ダイスカスタマイズ（装備ダイス） =====
         /// <summary>
@@ -90,9 +96,12 @@ namespace ItemSystem.PassiveSkills
         public readonly List<CombatSystem.RoleKind> firedRolesThisTurn = new List<CombatSystem.RoleKind>();
 
         // ===== ダメージ計算 =====
-        public int baseDamage;          // [persistent] (ProcessDamage が計算のたびに上書きする作業値) 基本ダメージ
-        public int finalDamage;         // [persistent] (ProcessDamage が計算のたびに上書きする作業値) 最終ダメージ（スキル補正後）
-        public int pursuitDamage;       // [perTurn] 追撃ダメージ（パッシブ由来の固定追撃）
+        /// <summary>[persistent] (ProcessDamage が計算のたびに上書きする作業値) 基本ダメージ</summary>
+        public int baseDamage;
+        /// <summary>[persistent] (ProcessDamage が計算のたびに上書きする作業値) 最終ダメージ（スキル補正後）</summary>
+        public int finalDamage;
+        /// <summary>[perTurn] 追撃ダメージ（パッシブ由来の固定追撃）</summary>
+        public int pursuitDamage;
 
         /// <summary>[perTurn] このターン、 ブロック端子へ配線した**出目の合計**。 本数ではない。
         /// 剣〈切り返し〉と盾〈城壁〉が読む (2026-10-28・旧読み手は盾〈反攻〉)。
@@ -110,7 +119,8 @@ namespace ItemSystem.PassiveSkills
         /// <b>会心率はすべてここへ足す</b> (2026-09-19 に旧「分子」を撤去して % へ統一)。
         /// 武器 + 層補正の素の会心率は ProcessDamage の引数 critBaseRate で別に渡る。 BeginNewTurn で 0 リセット。</summary>
         public float critRatePctAdd;
-        public bool isCritical;         // [perTurn] 会心判定結果
+        /// <summary>[perTurn] 会心判定結果</summary>
+        public bool isCritical;
         /// <summary>[perTurn] 会心強制フラグ。true なら乱数判定を無視して会心確定（末那識など）。
         /// 会心率cap(注意散漫)下でも真に確定する。BeginNewTurn でリセット、毎ターン効果側が再set。</summary>
         public bool forceCritical;
@@ -149,11 +159,12 @@ namespace ItemSystem.PassiveSkills
         public int hitFocusSpentRenki;
         /// <summary>[perTurn] (撃ごとに CombatManager が書く) この撃は〈必殺の照準器〉のもう 1 回の撃 (もう一度集中にならない・【練気】を使わない)。 BeginNewTurn で false。</summary>
         public bool isRefireHit;
-        /// <summary>[perTurn] (撃ごとに CombatManager が書く) この撃は【再起動】で発動した撃 (〈灼線鞭〉〈溜め撃ちの誘導コイル〉が読む)。</summary>
+        /// <summary>[persistent] (撃ごとに CombatManager が書く) この撃は【再起動】で発動した撃 (〈灼線鞭〉〈溜め撃ちの誘導コイル〉が読む)。</summary>
         public bool isRebootHit;
         /// <summary>この撃が本物の主攻撃の撃か (攻撃しないターンの空の 1 回ではない)。</summary>
         public bool IsRealHit => playerWonRoll && hitIndex < hitCount;
-        public float criticalMultiplier; // [perTurn] (Phase B で基礎値 + メタ・遺物へ戻す) 会心倍率（既定 2.0。2026-07-26 に 3.0 へ上げ、2026-08-03 に 2.0 へ差し戻し）
+        /// <summary>[perTurn] (Phase B で基礎値 + メタ・遺物へ戻す) 会心倍率（既定 2.0。2026-07-26 に 3.0 へ上げ、2026-08-03 に 2.0 へ差し戻し）</summary>
+        public float criticalMultiplier;
 
         // ===== Threat/Scratchシステム =====
         /// <summary>[persistent] (戦闘開始・段の差し替えで設定) 敵の脅威値。毎ターン宣言される削りダメージの基準</summary>
@@ -166,8 +177,10 @@ namespace ItemSystem.PassiveSkills
         public List<BattleModifier> activeModifiers = new List<BattleModifier>();
 
         // ===== ターン管理 =====
-        public int currentTurn;         // [decay] (Phase A で +1 する通算のターン数 (0 へ向かう値ではない)) 現在のターン数（1始まり）
-        public bool isFirstRoll;        // [perTurn] (Phase A で currentTurn から決め直す) 戦闘開始後の初回ロールか
+        /// <summary>[decay] (Phase A で +1 する通算のターン数 (0 へ向かう値ではない)) 現在のターン数（1始まり）</summary>
+        public int currentTurn;
+        /// <summary>[perTurn] (Phase A で currentTurn から決め直す) 戦闘開始後の初回ロールか</summary>
+        public bool isFirstRoll;
 
         // ===== 戦闘相手の種別（暗殺教団契約等で参照） =====
         /// <summary>[persistent] 戦闘相手の種別 (Normal/Elite/Boss)。 マップタイル種別から StartCombat 時に設定。
@@ -197,7 +210,8 @@ namespace ItemSystem.PassiveSkills
         public List<DiceOverrideRequest> pendingDiceOverrides = new List<DiceOverrideRequest>();
 
         // ===== 出血・状態異常 =====
-        public int enemyBleedStacks;    // [decay] 敵の出血スタック数（※統一フレーム未移行・現状フィールドのまま）
+        /// <summary>[decay] 敵の出血スタック数（※統一フレーム未移行・現状フィールドのまま）</summary>
+        public int enemyBleedStacks;
         /// <summary>[persistent] 止血阻害 (AntiClotting) が立てるフラグ。BeginNewTurn の出血自然減衰を無効化。</summary>
         public bool bleedDecayDisabled;
         // burnDecayHalved は 2026-07-18 削除 (Burn 全廃・EverBurning deregister に伴う死コード掃除)
@@ -224,8 +238,10 @@ namespace ItemSystem.PassiveSkills
         public bool nullifyPursuitDamage;
 
         // ===== 固定ダメージ =====
-        public int fixedDamageToEnemy;  // [perTurn] プレイヤー→敵への軽減不可固定ダメージ
-        public int fixedDamageToPlayer; // [perTurn] 敵→プレイヤーへの軽減不可固定ダメージ
+        /// <summary>[perTurn] プレイヤー→敵への軽減不可固定ダメージ</summary>
+        public int fixedDamageToEnemy;
+        /// <summary>[perTurn] 敵→プレイヤーへの軽減不可固定ダメージ</summary>
+        public int fixedDamageToPlayer;
 
         // ===== イベント由来時限バフ =====
         /// <summary>[persistent] (戦闘開始で立て、 1 回使ったら false) 共助: 1ターン目の敵の攻撃ダメージを半減（適用後にfalse）</summary>
@@ -433,7 +449,7 @@ namespace ItemSystem.PassiveSkills
         /// 各致死スキルが発動時にセット、 通常被ダメ経路は Normal。 プレイヤー死亡時の死因記録に使う。</summary>
         public DeathCause lastDamageCause = DeathCause.Normal;
 
-        /// <summary>この戦闘でプレイヤーが受けた総被ダメの **ソース別内訳** (診断用)。
+        /// <summary>[persistent] この戦闘でプレイヤーが受けた総被ダメの **ソース別内訳** (診断用)。
         /// キル時の一撃ではなく「戦闘を通じてどのメカニズムが何割を占めたか」で診断するための集計。
         /// 特殊スキル(審判の炎/毒/反射/断罪/爆ぜ火 等)が自分の与ダメを加算。 通常被ダメ(ロール敗北等)は
         /// 戦闘終了時に総被ダメからの残差として Normal に計上する。 戦闘開始時にクリア。</summary>
@@ -690,9 +706,9 @@ namespace ItemSystem.PassiveSkills
         public bool painkillerArmedThisTurn;
         /// <summary>[decay] (Phase A で立ち、 そのターンの攻撃の後に CombatManager.Turn.cs が倒す)</summary>
         public bool painkillerProcced;
-        /// <summary>[perTurn] (戻すのは BeginNewTurn ではなく、 そのターンの敵の攻撃の解決 (CombatManager.Turn.cs)) 仕込み刃 (暗殺者): 使ったターンの被ダメを 0 にし、 その
+        /// <summary>[persistent] (戻すのは BeginNewTurn ではなく、 そのターンの敵の攻撃の解決 (CombatManager.Turn.cs)) 仕込み刃 (暗殺者): 使ったターンの被ダメを 0 にし、 その
         /// <see cref="CombatSystem.CombatManager.DaggerReflectMultiplier"/> 倍を軽減不可で敵に与える。
-        /// <b>このターン限り</b>: 被弾の有無にかかわらず敵の攻撃処理 (行動不能を含む) で破棄。 persistent 区分。</summary>
+        /// <b>このターン限り</b>: 被弾の有無にかかわらず敵の攻撃処理 (行動不能を含む) で破棄。</summary>
         public bool daggerArmed;
 
         /// <summary>[persistent] (予約。 SwapEnemy で null) ボス連戦 (ヴェスカ 4段): 次段の enemy id。敵パッシブ OnTurnEnd で設定され、
@@ -702,7 +718,8 @@ namespace ItemSystem.PassiveSkills
         public string pendingEnemySwapLabel;
 
         // ===== 消費アイテム由来（この1戦闘のみ。ctxは戦闘毎に生成→破棄で自動消去） =====
-        public int consDiceRoll;          // [persistent] 攻撃+X（CombatManager.Turn.cs が攻撃値へ足す）。 書くのは〈痛覚遮断剤〉の発動 (BeginNewTurn Phase A) だけ
+        /// <summary>[persistent] 攻撃+X（CombatManager.Turn.cs が攻撃値へ足す）。 書くのは〈痛覚遮断剤〉の発動 (BeginNewTurn Phase A) だけ</summary>
+        public int consDiceRoll;
         /// <summary>[persistent] この戦闘で払ったリロールの回数（2026-10-17〜）。 費用 = 振り直す個数 × (この値 + 1)。
         /// <b>ターンでは戻らない</b> ── 同じ戦闘で振り直すほど高くつく（続けるとジリ貧）。 ctx は戦闘ごとに作り直すので、
         /// 戦闘の頭で 0。 〈中階〉の無料リロールは数えない。</summary>
@@ -740,14 +757,17 @@ namespace ItemSystem.PassiveSkills
         /// 軽減無視 (〈業火〉の烈炎の分・審判の炎・〈蝕み〉など EnemyDealUnmitigable) の肩代わりは数えない。
         /// 灰燼の王の〈烈炎〉がターン終了時に読む (<see cref="CombatSystem.HeavyCycle.BlazeGain"/>・N ごとに +1)。 戦闘の通算は <see cref="dbgShieldToNormal"/>。</summary>
         public int shieldAbsorbedAttackThisTurn;
-        public int consShieldExpireTurn;  // [decay] (減算は CombatManager.Turn.cs (BeginNewTurn の外)) この番号を超えるターンで失効。-1=無制限/0=無
-        public int consDmgMultPct;        // [decay] (残ターンが尽きると CombatManager.Turn.cs が 0 (BeginNewTurn の外)) 与ダメ +X%
+        /// <summary>[decay] (減算は CombatManager.Turn.cs (BeginNewTurn の外)) この番号を超えるターンで失効。-1=無制限/0=無</summary>
+        public int consShieldExpireTurn;
+        /// <summary>[decay] (残ターンが尽きると CombatManager.Turn.cs が 0 (BeginNewTurn の外)) 与ダメ +X%</summary>
+        public int consDmgMultPct;
         /// <summary>[decay] cons_dmg 効果の残ターン数。0=無効, -1=戦闘中永続, N=残 N ターン。
         /// EndTurn で decrement し 0 になった瞬間 consDmgMultPct を 0 化する。2026-07-21 追加。</summary>
         public int consDmgMultTurnsLeft;
 
         // ===== エリート: 精鋭ハーピィ「死翔」 =====
-        public bool consumablesLocked;    // [persistent] この戦闘中、消費アイテム使用不可（戦闘開始時に付与・戦闘ごとに新規生成でリセット）
+        /// <summary>[persistent] この戦闘中、消費アイテム使用不可（戦闘開始時に付与・戦闘ごとに新規生成でリセット）</summary>
+        public bool consumablesLocked;
 
         /// <summary>
         /// コンテキストを初期化
@@ -759,34 +779,15 @@ namespace ItemSystem.PassiveSkills
             this.enemyMaxHP = enemyMaxHP;
             enemyCurrentHP = enemyMaxHP;
             this.enemyThreat = enemyThreat;
-            currentTurn = 0;
             isFirstRoll = true;
-            enemyDefense = 0;
-            enemyArmorPen = 0;
-            playerDefenseBase = 0;
-            playerDefense = 0;
-            playerArmorPenBase = 0;
-            playerArmorPen = 0;
-            enemyArmorPenNegate = 0;
             winMinDamage = 1;
-            enemyHealReductionPct = 0f;
-            fixedDamageMultiplier = 1f;
-            enemyVulnerabilityMultiplier = 0f;
-            enemyVulnerabilityArmed = false;
-            currentEnemyKind = CombatSystem.EnemyKind.Normal;
-            shieldOnWinPct = 0f;
             // 会心倍率: 基礎 2.0 + メタバフ Lv58 (会心ダメージ +X%)。 他バフ (ProvisionSystem苦悩・パッシブ) と加算合成。
-            criticalMultiplier = MetaProgression.MetaBuffApplicator.GetCriticalMultiplier()
-                                 + MetaProgression.MetaBuffApplicator.GetCritDamageBonus();
-            accumulatedValues = new Dictionary<string, float>();
-            nextTurnBuffs = new Dictionary<string, float>();
-            currentBuffs = new Dictionary<string, float>();
-            enemyDiceOverrides = new Dictionary<int, int>();
-            pendingDiceOverrides = new List<DiceOverrideRequest>();
-            activeModifiers = new List<BattleModifier>();
-            playerStatusStacks = new Dictionary<string, int>();
-            enemyStatusStacks = new Dictionary<string, int>();
+            criticalMultiplier = BaseCriticalMultiplier();
         }
+
+        private static float BaseCriticalMultiplier()
+            => MetaProgression.MetaBuffApplicator.GetCriticalMultiplier()
+               + MetaProgression.MetaBuffApplicator.GetCritDamageBonus();
 
         // ===== 会心率カーブ（2026-07-26 リバランス） =====
 
@@ -813,6 +814,9 @@ namespace ItemSystem.PassiveSkills
 
         // ===== ステータス統一フレーム（#3） =====
 
+        private Dictionary<string, int> StatusDict(StatusTarget target)
+            => target == StatusTarget.Enemy ? enemyStatusStacks : playerStatusStacks;
+
         /// <summary>ステータスをスタック付与（maxStacks でクランプ）。target は絶対視点。
         /// 2026-07-25 v6: 毒スタック付与 (target=Enemy, id="poison", stacks>0) の場合、
         /// メタ「毒 r2 濃縮」で追加 +N (通常 +1)。 減衰・削減 (stacks<0) には作用しない。</summary>
@@ -822,7 +826,8 @@ namespace ItemSystem.PassiveSkills
             // 2026-08-16: 〈回帰性真理〉のデバフ**付与拒否**は撤去した。
             //   毒/出血ビルドが最終ボスに参加できない状態になっていたため。
             //   累積の抑制は RecurrentTruth 側の「毎ターン半減」が担う。
-            if (stacks > 0 && target == StatusTarget.Enemy && id == "poison")
+            bool enemyPoison = target == StatusTarget.Enemy && id == StatusRegistry.PoisonId;
+            if (stacks > 0 && enemyPoison)
             {
                 if (_poisonBonusTurn != currentTurn)
                 {
@@ -837,14 +842,14 @@ namespace ItemSystem.PassiveSkills
                     stacks += CombatSystem.PoisonCore.RingBonusPoison;
                 }
             }
-            if (poisonCrown && stacks > 0 && target == StatusTarget.Enemy && id == "poison") stacks = (stacks * 3 + 1) / 2;   // 〈腐蝕の王冠〉: 1.5 倍 (切り上げ)
-            var dict = target == StatusTarget.Enemy ? enemyStatusStacks : playerStatusStacks;
+            if (poisonCrown && stacks > 0 && enemyPoison) stacks = (stacks * 3 + 1) / 2;   // 〈腐蝕の王冠〉: 1.5 倍 (切り上げ)
+            var dict = StatusDict(target);
             int cur = dict.TryGetValue(id, out var v) ? v : 0;
             int max = StatusRegistry.Defs.TryGetValue(id, out var def) ? def.maxStacks : int.MaxValue;
-            if (poisonCrown && target == StatusTarget.Enemy && id == "poison") max = int.MaxValue;   // 〈腐蝕の王冠〉
+            if (poisonCrown && enemyPoison) max = int.MaxValue;   // 〈腐蝕の王冠〉
             int next = System.Math.Max(0, System.Math.Min(max, cur + stacks));
             dict[id] = next;
-            if (target == StatusTarget.Enemy && id == "poison" && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
+            if (enemyPoison && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
             {
                 string hlSrc = string.IsNullOrEmpty(CurrentSkillId) ? "(戦闘開始・品以外)" : CurrentSkillId;
                 CombatSystem.HpLossDiag.Add("毒付与:" + hlSrc, stacks);
@@ -852,20 +857,20 @@ namespace ItemSystem.PassiveSkills
                 if (hlOver > 0) CombatSystem.HpLossDiag.Add("毒溢れ:" + hlSrc, hlOver);
             }
             // 敵の毒の増加を配る (2026-10-31 アイテム再編)
-            if (target == StatusTarget.Enemy && id == "poison" && next > cur)
+            if (enemyPoison && next > cur)
             {
                 Keywords.Kw.Raise(this, PassiveSkillTrigger.OnPoisonGain, next - cur);
             }
         }
 
         /// <summary>敵の毒の量 (読み取り用)。</summary>
-        public int EnemyPoison => GetStatus(StatusTarget.Enemy, "poison");
+        public int EnemyPoison => GetStatus(StatusTarget.Enemy, StatusRegistry.PoisonId);
 
         /// <summary>毒のダメージ 1 回分 (ターン開始の分の <paramref name="powerPct"/>%・下限 1) を数え、 出来事を配って返す。 毒は減らさない。
         /// 〈廃庭の霧吹き〉で敵の攻撃の直後に CombatManager が呼び (1 ターン 1 回・威力 50%)、 返った量を敵の HP から直接引く。</summary>
         public int TickPoisonOnce(int powerPct)
         {
-            if (!StatusRegistry.Defs.TryGetValue("poison", out var def)) return 0;
+            if (!StatusRegistry.Defs.TryGetValue(StatusRegistry.PoisonId, out var def)) return 0;
             int stacks = EnemyPoison;
             if (stacks <= 0) return 0;
             int dmg = System.Math.Max(1, DotDamage(def, stacks) * powerPct / 100);
@@ -882,6 +887,9 @@ namespace ItemSystem.PassiveSkills
         public void AddEnemyBleed(int stacks)
         {
             if (stacks <= 0) return;
+            int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+            if (enemyBleedStacks > 0 && GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindBleed)
+                stacks += GameLoop.GateBoons.BleedAddWhenBleeding[GameLoop.GateBoons.RelicTier(gBoon)];
             stacks = CombatSystem.BleedCore.CrystalGain(stacks, enemyBleedStacks, bleedDouble);   // 〈涸れぬ血晶〉
             enemyBleedStacks += stacks;
             if (enemyBleedStacks > GetAccumulated(Keywords.Kw.BleedMaxKey))
@@ -900,33 +908,41 @@ namespace ItemSystem.PassiveSkills
         {
             int bleed = enemyBleedStacks;
             if (bleed > 0) enemyBleedStacks = bleed / 2;
-            int poison = GetStatus(StatusTarget.Enemy, "poison");
+            int poison = EnemyPoison;
             int poisonAfter = poison * RecurrentTruthPoisonKeepPct / 100;
-            if (poison > 0) enemyStatusStacks["poison"] = poisonAfter;
+            if (poison > 0) enemyStatusStacks[StatusRegistry.PoisonId] = poisonAfter;
             if (bleed > 0 || poison > 0)
                 if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[回帰性真理] 出血を半減・毒を 3/4 (毒 {poison}→{poisonAfter} / 出血 {bleed}→{bleed / 2})");
         }
 
         /// <summary>現在スタック数（未付与は0）。</summary>
         public int GetStatus(StatusTarget target, string id)
-        {
-            var dict = target == StatusTarget.Enemy ? enemyStatusStacks : playerStatusStacks;
-            return dict.TryGetValue(id, out var v) ? v : 0;
-        }
+            => StatusDict(target).TryGetValue(id, out var v) ? v : 0;
 
         /// <summary>DoT 1 回分のダメージ。 最大 HP の割合で効く定義 (<see cref="StatusDef.dotMaxHpPer10kPerStack"/>) は
         /// 対象 (絶対視点) の最大 HP から整数で数える。 ターン開始の分と〈廃庭の霧吹き〉の分はここを共有する。</summary>
         private int DotDamage(StatusDef def, int stacks)
         {
+            int d;
             if (def.dotMaxHpPer10kPerStack > 0)
             {
                 int maxHp = def.dotUsesCurrentHp
                     ? (def.target == StatusTarget.Enemy ? enemyCurrentHP : playerCurrentHP)
                     : (def.target == StatusTarget.Enemy ? enemyMaxHP : playerMaxHP);
                 int n = def.dotScalesWithStacks ? stacks : 1;
-                return System.Math.Max(1, (int)((long)n * maxHp * def.dotMaxHpPer10kPerStack / 10000));
+                d = System.Math.Max(1, (int)((long)n * maxHp * def.dotMaxHpPer10kPerStack / 10000));
             }
-            return def.dotScalesWithStacks ? stacks * def.dotPerStack : def.dotPerStack;
+            else
+            {
+                d = def.dotScalesWithStacks ? stacks * def.dotPerStack : def.dotPerStack;
+            }
+            if (def.target == StatusTarget.Enemy && def.id == StatusRegistry.PoisonId)
+            {
+                int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+                if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
+                    d = (int)((long)d * (100 + GameLoop.GateBoons.PoisonDmgBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100);
+            }
+            return d;
         }
 
         /// <summary>指定タイミングの全ステータスを一括処理：DOTを fixedDamage へ加算 → decay。
@@ -936,10 +952,10 @@ namespace ItemSystem.PassiveSkills
             foreach (var def in StatusRegistry.Defs.Values)
             {
                 if (def.tickTiming != timing) continue;
-                var dict = def.target == StatusTarget.Enemy ? enemyStatusStacks : playerStatusStacks;
+                var dict = StatusDict(def.target);
                 if (!dict.TryGetValue(def.id, out int stacks) || stacks <= 0) continue;
                 int dmg = DotDamage(def, stacks);
-                bool isPoison = def.target == StatusTarget.Enemy && def.id == "poison";
+                bool isPoison = def.target == StatusTarget.Enemy && def.id == StatusRegistry.PoisonId;
                 if (isPoison)     // [計装 2026-11-05] ターン開始時の毒スタック
                 {
                     CombatSystem.HpLossDiag.Add("毒段:T" + System.Math.Min(currentTurn, 8), stacks);
@@ -955,9 +971,9 @@ namespace ItemSystem.PassiveSkills
                     if (def.target == StatusTarget.Enemy)
                     {
                         // [測定用の物差し 2026-11-10] 毒の tick が敵の HP に入る量だけ (出来事 OnPoisonTick へ渡す量・半減は素の量のまま)
-                        int landed = def.id == "poison" ? CombatSystem.EnemyHpLedger.ProbePassive(dmg) : dmg;
+                        int landed = def.id == StatusRegistry.PoisonId ? CombatSystem.EnemyHpLedger.ProbePassive(dmg) : dmg;
                         fixedDamageToEnemy += landed; CombatSystem.HpLossDiag.NoteSource("状態:" + def.id, landed, 0);
-                        if (def.id == "poison") CombatSystem.EnemyHpLedger.NotePoisonIntoFixed(landed);   // [計装 2026-11-10] 固定ダメ枠の毒
+                        if (def.id == StatusRegistry.PoisonId) CombatSystem.EnemyHpLedger.NotePoisonIntoFixed(landed);   // [計装 2026-11-10] 固定ダメ枠の毒
                     }
                     else fixedDamageToPlayer += dmg;
                     if (isPoison)
@@ -1021,11 +1037,12 @@ namespace ItemSystem.PassiveSkills
 
             // 次ターンバフを現在バフへ移行
             currentBuffs.Clear();
-            foreach (var kvp in nextTurnBuffs)
+            if (nextTurnBuffs.Count > 0)
             {
-                currentBuffs[kvp.Key] = kvp.Value;
+                foreach (var kvp in nextTurnBuffs)
+                    currentBuffs[kvp.Key] = kvp.Value;
+                nextTurnBuffs.Clear();
             }
-            nextTurnBuffs.Clear();
 
             // ---------- Phase B: perTurn フィールドの一括リセット (単純に初期値へ戻す) ----------
 
@@ -1061,9 +1078,8 @@ namespace ItemSystem.PassiveSkills
             critSuppressed = false;
             lastCritAddPct = 0f;
             critRatePctAdd = 0f;
-            // 会心倍率: 基礎 3.0 (2026-07-26 リバランス) + メタバフ。 他バフ (ProvisionSystem苦悩・パッシブ) と加算合成。
-            criticalMultiplier = MetaProgression.MetaBuffApplicator.GetCriticalMultiplier()
-                                 + MetaProgression.MetaBuffApplicator.GetCritDamageBonus();
+            // 会心倍率: 基礎 + メタバフ。 他バフ (ProvisionSystem苦悩・パッシブ) と加算合成。
+            criticalMultiplier = BaseCriticalMultiplier();
 
             // パッシブが毎ターン再 set する値 (OnTurnStart / OnPostRoll で再評価される前提)
             outgoingDamageMultiplier = 1f;
@@ -1103,6 +1119,46 @@ namespace ItemSystem.PassiveSkills
             diceDerivedAttack = 0;
             mutualEnemyAttackReduction = 0;
             nonCritOutgoingMultiplier = 0f;
+
+            // 〈門〉の決戦調律バフ (毎ターン再設定される基礎値群・GameLoop.GateBoons)
+            {
+                var gRun = GameLoop.GameManager.Instance?.Run;
+                int gBoon = gRun?.gateBoon ?? 0;
+                if (gBoon != 0)
+                {
+                    mutualAttackBonus += GameLoop.GateBoons.BloodAtk(gBoon);
+                    int rk = GameLoop.GateBoons.RelicKind(gBoon);
+                    int rt = GameLoop.GateBoons.RelicTier(gBoon);
+                    if (rk == GameLoop.GateBoons.KindCrit)
+                    {
+                        int renki = (int)GetAccumulated(Effects.Crit.RenkiKey);
+                        if (renki > 0)
+                        {
+                            critRatePctAdd += renki * GameLoop.GateBoons.CritRatePerRenki01[rt];
+                            criticalMultiplier += renki * GameLoop.GateBoons.CritMultPerRenki[rt];
+                        }
+                    }
+                    else if (rk == GameLoop.GateBoons.KindCharge)
+                    {
+                        int steps = System.Math.Min(GameLoop.GateBoons.ChargeMaxSteps, GetCharge() / GameLoop.GateBoons.ChargeStepSize);
+                        if (steps > 0) outgoingDamageMultiplier += (steps * GameLoop.GateBoons.ChargeOutPerStepPct[rt]) * 0.01f;
+                    }
+                    else if (rk == GameLoop.GateBoons.KindGold)
+                    {
+                        int gCnt = System.Math.Min(GameLoop.GateBoons.GoldMaxRelics, AxisRules.Count(gRun, AxisRules.Gold));
+                        if (gCnt > 0)
+                        {
+                            outgoingDamageMultiplier += (gCnt * GameLoop.GateBoons.GoldOutPerRelicPct[rt]) * 0.01f;
+                            playerDefense += gCnt * GameLoop.GateBoons.GoldDefPerRelic[rt];
+                        }
+                    }
+                    else if (rk == GameLoop.GateBoons.KindNeutral)
+                    {
+                        mutualAttackBonus += GameLoop.GateBoons.NeutralAtk[rt];
+                        playerDefense += GameLoop.GateBoons.NeutralDef[rt];
+                    }
+                }
+            }
 
             // ---------- Phase C: 減衰・カウントダウン (0 に向かって進む値) ----------
 
@@ -1218,6 +1274,12 @@ namespace ItemSystem.PassiveSkills
         /// <b>92.8% が武器家系ラダー由来</b>で、 アイテム由来は 7.2% しかない。</para></summary>
         public static float FlatAttackMul = 1f;
 
+        private static void AddStat(Dictionary<string, long> dict, string key, long delta)
+        {
+            dict.TryGetValue(key, out long cur);
+            dict[key] = cur + delta;
+        }
+
         public void AddPlayerAttackOrDiceBonus(int n)
         {
             if (FlatAttackMul < 0.999f && n > 0)
@@ -1225,17 +1287,12 @@ namespace ItemSystem.PassiveSkills
             if (n != 0)
             {
                 string key = string.IsNullOrEmpty(CurrentSkillId) ? "(不明)" : CurrentSkillId;
-                AttackBonusBySkill.TryGetValue(key, out long acc);
-                AttackBonusBySkill[key] = acc + n;
-                AttackBonusCalls.TryGetValue(key, out long c);
-                AttackBonusCalls[key] = c + 1;
-                if (!string.IsNullOrEmpty(bossId)
-                    && bossId.StartsWith(GameLoop.BossIds.Layer7Prefix, System.StringComparison.Ordinal))
+                AddStat(AttackBonusBySkill, key, n);
+                AddStat(AttackBonusCalls, key, 1);
+                if (GameLoop.BossIds.IsVesca(bossId))
                 {
-                    AttackBonusBySkill7F.TryGetValue(key, out long a7);
-                    AttackBonusBySkill7F[key] = a7 + n;
-                    AttackBonusCalls7F.TryGetValue(key, out long c7);
-                    AttackBonusCalls7F[key] = c7 + 1;
+                    AddStat(AttackBonusBySkill7F, key, n);
+                    AddStat(AttackBonusCalls7F, key, 1);
                 }
             }
             mutualAttackBonus += n;
@@ -1247,8 +1304,10 @@ namespace ItemSystem.PassiveSkills
         //  パッシブは以下のヘルパー経由で読み書きすること (キー直参照は避ける)。
         // ============================================================
 
+        private const string MutualChargeKey = "mutualCharge";
+
         /// <summary>現在の充電量 (0〜ChargeMax)。</summary>
-        public int GetCharge() => (int)GetAccumulated("mutualCharge");
+        public int GetCharge() => (int)GetAccumulated(MutualChargeKey);
 
         /// <summary>充電を n 加算 (ChargeMax + メタ拡張バッテリー加算 で上限クランプ)。
         /// 2026-07-25 v6: 種火・充電 r2 で ChargeMax +5 (10→15)。</summary>
@@ -1265,7 +1324,7 @@ namespace ItemSystem.PassiveSkills
             //   常に満タンなら、 リロールが「安い」のではなく**財布が溢れている**ことになる。
             ChargeGained += next - cur;
             ChargeWasted += n - (next - cur);
-            accumulatedValues["mutualCharge"] = next;
+            accumulatedValues[MutualChargeKey] = next;
             // 増えた分と、 上限で捨てた分 (過充電) を配る (2026-10-31 アイテム再編)
             Keywords.Kw.Raise(this, PassiveSkillTrigger.OnChargeGain, next - cur);
             if (raiseOverflow) Keywords.Kw.Raise(this, PassiveSkillTrigger.OnOvercharge, n - (next - cur));
@@ -1280,7 +1339,7 @@ namespace ItemSystem.PassiveSkills
         public static void ResetChargeStats()
             => ChargeGained = ChargeWasted = ChargeSpentTotal = ChargeSpendCalls = 0;
 
-        /// <summary>直近の <see cref="ConsumeCharge"/> 支払い前の充電 (〈過負荷チューナー〉が過充電中だったかを判定する)。</summary>
+        /// <summary>[persistent] 直近の <see cref="ConsumeCharge"/> 支払い前の充電 (〈過負荷チューナー〉が過充電中だったかを判定する)。</summary>
         public int LastChargeBeforeSpend { get; private set; }
 
         /// <summary>充電を n 消費 (足りなければ false)。</summary>
@@ -1290,7 +1349,7 @@ namespace ItemSystem.PassiveSkills
             int cur = GetCharge();
             if (cur < n) return false;
             LastChargeBeforeSpend = cur;
-            accumulatedValues["mutualCharge"] = cur - n;
+            accumulatedValues[MutualChargeKey] = cur - n;
             ChargeSpentTotal += n;
             ChargeSpendCalls++;
             NoteChargeSpent(n);
@@ -1322,7 +1381,7 @@ namespace ItemSystem.PassiveSkills
         {
             int cur = GetCharge(), take = System.Math.Min(System.Math.Max(0, n), cur);
             if (take <= 0) return 0;
-            accumulatedValues["mutualCharge"] = cur - take;
+            accumulatedValues[MutualChargeKey] = cur - take;
             ChargeWasted += take;
             return take;
         }
@@ -1335,7 +1394,7 @@ namespace ItemSystem.PassiveSkills
         {
             int cur = GetCharge();
             int take = cur / 2;
-            if (take > 0) accumulatedValues["mutualCharge"] = cur - take;
+            if (take > 0) accumulatedValues[MutualChargeKey] = cur - take;
             return take;
         }
 
@@ -1352,9 +1411,15 @@ namespace ItemSystem.PassiveSkills
         /// <summary>蓄積値を加算</summary>
         public void AddAccumulated(string key, float amount)
         {
-            if (!accumulatedValues.ContainsKey(key))
-                accumulatedValues[key] = 0f;
-            accumulatedValues[key] += amount;
+            accumulatedValues.TryGetValue(key, out float cur);
+            accumulatedValues[key] = cur + amount;
+        }
+
+        /// <summary>次ターンバフを加算</summary>
+        internal void AddNextTurnBuff(string key, float amount)
+        {
+            nextTurnBuffs.TryGetValue(key, out float cur);
+            nextTurnBuffs[key] = cur + amount;
         }
 
         /// <summary>現在ターンのバフ値を取得（なければ0）</summary>

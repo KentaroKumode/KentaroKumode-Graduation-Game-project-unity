@@ -91,6 +91,12 @@ namespace ItemSystem.PassiveSkills
         // ===== スキル発動追跡（今ターン中に実際にExecuteされたスキル） =====
         private HashSet<string> triggeredPlayerSkills = new HashSet<string>();
         private HashSet<string> triggeredEnemySkills = new HashSet<string>();
+        private readonly HashSet<string> _seenItemIds = new HashSet<string>();
+        private readonly HashSet<string> _seenSkillIds = new HashSet<string>();
+        private readonly HashSet<string> _registeredSkillIds = new HashSet<string>();
+        private readonly HashSet<string> _seenEnemySkillIds = new HashSet<string>();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, PassiveSkillTrigger), string> _enemyFireKeys
+            = new System.Collections.Concurrent.ConcurrentDictionary<(string, PassiveSkillTrigger), string>();
 
         void Awake()
         {
@@ -122,37 +128,31 @@ namespace ItemSystem.PassiveSkills
             // 2026-06-22 リワーク:
             //   同名パッシブ → 1 回のみ発動 (HashSet で dedup)
             //   (同家系の Lv 違いの抑制は 2026-11-12 に削除。 段付きの id を持つ品がもう無い)
-            var seenItemIds = new HashSet<string>();
-            var collected = new List<(string id, string display)>();
-            foreach (var item in equippedItems)
+            _seenItemIds.Clear();
+            _seenSkillIds.Clear();
+            int collectedCount = 0;
+            for (int i = 0; i < equippedItems.Count; i++)
             {
+                var item = equippedItems[i];
                 if (item == null) continue;
-                if (!string.IsNullOrEmpty(item.internalName) && !seenItemIds.Add(item.internalName)) continue;
+                if (!string.IsNullOrEmpty(item.internalName) && !_seenItemIds.Add(item.internalName)) continue;
                 if (item.passiveSkills == null) continue;
-                foreach (var ps in item.passiveSkills)
+                for (int j = 0; j < item.passiveSkills.Count; j++)
                 {
+                    var ps = item.passiveSkills[j];
                     if (string.IsNullOrEmpty(ps.internalName)) continue;
-                    collected.Add((ps.internalName, ps.skillName));
-                    if (!string.IsNullOrEmpty(item.internalName) && !skillOwner.ContainsKey(ps.internalName)) skillOwner[ps.internalName] = item.internalName;      // 発動の表示 (#320)
+                    collectedCount++;
+                    _seenSkillIds.Add(ps.internalName);
+                    if (!string.IsNullOrEmpty(item.internalName) && !skillOwner.ContainsKey(ps.internalName))
+                        skillOwner[ps.internalName] = item.internalName;      // 発動の表示 (#320)
+                    if (_registeredSkillIds.Contains(ps.internalName)) continue;
+                    RegisterSkill(ps.internalName);
+                    if (!string.IsNullOrEmpty(ps.skillName))
+                        skillDisplayNames[ps.internalName] = ps.skillName;
                 }
             }
 
-            // 同名抑制: 一意な ID 集合に
-            var uniqueIds = new HashSet<string>();
-            foreach (var c in collected) uniqueIds.Add(c.id);
-
-            // 登録
-            foreach (var c in collected)
-            {
-                if (!uniqueIds.Contains(c.id)) continue;
-                // dedup: 同一 ID は 1 回のみ登録 (重複は activeSkillNames が弾く)
-                if (activeSkillNames.Contains(c.id)) continue;
-                RegisterSkill(c.id);
-                if (!string.IsNullOrEmpty(c.display))
-                    skillDisplayNames[c.id] = c.display;
-            }
-
-            if (Debug.unityLogger.logEnabled) Debug.Log($"[PassiveSkillManager] Active skills refreshed: {activeSkillNames.Count} skills (収集{collected.Count}, 同名抑制後{uniqueIds.Count})");
+            if (Debug.unityLogger.logEnabled) Debug.Log($"[PassiveSkillManager] Active skills refreshed: {activeSkillNames.Count} skills (収集{collectedCount}, 同名抑制後{_seenSkillIds.Count})");
         }
 
         /// <summary>効果 (スキルの internalName) → その効果を持つ品の id (最初に見つけた品・<see cref="RefreshActiveSkills"/> が作る)。 秘宝の発動の表示 (#320) が読む。</summary>
@@ -181,30 +181,17 @@ namespace ItemSystem.PassiveSkills
             // 同名スキルでも別アイテム由来であれば重複登録を許可 → 合算動作。
             // アイテム単位の重複排除は RefreshActiveSkills 側で行う。
             activeSkillNames.Add(skillName);
+            _registeredSkillIds.Add(skillName);
 
             // トリガーごとに分類して格納（同じ effect インスタンスを複数回追加することで N 回発火）
-            foreach (var trigger in effect.Triggers)
+            var triggers = effect.Triggers;
+            for (int i = 0; i < triggers.Length; i++)
             {
-                if (!activeSkillsByTrigger.ContainsKey(trigger))
-                    activeSkillsByTrigger[trigger] = new List<IPassiveSkillEffect>();
+                var trigger = triggers[i];
+                if (!activeSkillsByTrigger.TryGetValue(trigger, out var list))
+                    activeSkillsByTrigger[trigger] = list = new List<IPassiveSkillEffect>();
 
-                activeSkillsByTrigger[trigger].Add(effect);
-            }
-        }
-
-        private void UnregisterSkill(string skillName)
-        {
-            if (!activeSkillNames.Remove(skillName)) return;
-
-            var effect = PassiveSkillRegistry.Get(skillName);
-            if (effect == null) return;
-
-            foreach (var trigger in effect.Triggers)
-            {
-                if (activeSkillsByTrigger.TryGetValue(trigger, out var list))
-                {
-                    list.Remove(effect);
-                }
+                list.Add(effect);
             }
         }
 
@@ -212,6 +199,7 @@ namespace ItemSystem.PassiveSkills
         {
             activeSkillsByTrigger.Clear();
             activeSkillNames.Clear();
+            _registeredSkillIds.Clear();
             skillDisplayNames.Clear();
         }
 
@@ -246,26 +234,29 @@ namespace ItemSystem.PassiveSkills
             ClearEnemySkills();
             if (entries == null) return;
 
-            foreach (var entry in entries)
+            for (int i = 0; i < entries.Count; i++)
             {
+                var entry = entries[i];
                 var effect = PassiveSkillRegistry.Get(entry.internalName);
                 if (effect == null)
                 {
                     Debug.LogWarning($"[PassiveSkillManager] Unknown enemy skill: {entry.internalName}");
                     continue;
                 }
-                if (enemySkillNames.Contains(entry.internalName)) continue;
+                if (!_seenEnemySkillIds.Add(entry.internalName)) continue;
                 enemySkillNames.Add(entry.internalName);
 
                 // 日本語表示名を保存
                 if (!string.IsNullOrEmpty(entry.skillName))
                     skillDisplayNames[entry.internalName] = entry.skillName;
 
-                foreach (var trigger in effect.Triggers)
+                var triggers = effect.Triggers;
+                for (int j = 0; j < triggers.Length; j++)
                 {
-                    if (!enemySkillsByTrigger.ContainsKey(trigger))
-                        enemySkillsByTrigger[trigger] = new List<IPassiveSkillEffect>();
-                    enemySkillsByTrigger[trigger].Add(effect);
+                    var trigger = triggers[j];
+                    if (!enemySkillsByTrigger.TryGetValue(trigger, out var list))
+                        enemySkillsByTrigger[trigger] = list = new List<IPassiveSkillEffect>();
+                    list.Add(effect);
                 }
             }
         }
@@ -274,6 +265,15 @@ namespace ItemSystem.PassiveSkills
         {
             enemySkillsByTrigger.Clear();
             enemySkillNames.Clear();
+            _seenEnemySkillIds.Clear();
+        }
+
+        private static string EnemyFireKey(string skillId, PassiveSkillTrigger trigger)
+        {
+            var key = (skillId, trigger);
+            if (!_enemyFireKeys.TryGetValue(key, out string fk))
+                _enemyFireKeys[key] = fk = skillId + "|" + trigger;
+            return fk;
         }
 
         /// <summary>
@@ -295,19 +295,20 @@ namespace ItemSystem.PassiveSkills
             bool down = CombatSystem.BossDown.ActiveNow;
             for (int i = 0; i < skills.Count; i++)
             {
-                if (down && CombatSystem.BossDownPassives.SkipsDuringDown(skills[i].SkillId)) continue;
+                string sid = skills[i].SkillId;
+                if (down && CombatSystem.BossDownPassives.SkipsDuringDown(sid)) continue;
                 try
                 {
-                    CombatContext.CurrentSkillId = skills[i].SkillId;
+                    CombatContext.CurrentSkillId = sid;
                     skills[i].Execute(trigger, context);
                     CombatContext.CurrentSkillId = "";
-                    triggeredEnemySkills.Add(skills[i].SkillId);
-                    string fk = skills[i].SkillId + "|" + trigger;   // [計装 2026-11-27] 敵のパッシブが鳴った回数
+                    triggeredEnemySkills.Add(sid);
+                    string fk = EnemyFireKey(sid, trigger);   // [計装 2026-11-27] 敵のパッシブが鳴った回数
                     EnemySkillFires[fk] = EnemySkillFires.TryGetValue(fk, out long fc) ? fc + 1 : 1;
                 }
                 catch (System.Exception e)
                 {
-                    Debug.LogError($"[PassiveSkillManager] Error in enemy skill '{skills[i].SkillId}': {e.Message}");
+                    Debug.LogError($"[PassiveSkillManager] Error in enemy skill '{sid}': {e.Message}");
                 }
             }
             CombatSystem.EnemyHpLedger.NoteEnemyTriggerDelta(context.enemyCurrentHP - ledgerHpBefore);
@@ -390,9 +391,24 @@ namespace ItemSystem.PassiveSkills
         public static int ChainMaxDepth, ChainRepeats, ChainGuardHits;
         /// <summary>[計装 2026-11-19] いちばん深くなった時の並び (「出来事:品(量) → …」)。 BOT がランの始めに空にする。</summary>
         public static string ChainDeepestPath = "";
-        private readonly List<string> _kwPath = new List<string>();
+        private readonly List<(PassiveSkillTrigger trigger, int amount, string skillId)> _kwPath
+            = new List<(PassiveSkillTrigger, int, string)>();
         /// <summary>不具合の網 (遊びの決まりではない): 連鎖がこの深さに達したら、 そこで止めてエラーを出す。 正しく作られた品なら届かない深さ。</summary>
         public const int ChainGuardDepth = 200;
+
+        private string FormatChainPath(PassiveSkillTrigger trigger, int amount)
+        {
+            if (_kwPath.Count == 0) return " → " + trigger + "(" + amount + ")";
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < _kwPath.Count; i++)
+            {
+                if (i > 0) sb.Append(" → ");
+                var p = _kwPath[i];
+                sb.Append(p.trigger).Append('(').Append(p.amount).Append("):").Append(p.skillId);
+            }
+            sb.Append(" → ").Append(trigger).Append('(').Append(amount).Append(')');
+            return sb.ToString();
+        }
 
         /// <summary>キーワードの出来事を配る。 量は <see cref="Keywords.Kw.EventAmount"/> で読める。
         ///
@@ -411,30 +427,29 @@ namespace ItemSystem.PassiveSkills
                 return;
             }
             _kwDepth++;
-            if (_kwDepth > ChainMaxDepth) { ChainMaxDepth = _kwDepth; ChainDeepestPath = string.Join(" → ", _kwPath) + " → " + trigger + "(" + amount + ")"; }
+            if (_kwDepth > ChainMaxDepth) { ChainMaxDepth = _kwDepth; ChainDeepestPath = FormatChainPath(trigger, amount); }
             float prevAmount = context.GetAccumulated(Keywords.Kw.AmountKey);
             try
             {
-                // 実行中にリストが増減しても壊れないよう写しを回す
-                var list = skills.ToArray();
-                for (int i = 0; i < list.Length; i++)
+                for (int i = 0; i < skills.Count; i++)
                 {
-                    var s = list[i];
-                    if (!_kwFired.Add(s.SkillId)) ChainRepeats++;   // 計装だけ (止めない)
+                    var s = skills[i];
+                    string sid = s.SkillId;
+                    if (!_kwFired.Add(sid)) ChainRepeats++;   // 計装だけ (止めない)
                     context.accumulatedValues[Keywords.Kw.AmountKey] = amount;
                     try
                     {
-                        CombatContext.CurrentSkillId = s.SkillId;
-                        _kwPath.Add(trigger + "(" + amount + "):" + s.SkillId);
+                        CombatContext.CurrentSkillId = sid;
+                        _kwPath.Add((trigger, amount, sid));
                         bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(s); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320)
                         s.Execute(trigger, context);
-                        if (probe) RelicFireProbe.After(s.SkillId, fp, context);
+                        if (probe) RelicFireProbe.After(sid, fp, context);
                         CombatContext.CurrentSkillId = "";
-                        triggeredPlayerSkills.Add(s.SkillId);
+                        triggeredPlayerSkills.Add(sid);
                     }
                     catch (System.Exception e)
                     {
-                        Debug.LogError($"[PassiveSkillManager] Error in skill '{s.SkillId}' ({trigger}): {e.Message}");
+                        Debug.LogError($"[PassiveSkillManager] Error in skill '{sid}' ({trigger}): {e.Message}");
                     }
                     finally { if (_kwPath.Count > 0) _kwPath.RemoveAt(_kwPath.Count - 1); }
                 }
@@ -556,7 +571,6 @@ namespace ItemSystem.PassiveSkills
 
             // [診断] 段 B: damageBonus + OnPreDealDamage の通過後
             bool diag = CombatSystem.CombatStats.DiagWinAttack;
-            var stg = CombatSystem.CombatStats.DamageStages;
             if (diag) { CombatSystem.CombatStats.Stage(0, 1); CombatSystem.CombatStats.Stage(1, baseDamage); CombatSystem.CombatStats.Stage(2, context.finalDamage); }
 
             // 5. 全ダメージ合算（メイン＋追撃）

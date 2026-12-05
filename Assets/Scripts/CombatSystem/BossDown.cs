@@ -428,13 +428,8 @@ namespace CombatSystem
         /// <paramref name="crackWaitSum"/> = それらの、 ひびが入ってから割るまでのターン数の合計 (計装)。</summary>
         public int NoteMainHit(int hp, int maxHp, int mainDmg, int turn, out int crackedBroken, out int crackWaitSum)
         {
-            crackedBroken = 0; crackWaitSum = 0;
-            if (!Enabled || hp <= 0 || mainDmg <= 0) return 0;
-            int nb = BossDown.BrokenCount(notches, maxHp, hp, broken);
-            for (int i = broken; i < nb; i++)
-                if (crackTurn[i] >= 0) { crackedBroken++; crackWaitSum += Math.Max(0, turn - crackTurn[i]); crackTurn[i] = -1; }
-            int d = nb - broken;
-            broken = nb; Push(d, false, turn);
+            int d = BreakByMainHit(hp, maxHp, mainDmg, turn, out crackedBroken, out crackWaitSum);
+            if (d > 0) Push(d, false, turn);
             return d;
         }
 

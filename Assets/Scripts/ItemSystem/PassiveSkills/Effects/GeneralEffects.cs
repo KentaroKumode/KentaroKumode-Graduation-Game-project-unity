@@ -14,6 +14,54 @@ namespace ItemSystem.PassiveSkills.Effects
     /// <summary>秘宝の効果で使う小さな道具 (全部の軸のファイルが使う)。</summary>
     internal static class Rw
     {
+        public static readonly PassiveSkillTrigger[]
+            BattleStart     = { PassiveSkillTrigger.OnBattleStart },
+            TurnStart       = { PassiveSkillTrigger.OnTurnStart },
+            TurnEnd         = { PassiveSkillTrigger.OnTurnEnd },
+            BattleEnd       = { PassiveSkillTrigger.OnBattleEnd },
+            PostRoll        = { PassiveSkillTrigger.OnPostRoll },
+            Wired           = { PassiveSkillTrigger.OnWired },
+            PreDeal         = { PassiveSkillTrigger.OnPreDealDamage },
+            PostDeal        = { PassiveSkillTrigger.OnPostDealDamage },
+            PreReceive      = { PassiveSkillTrigger.OnPreReceiveDamage },
+            PostReceive     = { PassiveSkillTrigger.OnPostReceiveDamage },
+            CritCheck       = { PassiveSkillTrigger.OnCriticalCheck },
+            CritDamage      = { PassiveSkillTrigger.OnCriticalDamage },
+            RollWin         = { PassiveSkillTrigger.OnRollWin },
+            RollLose        = { PassiveSkillTrigger.OnRollLose },
+            PrePursuit      = { PassiveSkillTrigger.OnPrePursuitDamage },
+            ChargeSpend     = { PassiveSkillTrigger.OnChargeSpend },
+            PoisonTick      = { PassiveSkillTrigger.OnPoisonTick },
+            RinkaiBurst     = { PassiveSkillTrigger.OnRinkaiBurst },
+            BleedConsume    = { PassiveSkillTrigger.OnBleedConsume },
+            JustGuard       = { PassiveSkillTrigger.OnJustGuard },
+            RoleFired       = { PassiveSkillTrigger.OnRoleFired },
+            TerminalDispose = { PassiveSkillTrigger.OnTerminalDispose },
+            ConsumableUse   = { PassiveSkillTrigger.OnConsumableUse },
+            HeavyCanceled   = { PassiveSkillTrigger.OnHeavyCanceled };
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _turnKeys
+            = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+
+        public static string TurnKeyOf(string key)
+        {
+            if (!_turnKeys.TryGetValue(key, out string tk))
+                _turnKeys[key] = tk = key + ".t";
+            return tk;
+        }
+
+        public static int TurnN(CombatContext ctx, string key)
+            => Count(ctx, TurnKeyOf(key)) == ctx.currentTurn ? Count(ctx, key) : 0;
+
+        public static void SetTurnN(CombatContext ctx, string key, int n)
+        {
+            ctx.accumulatedValues[TurnKeyOf(key)] = ctx.currentTurn;
+            ctx.accumulatedValues[key] = n;
+        }
+
+        public static void AddTurnN(CombatContext ctx, string key, int n)
+            => SetTurnN(ctx, key, TurnN(ctx, key) + n);
+
         public static GameLoop.RunState Run => GameLoop.GameManager.Instance?.Run;
         public static int Steps => Run?.stepsSinceBattle ?? 0;
         public static int Count(CombatContext ctx, string key) => (int)ctx.GetAccumulated(key);
@@ -55,7 +103,7 @@ namespace ItemSystem.PassiveSkills.Effects
 
         public static void Poison(CombatContext ctx, int n)
         {
-            if (n > 0) ctx.AddStatus(StatusTarget.Enemy, "poison", n);
+            if (n > 0) ctx.AddStatus(StatusTarget.Enemy, StatusRegistry.PoisonId, n);
         }
 
         public static void Log(string s) => Debug.Log(s);
@@ -102,7 +150,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => Id;
         public const int Pct = 25;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.hitCount >= 2);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPreDealDamage };
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.IsRealHit && ctx.hitIndex >= 1) ctx.hitFinalDamagePct += Pct;
@@ -114,7 +162,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.LinkPouch;
         public const int Draw = 1, Block = 6;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnConsumableUse };
+        public PassiveSkillTrigger[] Triggers => Rw.ConsumableUse;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var dk = CombatSystem.CombatManager.Instance?.TerminalDeck;
@@ -152,7 +200,7 @@ namespace ItemSystem.PassiveSkills.Effects
             return false;
         }
 
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleEnd };
+        public PassiveSkillTrigger[] Triggers => Rw.BattleEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (Rw.Count(ctx, StateKey) == 1 && ReferenceEquals(_ctx, ctx) && _keptId != null)
@@ -169,7 +217,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.TacGapSpear;
         public const float Pct = 0.40f;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var cm = CombatSystem.CombatManager.Instance;
@@ -186,8 +234,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Draw = 2, Atk = 12;
         /// <summary>[persistent] ダウンさせたターンの番号 (次のターンに読む)。</summary>
         private const string Key = "tac.break.turn";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBossDown, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBossDown, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnPostRoll) { if (Shd.LastTurn(ctx, Key)) ctx.AddPlayerAttackOrDiceBonus(Atk); return; }
@@ -203,7 +252,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.TacWedge;
         public const int MaxHpPct = 10, Block = 15;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnHeavyCanceled };
+        public PassiveSkillTrigger[] Triggers => Rw.HeavyCanceled;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int dmg = (int)((long)ctx.enemyMaxHP * MaxHpPct / 100);
@@ -220,7 +269,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.TacHourglass;
         public const int NeedStage = 2, Block = 4;
         public const float Pct = 0.25f;
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnWired };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnStart, PassiveSkillTrigger.OnWired };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             var cm = CombatSystem.CombatManager.Instance;
@@ -238,8 +288,9 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int ShieldPerPhase = 5, AttackPerPhase = 2;
         /// <summary>[persistent] 戦闘開始時の嵐の段。</summary>
         private const string PhaseKey = "macro.barometer.phase";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(ctx != null ? Rw.Count(ctx, PhaseKey) : GameManager.Instance?.FreeMap?.StormPhase ?? 0);
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPostRoll };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart)
@@ -265,12 +316,13 @@ namespace ItemSystem.PassiveSkills.Effects
     /// ショップでの[剣の舞]出現率上昇は ShopManager 側のフックで処理。</summary>
     public class SaberWaltz : IPassiveSkillEffect
     {
-        public string SkillId => "サーベル・ワルツ";
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
         {
             PassiveSkillTrigger.OnBattleStart,
             PassiveSkillTrigger.OnPostRoll,
         };
+        public string SkillId => SwordDanceSet.SaberWaltz;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // [撤去 2026-09-14] 孤剣ペナルティ (戦闘開始HP -10%)。
@@ -290,12 +342,13 @@ namespace ItemSystem.PassiveSkills.Effects
     /// 自他+5でダイス差は不変だが、合計値を読む効果（血令/断罪の天秤/万華 等）と高め合う両刃。</summary>
     public class EspadaPasodoble : IPassiveSkillEffect
     {
-        public string SkillId => "エスパーダ・パソドブレ";
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
         {
             PassiveSkillTrigger.OnPostRoll,
             PassiveSkillTrigger.OnPreReceiveDamage,
         };
+        public string SkillId => SwordDanceSet.EspadaPasodoble;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (trigger == PassiveSkillTrigger.OnPostRoll)
@@ -318,8 +371,8 @@ namespace ItemSystem.PassiveSkills.Effects
     /// (GameLoop.LastStand.TryConsumeRevival) 側で処理する。ここでは火力部分のみ。</summary>
     public class FleuretBallet : IPassiveSkillEffect
     {
-        public string SkillId => "フルーレ・バレエ";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public string SkillId => SwordDanceSet.FleuretBallet;
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // 与ダメージ +25% (2026-11-10・旧 攻撃に挿した出目 +30%・その前は 攻撃+3)。 [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20)
@@ -331,8 +384,8 @@ namespace ItemSystem.PassiveSkills.Effects
     /// 攻撃+2。 <b>2026-09-14: 孤剣ペナルティ (戦闘開始時 最大HP-1) を撤去。</b></summary>
     public class FalconTango : IPassiveSkillEffect
     {
-        public string SkillId => "ファコン・タンゴ";
-        public PassiveSkillTrigger[] Triggers => new[] { PassiveSkillTrigger.OnPostRoll };
+        public string SkillId => SwordDanceSet.FalconTango;
+        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
 
         /// <summary>攻撃加算量。 <b>[撤去 2026-09-14] 孤剣ペナルティ (戦闘開始時 最大HP-1)。</b>
         ///
@@ -385,13 +438,14 @@ namespace ItemSystem.PassiveSkills.Effects
             if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[無銘の剣舞譜] 取得時シード: floor={floor} → kensaki={kensaki}");
         }
 
-        public PassiveSkillTrigger[] Triggers => new[]
+        private static readonly PassiveSkillTrigger[] _triggers =
         {
             PassiveSkillTrigger.OnBattleStart,
             PassiveSkillTrigger.OnPostRoll,
             PassiveSkillTrigger.OnPostDealDamage,
             PassiveSkillTrigger.OnPostReceiveDamage,
         };
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             switch (trigger)

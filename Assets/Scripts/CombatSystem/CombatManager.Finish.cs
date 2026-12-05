@@ -53,6 +53,8 @@ namespace CombatSystem
             if (!isCombatActive) return;
             _activeTurn = null; _interactiveTurn = false;
             isCombatActive = false;
+            Escalation.BossFight = false;
+            Escalation.PhaseStartTurn = 1;
             EndBossDown();
             PassiveSkillManager.Instance?.EndCombat();
             Debug.Log("[QaBattle] 戦闘を打ち切った (決着の処理は通さない)");
@@ -128,6 +130,8 @@ namespace CombatSystem
             }
 
             isCombatActive = false;
+            Escalation.BossFight = false;
+            Escalation.PhaseStartTurn = 1;
             EndBossDown();   // ボスのダウン (2026-11-13): 受けるダメージの倍率と大技の周期の起点を戻す
 
             // (挑戦デバフ〈長引く負傷〉は 2026-11-10 に旧配点方式ごと撤去・#9)
@@ -139,8 +143,7 @@ namespace CombatSystem
             var ctxAtEnd = PassiveSkillManager.Instance?.Context;
             // [計装] 最終段を締める。 SwapEnemy は「次段へ移るとき」しか呼ばれないので、
             //   戦闘が終わった段 (勝っても負けても) はここでしか記録できない。
-            if (ctxAtEnd != null && !string.IsNullOrEmpty(ctxAtEnd.bossId)
-                && ctxAtEnd.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix))
+            if (ctxAtEnd != null && IsVescaBossId(ctxAtEnd.bossId))
             {
                 GameLoop.RunChronicle.NotePhaseDuration(
                     System.Math.Max(1, GameLoop.BossIds.VescaStageOf(ctxAtEnd.bossId)),

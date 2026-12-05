@@ -76,6 +76,9 @@ namespace CombatSystem
             if ((f & PoisonItems.Ring) != 0 && turn >= 1 && turn <= RingAssassinTurns) d = d * (100 + RingEarlyPct) / 100;   // 〈蓋付きの毒指輪〉: 1〜5 ターン目 +50%
             if ((f & PoisonItems.SlowBlade) != 0 && before > 0) d = d * (100 + System.Math.Min(SlowBladeMaxPct, SlowBladePctPerDetonate * before)) / 100;
             if ((f & PoisonItems.Oil) != 0 && down) d *= OilDownMul;
+            int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+            if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
+                d = d * (100 + GameLoop.GateBoons.PoisonDmgBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100;
             return (int)System.Math.Min(int.MaxValue, d * powerPct / 100);
         }
 
