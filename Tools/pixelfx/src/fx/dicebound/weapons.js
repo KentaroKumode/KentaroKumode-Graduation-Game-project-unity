@@ -46,21 +46,21 @@ const DAWN = ["#060e3f", "#111d6b", "#486db5", "#e09836", "#ffd072", "#fff2bc", 
 const PLAN = {
   "sword-normal": [[BLADE, { K: 2.6, at: E, anchor: [10, -28], speed: 0.65, opts: { palette: STEEL, smear: true } }]],
   "sword-crit": [[SPIN, { K: 3.2, at: E, anchor: [0, -26], speed: 0.65, opts: { palette: GOLD, smear: true } }], [DOUBLE, { K: 3.2, at: E, anchor: [34, -23], speed: 0.65, delay: 0.138, opts: { palette: GOLD, smear: true } }]],
-  // 斧・通常: 振り下ろしの軌跡 (chop) だけ高速 1 コマ化し、着地土煙・火花・削り屑は元の heavy-landing / chop のまま据え置き (着地コマに合わせて delay 前寄せ)
-  "axe-normal": [[LANDING_ORIG, { K: 2.6, at: FEET, anchor: [0, 0], speed: 1.3, delay: 0.045, drop: DEBRIS, opts: { palette: STEEL } }], [CHOP, { K: 2.4, at: FEET, anchor: [-8, 0], speed: 0.65, opts: { palette: STEEL, flow: 2.4, sparks: ["#ffffff", "#e8f1ff", "#b8c9e8", "#62c8f4"], smear: true, keepParticles: true } }]],
+  // 斧・通常: 振り下ろしの軌跡 (chop) と着地衝撃 (landing-dust・網点雲シルエット) を組み合わせる
+  "axe-normal": [[LANDING, { K: 2.6, at: FEET, anchor: [0, 0], speed: 1.3, delay: 0.045, drop: DEBRIS, opts: { palette: STEEL, smear: true } }], [CHOP, { K: 2.4, at: FEET, anchor: [-8, 0], speed: 0.65, opts: { palette: STEEL, flow: 2.4, sparks: ["#ffffff", "#e8f1ff", "#b8c9e8", "#62c8f4"], smear: true } }]],
   "axe-crit": [[SLAM, { K: 1.9, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.1, drop: DEBRIS, opts: { palette: GOLD, smear: true } }], [CHOP, { K: 2.8, at: FEET, anchor: [-8, 0], speed: 0.65, opts: { palette: GOLD, heavy: true, flow: 2.8, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"], smear: true } }]],   // after6 比較用に据え置き
-  "axe-crit-v2": [[SLAM_ORIG, { K: 1.9, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.56, drop: DEBRIS, opts: { palette: GOLD } }], [AXE_V2, { K: 2.6, at: FEET, anchor: [-4, 0], speed: 0.65, opts: { palette: GOLD, flow: 2.6, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"] } }]],
+  "axe-crit-v2": [[SLAM, { K: 1.9, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.56, drop: DEBRIS, opts: { palette: GOLD, smear: true } }], [AXE_V2, { K: 2.6, at: FEET, anchor: [-4, 0], speed: 0.65, opts: { palette: GOLD, flow: 2.6, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"] } }]],
   "dagger-normal": [[DAGGER, { K: 2.6, at: E, anchor: [28, -27], speed: 0.75, opts: { palette: STEEL, sparks: ["#ffffff", "#e8f1ff", "#b8c9e8", "#62c8f4"], flow: 2.6, smear: true } }]],   // 色は剣の通常と同じ
   "dagger-crit": [[DAGGER, { K: 3.0, at: E, anchor: [27, -27], speed: 0.72, opts: { palette: GOLD, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"], wide: true, flow: 3, bloom: 1.7, smear: true } }]],   // after6 比較用に据え置き
   "dagger-crit-v2": [[DAGGER_V2, { K: 2.9, at: E, anchor: [0, 0], speed: 0.72, opts: { palette: GOLD, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"], flow: 2.9 } }]],
-  // 盾・通常: 落ちてくる光の柱 (slam-column) だけ 1 コマ＋陰影・縁光化し、足もと土煙と直線の束は元の heavy-landing / melee/thrust を据え置き (着地コマに合わせて delay 前寄せ)
-  "shield-normal": [[LANDING_ORIG, { K: 2.8, at: FEET, anchor: [0, 0], speed: 1.2, delay: 0.09, drop: DEBRIS, opts: { palette: STEEL } }],
+  // 盾・通常: 落ちてくる光の柱 (slam-column) と足もと衝撃 (landing-dust)・直線の束 (slam-thrust) をすべて丸煙・丸ボケなしの smear: true で統一
+  "shield-normal": [[LANDING, { K: 2.8, at: FEET, anchor: [0, 0], speed: 1.2, delay: 0.09, drop: DEBRIS, opts: { palette: STEEL, smear: true } }],
     [COLUMN, { K: 1, at: [240, 186], anchor: [0, 0], speed: 1, opts: { palette: [...STEEL, "#ffffff"], width: 44, smear: true, shaded: true } }],
-    [THRUST_ORIG, { K: 3.4, at: [240, 186], anchor: [69, -20], rot: Math.PI / 2, speed: 0.5, opts: { palette: STEEL, sparks: ["#ffffff", "#e8f1ff", "#b8c9e8", "#62c8f4"], reach: 60 } }]],
+    [THRUST, { K: 3.4, at: [240, 186], anchor: [69, -20], rot: Math.PI / 2, speed: 0.5, opts: { palette: STEEL, sparks: ["#ffffff", "#e8f1ff", "#b8c9e8", "#62c8f4"], reach: 60, smear: true } }]],
   "shield-crit": [[SLAM, { K: 2.0, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.14, drop: DEBRIS, opts: { palette: GOLD, smear: true, shift: 0.09 } }],
     [COLUMN, { K: 1, at: [240, 190], anchor: [0, 0], speed: 1, opts: { palette: [...GOLD, "#ffffff"], width: 64, smear: true, crit: true } }],
     [THRUST, { K: 4.2, at: [240, 190], anchor: [69, -20], rot: Math.PI / 2, speed: 0.5, opts: { palette: GOLD, sparks: ["#ffffff", "#fff0a0", "#ffd25e", "#f0a040"], reach: 60, smear: true, crit: true } }]],   // after6 比較用に据え置き
-  "shield-crit-v2": [[SLAM_ORIG, { K: 2.0, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.48, drop: DEBRIS, opts: { palette: GOLD } }],
+  "shield-crit-v2": [[SLAM, { K: 2.0, at: FEET, anchor: [0, 0], speed: 2.0, delay: 0.48, drop: DEBRIS, opts: { palette: GOLD, smear: true } }],
     [SHIELD_V2, { K: 1, at: [240, 190], anchor: [0, 0], speed: 1, opts: { palette: [...GOLD, "#ffffff"], width: 68 } }]],
   // ---- 段 4 LEGENDARY 専用 (4 本 × 通常/会心 = 8 個・通常/会心とも同じアイコン色、会心は溜めと規模で格上げ) ----
   "sword-legend-normal": [[L_DURANDAL, { K: 1, at: E, anchor: [0, 0], speed: 1, opts: { palette: DURANDAL, sparks: ["#ffffff", "#ffb9ab", "#eb5f76", "#d93343"], crit: false } }]],
