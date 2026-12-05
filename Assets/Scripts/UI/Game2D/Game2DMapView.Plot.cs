@@ -40,7 +40,6 @@ namespace UI.Game2D
         }
 
         // ── 点の絵・色 ──
-        private enum Ico { Unknown, Done, Normal }
 
         // 点の色 (2026-11-02): 青白い。 線・文字の生成りのインクとは別にした。 液晶の仕上げの寒色の乗算 (赤を落とす) が掛かった後で青白く見える値。
         //   未到達 (疑問符) も到達済みの点と同じ色。 使い切った点は暗転 (暗い青灰)。
@@ -362,20 +361,6 @@ namespace UI.Game2D
             if (ph == 0 && sim.InstabilityMode) return "不安定 " + sim.Instability + "/" + FreeMapParams.InstabilityPhase1AtOf(sim.Floor) + kind;
             if (ph == 0) return "嵐まで " + n + kind;
             return ph >= 4 ? "嵐 フェーズ " + ph + kind : "嵐 フェーズ " + ph + "・次まで " + n + kind;
-        }
-
-        private static string WxCode(WeatherKind k)
-        {
-            switch (k)
-            {
-                case WeatherKind.Fog: return "FOG";
-                case WeatherKind.Sand: return "SAND";
-                case WeatherKind.Snow: return "SNOW";
-                case WeatherKind.Hail: return "HAIL";
-                case WeatherKind.Crumble: return "CRMB";
-                case WeatherKind.Sink: return "SINK";
-                default: return "CALM";
-            }
         }
     }
 }

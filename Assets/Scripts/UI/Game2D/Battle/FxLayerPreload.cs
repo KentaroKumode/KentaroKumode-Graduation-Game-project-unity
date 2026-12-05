@@ -122,7 +122,7 @@ namespace UI.Game2D.Battle
         {
             if (string.IsNullOrEmpty(id) || id == ItemIds.Ryusen) return null;
             var d = ItemSystem.ItemDatabase.Instance?.GetItem(id); var f = d?.family;
-            if (!(f == "sword" || f == "axe" || f == "dagger" || f == "shield")) return null;
+            if (!(f == ItemIds.FamilySword || f == ItemIds.FamilyAxe || f == ItemIds.FamilyDagger || f == ItemIds.FamilyShield)) return null;
             return d.tier == LegendTier ? f + LegendSuffix : f;
         }
 

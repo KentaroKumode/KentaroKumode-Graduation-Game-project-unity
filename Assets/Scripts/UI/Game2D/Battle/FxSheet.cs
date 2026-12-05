@@ -176,5 +176,241 @@ namespace UI.Game2D.Battle
 
         /// <summary>コマ k に画素が 1 つも無いか (範囲外も true)。</summary>
         public bool Empty(int k) => k < 0 || k >= _frames.Length || (_frames[k].pos.Length == 0 && _frames[k].runPos == null);
+
+        // ── ホログラム描画 (【再起動】ホロ案C: デジタル網点メッシュ + 1px 輪郭ワイヤー + 水平グリッチ) ──
+        private static readonly byte[] _holoGrid = new byte[BattleCanvas.W * BattleCanvas.H];
+        private static readonly float[] HoloPalR = { 12f, 20f, 36f, 78f, 150f };
+        private static readonly float[] HoloPalG = { 80f, 140f, 198f, 232f, 248f };
+        private static readonly float[] HoloPalB = { 128f, 205f, 245f, 255f, 255f };
+        private static readonly float[] HoloBayerThr16 = { 0.18f * 16f, 0.28f * 16f, 0.38f * 16f, 0.50f * 16f, 0.64f * 16f };
+        private byte[] _holoPalTier;
+        private byte[] _holoLumTier;
+
+        private static int ClampByte(float v) => v <= 0f ? 0 : v >= 255f ? 255 : (int)(v + 0.5f);
+        private static int LumOf(uint cv) => ClampByte(0.299f * (cv & 255) + 0.587f * ((cv >> 8) & 255) + 0.114f * ((cv >> 16) & 255));
+
+        private void EnsureHolo()
+        {
+            if (_holoLumTier != null) return;
+            bool[] seen = new bool[256];
+            if (_palette != null)
+            {
+                for (int i = 0; i < _palette.Length; i++) seen[LumOf(_palette[i])] = true;
+            }
+            else
+            {
+                for (int k = 0; k < _frames.Length; k++)
+                {
+                    var f = _frames[k];
+                    if (f.runPos != null && f.runPos.Length > 0) seen[LumOf(f.runCol)] = true;
+                    if (f.col != null) for (int i = 0; i < f.col.Length; i++) seen[LumOf(f.col[i])] = true;
+                }
+            }
+            int uCount = 0;
+            for (int l = 0; l < 256; l++) if (seen[l]) uCount++;
+            var u = new int[System.Math.Max(1, uCount)];
+            int ui = 0;
+            for (int l = 0; l < 256; l++) if (seen[l]) u[ui++] = l;
+
+            float t0, t1, t2, t3;
+            if (uCount <= 5)
+            {
+                float[] th = { -1f, -1f, -1f, -1f };
+                int pad = 4 - System.Math.Max(0, uCount - 1);
+                for (int i = 0; i < uCount - 1 && pad + i < 4; i++) th[pad + i] = (u[i] + u[i + 1]) * 0.5f;
+                t0 = th[0]; t1 = th[1]; t2 = th[2]; t3 = th[3];
+            }
+            else
+            {
+                t0 = u[Mathf.Clamp(Mathf.RoundToInt((uCount - 1) * 0.20f), 0, uCount - 1)];
+                t1 = u[Mathf.Clamp(Mathf.RoundToInt((uCount - 1) * 0.40f), 0, uCount - 1)];
+                t2 = u[Mathf.Clamp(Mathf.RoundToInt((uCount - 1) * 0.65f), 0, uCount - 1)];
+                t3 = u[Mathf.Clamp(Mathf.RoundToInt((uCount - 1) * 0.88f), 0, uCount - 1)];
+            }
+
+            var lumTier = new byte[256];
+            for (int l = 0; l < 256; l++)
+            {
+                int tr = 0;
+                if (l > t0) tr++;
+                if (l > t1) tr++;
+                if (l > t2) tr++;
+                if (l > t3) tr++;
+                lumTier[l] = (byte)tr;
+            }
+            if (_palette != null)
+            {
+                var palTier = new byte[_palette.Length];
+                for (int i = 0; i < _palette.Length; i++) palTier[i] = lumTier[LumOf(_palette[i])];
+                _holoPalTier = palTier;
+            }
+            _holoLumTier = lumTier;
+        }
+
+        private static int HoloRowShift(int y, int stepIdx, int gStr)
+        {
+            if (gStr <= 0 || y < 18 || y >= BattleCanvas.H - 18) return 0;
+            int rel = y - 18, bandIdx = rel / 26;
+            if (rel - bandIdx * 26 >= 3) return 0;
+            int by = 18 + bandIdx * 26;
+            int hHash = (by * 13 + stepIdx * 7) % 11;
+            if (hHash < 0) hHash += 11;
+            if (hHash > 3) return 0;
+            return (hHash & 1) == 0 ? 2 : -2;
+        }
+
+        /// <summary>【再起動】ホロ案C (Bayer 網点シースルー + 1px 輪郭ワイヤー + 立ち上がり/着弾/消え際の水平グリッチ) で貼る。 終わっていたら false。</summary>
+        public bool DrawHologram(BattleCanvas c, float t, int x, int y, int stepIdx, int hitFrame)
+        {
+            int k = (int)System.Math.Floor(t * (double)Fps + 1e-6);
+            if (k < 0) return true;
+            if (k >= _frames.Length) { if (!Loop) return false; k %= _frames.Length; }
+            EnsureHolo();
+
+            var f = _frames[k];
+            int left = x - PivotX, top = y - PivotY;
+            bool nearEdge = (k <= 1) || (k == hitFrame || k == hitFrame + 1) || (k >= _frames.Length - 3);
+            int gStr = nearEdge ? 1 : 0;
+            int yMin = BattleCanvas.H, yMax = -1;
+
+            if (f.runPos != null)
+            {
+                byte gVal = (byte)(_holoLumTier[LumOf(f.runCol)] + 1);
+                for (int i = 0; i < f.runPos.Length; i++)
+                {
+                    int py = top + (f.runPos[i] >> 16);
+                    if (py < 0 || py >= BattleCanvas.H) continue;
+                    int sh = HoloRowShift(py, stepIdx, gStr);
+                    int x0 = left + (f.runPos[i] & 0xffff) + sh, x1 = x0 + f.runLen[i];
+                    if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                    if (x0 >= x1) continue;
+                    if (py < yMin) yMin = py; if (py > yMax) yMax = py;
+                    int row = py * BattleCanvas.W;
+                    for (int px = x0; px < x1; px++) _holoGrid[row + px] = gVal;
+                }
+            }
+            for (int i = 0; i < f.pos.Length; i++)
+            {
+                int py = top + (f.pos[i] >> 16);
+                if (py < 0 || py >= BattleCanvas.H) continue;
+                int px = left + (f.pos[i] & 0xffff) + HoloRowShift(py, stepIdx, gStr);
+                if (px < 0 || px >= BattleCanvas.W) continue;
+                if (py < yMin) yMin = py; if (py > yMax) yMax = py;
+                byte tier = f.ci != null ? _holoPalTier[f.ci[i]] : _holoLumTier[LumOf(f.col[i])];
+                _holoGrid[py * BattleCanvas.W + px] = (byte)(tier + 1);
+            }
+            if (yMax < yMin) return true;
+
+            var fb = c.FB;
+            float flicker = 0.94f + 0.08f * Mathf.Sin(stepIdx * 1.9f);
+            float fk = 0.85f * flicker;
+            int bxShift = stepIdx & 1, byShift = (stepIdx >> 1) & 1;
+
+            for (int py = yMin; py <= yMax; py++)
+            {
+                if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
+                int phase3 = (py + stepIdx) % 3; if (phase3 < 0) phase3 += 3;
+                bool scanOpen = phase3 != 2;
+                bool wireRowOpen = ((py + stepIdx) & 3) != 3;
+                int by = ((py - byShift) & 3) * 4;
+                int row = py * BattleCanvas.W;
+                for (int px = 0; px < BattleCanvas.W; px++)
+                {
+                    int idx = row + px;
+                    byte g = _holoGrid[idx];
+                    if (g == 0) continue;
+                    int tier = g - 1;
+                    bool outerRim = px == 0 || px == BattleCanvas.W - 1 || py == 0 || py == BattleCanvas.H - 1
+                        || _holoGrid[idx - 1] == 0 || _holoGrid[idx + 1] == 0 || _holoGrid[idx - BattleCanvas.W] == 0 || _holoGrid[idx + BattleCanvas.W] == 0;
+                    bool coreRim = g == 5 && (px == 0 || px == BattleCanvas.W - 1 || py == 0 || py == BattleCanvas.H - 1
+                        || _holoGrid[idx - 1] < 5 || _holoGrid[idx + 1] < 5 || _holoGrid[idx - BattleCanvas.W] < 5 || _holoGrid[idx + BattleCanvas.W] < 5);
+                    bool rimMask = outerRim || coreRim;
+                    bool keepDot = scanOpen && (BattleCanvas.Bayer[by + ((px - bxShift) & 3)] < HoloBayerThr16[tier]);
+                    if (!(keepDot || rimMask)) continue;
+
+                    uint dst = fb[idx];
+                    float dr = dst & 255, dg = (dst >> 8) & 255, db = (dst >> 16) & 255;
+                    int outR, outG, outB;
+                    if (rimMask && wireRowOpen)
+                    {
+                        outR = ClampByte(dr * 0.30f + 135f * 0.88f);
+                        outG = ClampByte(dg * 0.30f + 246f * 0.88f);
+                        outB = ClampByte(db * 0.30f + 255f * 0.88f);
+                    }
+                    else
+                    {
+                        outR = ClampByte(dr * 0.48f + HoloPalR[tier] * fk);
+                        outG = ClampByte(dg * 0.48f + HoloPalG[tier] * fk);
+                        outB = ClampByte(db * 0.48f + HoloPalB[tier] * fk);
+                    }
+                    fb[idx] = BattleCanvas.Pack(outR, outG, outB);
+                }
+            }
+            System.Array.Clear(_holoGrid, yMin * BattleCanvas.W, (yMax - yMin + 1) * BattleCanvas.W);
+            return true;
+        }
+
+        // ── 会心インパクトフレーム (案B: 白黒反転カウンターチェンジ & 武器固有色/ホロシアンポジ閃光) ──
+        private static readonly uint ImpactPaper = BattleCanvas.Pack(248, 240, 222);
+        private static readonly uint ImpactInk = BattleCanvas.Pack(16, 12, 18);
+        private static readonly uint ImpactMidInk = BattleCanvas.Pack(72, 58, 64);
+        private static readonly uint ImpactWarmGray = BattleCanvas.Pack(180, 168, 156);
+        private static readonly uint ImpactBlaze = BattleCanvas.Pack(255, 250, 234);
+        private static readonly uint ImpactHoloBlaze = BattleCanvas.Pack(232, 254, 255);
+        private static readonly uint ImpactHoloMid = BattleCanvas.Pack(86, 234, 255);
+        private static readonly uint ImpactHoloDeep = BattleCanvas.Pack(28, 142, 218);
+
+        private static uint ImpactPixel(uint cv, int px, int py, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo)
+        {
+            int r = (int)(cv & 255), g = (int)((cv >> 8) & 255), b = (int)((cv >> 16) & 255);
+            float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+            if (negativePhase)
+            {
+                bool onEnemy = (py >= eyBody && py < eyBot && px >= ex0 && px < ex1)
+                    || (py >= eyTop && py < eyBody && px >= ex0 + 4 && px < ex1);
+                if (!onEnemy) return lum >= 180f ? ImpactInk : ImpactMidInk;
+                return lum >= 185f ? ImpactPaper : lum >= 120f ? ImpactWarmGray : ImpactInk;
+            }
+            if (holo)
+            {
+                return lum >= 150f ? ImpactHoloBlaze : lum >= 85f ? ImpactHoloMid : ImpactHoloDeep;
+            }
+            if (lum >= 145f) return ImpactBlaze;
+            return BattleCanvas.Pack(ClampByte(r * 1.45f + 28f), ClampByte(g * 1.45f + 24f), ClampByte(b * 1.45f + 24f));
+        }
+
+        /// <summary>案B インパクトフレームの Phase 1 (白地×黒閃カウンターチェンジ) または Phase 2 (漆黒×純白芯+武器固有色/シアン発光) で貼る。</summary>
+        public bool DrawImpact(BattleCanvas c, float t, int x, int y, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo = false)
+        {
+            int k = (int)System.Math.Floor(t * (double)Fps + 1e-6);
+            if (k < 0) return true;
+            if (k >= _frames.Length) { if (!Loop) return false; k %= _frames.Length; }
+            var f = _frames[k];
+            int left = x - PivotX, top = y - PivotY;
+            var fb = c.FB;
+            if (f.runPos != null)
+            {
+                uint v = f.runCol;
+                for (int i = 0; i < f.runPos.Length; i++)
+                {
+                    int py = top + (f.runPos[i] >> 16);
+                    if (py < 0 || py >= BattleCanvas.H) continue;
+                    if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
+                    int x0 = left + (f.runPos[i] & 0xffff), x1 = x0 + f.runLen[i];
+                    if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                    int row = py * BattleCanvas.W;
+                    for (int px = x0; px < x1; px++) fb[row + px] = ImpactPixel(v, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo);
+                }
+            }
+            for (int i = 0; i < f.pos.Length; i++)
+            {
+                int px = left + (f.pos[i] & 0xffff), py = top + (f.pos[i] >> 16);
+                if (px < 0 || py < 0 || px >= BattleCanvas.W || py >= BattleCanvas.H) continue;
+                if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
+                uint cv = f.ci != null ? _palette[f.ci[i]] : f.col[i];
+                fb[py * BattleCanvas.W + px] = ImpactPixel(cv, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo);
+            }
+            return true;
+        }
     }
 }

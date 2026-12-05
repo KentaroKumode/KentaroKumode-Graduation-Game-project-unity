@@ -6,7 +6,7 @@ namespace UI.Game2D
 {
     public sealed class ModalItem
     {
-        public string icon, name, desc, value, tag; public Color32? tone; public bool disabled;
+        public string icon, name, desc, value, tag; public Color32? tone, tagTone; public bool disabled;
         /// <summary>品のレアリティ (2026-11-08)。 付いていると、 アイコンの枠をレアリティの絵 (<see cref="Game2DKit.RarityFrame"/>) で描く。
         /// 字では出さない ── 枠の絵だけで見分ける。 伝説は光が枠を回る。 null は従来の灰色の枠。</summary>
         public ItemSystem.ItemRarity? rarity;
@@ -376,7 +376,7 @@ namespace UI.Game2D
                 if (!string.IsNullOrEmpty(it.desc)) p.Text(Clip(it.desc, (r.width - (tx - r.x) - 56) / 4), tx, r.y + 13, Game2DKit.Dim);
                 string val = it.max > 0 ? it.count + "/" + it.max : it.value;
                 if (!string.IsNullOrEmpty(val)) p.TextR(val, r.x + r.width - 6, r.y + 4, Game2DKit.Gold);
-                if (!string.IsNullOrEmpty(it.tag)) p.TextR(it.tag, r.x + r.width - 6, r.y + 13, Game2DKit.Dim);
+                if (!string.IsNullOrEmpty(it.tag)) p.TextR(it.tag, r.x + r.width - 6, r.y + 13, it.tagTone ?? Game2DKit.Dim);
             }
             // 詳細 (選んだ行の説明)
             p.Rect(x0, detailY - 3, iw, 1, Game2DKit.Faint);

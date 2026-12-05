@@ -30,7 +30,7 @@ namespace UI.Game2D.Battle
         /// ランがあれば作り直さない (戦闘中なら打ち切って始め直す = <see cref="Restart"/> と同じ)。
         /// enemyId = 敵の id (<c>boss_layer6</c> など・ふつうの敵も可)。 family = 武器の家系 sword / axe / dagger / shield (tier の段の品を持たせる・既定は段 2・段 4 で名のある 4 本)・"none" か null = 素手。
         /// hp = 最大 HP と今の HP (0 以下ならランの値のまま)。 例: <c>UI.Game2D.Battle.QaBattle.Start("boss_layer6", "axe")</c></summary>
-        public static bool Start(string enemyId, string family = "sword", int hp = DefaultHp, int tier = 2)
+        public static bool Start(string enemyId, string family = ItemIds.FamilySword, int hp = DefaultHp, int tier = 2)
         {
             SaveGuard.Suppressed = true;
             if (!Application.isPlaying) { Debug.LogWarning("[QaBattle] Play モードで呼ぶ"); return false; }
@@ -44,7 +44,7 @@ namespace UI.Game2D.Battle
 
         /// <summary>ランを作り直さずに、 敵と武器の家系を替えて戦闘を始め直す (戦闘中なら、 決着の処理を通さずに打ち切ってから)。 ランが無ければ false (先に <see cref="Start"/>)。
         /// 例: <c>UI.Game2D.Battle.QaBattle.Restart("boss_layer7_p4", "dagger")</c></summary>
-        public static bool Restart(string enemyId, string family = "sword", int hp = DefaultHp, int tier = 2)
+        public static bool Restart(string enemyId, string family = ItemIds.FamilySword, int hp = DefaultHp, int tier = 2)
         {
             SaveGuard.Suppressed = true;
             var gm = GameManager.Instance; var run = gm?.Run;
@@ -493,7 +493,7 @@ namespace UI.Game2D.Battle
         public static void DemoAttack(string family, bool crit, int dealt = 20)
         {
             var f = Fx; if (f == null) return;
-            int wi = Game2DBattleFx.IndexOf(family ?? "sword", 2, false);
+            int wi = Game2DBattleFx.IndexOf(family ?? ItemIds.FamilySword, 2, false);
             f.WeaponSheetFamily = family; f.PlayerAttack(wi >= 0 ? wi : 0, crit, dealt);
         }
     }

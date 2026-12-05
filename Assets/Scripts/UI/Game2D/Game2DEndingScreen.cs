@@ -7,7 +7,7 @@ namespace UI.Game2D
     /// <summary>
     /// エンディングの画面 (#328・2026-11-15・<b>仮置き</b>)。 ランを踏破した時 (フェーズ RunClear) に、 <see cref="Endings.Resolve"/> の結果の本文を、
     /// <b>液晶の中に</b>ドット字 (<see cref="Game2DJpFont"/>・字の指定は GameFont.cs) で頁送りで見せ、 最後に結びの絵の上でエンディング名を見せる。
-    /// 読み終わると、 今までの「踏破」の窓 (到達の数字・入手した遺物 → タイトルへ) に続く。
+    /// 読み終わると、 今までの「踏破」の窓 (到達の数字・入手した秘宝 → タイトルへ) に続く。
     ///
     /// <para><b>額縁の決まり</b>: エンディングの文は物語なので液晶の中に描く (筐体の窓 = Game2DModal には出さない)。 出している間は計器盤 (GUI) を隠す
     /// (<see cref="Game2DHud"/> がロード画面と同じく <see cref="Blocking"/> を見る)。</para>
@@ -263,14 +263,33 @@ namespace UI.Game2D
             if (_pages.Count == 0) return;
             _name = e.title; _nameNo = NumberFor(e.id);
             _page = 0; _t = 0f; _fadeT = 0f; _closing = false; _inArt = false; _artT = 0f; _qaRise = -1f; _active = true; Track = _pages[0].track;
-            var gm = GameManager.Instance; _playPhase = gm != null ? gm.CurrentPhase : GameManager.GamePhase.Title; _playRun = gm != null ? gm.Run : null;
-            GameManager.InputBlockedByScreen = true;
-            if (_tex == null) { _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DEnding" }; _pix = new KitPix(W, H); }
+            CaptureRunContext();
+            EnsureRenderSurface();
             LoadArt(ArtNameFor(e.id));                                        // 最初の Draw より前に読む (入りの網目から絵を敷く)
             SetBlend();
             _quad.enabled = true;
             Draw(); ApplyFade();
             Game2DSfx.Play("gui_out");
+        }
+
+        private void CaptureRunContext()
+        {
+            var gm = GameManager.Instance;
+            _playPhase = gm != null ? gm.CurrentPhase : GameManager.GamePhase.Title;
+            _playRun = gm != null ? gm.Run : null;
+            GameManager.InputBlockedByScreen = true;
+        }
+
+        private void EnsureRenderSurface()
+        {
+            if (_tex != null) return;
+            _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DEnding" };
+            _pix = new KitPix(W, H);
+        }
+
+        private static void FillSolid(Color32[] dst, Color32 c)
+        {
+            for (int i = 0; i < dst.Length; i++) dst[i] = c;
         }
 
         /// <summary>本文を頁に割る: 「———」の行で区切り、 段落 (空行まで) が頁に入りきらなければ次の頁へ送る。 どの頁も同じ組み方 (題は出さない・1 頁 <see cref="LinesPerPage"/> 行)。</summary>
@@ -371,7 +390,7 @@ namespace UI.Game2D
         private void FillBackdrop(Color32[] dst)
         {
             float k = Mathf.Clamp01(BackdropDim);
-            if (_artPx == null || k <= 0f) { for (int i = 0; i < dst.Length; i++) dst[i] = Bg; return; }
+            if (_artPx == null || k <= 0f) { FillSolid(dst, Bg); return; }
             if (_backPx == null || _backK != k)
             {
                 if (_backPx == null) _backPx = new Color32[_artPx.Length];
@@ -414,7 +433,7 @@ namespace UI.Game2D
             if (_inArt)
             {
                 // 結びの絵の段: 本文は描かず、 絵 (無ければ暗い地 Bg) の上にエンディング名だけ
-                if (_artPx != null) FillArt(p.px, ArtRise01()); else for (int i = 0; i < p.px.Length; i++) p.px[i] = Bg;
+                if (_artPx != null) FillArt(p.px, ArtRise01()); else FillSolid(p.px, Bg);
                 DrawName(p, NameShown);
                 _tex.SetPixels32(p.px); _tex.Apply(false); return;
             }
@@ -461,17 +480,19 @@ namespace UI.Game2D
         /// <summary>字を打つ: 先に周り rim dot (8 方向) を暗い縁取り (rimColor・省略なら <see cref="Rim"/>・rim = 0 なら打たない)、 その上に字。 scale = 1 dot を scale×scale で打つ (整数倍・補間しない)。</summary>
         private static void Text(KitPix p, string s, int x, int y, Color32 c, int scale, int rim = 1) => Text(p, s, x, y, c, scale, rim, Rim);
 
+        private static readonly List<Vector2Int> _dotBuf = new List<Vector2Int>(256);
+
         private static void Text(KitPix p, string s, int x, int y, Color32 c, int scale, int rim, Color32 rimColor)
         {
-            var dots = new List<Vector2Int>();
-            Game2DJpFont.Draw((px, py) => dots.Add(new Vector2Int(px, py)), s, x, y);
+            _dotBuf.Clear();
+            Game2DJpFont.Draw((px, py) => _dotBuf.Add(new Vector2Int(px, py)), s, x, y);
             if (rim > 0)
-                foreach (var d in dots)
+                foreach (var d in _dotBuf)
                 {
                     int bx = x + (d.x - x) * scale, by = y + (d.y - y) * scale;
                     p.Rect(bx - rim, by - rim, scale + rim * 2, scale + rim * 2, rimColor);
                 }
-            foreach (var d in dots) p.Rect(x + (d.x - x) * scale, y + (d.y - y) * scale, scale, scale, c);
+            foreach (var d in _dotBuf) p.Rect(x + (d.x - x) * scale, y + (d.y - y) * scale, scale, scale, c);
         }
 
         // =====================================================================
@@ -558,9 +579,8 @@ namespace UI.Game2D
             foreach (var sl in slides) { Lcd(sl.art); Lcd(sl.frame); }      // 先に全部読む (流している間に読み込みで止まらないように)
             _slides = slides; _slidesDone = onDone; _slideT = 0f; _slideShown = -1;
             _pages.Clear(); _closing = false; _inArt = false; _fadeT = FadeSec; _active = true; Track = null;      // 網目の入りは使わない (たたき台は暗転明けから始まる)
-            var gm = GameManager.Instance; _playPhase = gm != null ? gm.CurrentPhase : GameManager.GamePhase.Title; _playRun = gm != null ? gm.Run : null;
-            GameManager.InputBlockedByScreen = true;
-            if (_tex == null) { _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DEnding" }; _pix = new KitPix(W, H); }
+            CaptureRunContext();
+            EnsureRenderSurface();
             SetBlend(); _quad.enabled = true;
             DrawSlide(0); ApplyFade();
             return true;
@@ -605,7 +625,7 @@ namespace UI.Game2D
             }
             else if (i >= SlideClock.Show)
             {
-                for (int j = 0; j < px.Length; j++) px[j] = black;      // 場面の間の真っ暗
+                FillSolid(px, black);      // 場面の間の真っ暗
             }
             else
             {

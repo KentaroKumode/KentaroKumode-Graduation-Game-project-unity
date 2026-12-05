@@ -22,6 +22,11 @@ namespace UI.Game2D.Battle
         public enum P { ERoll, Await, PRoll, Wire, PAttack, Dot, EAttack, Won, Lost }
         public static bool Active { get; private set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { Active = false; }
+
+        private static ItemSystem.PassiveSkills.CombatContext Ctx => ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+
         public P phase = P.ERoll;
         public float t;
         /// <summary>自分の出目 (振った個数だけ・添字 = ダイス番号)。 個数が変わると判断の写しで作り直す (<see cref="EnsureDice"/>)。</summary>
@@ -64,8 +69,10 @@ namespace UI.Game2D.Battle
         private int _hpBefore, _enemyBefore, _enemyMaxBefore, _combatSerial, _seenSerial = -1;
         private bool _eHit;
         private TurnResult _tr;
-        /// <summary>まだ見せていない撃 (与ダメ・会心)。 攻撃のカード 1 枚 = 1 撃 (ADR-0016) を 1 つずつ流す (2026-11-27)。</summary>
-        private readonly Queue<(int dmg, bool crit)> _hitQ = new Queue<(int, bool)>();
+        /// <summary>1 ターンの攻撃演出キュー: 通常連撃は 1 回の本体演出に集約し、【再起動】があれば武器に応じた間 (間A / 間B) を空けてホログラム演出で 1 回だけ流す。各撃の数値は subHits で個別にポップアップ。</summary>
+        private struct QueuedStrike { public int dmg; public bool crit, isHologram; public float delayAfterIdle; public (int dmg, bool crit)[] subHits; }
+        private readonly Queue<QueuedStrike> _hitQ = new Queue<QueuedStrike>();
+        private float _idleGapT;
         // 毒・出血のダメージ (CombatManager.OnDotDamage)。 この画面が呼んだ処理の間だけ数える
         private bool _countDots; private int _poisonSeen, _bleedSeen;
         private int _poisonShown, _bleedPending, _mistPending;      // ターン頭に見せた毒 / 攻撃の後に見せる出血 / 敵の攻撃の前に見せる毒 (〈廃庭の霧吹き〉)
@@ -80,7 +87,7 @@ namespace UI.Game2D.Battle
             bool known = phase != P.ERoll && phase != P.Won && phase != P.Lost;
             if (known && !down && !charging) { m.intent = heavyIn == 0 ? 2 : 1; m.atk = eatk; m.guard = guardIn == 0; }   // ダウンとチャージのターンは攻撃の予告を出さない (印は絵が要る・仮置きは右の枠の文字)
             else if (known && charging) m.guard = guardIn == 0;
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             if (ctx != null) { m.poison = ctx.EnemyPoison; m.bleed = ctx.enemyBleedStacks; }
             m.notches = downNotches; m.notchBroken = downBroken; m.cracks = downCracks;      // 敵の HP の棒の目盛り (液晶の中・2026-11-15)
             return m;
@@ -192,7 +199,20 @@ namespace UI.Game2D.Battle
                     Touch(); break;
                 }
                 case P.PAttack:
-                    if (t > 0.05f && fx.IsIdle && _hitQ.Count > 0) { var nx = _hitQ.Dequeue(); fx.PlayerAttack(fx.WeaponIndex, nx.crit, nx.dmg); t = 0; Touch(); break; }
+                    if (t > 0.05f && fx.IsIdle && _hitQ.Count > 0)
+                    {
+                        var peek = _hitQ.Peek();
+                        _idleGapT += dt;
+                        if (_idleGapT >= peek.delayAfterIdle)
+                        {
+                            var nx = _hitQ.Dequeue();
+                            _idleGapT = 0f;
+                            fx.PlayerAttack(fx.WeaponIndex, nx.crit, nx.dmg, nx.isHologram, nx.subHits);
+                            t = 0; Touch();
+                        }
+                        break;
+                    }
+                    _idleGapT = 0f;
                     if (t > 0.05f && (fx.IsIdle || fx.IsWon)) { _hitQ.Clear(); AfterPlayerAttack(cm); }
                     break;
                 case P.Dot:
@@ -255,7 +275,7 @@ namespace UI.Game2D.Battle
         private void SyncRoll()
         {
             if (rollSeq != null && rollSeq.Length == pd.Length) return;
-            var faces = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context?.equippedDiceFaces;
+            var faces = Ctx?.equippedDiceFaces;
             rollSeq = new int[pd.Length][];
             for (int i = 0; i < pd.Length; i++) rollSeq[i] = Game2DDiceRoll.MakeSeq(faces, pd[i]);
         }
@@ -309,7 +329,7 @@ namespace UI.Game2D.Battle
             EnsureDice(p.playerDice != null ? p.playerDice.Length : 0);
             if (phase != P.PRoll) for (int i = 0; i < pd.Length; i++) pd[i] = p.playerDice[i];
             canReroll = p.kind == TurnPauseKind.Reroll; rerollCost = p.rerollCost;
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             charge = ctx != null ? ctx.GetCharge() : 0;
             _shownDice = p.playerDice != null ? (int[])p.playerDice.Clone() : null;
             TakeRoles(p, ctx);
@@ -481,7 +501,7 @@ namespace UI.Game2D.Battle
         {
             var cm = CombatManager.Instance;
             if (cm != null) { _hpBefore += cm.PlayerHP - hpBefore; playerHp = cm.PlayerHP; playerMax = Mathf.Max(1, cm.PlayerMaxHP); }
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             if (ctx != null) charge = ctx.GetCharge();
             // 戦術消耗品 (2026-11-20: 〈風替わりの羽根〉〈複製の水銀〉・〈帯革の薬嚢〉) で場の手札が変わったら、 場を取り直す。
             //   挿してあった出目は外す (同じ添字に別の端子が来るため)
@@ -551,7 +571,7 @@ namespace UI.Game2D.Battle
             dice = p?.playerDice; env = default; st = null;
             if (cm == null || cm.TerminalDeck == null || dice == null || board.Count == 0) return false;
             if (p.board != null) { env = p.terminalEnv; st = p.terminalState; }
-            else env = cm.TerminalEnvNow(ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context, p.tele.enemyAttackValue);
+            else env = cm.TerminalEnvNow(Ctx, p.tele.enemyAttackValue);
             if (st == null) st = cm.TerminalDeck.state;
             return true;
         }
@@ -604,7 +624,7 @@ namespace UI.Game2D.Battle
         public int rebootSel = ChargeCore.RebootNone;
         public bool overclockOn;
 
-        private ChargeItems ChargeFlags => CombatManager.Instance?.TerminalDeck?.state.chargeItems ?? ChargeItems.None;
+        private ChargeItems ChargeFlags => DeckSt?.chargeItems ?? ChargeItems.None;
         public bool HasReboot => (ChargeFlags & ChargeItems.Fork) != 0;
         public bool HasOverclock => (ChargeFlags & ChargeItems.Drum) != 0;
 
@@ -643,7 +663,7 @@ namespace UI.Game2D.Battle
 
         // ── 毒の【起爆】(2026-11-21・PoisonCore・仮置き) ── 起爆は品が自動で起こす (押す札ではない)。 見込み (preview) の毒で、 このターン起爆するかを右の列に出す。
         //   〈蓋付きの毒指輪〉= 配線の後の毒が 24 以上で攻撃の端子あり / 〈劇毒の火薬庫〉= このターンに与えた毒 (端子の分を足す) が 8 以上。
-        private PoisonItems PoisonFlags => CombatManager.Instance?.TerminalDeck?.state.poisonItems ?? PoisonItems.None;
+        private PoisonItems PoisonFlags => DeckSt?.poisonItems ?? PoisonItems.None;
         public bool HasDetonate => (PoisonFlags & (PoisonItems.Ring | PoisonItems.Magazine)) != 0;
         private bool DetonateState(out string label)
         {
@@ -656,7 +676,7 @@ namespace UI.Game2D.Battle
                 label = "劇症 毒" + p + "/" + PoisonCore.RingNeed;
                 return p >= PoisonCore.RingNeed && preview != null && preview.attackHits.Count > 0;
             }
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             int g = (ctx != null ? ItemSystem.PassiveSkills.Effects.Psn.TurnN(ctx, ItemSystem.PassiveSkills.Effects.PoisonMagazine.GivenKey) : 0) + add;
             int mp = env.enemyPoison + add;
             label = "劇症 付与" + g + "/" + PoisonCore.MagazineGiven;
@@ -671,7 +691,7 @@ namespace UI.Game2D.Battle
         private bool JustGuardState(out string label)
         {
             label = "";
-            var cm = CombatManager.Instance; var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var cm = CombatManager.Instance; var ctx = Ctx;
             if (cm == null || ctx == null || preview == null || !TermInputs(out _, out var env, out var st)) return false;
             bool live = cm.JustGuardForecast(ctx, preview, in env, out int e, out int guard);
             if (e <= 0) return false;
@@ -685,7 +705,7 @@ namespace UI.Game2D.Battle
 
         // ── 出血の撃ごとの出血 (2026-11-21・BleedCore・仮置き) ── 見込み (preview) の 5f が書いた撃ごとの出血の合計を右の列に出す (表示だけ)。
         //   〈血桜〉を持っていて 2 撃目以降に出血 12 以上が届く見込みなら金。
-        private BleedItems BleedFlags => CombatManager.Instance?.TerminalDeck?.state.bleedItems ?? BleedItems.None;
+        private BleedItems BleedFlags => DeckSt?.bleedItems ?? BleedItems.None;
         public bool HasBleedHits => BleedFlags != BleedItems.None;
         private bool BleedState(out string label)
         {
@@ -710,13 +730,15 @@ namespace UI.Game2D.Battle
         private bool HeatState(out string label)
         {
             label = "";
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             if (ctx == null || !TermInputs(out _, out _, out _)) return false;
             var s = ItemSystem.PassiveSkills.Keywords.Kw.HeatState(ctx);
             if (s.threshold <= 0 && (preview == null || (preview.heat <= 0 && preview.heatGains.Count == 0))) return false;
             var f = preview != null ? HeatCore.Forecast(s, preview) : default;
             int n = f.burstsWired;
-            label = "臨界 " + s.meter + "/" + (s.threshold > 0 ? s.threshold : HeatCore.StartThreshold(s.items)) + (n > 0 ? " 爆発" + n : "");
+            bool hotNow = ItemSystem.PassiveSkills.Keywords.Kw.Overheated(ctx) || n > 0;
+            int red = HeatCore.RedHeatAtk(preview != null ? f.meterAfter : s.meter, hotNow);
+            label = "臨界 " + s.meter + "/" + (s.threshold > 0 ? s.threshold : HeatCore.StartThreshold(s.items)) + (red > 0 ? " 攻+" + red : "") + (n > 0 ? " 爆発" + n : "");
             return n > 0;
         }
         /// <summary>臨界が動いている戦闘なら出す。 / 爆発の見込み (金で出す)。 / 右の列の文字 (仮)。</summary>
@@ -736,7 +758,7 @@ namespace UI.Game2D.Battle
                 var hs = CombatManager.Instance.PreviewHudStats();
                 string t = "会心 " + Mathf.RoundToInt(hs.critRate * 100f) + "% ×" + hs.critMul.ToString("0.00");
                 // 【練気】の数と、 この配線で【集中】になる時の集中の会心率と使う練気 (2026-11-23・仮置き・CritCore の同じ関数。 撃ごとの品と〈測量師の片眼鏡〉の乗算は入らない)
-                var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+                var ctx = Ctx;
                 var run = GameLoop.GameManager.Instance?.Run;
                 int renki = ItemSystem.PassiveSkills.Effects.Crit.Renki(ctx);
                 if (renki > 0) t += " 練" + renki;
@@ -1059,7 +1081,7 @@ namespace UI.Game2D.Battle
             _tr = cm.LastInteractiveResult ?? default;
             // 端子の山札: 解決した結果を残す (発動した端子を光らせる・見込みの数字を結果に置き換える)
             if (cm.LastTerminalOutcome != null) { lastOutcome = cm.LastTerminalOutcome; preview = lastOutcome; }
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             charge = ctx != null ? ctx.GetCharge() : charge;
             canReroll = false;
             // 役: 解決の後は、 本体が実際に適用した役 (CombatManager.ResolveRoles が積む) に置き換える。
@@ -1083,31 +1105,85 @@ namespace UI.Game2D.Battle
             _bleedPending = Mathf.Clamp(_bleedPending, 0, dealt); dealt -= _bleedPending;
             _mistPending = Mathf.Clamp(_mistPending, 0, dealt); dealt -= _mistPending;
             fx.FlushDot(); fx.SetEnemyHp(before, _enemyMaxBefore);
-            _hitQ.Clear();
+            _hitQ.Clear(); _idleGapT = 0f;
             if (dealt > 0)
             {
                 fx.HitMultPct = cm.LastHitMultPct;
                 QueueHits(cm, dealt);
                 var first = _hitQ.Dequeue();
-                fx.PlayerAttack(fx.WeaponIndex, first.crit, first.dmg); phase = P.PAttack; t = 0;
+                fx.PlayerAttack(fx.WeaponIndex, first.crit, first.dmg, first.isHologram, first.subHits); phase = P.PAttack; t = 0;
             }
             else AfterPlayerAttack(cm);
             Touch();
         }
 
-        /// <summary>見せる与ダメ dealt を、 本体の 1 撃ずつ (<see cref="CombatManager.LastHits"/>) に分けて積む。 撃の和との差 (固定ダメ・爆発など) は最後の撃に足し、
-        /// 撃の和の方が大きい時は後ろの撃から削る。 撃が 1 つ以下・このターンの記録が無い時は 1 撃で見せる。</summary>
+        /// <summary>見せる与ダメ dealt を、 本体連撃 (最大 1 回) と【再起動】ホログラム連撃 (最大 1 回) に集約して積む。
+        /// 各撃のダメージと会心は subHits に残して連続 SE に合わせて個別ポップアップさせ、 複数回の【再起動】(〈灼線鞭〉等) も 1 回のホログラムにまとめる。</summary>
+        private readonly List<(int dmg, bool crit, bool isReboot)> _hitsBuf = new List<(int, bool, bool)>(8);
+        private readonly List<(int dmg, bool crit)> _mainHitsBuf = new List<(int, bool)>(8), _rebHitsBuf = new List<(int, bool)>(4);
+
         private void QueueHits(CombatManager cm, int dealt)
         {
-            var hits = new List<(int dmg, bool crit)>();
-            if (cm.LastHitsTurn == _tr.turnNumber) foreach (var h in cm.LastHits) if (h.dmg > 0) hits.Add(h);
-            if (hits.Count <= 1) { _hitQ.Enqueue((dealt, _tr.isCritical)); return; }
+            var hits = _hitsBuf; hits.Clear();
+            if (cm.LastHitsTurn == _tr.turnNumber)
+            {
+                for (int i = 0; i < cm.LastHits.Count; i++)
+                {
+                    var h = cm.LastHits[i];
+                    bool reb = i < cm.LastHitReboots.Count && cm.LastHitReboots[i];
+                    if (h.dmg > 0) hits.Add((h.dmg, h.crit, reb));
+                }
+            }
+            if (hits.Count == 0)
+            {
+                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
+                return;
+            }
             int sum = 0; foreach (var h in hits) sum += h.dmg;
             int diff = dealt - sum;
-            if (diff > 0) hits[hits.Count - 1] = (hits[hits.Count - 1].dmg + diff, hits[hits.Count - 1].crit);
-            for (int i = hits.Count - 1; diff < 0 && i >= 0; i--) { int cut = System.Math.Min(hits[i].dmg, -diff); hits[i] = (hits[i].dmg - cut, hits[i].crit); diff += cut; }
-            foreach (var h in hits) if (h.dmg > 0) _hitQ.Enqueue(h);
-            if (_hitQ.Count == 0) _hitQ.Enqueue((dealt, _tr.isCritical));
+            if (diff > 0)
+            {
+                int lastIdx = hits.Count - 1;
+                hits[lastIdx] = (hits[lastIdx].dmg + diff, hits[lastIdx].crit, hits[lastIdx].isReboot);
+            }
+            for (int i = hits.Count - 1; diff < 0 && i >= 0; i--)
+            {
+                int cut = System.Math.Min(hits[i].dmg, -diff);
+                hits[i] = (hits[i].dmg - cut, hits[i].crit, hits[i].isReboot);
+                diff += cut;
+            }
+
+            int mainDmg = 0, rebDmg = 0;
+            bool mainCrit = false, rebCrit = false;
+            _mainHitsBuf.Clear(); _rebHitsBuf.Clear();
+            foreach (var h in hits)
+            {
+                if (h.dmg <= 0) continue;
+                if (h.isReboot) { rebDmg += h.dmg; rebCrit |= h.crit; _rebHitsBuf.Add((h.dmg, h.crit)); }
+                else { mainDmg += h.dmg; mainCrit |= h.crit; _mainHitsBuf.Add((h.dmg, h.crit)); }
+            }
+
+            if (mainDmg > 0)
+            {
+                _hitQ.Enqueue(new QueuedStrike
+                {
+                    dmg = mainDmg, crit = mainCrit, isHologram = false, delayAfterIdle = 0f,
+                    subHits = _mainHitsBuf.ToArray()
+                });
+            }
+            if (rebDmg > 0)
+            {
+                float gap = mainDmg > 0 ? fx.ComputeRebootGapSeconds(fx.WeaponIndex, mainCrit) : 0f;
+                _hitQ.Enqueue(new QueuedStrike
+                {
+                    dmg = rebDmg, crit = rebCrit, isHologram = true, delayAfterIdle = gap,
+                    subHits = _rebHitsBuf.ToArray()
+                });
+            }
+            if (_hitQ.Count == 0)
+            {
+                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
+            }
         }
 
         /// <summary>自分の攻撃の後: 出血 → 〈廃庭の霧吹き〉の毒 (敵が攻撃に出る瞬間) を 1 つずつ見せてから、 敵の攻撃か決着へ。</summary>
@@ -1149,7 +1225,7 @@ namespace UI.Game2D.Battle
         {
             var kind = BossFx.KindOf(cm.CurrentEnemy?.id);
             if (kind == BossFx.Kind.None) return;
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+            var ctx = Ctx;
             // 烈炎の数 (王の絵の ash)。 業火のターンは撃つ前の数 = ここで読んだ値
             _blazeStacks = ctx != null ? (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.BlazeBrand.StackKey) : 0;
             // ダウン (または周期がずれた) で大技が来なくなった: 待機を止めて暗幕を戻す

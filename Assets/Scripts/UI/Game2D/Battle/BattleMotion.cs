@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GameLoop;
 using UnityEngine;
 
 namespace UI.Game2D.Battle
@@ -90,8 +91,8 @@ namespace UI.Game2D.Battle
         /// <summary>絵の中心の画面位置 (集光・光だまりの基準)。 軸 → 中心のベクトルを姿勢の角度で回す。</summary>
         public static Vector2 WeaponCenter(Pose p, string fam, bool flip)
         {
-            if (fam == "shield") return new Vector2(p.x, p.y);
-            float vx = (16 - (fam == "axe" ? 29 : 3)) * WSC, vy = (16 - 29) * WSC, th = p.rot * Mathf.PI / 180f, c = Mathf.Cos(th), sn = Mathf.Sin(th), fl = flip ? -1 : 1;
+            if (fam == ItemIds.FamilyShield) return new Vector2(p.x, p.y);
+            float vx = (16 - (fam == ItemIds.FamilyAxe ? 29 : 3)) * WSC, vy = (16 - 29) * WSC, th = p.rot * Mathf.PI / 180f, c = Mathf.Cos(th), sn = Mathf.Sin(th), fl = flip ? -1 : 1;
             return new Vector2(p.x + fl * (vx * c - vy * sn), p.y + vx * sn + vy * c);
         }
 
@@ -137,8 +138,8 @@ namespace UI.Game2D.Battle
             { "dagger-crit", F((1, "cut"), (3, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (11, "finish")) },
             { "shield-normal", F((2, "slam")) },
             { "shield-crit", F((6, "slam")) },
-            { "sword-legend-normal", F((4, "chop")) },
-            { "sword-legend-crit", F((8, "cut"), (11, "finish")) },
+            { "sword-legend-normal", F((4, "cut"), (6, "finish")) },
+            { "sword-legend-crit", F((6, "cut"), (8, "cut"), (11, "finish")) },
             { "axe-legend-normal", F((1, "chop")) },
             { "axe-legend-crit", F((6, "chop")) },
             { "dagger-legend-normal", F((3, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (11, "cut"), (13, "finish")) },
@@ -157,6 +158,15 @@ namespace UI.Game2D.Battle
 
         /// <summary>攻撃の長さに数える絵の末尾: 画素の数が一番多いコマの この割合 を下回った後のコマは待たない (絵は重ねて流れ続ける)。</summary>
         public const float SheetTailFrac = 0.1f;
+
+        /// <summary>武器の演出の絵の最終着弾 (決めコマ) の時刻 (秒)。 表に無ければ 0。</summary>
+        public static float SheetClimaxSeconds(string fam, bool crit)
+        {
+            if (fam == null || !WeaponSheetHits.TryGetValue(fam + (crit ? "-crit" : "-normal"), out var hs) || hs.Length == 0) return 0f;
+            float last = 0f;
+            foreach (var (t, _) in hs) last = Mathf.Max(last, t);
+            return last;
+        }
 
         /// <summary>武器の演出の絵だけの攻撃: 姿勢 (武器の絵・軌跡) は持たず、 当たりの時刻だけを持つ。 total = 攻撃の長さ (絵の長さと、 最後の当たりの 0.05 秒後の長い方)。
         /// 表に無ければ null (呼ぶ側は今までの動きにする)。</summary>
@@ -201,7 +211,7 @@ namespace UI.Game2D.Battle
             float t00 = t0, dur = 0; var keys = new List<Key>(); bool custom = false;
             float chFrom = -1, chTo = -1; bool chBig = false;
 
-            if (fam == "sword")
+            if (fam == ItemIds.FamilySword)
             {
                 // 剣: 画面の左 (右) 端付近から、 横一文字に斬る。 軸 (握り) を端から敵へ走らせながら、 刃を後ろ上がりの構えから水平まで時計回りに振る
                 Func<float, float> X = x => flip ? W - x : x; float Y = 134, st = 46, r0 = 290;
@@ -226,7 +236,7 @@ namespace UI.Game2D.Battle
                     P.hits.Add(new Hit { t = t00 + ti, frac = 0, kind = "cut", ang = flip ? 180 - aCut : aCut, angFixed = true }); P.hits.Add(new Hit { t = t00 + ti + 1, frac = 1, kind = "chop", ang = flip ? 180 - aEnd : aEnd, angFixed = true });
                 }
             }
-            else if (fam == "axe")
+            else if (fam == ItemIds.FamilyAxe)
             {
                 // 軸を持ち上げながら回り (会心だけ 2 回)、 反らして溜め、 軸を支点に大きく振り切る (切り下し)
                 int rev = crit ? 2 : 0; float swing = rev * 360;
@@ -242,7 +252,7 @@ namespace UI.Game2D.Battle
                 for (int i = 0; i < keys.Count; i++) { var kk = keys[i]; kk.v[2] += 90; keys[i] = kk; }
                 dur = keys[keys.Count - 1].t; P.hits.Add(new Hit { t = t00 + tImpact, frac = 1, kind = "chop", ang = 90 });
             }
-            else if (fam == "shield")
+            else if (fam == ItemIds.FamilyShield)
             {
                 // チャージ → 叩きつける: 持ち上げ、 溜めの間もじわじわ上がり続け、 速度を保ったまま叩きつけて、 そのまま押し込む
                 float tc = crit ? 0.95f : 0.55f;

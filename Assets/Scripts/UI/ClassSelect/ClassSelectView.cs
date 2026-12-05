@@ -269,16 +269,12 @@ namespace UI.ClassSelect
             for (int i = 0; i < ClassDossierData.Entries.Length; i++)
             {
                 var e = ClassDossierData.Entries[i];
-                var hitGo = new GameObject($"TabHit_{e.classNameKana}");
-                hitGo.transform.SetParent(_tabsPanel.transform, false);
-                hitGo.transform.localPosition = DotPos(new Vector2(iconCenterX, topY - sliceH * i));
+                var hitGo = MakeChild(_tabsPanel.transform, $"TabHit_{e.classNameKana}", DotPos(new Vector2(iconCenterX, topY - sliceH * i)));
                 AddButton(hitGo, new Vector2(iconWidth, sliceH), CaptureTabClick(i));
             }
             // 畳みボタン: base の右端に縦バー状のクリック領域を 1 枚配置。
-            var foldGo = new GameObject("FoldToggle");
-            foldGo.transform.SetParent(_tabsPanel.transform, false);
             float foldCenterX = tabTopPosDots.x + tabsBoundsDots.x / 2f - foldWidth / 2f;
-            foldGo.transform.localPosition = DotPos(new Vector2(foldCenterX, tabTopPosDots.y));
+            var foldGo = MakeChild(_tabsPanel.transform, "FoldToggle", DotPos(new Vector2(foldCenterX, tabTopPosDots.y)));
             AddButton(foldGo, new Vector2(foldWidth, tabsBoundsDots.y), OnFoldToggle);
 
             // ---- キャラ票 (上から) ----
@@ -320,12 +316,8 @@ namespace UI.ClassSelect
             // 職業名の描き文字 (skin.nameSprites)。 テキスト名 (+29) と同じ序列で、
             // ApplyClassContent が登録有無に応じてテキストと排他表示する。
             {
-                var nameArtGo = new GameObject("NameArt");
-                nameArtGo.transform.SetParent(_sheetPanel.transform, false);
-                nameArtGo.transform.localPosition = DotPos(sheetPosDots + nameSpriteOffsetDots);
-                _nameArt = nameArtGo.AddComponent<SpriteRenderer>();
-                _nameArt.sortingLayerName = sortingLayerName;
-                _nameArt.sortingOrder = sortingOrderBase + 29;
+                var nameArtGo = MakeChild(_sheetPanel.transform, "NameArt", DotPos(sheetPosDots + nameSpriteOffsetDots));
+                _nameArt = AddSortedSprite(nameArtGo, null, Color.white, sortingOrderBase + 29);
                 nameArtGo.SetActive(false);
             }
 
@@ -334,13 +326,8 @@ namespace UI.ClassSelect
             // 内容差し替えの瞬間をページで隠す。 親は SheetPanel = 票のスライドにも追従。
             if (skin != null && skin.HasPageFlip)
             {
-                var flipGo = new GameObject("PageFlip");
-                flipGo.transform.SetParent(_sheetPanel.transform, false);
-                flipGo.transform.localPosition = DotPos(sheetPosDots + pageFlipOffsetDots);
-                _pageFlip = flipGo.AddComponent<SpriteRenderer>();
-                _pageFlip.sprite = skin.pageFlipFrames[0];
-                _pageFlip.sortingLayerName = sortingLayerName;
-                _pageFlip.sortingOrder = sortingOrderBase + 34;
+                var flipGo = MakeChild(_sheetPanel.transform, "PageFlip", DotPos(sheetPosDots + pageFlipOffsetDots));
+                _pageFlip = AddSortedSprite(flipGo, skin.pageFlipFrames[0], Color.white, sortingOrderBase + 34);
                 flipGo.SetActive(false);
             }
 
@@ -382,17 +369,13 @@ namespace UI.ClassSelect
                      stampActual, Vector2.zero, TextAlignmentOptions.Center, sortingOrderBase + 48);
             // 受理判定は accept_ui_stamp の中央 (印章絵の範囲) だけに限定 ── base 全体だとお盆や
             // 装飾部分をクリックしても発火してしまう。 判定用の子 GameObject を印章位置に配置。
-            var stampHit = new GameObject("StampHit");
-            stampHit.transform.SetParent(stampBtn.transform, false);
-            stampHit.transform.localPosition = Vector3.zero;
+            var stampHit = MakeChild(stampBtn.transform, "StampHit", Vector3.zero);
             AddButton(stampHit, stampHitSizeDots, OnStampClicked);
 
             // スタンプ土台の左端に折り畳みトグル (タブの FoldToggle と対称配置)
             float stampFoldW = Mathf.Max(4f, stampFoldWidthDots);
             float stampFoldCenterX = stampPosDots.x - stampActual.x / 2f + stampFoldW / 2f;
-            var stampFoldGo = new GameObject("StampFoldToggle");
-            stampFoldGo.transform.SetParent(_stampPanel.transform, false);
-            stampFoldGo.transform.localPosition = DotPos(new Vector2(stampFoldCenterX, stampPosDots.y));
+            var stampFoldGo = MakeChild(_stampPanel.transform, "StampFoldToggle", DotPos(new Vector2(stampFoldCenterX, stampPosDots.y)));
             AddButton(stampFoldGo, new Vector2(stampFoldW, stampActual.y), OnStampFoldToggle);
 
             // スタンプ印影 (受理ボタン=スタンプマシーンと完全同座標に配置。
@@ -579,23 +562,18 @@ namespace UI.ClassSelect
         }
 
         /// <summary>タブ本体を左へ引っ込める (右端の FoldToggle だけ画面に残す)。</summary>
-        private void SetTabsFolded(bool folded)
-        {
-            if (_tabsFolded == folded) return;
-            _tabsFolded = folded;
-            if (folded) _tabsPanel.SlideOut();
-            else _tabsPanel.SlideIn();
-            Debug.Log($"[ClassSelectView] タブ {(folded ? "折り畳み" : "展開")}");
-        }
+        private void SetTabsFolded(bool folded) => SetPanelFolded(_tabsPanel, ref _tabsFolded, folded, "タブ");
 
         /// <summary>受理スタンプを右へ引っ込める (左端の StampFoldToggle だけ画面に残す)。</summary>
-        private void SetStampFolded(bool folded)
+        private void SetStampFolded(bool folded) => SetPanelFolded(_stampPanel, ref _stampFolded, folded, "スタンプ");
+
+        private static void SetPanelFolded(ClassSelectPanel panel, ref bool flag, bool folded, string label)
         {
-            if (_stampFolded == folded) return;
-            _stampFolded = folded;
-            if (folded) _stampPanel.SlideOut();
-            else _stampPanel.SlideIn();
-            Debug.Log($"[ClassSelectView] スタンプ {(folded ? "折り畳み" : "展開")}");
+            if (flag == folded) return;
+            flag = folded;
+            if (folded) panel.SlideOut();
+            else panel.SlideIn();
+            Debug.Log($"[ClassSelectView] {label} {(folded ? "折り畳み" : "展開")}");
         }
 
         private IEnumerator CoSwitch(int index)
@@ -810,10 +788,27 @@ namespace UI.ClassSelect
         //  生成ヘルパ (無地スプライト / TMP テキスト / ボタン)
         // ============================================================
 
-        private ClassSelectPanel MakePanel(string name, Vector2 shownDots, Vector2 hiddenOffsetDots)
+        private static GameObject MakeChild(Transform parent, string name, Vector3 localPos)
         {
             var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            return go;
+        }
+
+        private SpriteRenderer AddSortedSprite(GameObject go, Sprite sprite, Color color, int sortingOrder)
+        {
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.color = color;
+            sr.sortingLayerName = sortingLayerName;
+            sr.sortingOrder = sortingOrder;
+            return sr;
+        }
+
+        private ClassSelectPanel MakePanel(string name, Vector2 shownDots, Vector2 hiddenOffsetDots)
+        {
+            var go = MakeChild(transform, name, Vector3.zero);
             var p = go.AddComponent<ClassSelectPanel>();
             p.shownLocalPos = DotPos(shownDots);
             p.hiddenLocalPos = DotPos(shownDots + hiddenOffsetDots);
@@ -833,24 +828,17 @@ namespace UI.ClassSelect
             if (stack == null || !stack.HasSprites)
                 return MakeRect(parent, name, sizeDots, posDots, fallbackColor, baseOrder).gameObject;
 
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = DotPos(posDots);
+            var go = MakeChild(parent, name, DotPos(posDots));
             float maxW = 0, maxH = 0;
             for (int i = 0; i < stack.layers.Length; i++)
             {
                 var layer = stack.layers[i];
                 if (layer == null || layer.sprite == null) continue;
-                var lgo = new GameObject($"Layer{i}_{layer.sprite.name}");
-                lgo.transform.SetParent(go.transform, false);
-                lgo.transform.localPosition = DotPos(layer.offsetDots);
-                var sr = lgo.AddComponent<SpriteRenderer>();
-                sr.sprite = layer.sprite;
+                var lgo = MakeChild(go.transform, $"Layer{i}_{layer.sprite.name}", DotPos(layer.offsetDots));
                 // アセット作成時に tint 未設定だと α=0 になる (ScriptableObject の default(Color))。
                 // その場合は白として描画 = 「素材そのまま」 の直感的な既定値に。
-                sr.color = (layer.tint.a < 0.001f) ? Color.white : layer.tint;
-                sr.sortingLayerName = sortingLayerName;
-                sr.sortingOrder = baseOrder + layer.orderOffset;
+                Color c = (layer.tint.a < 0.001f) ? Color.white : layer.tint;
+                AddSortedSprite(lgo, layer.sprite, c, baseOrder + layer.orderOffset);
                 // 1 sprite px = 1 モニタードット (PPU=8, dotWorldSize=0.125) なのでバウンディングは
                 // sprite.rect.size をそのまま dot 単位として扱える
                 float w = layer.sprite.rect.width;
@@ -871,16 +859,10 @@ namespace UI.ClassSelect
         private SpriteRenderer MakeRect(Transform parent, string name, Vector2 sizeDots,
                                         Vector2 posDots, Color color, int sortingOrder)
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = DotPos(posDots);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = GetRectSprite(Mathf.Max(1, Mathf.RoundToInt(sizeDots.x)),
-                                      Mathf.Max(1, Mathf.RoundToInt(sizeDots.y)));
-            sr.color = color;
-            sr.sortingLayerName = sortingLayerName;
-            sr.sortingOrder = sortingOrder;
-            return sr;
+            var go = MakeChild(parent, name, DotPos(posDots));
+            var sp = GetRectSprite(Mathf.Max(1, Mathf.RoundToInt(sizeDots.x)),
+                                   Mathf.Max(1, Mathf.RoundToInt(sizeDots.y)));
+            return AddSortedSprite(go, sp, color, sortingOrder);
         }
 
         /// <summary>ドット等倍の白矩形スプライト (PPU = 1/dotWorldSize)。 スケール不使用で実寸生成。</summary>
@@ -947,18 +929,14 @@ namespace UI.ClassSelect
             // デバッグ: クリック判定領域を半透明矩形で可視化 (最前面)
             if (showHitboxes)
             {
-                var vis = new GameObject("_Hitbox");
-                vis.transform.SetParent(go.transform, false);
-                var sr = vis.AddComponent<SpriteRenderer>();
-                sr.sprite = GetRectSprite(Mathf.Max(1, Mathf.RoundToInt(sizeDots.x)),
-                                          Mathf.Max(1, Mathf.RoundToInt(sizeDots.y)));
+                var vis = MakeChild(go.transform, "_Hitbox", Vector3.zero);
                 // 名前で色分け: FoldToggle=黄、 Stamp=赤、 Tab=シアン
                 Color c = new Color(0f, 1f, 1f, 0.35f);
                 if (go.name.Contains("Fold")) c = new Color(1f, 0.9f, 0f, 0.4f);
                 else if (go.name.Contains("Stamp")) c = new Color(1f, 0.2f, 0.2f, 0.4f);
-                sr.color = c;
-                sr.sortingLayerName = sortingLayerName;
-                sr.sortingOrder = 999; // 最前面
+                var sp = GetRectSprite(Mathf.Max(1, Mathf.RoundToInt(sizeDots.x)),
+                                       Mathf.Max(1, Mathf.RoundToInt(sizeDots.y)));
+                AddSortedSprite(vis, sp, c, 999); // 最前面
             }
         }
     }

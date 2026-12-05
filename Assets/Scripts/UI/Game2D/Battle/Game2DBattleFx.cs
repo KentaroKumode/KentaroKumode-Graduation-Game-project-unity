@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GameLoop;
 using UnityEngine;
 
 namespace UI.Game2D.Battle
@@ -29,6 +30,16 @@ namespace UI.Game2D.Battle
         /// <summary>演出を出している間 true (航行の地図は隠れる)。</summary>
         public static bool Showing { get; private set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Showing = false;
+            _icons.Clear();
+            QaMoveLog.Clear();
+            QaHeavyMaxFrameMs = QaHeavyMaxFxMs = QaBattleMaxFrameMs = QaBattleMaxAt = 0f;
+            QaBattleMaxSheet = null;
+        }
+
         private const int W = BattleCanvas.W, H = BattleCanvas.H, FLOOR = BattleMotion.FloorY, EX = BattleMotion.EX, EY = BattleMotion.EY, WSC = BattleMotion.WSC;
         private static readonly Col White = new Col(255, 255, 255);
 
@@ -40,11 +51,11 @@ namespace UI.Game2D.Battle
         public struct Weapon { public string fam; public int tier, atk; public bool dragon; }
         public static readonly Weapon[] Weapons =
         {
-            new Weapon { fam = "sword", tier = 2, atk = 3 }, new Weapon { fam = "sword", tier = 3, atk = 4 }, new Weapon { fam = "sword", tier = 4, atk = 5 },
-            new Weapon { fam = "dagger", tier = 2, atk = 2 }, new Weapon { fam = "dagger", tier = 3, atk = 3 }, new Weapon { fam = "dagger", tier = 4, atk = 4 },
-            new Weapon { fam = "axe", tier = 2, atk = 4 }, new Weapon { fam = "axe", tier = 3, atk = 6 }, new Weapon { fam = "axe", tier = 4, atk = 8 },
-            new Weapon { fam = "shield", tier = 2, atk = 2 }, new Weapon { fam = "shield", tier = 3, atk = 3 }, new Weapon { fam = "shield", tier = 4, atk = 4 },
-            new Weapon { fam = "sword", atk = 3, dragon = true },
+            new Weapon { fam = ItemIds.FamilySword, tier = 2, atk = 3 }, new Weapon { fam = ItemIds.FamilySword, tier = 3, atk = 4 }, new Weapon { fam = ItemIds.FamilySword, tier = 4, atk = 5 },
+            new Weapon { fam = ItemIds.FamilyDagger, tier = 2, atk = 2 }, new Weapon { fam = ItemIds.FamilyDagger, tier = 3, atk = 3 }, new Weapon { fam = ItemIds.FamilyDagger, tier = 4, atk = 4 },
+            new Weapon { fam = ItemIds.FamilyAxe, tier = 2, atk = 4 }, new Weapon { fam = ItemIds.FamilyAxe, tier = 3, atk = 6 }, new Weapon { fam = ItemIds.FamilyAxe, tier = 4, atk = 8 },
+            new Weapon { fam = ItemIds.FamilyShield, tier = 2, atk = 2 }, new Weapon { fam = ItemIds.FamilyShield, tier = 3, atk = 3 }, new Weapon { fam = ItemIds.FamilyShield, tier = 4, atk = 4 },
+            new Weapon { fam = ItemIds.FamilySword, atk = 3, dragon = true },
         };
         private static bool IsDragon(int wi) => Weapons[wi].dragon;
 
@@ -58,7 +69,13 @@ namespace UI.Game2D.Battle
             }
             return -1;
         }
-        private static readonly Dictionary<string, Vector2> Pivot = new Dictionary<string, Vector2> { { "sword", new Vector2(3, 29) }, { "dagger", new Vector2(3, 29) }, { "axe", new Vector2(29, 29) }, { "shield", new Vector2(16, 16) } };
+        private static readonly Dictionary<string, Vector2> Pivot = new Dictionary<string, Vector2>
+        {
+            { ItemIds.FamilySword, new Vector2(3, 29) },
+            { ItemIds.FamilyDagger, new Vector2(3, 29) },
+            { ItemIds.FamilyAxe, new Vector2(29, 29) },
+            { ItemIds.FamilyShield, new Vector2(16, 16) },
+        };
 
         // ── 演出の部品 ──
         private sealed class Streak { public float a, t, life, w, sc, cx = float.NaN, cy = float.NaN, bow = float.NaN; public bool thin, hold, red, low; }
@@ -67,14 +84,21 @@ namespace UI.Game2D.Battle
         private sealed class Debris { public float x, y, vx, vy, t, life, spin; public int sz; }
         private sealed class Gather { public float x, y, tx, ty, t, life; public bool big; }
         /// <summary>cnt = 数え上げの長さ (秒・0 = 無し。 倍率の前の値から v まで)。 slam = 会心の「決め」(数え上げの終わり) を済ませたか。</summary>
-        private sealed class Dmg { public float x, y, t, cnt, life = 1.2f; public int v, pct; public Col c; public bool crit, slam; }
+        private sealed class Dmg { public float x, y, t, cnt, life = 1.2f; public int v, pct; public Col c; public bool crit, slam, holo, multi; }
 
         private enum Phase { Idle, PAttack, EAttack, Dying, Won, Intro, Dot }
 
         // ── 状態 (HTML の S) ──
-        private Phase _phase = Phase.Idle; private float _t, _freeze, _shake, _flashE, _flashR, _flashW, _dissolve;
-        private int _wi, _ehp = 80, _eMax = 80, _dealt, _dealtSoFar, _hitIdx, _taken;
-        private bool _crit, _hitDone;
+        private Phase _phase = Phase.Idle; private float _t, _freeze, _shake, _flashE, _flashCyan, _flashR, _flashW, _dissolve;
+        private int _wi, _ehp = 80, _eMax = 80, _dealt, _dealtSoFar, _hitIdx, _taken, _holoStep;
+        private bool _crit, _hitDone, _isHologram;
+        private (int dmg, bool crit)[] _subHits;
+        /// <summary>会心インパクトフレーム (案B: 0..0.04s 白地×黒閃 → 0.04..0.08s 漆黒×白芯+固有色/ホロシアン → 残り暗転維持 → 解放後 0.22s 回復)。 本体・再起動とも会心が含まれる回に発動。</summary>
+        private bool _impactActive, _impactHologram, _critHolo;
+        private float _impactElapsed, _impactReleaseT = -1f;
+        private const float CritImpactFreeze = 0.12f, ImpactPhase1End = 0.04f, ImpactPhase2End = 0.08f, ImpactRecoverDur = 0.22f;
+        private static bool[] _borderRays;
+        private static readonly int[,] ImpactShakeSeq = { { 0, 0 }, { -5, 3 }, { 4, -3 }, { -4, 2 }, { 3, -2 }, { -3, 1 }, { 2, -1 }, { -2, 1 }, { 1, -1 }, { -1, 0 }, { 1, 0 } };
         /// <summary>CRITICAL! の字の時計 (秒)。 会心の着弾で −(数え上げの長さ) から始め、 0 で字が出る。 −999 = 出さない。
         /// 旧: 攻撃の始まりから出していた = 当たる前に会心が分かってしまい、 当たった瞬間の手応えが無かった (2026-11-11)。</summary>
         private float _critT = -999f;
@@ -94,11 +118,14 @@ namespace UI.Game2D.Battle
         private float _timeScale = 1f;
         private static readonly float[] Speeds = { 1f, 0.5f, 0.25f, 0.1f };
         private float _guiShake;      // 会心の衝撃で GUI を揺らす強さ (1 → 0)
-        // スプライトシートのエフェクト (FxSheet・試作 2026-11-01): 会心の命中で pixelfx の crit-hit を 1 回出す
-        private sealed class FxPlay { public FxSheet s; public float t; public int x, y; public bool add = true; public float life = -1f; }      // life ≥ 0 = その秒数で外す (ループの絵の試験再生)
+        // スプライトシートのエフェクト (FxSheet): 武器の絵・毒・出血・ボスの技を再生する (旧 crit-hit 重ねは撤去)
+        private sealed class FxPlay
+        {
+            public FxSheet s; public float t; public int x, y; public bool add = true; public float life = -1f;      // life ≥ 0 = その秒数で外す (ループの絵の試験再生)
+            public bool freezeSync, holo, weaponMain; public int holoHitFrame = -1;
+        }
         private readonly List<FxPlay> _fx = new List<FxPlay>();
-        private FxSheet _critFx; private bool _critFxDone;
-        private const int CritFxLift = 26;      // crit-hit の星は基準点 (足もと) から 26 dot 上 (書き出しの height)
+        private FxPlay _weaponPlay;
         // 毒・出血が効いた瞬間 (2026-11-02): poison-tick / bleed-tick を敵の足もとに上から塗り、 粒がはじける拍子でダメージを数字に出して HP を減らす
         private FxSheet _poisonFx, _bleedFx;
         private int _dotDmg; private float _dotHitAt, _dotEnd; private bool _dotPending; private Col _dotCol;
@@ -139,7 +166,7 @@ namespace UI.Game2D.Battle
         // ── 絵の読み込み (2026-11-15〜 層の頭で全部読む・FxLayerPreload。 ここでは読まない) ──
 
         /// <summary>戦闘の画面を離れた時: 持っている絵の参照を放す (キャッシュからは FxSheet.UnloadAfterBattle が、 層の一覧に無い物だけ外す)。</summary>
-        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _enemyMoveSheet = null; }
+        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; }
 
         // ── 大技の間の 1 フレームの最大時間 (確認用) ──
         /// <summary>直近の大技 (BossHeavy から大技が終わるまで) の間の、 1 フレームの最大時間 (ミリ秒・Time.unscaledDeltaTime) と、 この部品の処理 (LateUpdate) の最大時間。</summary>
@@ -254,6 +281,7 @@ namespace UI.Game2D.Battle
         private uint[] _bgSrc;
         /// <summary>読みやすさの B (<see cref="BattleReadability.DimBackdrop"/>) で暗くした下地の置き場 (1 度だけ取る)。</summary>
         private uint[] _bgDimBuf;
+        private uint[] _shakeBuf;
         /// <summary>今の下地に掛けてある倍率 (1 = 絵のまま)。 <see cref="BattleReadability.BackdropMul"/> と違えば作り直す。</summary>
         private float _bgMulApplied = 1f;
         private Texture2D _tex; private Color32[] _out;
@@ -330,28 +358,57 @@ namespace UI.Game2D.Battle
         public void SetEnemyHp(int cur, int max) { _eMax = Mathf.Max(1, max); _ehp = Mathf.Clamp(cur, 0, _eMax); }
 
         /// <summary>自分の攻撃の演出を始める。 dealt = 与ダメージ (数字に出す)。 竜閃は会心の時だけ専用の動き。</summary>
-        public void PlayerAttack(int weaponIndex, bool crit, int dealt)
+        public void PlayerAttack(int weaponIndex, bool crit, int dealt) => PlayerAttack(weaponIndex, crit, dealt, false, null);
+
+        /// <summary>自分の攻撃の演出を始める。 isHologram = 【再起動】のホログラム再発動 (ホロ案C)。 subHits = 連撃集約時の各撃の (ダメージ, 会心) 配列。</summary>
+        public void PlayerAttack(int weaponIndex, bool crit, int dealt, bool isHologram, (int dmg, bool crit)[] subHits)
         {
-            Init(); FlushDot(); _wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1); _crit = crit; _dealt = dealt; _dealtSoFar = 0; _hitIdx = 0; _hitAgo = null; _critFxDone = false; _critT = -999f;
+            Init(); FlushDot();
+            _wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1);
+            _crit = crit; _dealt = dealt; _dealtSoFar = 0; _hitIdx = 0; _hitAgo = null; _critT = -999f;
+            _isHologram = isHologram; _subHits = subHits; _weaponPlay = null; _impactActive = false; _impactHologram = false; _impactElapsed = 0f;
             var w = Weapons[_wi];
-            _weaponSheet = WeaponSheetFamily != null && !IsDragon(_wi) ? FxSheet.Load("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal")) : null; _weaponSheetDone = false;
-            // 2026-11-15 (作者の決定「武器のモーションは不要、 パーティクルだけでいい」): 武器の演出の絵があれば、 武器を振る動き (武器の絵・軌跡・斬撃痕) は出さず、
-            //   攻撃の頭から絵を流す。 ダメージの数字・音・揺れ・止めは、 絵の当たる所の時刻 (BattleMotion.WeaponSheetHits) に合わせる。
-            //   竜閃・素手・絵が読めなかった時は、 今までの動き (MakePlan)
+            _weaponSheet = WeaponSheetFamily != null && !IsDragon(_wi) ? FxSheet.Load("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal")) : null;
+            _weaponSheetDone = false;
             var sheetPlan = _weaponSheet != null ? BattleMotion.SheetPlan(WeaponSheetFamily, crit, _weaponSheet.ActiveSeconds(BattleMotion.SheetTailFrac)) : null;
             if (sheetPlan != null)
             {
-                _anim = sheetPlan; _weaponSheetDone = true; _critFxDone = true;
-                _fx.Add(new FxPlay { s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false });
-                QaNote("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal"));
+                _anim = sheetPlan; _weaponSheetDone = true;
+                int hitFrame = Mathf.RoundToInt(BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, crit) * 24f);
+                _weaponPlay = new FxPlay
+                {
+                    s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false,
+                    freezeSync = true, holo = isHologram, weaponMain = true, holoHitFrame = hitFrame
+                };
+                _fx.Add(_weaponPlay);
+                QaNote("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal") + (isHologram ? " [holo]" : ""));
             }
             else
             {
-                _anim = BattleMotion.MakePlan(IsDragon(_wi) && crit ? "dragon" : w.fam, crit, w.fam == "sword" && UnityEngine.Random.value < 0.5f);
+                _anim = BattleMotion.MakePlan(IsDragon(_wi) && crit ? "dragon" : w.fam, crit, w.fam == ItemIds.FamilySword && UnityEngine.Random.value < 0.5f);
             }
             _phase = Phase.PAttack; _t = 0; _hitDone = false; _ghosts.Clear(); _cp.Clear(); Showing = true;
-            if (w.fam == "shield") Game2DSfx.PlayDelayed(crit ? "charge_shield_crit" : "charge_shield", sheetPlan != null ? 0f : 0.18f);      // 盾 = チャージ (チャージの演出の始まりから、 命中の瞬間まで音が上がる) → 命中で解放音 (hit_shield / crit_shield)
-            else Game2DSfx.Play("slash_swing", 1f, w.fam == "axe" ? 0.75f : crit ? 0.9f : 1f);
+            float swingMul = isHologram ? 1.18f : 1f, swingVol = isHologram ? 0.85f : 1f;
+            if (w.fam == ItemIds.FamilyShield) Game2DSfx.PlayDelayed(crit ? "charge_shield_crit" : "charge_shield", sheetPlan != null ? 0f : 0.18f, swingVol, swingMul);
+            else Game2DSfx.Play("slash_swing", swingVol, (w.fam == ItemIds.FamilyAxe ? 0.75f : crit ? 0.9f : 1f) * swingMul);
+        }
+
+        /// <summary>本体攻撃の終了 (IsIdle) から【再起動】ホログラム攻撃を始めるまでの追加待機秒数 (自動 間A / 間B)。
+        /// 余韻が長い武器 (visEnd − hitSec ≥ 0.45s: 大斧会心・デュランダルなど) は 間A (見た目終了直後)、
+        /// 余韻が短い武器 (visEnd − hitSec &lt; 0.45s: 剣通常・短剣など) は 間B (max(全コマ終了 + 0.16s, 着弾 + 0.52s)) になるよう補う。</summary>
+        public float ComputeRebootGapSeconds(int weaponIndex, bool mainCrit)
+        {
+            int wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1);
+            var s = WeaponSheetFamily != null && !IsDragon(wi) ? FxSheet.Load("weapon-" + WeaponSheetFamily + (mainCrit ? "-crit" : "-normal")) : null;
+            if (s == null) return 0.22f;
+            float fullSec = s.Duration;
+            float visEndSec = s.ActiveSeconds(0.08f);
+            float hitSec = BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, mainCrit);
+            float planTotal = Mathf.Max(s.ActiveSeconds(BattleMotion.SheetTailFrac), hitSec + 0.05f);
+            float holoStart = (visEndSec - hitSec) < 0.45f
+                ? Mathf.Max(fullSec + 0.16f, hitSec + 0.52f)
+                : visEndSec;
+            return Mathf.Max(0.06f, holoStart - planTotal);
         }
 
         /// <summary>敵の攻撃の演出 (敵が手前へ飛び込み、 赤い斬撃と画面の縁の赤)。 taken = 受けたダメージ。</summary>
@@ -467,7 +524,7 @@ namespace UI.Game2D.Battle
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; }
 
         private void Init()
         {
@@ -475,7 +532,7 @@ namespace UI.Game2D.Battle
             _c = new BattleCanvas();
             _bg = backdrop != null ? new BSprite(backdrop) : null;
             _wspr = new BSprite[Weapons.Length];
-            if (weaponTex != null) for (int i = 0; i < Weapons.Length && i < weaponTex.Length; i++) if (weaponTex[i] != null) { _wspr[i] = new BSprite(weaponTex[i]); if (Weapons[i].fam == "axe") _wspr[i] = _wspr[i].Mirrored(); }
+            if (weaponTex != null) for (int i = 0; i < Weapons.Length && i < weaponTex.Length; i++) if (weaponTex[i] != null) { _wspr[i] = new BSprite(weaponTex[i]); if (Weapons[i].fam == ItemIds.FamilyAxe) _wspr[i] = _wspr[i].Mirrored(); }
             _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DBattleFx" };
             _out = new Color32[W * H]; _trb = new float[W * H];
             if (plotQuad != null)
@@ -552,6 +609,7 @@ namespace UI.Game2D.Battle
 
         private void Tick(float dt)
         {
+            _holoStep = (int)(_clockU * 50f);
             foreach (var d in _debris)
             {
                 d.t += dt;
@@ -561,20 +619,37 @@ namespace UI.Game2D.Battle
             if (_hitAgo != null) _hitAgo += dt;
             _guiShake = Mathf.Max(0, _guiShake - dt * 3.2f);
             Game2DHud.ShakeDots = _guiShake > 0.01f ? new Vector2(R(-1, 1), R(-1, 1)) * (_guiShake * _guiShake * 7f) : Vector2.zero;
-            _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
+            _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashCyan = Mathf.Max(0, _flashCyan - dt * 6f); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
             if (_critT > -900f) _critT += dt;
             for (int i = 0; i < _dmgs.Count; i++)
             {
                 var d = _dmgs[i]; d.t += dt;
-                if (d.crit && d.cnt > 0 && !d.slam && d.t >= d.cnt)      // 会心の決め: 数え上げが終わった瞬間 (= 止めが解ける瞬間) にもう一度揺らして、 数字から火花
+                if (d.crit && !d.holo && d.cnt > 0 && !d.slam && d.t >= d.cnt)      // 会心の決め: 数え上げが終わった瞬間 (= 止めが解ける瞬間) にもう一度揺らして、 数字から火花
                 { d.slam = true; _shake = Mathf.Max(_shake, 1.6f); _guiShake = Mathf.Max(_guiShake, 0.6f); Burst(d.x, d.y + 8, 14, Yel); }
             }
             _dmgs.RemoveAll(d => d.t >= d.life);
             foreach (var p in _sparks) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; } _sparks.RemoveAll(p => p.t >= p.life);
             foreach (var r in _rings) r.t += dt; _rings.RemoveAll(r => r.t >= r.life);
             foreach (var s in _streaks) s.t += dt; _streaks.RemoveAll(s => s.t >= s.life);
-            foreach (var f in _fx) f.t += dt;      // (終わったものは描く時に外す)
-            if (_freeze > 0) { _freeze -= dt; return; }
+            bool freezing = _freeze > 0f;
+            foreach (var f in _fx)
+                if (!freezing || !f.freezeSync) f.t += dt;      // ヒットストップ中は本体の武器スプライトシートを決めコマでピタッと止める
+            if (freezing)
+            {
+                if (_impactActive) _impactElapsed += dt;
+                _freeze -= dt;
+                if (_freeze <= 0f)
+                {
+                    _freeze = 0f;
+                    if (_impactActive) { _impactActive = false; _impactReleaseT = 0f; }
+                }
+                return;
+            }
+            if (_impactReleaseT >= 0f)
+            {
+                _impactReleaseT += dt;
+                if (_impactReleaseT >= ImpactRecoverDur) _impactReleaseT = -1f;
+            }
             _t += dt;
             if (_phase == Phase.PAttack) UpdatePlayerAttack(dt);
             else if (_phase == Phase.EAttack) UpdateEnemyAttack();
@@ -591,7 +666,7 @@ namespace UI.Game2D.Battle
                 _sparks.Add(new Spark { x = x, y = y, vx = Mathf.Cos(a) * v, vy = Mathf.Sin(a) * v - 70, life = 0.3f + R(0, 0.45f), c = cols[UnityEngine.Random.Range(0, cols.Length)] });
             }
         }
-        private static readonly Col[] Yel = { Col.Hex("#fff8e4"), Col.Hex("#ffeab8"), Col.Hex("#ffd8a0") }, RedC = { Col.Hex("#ffd8cc"), Col.Hex("#e88a7c"), Col.Hex("#b45a4c") };
+        private static readonly Col[] Yel = { Col.Hex("#fff8e4"), Col.Hex("#ffeab8"), Col.Hex("#ffd8a0") }, RedC = { Col.Hex("#ffd8cc"), Col.Hex("#e88a7c"), Col.Hex("#b45a4c") }, HoloSpk = { Col.Hex("#d8fcff"), Col.Hex("#87f6ff"), Col.Hex("#36c8f5") };
 
         /// <summary>床から跳ねる光の瓦礫: 叩きつけの衝撃で床が砕け、 光る破片が上へ飛び散って落ちる (会心は数も勢いも大きい)。</summary>
         private void SpawnDebris(bool crit)
@@ -623,46 +698,111 @@ namespace UI.Game2D.Battle
             while (_hitIdx < A.hits.Count && _t >= A.hits[_hitIdx].t)
             {
                 var h = A.hits[_hitIdx++];
-                bool isSword = A.fam == "sword";
+                bool isSword = A.fam == ItemIds.FamilySword;
+                float hitPitch = A.fam == ItemIds.FamilyDagger ? 1.1f : 1f;
                 if (h.kind == "cut")
                 {
-                    if (h.fs && _hitAgo == null) _hitAgo = 0; _flashE = 0.3f;
+                    if (h.fs && _hitAgo == null) _hitAgo = 0;
+                    if (_isHologram) _flashCyan = Mathf.Max(_flashCyan, 0.35f); else _flashE = 0.35f;
                     var o = h.off ?? new float[] { 0, 0, 15 };
                     var m = new Streak { a = h.angFixed ? h.ang : isSword ? BattleMotion.TipAngle(A, h.t) : h.ang, t = 0, life = 9, w = 3, thin = true, hold = true, sc = isSword ? 2 : 1, cx = EX + o[0], cy = EY + o[1], bow = o[2] };
                     if (_weaponSheet == null) { _streaks.Add(m); _marks.Add(m); }      // 武器の絵を流す時は、 手描きの痕を出さない
-                    Game2DSfx.Hit(A.fam, "slash", false, A.fam == "dagger" ? 1.1f : 1f); continue;      // 斬撃痕が出た瞬間に、 通常の命中音 (最後の会心の演出で hit_crit)。 薄い痕だけ (消さずに蓄積・ヒットストップ・数字・火花・閃光は無し)
+                    Game2DSfx.Hit(A.fam, "slash", false, _isHologram ? hitPitch * 1.12f : hitPitch); continue;      // 斬撃痕が出た瞬間に、 通常の命中音 (最後の会心の演出で hit_crit)。 薄い痕だけ
                 }
                 if (_hitAgo == null) _hitAgo = 0;
-                Game2DSfx.Hit(A.fam, h.kind, _crit, A.fam == "dagger" ? 1.1f : 1f);
+                bool useMultiHits = _subHits != null && _subHits.Length > 1 && h.frac >= 0.99f;
+                float multiStep = _subHits != null && _subHits.Length >= 6 ? 0.046f : 0.058f;
+                if (_subHits != null && _subHits.Length > 0 && h.frac >= 0.99f)
+                {
+                    float baseP = _isHologram ? hitPitch * 1.08f : hitPitch;
+                    Game2DSfx.Hit(A.fam, h.kind, _subHits[0].crit || _crit, baseP);
+                    float vol = _isHologram ? 0.88f : 0.95f;
+                    float postImpact = _crit ? ImpactPhase2End : 0f;
+                    for (int si = 1; si < _subHits.Length; si++)
+                    {
+                        float sfxDelay = postImpact > 0f ? postImpact + multiStep * si : multiStep * si;
+                        Game2DSfx.HitDelayed(A.fam, h.kind, _subHits[si].crit, sfxDelay, Mathf.Min(1.30f, baseP * (1f + 0.025f * si)), vol);
+                    }
+                }
+                else
+                {
+                    Game2DSfx.Hit(A.fam, h.kind, _crit, _isHologram ? hitPitch * 1.08f : hitPitch);
+                }
                 int part = _hitIdx == A.hits.Count ? _dealt - _dealtSoFar : Mathf.Max(1, Mathf.RoundToInt(_dealt * h.frac));
                 bool first = _dealtSoFar == 0;      // この攻撃で最初にダメージが入る着弾 (薄い斬撃痕 cut は数えない)
                 _dealtSoFar += part; _ehp = Mathf.Max(0, _ehp - part);
                 bool big = h.kind == "chop" || h.kind == "slam" || h.kind == "finish" || h.kind == "dragon"; float c = _crit ? 1.5f : 1f;
-                if (_crit) _guiShake = big ? 1f : 0.45f;      // 会心だけ、 GUI が衝撃で揺れる
+                if (_crit) _guiShake = (big ? 1f : 0.45f) * (_isHologram ? 0.8f : 1f);
                 if (_weaponSheet != null && !_weaponSheetDone)
                 {
-                    // 武器の絵 (2026-11-14・#355): 最初にダメージが入る着弾から 1 回流す。 画面全体の絵なので左上に合わせて上から塗る
-                    _weaponSheetDone = true; _critFxDone = true;
-                    _fx.Add(new FxPlay { s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false });
-                    QaNote("weapon-" + WeaponSheetFamily + (_crit ? "-crit" : "-normal"));
+                    _weaponSheetDone = true;
+                    int hitFrame = Mathf.RoundToInt(BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, _crit) * 24f);
+                    _weaponPlay = new FxPlay
+                    {
+                        s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false,
+                        freezeSync = true, holo = _isHologram, weaponMain = true, holoHitFrame = hitFrame
+                    };
+                    _fx.Add(_weaponPlay);
+                    QaNote("weapon-" + WeaponSheetFamily + (_crit ? "-crit" : "-normal") + (_isHologram ? " [holo]" : ""));
                 }
-                if (_crit && !_critFxDone)
-                {
-                    _critFxDone = true;      // 1 回の攻撃で 1 度だけ (連撃の 2 発目以降は出さない)
-                    if (_critFx == null) _critFx = FxSheet.Load("crit-hit");
-                    if (_critFx != null) _fx.Add(new FxPlay { s = _critFx, x = EX, y = EY + CritFxLift });
-                }
-                // 倍率は 1 回の攻撃の最初の着弾にだけ。 倍率の前の値から数え上げる (会心 = 止めの間に数え上げ、 止めが解ける瞬間に決め)
-                int pct = first ? HitMultPct : 0;
-                float cnt = pct > 100 && part > 1 ? (_crit ? (big ? 0.2f : 0.11f) : 0.14f) : 0f;
-                _flashE = 1; _shake = (big ? 1.8f : 0.7f) * c; _freeze = (big ? 0.06f : 0.03f) * (_crit ? 1.4f : 1f);
-                if (_crit && first) { _freeze = Mathf.Max(_freeze, cnt); _critT = -cnt; }
                 float dmgX = EX + Mathf.Round(R(-15, 15)), dmgY = EY - 54 - (h.kind == "slash" ? Mathf.Round(R(0, 12)) : 0);
-                if (_crit && first) { _critX = Mathf.RoundToInt(dmgX); _critY = Mathf.RoundToInt(dmgY) - 4 - 27; }
-                _dmgs.Add(new Dmg { x = dmgX, y = dmgY, v = part, c = _crit ? Col.Hex("#ffb347") : Col.Hex("#ffe27a"),
-                                    pct = pct, crit = _crit, cnt = cnt, life = _crit ? 1.5f : 1.2f });
-                if (_weaponSheet != null) { _streaks.RemoveAll(x => x.hold); _marks.Clear(); continue; }      // 武器の絵が形を受け持つ: 手描きの火花・斬撃痕・輪・瓦礫・白い閃光は出さない (数字・揺れ・止め・音は残す)
-                Burst(EX, EY, Mathf.RoundToInt((big ? 28 : 14) * c), Yel);
+                int pct = (!_isHologram && first) ? HitMultPct : 0;
+                float cnt = (!useMultiHits && !_isHologram && pct > 100 && part > 1) ? (_crit ? (big ? 0.16f : CritImpactFreeze) : 0.14f) : 0f;
+                if (_isHologram)
+                {
+                    _flashCyan = 1f; _shake = (big ? 1.3f : 0.65f) * c; _freeze = big ? 0.04f : 0.025f;
+                }
+                else
+                {
+                    _flashE = 1f; _shake = (big ? 1.8f : 0.7f) * c; _freeze = big ? 0.05f : 0.03f;
+                }
+                if (_crit && first)
+                {
+                    // 本体・【再起動】のどちらであっても会心が含まれていれば決めコマで 0.12s ヒットストップ + 案B 白黒反転インパクト
+                    if (_weaponPlay != null) _weaponPlay.t = h.t + 1e-4f;
+                    _impactActive = true; _impactHologram = _isHologram; _impactElapsed = 0f; _impactReleaseT = -1f;
+                    _freeze = Mathf.Max(CritImpactFreeze, cnt);
+                    _critT = -_freeze; _critHolo = _isHologram;
+                    _critX = useMultiHits ? EX - 36 : Mathf.RoundToInt(dmgX);
+                    _critY = useMultiHits ? 40 : Mathf.RoundToInt(dmgY) - 4 - 27;
+                }
+                if (useMultiHits)
+                {
+                    int n = _subHits.Length;
+                    float span = Mathf.Min(104f, (n - 1) * 34f);
+                    for (int si = 0; si < n; si++)
+                    {
+                        int hv = _subHits[si].dmg;
+                        bool hc = _subHits[si].crit;
+                        float hx = EX - span * 0.5f + span * si / (n - 1f) + Mathf.Round(R(-3f, 3f));
+                        float hy = EY - 52f - (si % 2) * 14f - (si / 2) * 6f;
+                        float delay = !_crit ? multiStep * si : (si == 0 ? ImpactPhase2End : ImpactPhase2End + multiStep * si);
+                        var col = _isHologram
+                            ? (hc ? Col.Hex("#5ce6ff") : Col.Hex("#96f8ff"))
+                            : (hc ? Col.Hex("#ffb347") : Col.Hex("#ffe27a"));
+                        _dmgs.Add(new Dmg
+                        {
+                            x = hx, y = hy, t = -delay, v = hv, c = col,
+                            pct = si == 0 ? pct : 0, crit = hc, holo = _isHologram, multi = true, cnt = 0f,
+                            life = hc ? 1.45f : 1.2f
+                        });
+                    }
+                }
+                else
+                {
+                    bool singleCrit = (_subHits != null && _subHits.Length == 1) ? _subHits[0].crit : _crit;
+                    var col = _isHologram
+                        ? (singleCrit ? Col.Hex("#5ce6ff") : Col.Hex("#96f8ff"))
+                        : (singleCrit ? Col.Hex("#ffb347") : Col.Hex("#ffe27a"));
+                    _dmgs.Add(new Dmg
+                    {
+                        x = dmgX, y = dmgY, v = part, c = col,
+                        pct = pct, crit = singleCrit, holo = _isHologram, cnt = cnt,
+                        life = singleCrit ? (_isHologram ? 1.35f : 1.5f) : (_isHologram ? 1.15f : 1.2f)
+                    });
+                }
+                if (_weaponSheet != null) { _streaks.RemoveAll(x => x.hold); _marks.Clear(); continue; }      // 武器の絵が形を受け持つ: 手描きの火花・斬撃痕・輪・瓦礫・白い閃光は出さない
+                Burst(EX, EY, Mathf.RoundToInt((big ? 28 : 14) * c), _isHologram ? HoloSpk : Yel);
                 if (h.kind == "dragon")
                 {
                     _streaks.Add(new Streak { a = 0, life = 0.4f, w = 6, sc = 4, cx = EX, cy = EY }); _streaks.Add(new Streak { a = -22, t = 0.02f, life = 0.35f, w = 5, sc = 2, cx = EX, cy = EY }); _streaks.Add(new Streak { a = 24, t = 0.04f, life = 0.35f, w = 5, sc = 2, cx = EX, cy = EY });
@@ -681,7 +821,7 @@ namespace UI.Game2D.Battle
                 }
                 else if (h.kind == "chop")
                 {
-                    if (A.fam == "axe") SpawnDebris(_crit);
+                    if (A.fam == ItemIds.FamilyAxe) SpawnDebris(_crit);
                     _streaks.RemoveAll(x => x.hold); _marks.Clear();
                     _streaks.Add(new Streak { a = h.angFixed ? h.ang : isSword ? BattleMotion.TipAngle(A, h.t) : 90, sc = isSword ? 2 : 1, life = 0.3f, w = _crit ? 7 : 5 });
                     _rings.Add(new Ring { x = EX, y = FLOOR - 4, life = 0.4f, r0 = 6, r1 = _crit ? 130 : 90 }); _flashW = _crit ? 0.9f : 0.45f;
@@ -798,107 +938,237 @@ namespace UI.Game2D.Battle
             Array.Copy(keep, _base, W * H);
         }
 
-        /// <summary>豆腐 (敵・仮)。 白熱灯に上から照らされる: 上が白く灯り、 下と側面は暗く落ちる (網点で遷移)。 拡縮はしない。</summary>
-        private void Tofu(float cx, float feet, int w, int h, Col tone, float flash, float glow)
+        private static void EnsureBorderRays()
+        {
+            if (_borderRays != null) return;
+            var rays = new bool[W * H];
+            for (int idx = 0; idx < 44; idx++)
+            {
+                float a = idx * (Mathf.PI * 2f / 44f) + ((idx * 7) % 5) * 0.018f;
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                float rIn = 148f + (idx & 3) * 18f, rOut = 300f;
+                int x0 = Mathf.RoundToInt(EX + ca * rIn), y0 = Mathf.RoundToInt(EY + sa * rIn * 0.72f);
+                int x1 = Mathf.RoundToInt(EX + ca * rOut), y1 = Mathf.RoundToInt(EY + sa * rOut * 0.72f);
+                int lw = (idx % 3 == 0) ? 2 : 1;
+                int dx = Mathf.Abs(x1 - x0), dy = -Mathf.Abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, hw = lw >> 1;
+                for (int n = 0; n < 1000; n++)
+                {
+                    for (int j = 0; j < lw; j++)
+                        for (int i = 0; i < lw; i++)
+                        {
+                            int px = x0 + i - hw, py = y0 + j - hw;
+                            if (px >= 0 && py >= 0 && px < W && py < H) rays[py * W + px] = true;
+                        }
+                    if (x0 == x1 && y0 == y1) break;
+                    int e2 = 2 * err;
+                    if (e2 >= dy) { err += dy; x0 += sx; }
+                    if (e2 <= dx) { err += dx; y0 += sy; }
+                }
+            }
+            _borderRays = rays;
+        }
+
+        private void TofuSolid(float cx, float feet, int w, int h, Col solid, bool whiteRim, bool holoRim = false)
         {
             int x = Mathf.RoundToInt(cx - w / 2f), y = Mathf.RoundToInt(feet - h), d = 10;
-            Func<float, Col> sh = k => new Col(Cl(tone.r + k, 0, 255), Cl(tone.g + k, 0, 255), Cl(tone.b + k, 0, 255));
+            _c.Rect(x, y + d, w, h - d, solid);
+            _c.Rect(x + 4, y, w + 3, d, solid);
+            _c.Rect(x + w, y + d, 7, h - d, solid);
+            if (whiteRim)
+            {
+                var rim = holoRim ? new Col(135, 246, 255) : new Col(255, 248, 228);
+                _c.Rect(x + 4, y, w + 3, 2, rim);
+                _c.Rect(x, y + d, 2, h - d, rim);
+                _c.Rect(x + w + 5, y + d, 2, h - d, rim);
+            }
+        }
+
+        /// <summary>豆腐 (敵・仮)。 白熱灯に上から照らされる: 上が白く灯り、 下と側面は暗く落ちる (網点で遷移)。 拡縮はしない。</summary>
+        private void Tofu(float cx, float feet, int w, int h, Col tone, float flash, float glow, float flashCyan = 0f, float darkMul = 1f)
+        {
+            int x = Mathf.RoundToInt(cx - w / 2f), y = Mathf.RoundToInt(feet - h), d = 10;
+            Func<float, Col> sh = k => new Col(Cl((tone.r + k) * darkMul, 0, 255), Cl((tone.g + k) * darkMul, 0, 255), Cl((tone.b + k) * darkMul, 0, 255));
             int cxi = Mathf.RoundToInt(cx), fe = Mathf.RoundToInt(feet);
             for (int i = -Mathf.RoundToInt(w * 0.6f); i < Mathf.RoundToInt(w * 0.6f); i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cxi + i, fe + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点)
             _c.Rect(x + w, y + d, 7, h - d, sh(-128));
             _c.Rect(x + 4, y, w + 3, d, sh(-20));
             _c.DitherRect(x, y + d, w, h - d, sh(-34), sh(-124));
-            var warm = new Col(255, 226, 170); _c.Rect(x, y + d, w, 1, warm, 0.55f); _c.Rect(x, y + d, 1, h - d, warm, 0.35f);
+            var warm = flashCyan > 0.1f ? new Col(165, 248, 255) : new Col(255 * darkMul, 226 * darkMul, 170 * darkMul);
+            _c.Rect(x, y + d, w, 1, warm, 0.55f); _c.Rect(x, y + d, 1, h - d, warm, 0.35f);
             for (int i = 0; i < 26; i++) _c.Put(x + 6 + ((i * 37) % (w - 12)), y + d + 8 + ((i * 53) % (h - d - 16)), new Col(0, 0, 0), 0.18f);
-            var amber = new Col(255, 160, 70); _c.Rect(x, y + d, w, h - d, amber, 0.1f); _c.Rect(x + 4, y, w + 3, d, amber, 0.1f);
+            var amber = new Col(255 * darkMul, 160 * darkMul, 70 * darkMul); _c.Rect(x, y + d, w, h - d, amber, 0.1f); _c.Rect(x + 4, y, w + 3, d, amber, 0.1f);
             if (glow > 0) { var red = new Col(255, 60, 40); _c.Rect(x, y + d, w, h - d, red, 0.32f * glow); _c.Rect(x + 4, y, w + 3, d, red, 0.32f * glow); }
             if (flash > 0.05f) { var wh = new Col(255, 248, 226); float fa = 0.7f * flash; _c.Rect(x, y + d, w, h - d, wh, fa); _c.Rect(x + 4, y, w + 3, d, wh, fa); _c.Rect(x + w, y + d, 7, h - d, wh, fa); }
+            if (flashCyan > 0.02f) { var cy = new Col(140, 242, 255); float fa = Mathf.Min(1f, 0.55f * flashCyan); _c.Rect(x, y + d, w, h - d, cy, fa); _c.Rect(x + 4, y, w + 3, d, cy, fa); _c.Rect(x + w, y + d, 7, h - d, cy, fa); }
         }
 
         private void Frame()
         {
             int sx = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake * 2) : 0, sy = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake) : 0;
-            Array.Copy(_base, _c.FB, W * H);
             var ep = EnemyPose(); int bob = Mathf.RoundToInt(Mathf.Sin(Time.unscaledTime * 1000f / 420f) * 1.5f);
             var tone = Hx("#a8c498");
-            if (_phase != Phase.Won)
+            bool inImpactFreeze = _impactActive && _freeze > 0f;
+            int impactStage = !inImpactFreeze ? (_impactReleaseT >= 0f ? 3 : 0)
+                            : _impactElapsed < ImpactPhase1End ? 1
+                            : _impactElapsed < ImpactPhase2End ? 2 : 3;
+
+            int ecx = EX + ep.dx, efeet = FLOOR + bob + ep.y;
+            int ex0 = ecx - 50, ex1 = ecx + 57, eyTop = efeet - 120, eyBody = eyTop + 10, eyBot = efeet;
+
+            if (impactStage == 1)
             {
-                if (_phase == Phase.Dying)
+                // 案B Phase 1 (0..40ms): 白地 × 黒閃 ネガインパクトフレーム + 敵黒シルエット内の白抜きカウンターチェンジ
+                EnsureBorderRays();
+                uint paper = BattleCanvas.Pack(248, 240, 222), ink = BattleCanvas.Pack(16, 12, 18);
+                var fb = _c.FB;
+                for (int i = 0; i < W * H; i++) fb[i] = _borderRays[i] ? ink : paper;
+                if (_phase != Phase.Won) TofuSolid(ecx, efeet, 100, 120, new Col(16, 12, 18), false);
+                DrawEffects(1, ex0, ex1, eyTop, eyBody, eyBot);
+                for (int py = EY - 1; py <= EY + 1; py++)
                 {
-                    Tofu(EX, FLOOR + bob, 100, 120, tone, 0, 0); float d = _dissolve;
-                    for (int r = 0; r < 124; r += 2)
+                    if (py < 0 || py >= H) continue;
+                    int row = py * W;
+                    for (int px = 0; px < W; px++) fb[row + px] = (px >= ex0 && px < ex1 && py >= eyBody && py < eyBot) ? paper : ink;
+                }
+                sx = _impactElapsed < 0.02f ? -2 : 2; sy = _impactElapsed < 0.02f ? 1 : -1;
+            }
+            else if (impactStage == 2)
+            {
+                // 案B Phase 2 (40..80ms): 漆黒 × 純白芯 + 武器固有色 (再起動ホログラム時はシアン) ポジインパクトフレーム
+                EnsureBorderRays();
+                uint pitch = _impactHologram ? BattleCanvas.Pack(8, 12, 18) : BattleCanvas.Pack(10, 8, 12);
+                uint rayCol = _impactHologram ? BattleCanvas.Pack(28, 76, 98) : BattleCanvas.Pack(68, 54, 48);
+                uint blaze = _impactHologram ? BattleCanvas.Pack(228, 254, 255) : BattleCanvas.Pack(255, 250, 234);
+                bool firstHalf = _impactElapsed < 0.06f;
+                var fb = _c.FB;
+                for (int i = 0; i < W * H; i++) fb[i] = firstHalf && _borderRays[i] ? rayCol : pitch;
+                if (_phase != Phase.Won) TofuSolid(ecx, efeet, 100, 120, _impactHologram ? new Col(12, 22, 30) : new Col(20, 16, 22), true, _impactHologram);
+                DrawEffects(2, ex0, ex1, eyTop, eyBody, eyBot);
+                if (firstHalf)
+                {
+                    for (int py = EY - 1; py <= EY; py++)
+                        if (py >= 0 && py < H) { int row = py * W; for (int px = 0; px < W; px++) fb[row + px] = blaze; }
+                }
+                sx = firstHalf ? -1 : 1; sy = firstHalf ? 1 : -1;
+            }
+            else
+            {
+                float bgMul = 1f;
+                if (impactStage == 3)
+                {
+                    if (inImpactFreeze) bgMul = 0.18f;
+                    else
                     {
-                        float gate = r / 124f * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR + bob - 122 + r; if (a >= 1) continue;
-                        for (int j = 0; j < 2; j++) for (int x = EX - 52; x < EX + 62; x++)
-                            if (BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
+                        float uRec = Mathf.Clamp01(_impactReleaseT / ImpactRecoverDur);
+                        bgMul = 0.18f + 0.82f * (1f - (1f - uRec) * (1f - uRec));
+                        int si = Mathf.Min(ImpactShakeSeq.GetLength(0) - 1, (int)(_impactReleaseT / 0.02f) + 1);
+                        sx = Mathf.RoundToInt(ImpactShakeSeq[si, 0] * 1.15f);
+                        sy = Mathf.RoundToInt(ImpactShakeSeq[si, 1] * 1.15f);
                     }
                 }
-                else if (_phase == Phase.Intro)
+                if (bgMul >= 0.999f) Array.Copy(_base, _c.FB, W * H);
+                else
                 {
-                    Tofu(EX, FLOOR + bob, 100, 120, tone, _flashE, 0);
-                    float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
-                    Silhouette(1f - u * u * (3f - 2f * u), FLOOR + bob);
+                    var fb = _c.FB;
+                    for (int i = 0; i < W * H; i++)
+                    {
+                        uint v = _base[i];
+                        fb[i] = BattleCanvas.Pack(Mathf.RoundToInt((v & 255) * bgMul), Mathf.RoundToInt(((v >> 8) & 255) * bgMul), Mathf.RoundToInt(((v >> 16) & 255) * bgMul));
+                    }
                 }
-                else Tofu(EX + ep.dx, FLOOR + bob + ep.y, 100, 120, tone, _flashE, ep.glow);
+                float tofuDark = impactStage == 3 ? Mathf.Max(0.40f, bgMul) : 1f;
+                if (_phase != Phase.Won)
+                {
+                    if (_phase == Phase.Dying)
+                    {
+                        Tofu(EX, FLOOR + bob, 100, 120, tone, 0, 0, 0, tofuDark); float d = _dissolve;
+                        for (int r = 0; r < 124; r += 2)
+                        {
+                            float gate = r / 124f * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR + bob - 122 + r; if (a >= 1) continue;
+                            for (int j = 0; j < 2; j++) for (int x = EX - 52; x < EX + 62; x++)
+                                if (BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
+                        }
+                    }
+                    else if (_phase == Phase.Intro)
+                    {
+                        Tofu(EX, FLOOR + bob, 100, 120, tone, _flashE, 0);
+                        float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
+                        Silhouette(1f - u * u * (3f - 2f * u), FLOOR + bob);
+                    }
+                    else Tofu(ecx, efeet, 100, 120, tone, _flashE, ep.glow, _flashCyan, tofuDark);
+                }
+                _boss.PreDark(_c);      // 大技の暗幕 (見本で、 効果を貼る前の舞台に掛けている物)
+                DrawEffects(0, ex0, ex1, eyTop, eyBody, eyBot);
+                _boss.DrawLayers(_c);   // 大技のコマ・王の赤いフィルター・ヴェスカの凍った画面と破片
             }
-            _boss.PreDark(_c);      // 大技の暗幕 (見本で、 効果を貼る前の舞台に掛けている物)
-            DrawEffects();
-            _boss.DrawLayers(_c);   // 大技のコマ・王の赤いフィルター・ヴェスカの凍った画面と破片
             if (_flashR > 0)
                 for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
                     {
                         float dx = (x - W / 2f) / 240f, dy = (y - H / 2f) / 135f, d = Mathf.Sqrt(dx * dx + dy * dy), lv = Cl((d - 0.55f) / 0.7f, 0, 1) * _flashR * 14;
                         if (lv > BattleCanvas.Bayer[(y & 3) * 4 + (x & 3)]) _c.Put(x, y, new Col(170, 24, 12), 0.7f);      // 被弾の赤い縁 (網点)
                     }
-            // 戦闘の画面 (Game2DBattleLcd・2026-11-16〜): 頭上の前触れ・足もとの棒・手札と操作を、 この作図面へ直接描く (戦闘の流れが動いていない時は null)
-            var lcd = Game2DBattleLcd.Drawing ? Game2DBattleLcd.Instance : null;
-            if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy) { DrawMarks(EX + ep.dx, FLOOR + bob + ep.y); if (lcd != null) lcd.DrawHead(_c, EX + ep.dx, FLOOR + bob + ep.y); }
-            if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawFoot(_c, _phase == Phase.Dying ? Cl(1 - (_dissolve - 0.55f) / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん下の帯 (gate 0.55) と同じ割合で棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
-            if (SimDriven && lcd != null) lcd.DrawUi(_c);      // 手札・出目・左下・右下 (ダメージの数字より奥)
-            foreach (var d in _dmgs)
+            // 白黒反転の瞬間 (0.08秒間: Phase 1〜2) だけ UI (HPバー・手札・文字) を一時非表示にし、HTMLプレビュー通りの全画面シルエットを見せる
+            bool hideForImpact = impactStage == 1 || impactStage == 2;
+            if (!hideForImpact)
             {
-                if (d.t >= d.life || (d.life - d.t < 0.16f && ((int)(d.t * 30) & 1) == 0)) continue;      // 消え際は明滅
-                float ts = d.t - d.cnt; bool counting = ts < 0;      // ts = 決めからの時間
-                int v = d.v, step = 0;
-                if (counting)      // 倍率の前の値から加速して数え上げる (6 段・最後の 1 段で大きく跳ねる)
+                var lcd = Game2DBattleLcd.Drawing ? Game2DBattleLcd.Instance : null;
+                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, efeet); }
+                if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawFoot(_c, _phase == Phase.Dying ? Cl(1 - (_dissolve - 0.55f) / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん下の帯 (gate 0.55) と同じ割合で棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
+                if (SimDriven && lcd != null) lcd.DrawUi(_c);      // 手札・出目・左下・右下 (ダメージの数字より奥)
+                foreach (var d in _dmgs)
                 {
-                    step = Mathf.Min(5, (int)(d.t / d.cnt * 6f)); float k = step / 6f;
-                    int b = Mathf.Max(1, d.v * 100 / d.pct); v = b + Mathf.RoundToInt((d.v - b) * k * k * k);
+                    if (d.t < 0f || d.t >= d.life || (d.life - d.t < 0.16f && ((int)(d.t * 30) & 1) == 0)) continue;      // 遅延待機中は非表示・消え際は明滅
+                    float ts = d.t - d.cnt; bool counting = ts < 0;      // ts = 決めからの時間
+                    int v = d.v, step = 0;
+                    if (counting)      // 倍率の前の値から加速して数え上げる (6 段・最後の 1 段で大きく跳ねる)
+                    {
+                        step = Mathf.Min(5, (int)(d.t / d.cnt * 6f)); float k = step / 6f;
+                        int b = Mathf.Max(1, d.v * 100 / d.pct); v = b + Mathf.RoundToInt((d.v - b) * k * k * k);
+                    }
+                    // 位置: 数え上げ中は 1 ドット刻む。 会心の決めは下へ叩きつけて 1 度跳ね返り、 単発本体会心はその場で脈打ち、 連撃・ホログラムは緩やかに浮く
+                    int dy = counting ? -(step & 1)
+                           : d.crit && ts < 0.04f ? 3 : d.crit && ts < 0.08f ? -2
+                           : d.crit && !d.holo && !d.multi ? 0 : -Mathf.RoundToInt(Mathf.Min(1, ts / 0.65f) * (d.multi ? 12 : 18));
+                    string num = "-" + v; int xi = Mathf.RoundToInt(d.x), y0 = Mathf.RoundToInt(d.y) - 4, yi = y0 + dy;
+                    int right = xi + Game2DJpFont.Width("-" + d.v), nx = right - Game2DJpFont.Width(num) * 2;      // 右端をそろえる (桁が増えても倍率の字が動かない)
+                    var col = d.c;
+                    if (d.crit && !counting)
+                    {
+                        if (d.holo)
+                        {
+                            col = ts < 0.06f ? Hx("#e8feff") : ((int)(ts * 8) & 1) == 0 ? d.c : Hx("#a8f8ff");
+                            for (int g = 0; g < 4; g++) Text35(num, nx + (g == 0 ? -2 : g == 1 ? 2 : 0), yi + (g == 2 ? -2 : g == 3 ? 2 : 0), 2, Hx("#24c6f5"), 0, true, 0.2f, true, false);
+                        }
+                        else
+                        {
+                            col = ts < 0.05f ? new Col(255, 255, 255) : ts < 0.1f ? Hx("#fff0c8") : ((int)(ts * 8) & 1) == 0 ? d.c : Hx("#ffc866");      // 白 → 橙の濃淡で脈打つ (8 コマ/秒)
+                            if (d.cnt > 0 && ts < 0.09f) { int hh = ts < 0.03f ? 3 : ts < 0.06f ? 2 : 1; _c.Rect(0, yi + Game2DJpFont.Cell - hh / 2, W, hh, Hx("#fff0c8"), 0.8f - ts * 6f, true); }      // 横一閃
+                            if (ts < 0.14f) for (int j = 1; j <= 3; j++) Text35(num, nx - j * Mathf.RoundToInt(5 - ts * 28), yi, 2, Hx("#ff7a1e"), 0, true, 0.45f / j * (1 - ts / 0.14f), true, false);      // 左へ流れる残像 (加算)
+                            for (int g = 0; g < 4; g++) Text35(num, nx + (g == 0 ? -2 : g == 1 ? 2 : 0), yi + (g == 2 ? -2 : g == 3 ? 2 : 0), 2, Hx("#ff8a2a"), 0, true, 0.2f, true, false);      // 発光 (加算)
+                        }
+                    }
+                    Text35(num, nx, yi, 2, col, 0, d.crit);      // 会心は斜体
+                    if (d.pct > 0 && ts < 0.75f)      // 倍率 (会心込み) を数字の右下に。 数え上げの間は明滅、 決めの後は暗くなって先に消える
+                    {
+                        var mc = d.t < 0.04f || (counting && (step & 1) == 0) ? Hx("#fff6e0") : ts < 0.25f ? d.c : ts < 0.5f ? Hx("#c98c3a") : Hx("#7d5a2c");
+                        Text35(d.pct + "%", right + 3, y0 + 12 - (d.t < 0.04f ? 2 : 0), 1, mc, 0, d.crit);
+                    }
                 }
-                // 位置: 数え上げ中は 1 ドット刻む。 会心の決めは下へ叩きつけて 1 度跳ね返り、 その場で脈打つ
-                int dy = counting ? -(step & 1)
-                       : d.crit && ts < 0.04f ? 3 : d.crit && ts < 0.08f ? -2
-                       : d.crit ? 0 : -Mathf.RoundToInt(Mathf.Min(1, ts / 0.6f) * 18);      // 会心はその場に居座る (CRITICAL! の字の下)
-                string num = "-" + v; int xi = Mathf.RoundToInt(d.x), y0 = Mathf.RoundToInt(d.y) - 4, yi = y0 + dy;
-                int right = xi + Game2DJpFont.Width("-" + d.v), nx = right - Game2DJpFont.Width(num) * 2;      // 右端をそろえる (桁が増えても倍率の字が動かない)
-                var col = d.c;
-                if (d.crit && !counting)
+                if (_phase == Phase.PAttack && _anim != null && _anim.fam == "dragon") DragonLine(_t);
+                if (_flashW > 0 && impactStage == 0) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (_flashW * 16 > BattleCanvas.Bayer[(y & 3) * 4 + (x & 3)]) _c.Put(x, y, _isHologram ? new Col(150, 248, 255) : new Col(255, 248, 232), 0.4f, true);
+                if (_critT >= 0 && _critT < 1.1f && !(_critT > 0.95f && ((int)(_critT * 30) & 1) == 0))      // 会心の決めの瞬間に左から滑り込み、 明滅してから落ち着く
                 {
-                    col = ts < 0.05f ? new Col(255, 255, 255) : ts < 0.1f ? Hx("#fff0c8") : ((int)(ts * 8) & 1) == 0 ? d.c : Hx("#ffc866");      // 白 → 橙の濃淡で脈打つ (8 コマ/秒)
-                    if (d.cnt > 0 && ts < 0.09f) { int hh = ts < 0.03f ? 3 : ts < 0.06f ? 2 : 1; _c.Rect(0, yi + Game2DJpFont.Cell - hh / 2, W, hh, Hx("#fff0c8"), 0.8f - ts * 6f, true); }      // 横一閃
-                    if (ts < 0.14f) for (int j = 1; j <= 3; j++) Text35(num, nx - j * Mathf.RoundToInt(5 - ts * 28), yi, 2, Hx("#ff7a1e"), 0, true, 0.45f / j * (1 - ts / 0.14f), true, false);      // 左へ流れる残像 (加算)
-                    for (int g = 0; g < 4; g++) Text35(num, nx + (g == 0 ? -2 : g == 1 ? 2 : 0), yi + (g == 2 ? -2 : g == 3 ? 2 : 0), 2, Hx("#ff8a2a"), 0, true, 0.2f, true, false);      // 発光 (加算)
+                    int slide = _critT < 0.04f ? -20 : _critT < 0.08f ? 3 : 0;
+                    var cc = _critT < 0.32f && ((int)(_critT / 0.04f) & 1) == 0 ? new Col(255, 255, 255) : (_critHolo ? Hx("#5ce6ff") : Hx("#ffb347"));
+                    Text35("CRITICAL!", _critX + slide, _critY, 2, cc, 1, true);
                 }
-                Text35(num, nx, yi, 2, col, 0, d.crit);      // 会心は斜体
-                if (d.pct > 0 && ts < 0.75f)      // 倍率 (会心込み) を数字の右下に。 数え上げの間は明滅、 決めの後は暗くなって先に消える
-                {
-                    var mc = d.t < 0.04f || (counting && (step & 1) == 0) ? Hx("#fff6e0") : ts < 0.25f ? d.c : ts < 0.5f ? Hx("#c98c3a") : Hx("#7d5a2c");
-                    Text35(d.pct + "%", right + 3, y0 + 12 - (d.t < 0.04f ? 2 : 0), 1, mc, 0, d.crit);
-                }
-            }
-            if (_phase == Phase.PAttack && _anim != null && _anim.fam == "dragon") DragonLine(_t);
-            if (_flashW > 0) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (_flashW * 16 > BattleCanvas.Bayer[(y & 3) * 4 + (x & 3)]) _c.Put(x, y, new Col(255, 248, 232), 0.4f, true);
-            if (_critT >= 0 && _critT < 1.1f && !(_critT > 0.95f && ((int)(_critT * 30) & 1) == 0))      // 会心の決めの瞬間に左から滑り込み、 白と橙で明滅してから落ち着く
-            {
-                int slide = _critT < 0.04f ? -20 : _critT < 0.08f ? 3 : 0;
-                var cc = _critT < 0.32f && ((int)(_critT / 0.04f) & 1) == 0 ? new Col(255, 255, 255) : Hx("#ffb347");
-                Text35("CRITICAL!", _critX + slide, _critY, 2, cc, 1, true);
             }
             if (_phase == Phase.Intro && _introBlinds) Blinds(_t);
             if (sx != 0 || sy != 0)
             {
-                var tmp = (uint[])_c.FB.Clone();
-                for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) _c.FB[y * W + x] = tmp[(int)Cl(y - sy, 0, H - 1) * W + (int)Cl(x - sx, 0, W - 1)];      // 描き終えた配列ごと 1 dot 単位でずらす
+                if (_shakeBuf == null) _shakeBuf = new uint[W * H];
+                Array.Copy(_c.FB, _shakeBuf, W * H);
+                for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) _c.FB[y * W + x] = _shakeBuf[(int)Cl(y - sy, 0, H - 1) * W + (int)Cl(x - sx, 0, W - 1)];      // 描き終えた配列ごと 1 dot 単位でずらす
             }
             _boss.Post(_c);         // 大技の揺れ (見本の表どおり)・ヴェスカ 4 段目の帯のずれ (出来上がった画面全体に最後に掛ける)
         }
@@ -909,9 +1179,11 @@ namespace UI.Game2D.Battle
             bool fl = _anim.flip; float lk = EaseOutF(Cl(t / 0.06f, 0, 1)); if (t >= 0.9f) return;
             float hold = t < 0.7f ? 0.8f + 0.2f * Mathf.Sin(t * 50) : Cl(1 - (t - 0.7f) / 0.2f, 0, 1), flare = t >= 0.7f ? Cl(1 - (t - 0.7f) / 0.12f, 0, 1) : 0;
             int len = Mathf.RoundToInt(W * lk), x0 = fl ? W - len : 0, Y = EY;
-            _c.Rect(x0, Y - 1, len, 3, new Col(255, 236, 200), 0.3f * hold, true); _c.Rect(x0, Y, len, 1, White, hold, true);
-            if (flare > 0) { _c.Rect(0, Y - 3, W, 7, new Col(255, 240, 210), 0.55f * flare, true); _c.Rect(0, Y - 1, W, 3, White, flare, true); }
-            if (lk < 1) _c.Rect(fl ? x0 : x0 + len - 10, Y - 1, 10, 3, White, 0.9f, true);
+            var outerC = _isHologram ? new Col(78, 232, 255) : new Col(255, 236, 200);
+            var coreC = _isHologram ? new Col(175, 250, 255) : White;
+            _c.Rect(x0, Y - 1, len, 3, outerC, 0.3f * hold, true); _c.Rect(x0, Y, len, 1, coreC, hold, true);
+            if (flare > 0) { _c.Rect(0, Y - 3, W, 7, outerC, 0.55f * flare, true); _c.Rect(0, Y - 1, W, 3, coreC, flare, true); }
+            if (lk < 1) _c.Rect(fl ? x0 : x0 + len - 10, Y - 1, 10, 3, coreC, 0.9f, true);
         }
 
         private List<Vector2Int> PixList(int wi)
@@ -932,18 +1204,18 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void DrawEffects()
+        private void DrawEffects(int impactMode = 0, int ex0 = 0, int ex1 = 0, int eyTop = 0, int eyBody = 0, int eyBot = 0)
         {
-            if (_phase == Phase.PAttack && _anim != null)
+            if (_phase == Phase.PAttack && _anim != null && impactMode == 0)
             {
                 var w = Weapons[_wi]; var pv = Pivot[w.fam]; var A = _anim; var pose = PoseNow(A, _t);
                 float fl = A.flip ? -1 : 1;
                 // 光の軌跡: 刃の光そのものを、 動いてきた向きへ引き伸ばす。 速いほど長く伸び、 根元側ほど短い
-                var pn = PoseNow(A, _t); var pp = BattleMotion.PoseAt(A, Mathf.Max(0, _t - 0.012f));
-                if (pn != null && pp != null && pn.vis != 0 && pn.a > 0.02f && w.fam != "dagger")
+                var pp = BattleMotion.PoseAt(A, Mathf.Max(0, _t - 0.012f));
+                if (pose != null && pp != null && pose.vis != 0 && pose.a > 0.02f && w.fam != ItemIds.FamilyDagger)
                 {
                     Func<Pose, float, Vector2> pt = (q, f) => { float vx = 26 * WSC * f, vy = -26 * WSC * f, th = q.rot * Mathf.PI / 180f, c = Mathf.Cos(th), sn = Mathf.Sin(th); return new Vector2(q.x + fl * (vx * c - vy * sn), q.y + (vx * sn + vy * c) * (q.sy <= 0 ? 1 : q.sy)); };
-                    float sp = (pt(pn, 1) - pt(pp, 1)).magnitude / 0.012f, TW = Cl((sp - 500) * 0.00007f, 0, 0.2f);
+                    float sp = (pt(pose, 1) - pt(pp, 1)).magnitude / 0.012f, TW = Cl((sp - 500) * 0.00007f, 0, 0.2f);
                     if (TW > 0.004f)
                     {
                         var all = PixList(_wi); const int N = 60; Array.Clear(_trb, 0, _trb.Length);
@@ -964,54 +1236,71 @@ namespace UI.Game2D.Battle
                             var prev = pos(qs[0], p);
                             for (int i = 1; i <= steps; i++) { var cur = pos(qs[i], p); RasterMax(prev.x, prev.y, cur.x, cur.y, 1 - i / (steps + 1f)); prev = cur; }      // 透明度は 剣側 = 最大 → 尾の先 = 0
                         }
-                        for (int i = 0; i < W * H; i++) { float a = _trb[i]; if (a > 0.02f) _c.PutRgb(i % W, i / W, 255, 240, 210, a * pn.a, true); }
+                        float trR = _isHologram ? 88f : 255f, trG = _isHologram ? 238f : 240f, trB = _isHologram ? 255f : 210f;
+                        for (int i = 0; i < W * H; i++) { float a = _trb[i]; if (a > 0.02f) _c.PutRgb(i % W, i / W, trR, trG, trB, a * pose.a, true); }
                     }
                 }
                 foreach (var q in _cp)
                 {
                     float u = q.t / q.life, e = u * u; int x = Mathf.RoundToInt(Mathf.Lerp(q.x, q.tx, e)), y = Mathf.RoundToInt(Mathf.Lerp(q.y, q.ty, e));
-                    _c.Rect(x, y, q.big ? 2 : 1, q.big ? 2 : 1, q.big ? new Col(255, 242, 214) : new Col(255, 230, 186), 0.9f * (1 - u * 0.4f), true);
+                    _c.Rect(x, y, q.big ? 2 : 1, q.big ? 2 : 1, _isHologram ? new Col(135, 246, 255) : q.big ? new Col(255, 242, 214) : new Col(255, 230, 186), 0.9f * (1 - u * 0.4f), true);
                 }
                 if (pose != null && pose.vis != 0 && pose.a > 0.02f)
                 {
-                    var o = BattleCanvas.BlitOpt.Default; o.bend = pose.bend; o.sy = pose.sy; o.flip = A.flip; o.pvx = pv.x; o.pvy = pv.y; o.hasPv = true; o.sc = WSC; o.yel = pose.yel; o.a = pose.a; o.hot = pose.glow > 0.85f;
+                    var o = BattleCanvas.BlitOpt.Default; o.bend = pose.bend; o.sy = pose.sy; o.flip = A.flip; o.pvx = pv.x; o.pvy = pv.y; o.hasPv = true; o.sc = WSC; o.yel = _isHologram ? -1f : pose.yel; o.a = _isHologram ? pose.a * 0.65f : pose.a; o.hot = !_isHologram && pose.glow > 0.85f; o.add = _isHologram;
                     var cc = BattleMotion.WeaponCenter(pose, w.fam, A.flip);
-                    if (pose.glow * pose.a > 0.05f) _c.Dglow(cc.x, cc.y, 70, 70, new Col(255, 214, 160), Cl(pose.glow, 0, 1) * pose.a * 0.9f, true);
+                    if (pose.glow * pose.a > 0.05f) _c.Dglow(cc.x, cc.y, 70, 70, _isHologram ? new Col(56, 224, 255) : new Col(255, 214, 160), Cl(pose.glow, 0, 1) * pose.a * 0.9f, true);
                     _c.Blit(_wspr[_wi], pose.x, pose.y, pose.rot, o);
                 }
             }
-            foreach (var s in _streaks)
+            if (impactMode == 0)
             {
-                if (s.t < 0) continue;
-                float u = s.t / s.life; bool hold = s.hold; float g = hold ? EaseOutF(Mathf.Min(1, s.t / 0.08f)) : EaseOutF(Mathf.Min(1, u * 2.2f)), sc = s.sc <= 0 ? 1 : s.sc, L = 120 * sc * g, a = hold ? 1 : Cl(1 - u, 0, 1);
-                float r = s.a * Mathf.PI / 180f, cx = float.IsNaN(s.cx) ? EX : s.cx, cy = float.IsNaN(s.cy) ? (s.low ? 196 : EY) : s.cy, nx = -Mathf.Sin(r), ny = Mathf.Cos(r);
-                float wmax = sc * (s.thin ? 4 : Mathf.Max(3, (s.w <= 0 ? 3 : s.w) * 1.7f * (1 - u * 0.45f))), ak = s.thin ? 0.5f : 1, half = L / 2;
-                var col = s.red ? new Col(255, 222, 214) : new Col(255, 252, 238); var glow = s.red ? new Col(214, 120, 108) : new Col(255, 232, 176);
-                for (float q = -half; q <= half; q += 1)
+                foreach (var s in _streaks)
                 {
-                    float t = half > 0 ? q / half : 0, px = cx + Mathf.Cos(r) * q, py = cy + Mathf.Sin(r) * q;
-                    float hw = Mathf.Max(0.6f, (wmax / 2) * Mathf.Pow(1 - Mathf.Abs(t), 0.75f));      // 直線のまま、 太さは中心が最大で両端へ細く尖る
-                    for (int k = -Mathf.CeilToInt(hw + 1.5f); k <= Mathf.CeilToInt(hw + 1.5f); k++)
+                    if (s.t < 0) continue;
+                    float u = s.t / s.life; bool hold = s.hold; float g = hold ? EaseOutF(Mathf.Min(1, s.t / 0.08f)) : EaseOutF(Mathf.Min(1, u * 2.2f)), sc = s.sc <= 0 ? 1 : s.sc, L = 120 * sc * g, a = hold ? 1 : Cl(1 - u, 0, 1);
+                    float r = s.a * Mathf.PI / 180f, cx = float.IsNaN(s.cx) ? EX : s.cx, cy = float.IsNaN(s.cy) ? (s.low ? 196 : EY) : s.cy, nx = -Mathf.Sin(r), ny = Mathf.Cos(r);
+                    float wmax = sc * (s.thin ? 4 : Mathf.Max(3, (s.w <= 0 ? 3 : s.w) * 1.7f * (1 - u * 0.45f))), ak = s.thin ? 0.5f : 1, half = L / 2;
+                    var col = s.red ? new Col(255, 222, 214) : _isHologram ? new Col(150, 248, 255) : new Col(255, 252, 238);
+                    var glow = s.red ? new Col(214, 120, 108) : _isHologram ? new Col(36, 198, 245) : new Col(255, 232, 176);
+                    for (float q = -half; q <= half; q += 1)
                     {
-                        float d = Mathf.Abs(k); int x = Mathf.RoundToInt(px + nx * k), y = Mathf.RoundToInt(py + ny * k);
-                        if (d <= hw) _c.PutRgb(x, y, col.r, col.g, col.b, a * ak, true);
-                        else if (!s.thin && d <= hw + 1.5f) _c.PutRgb(x, y, glow.r, glow.g, glow.b, a * 0.5f, true);
+                        float t = half > 0 ? q / half : 0, px = cx + Mathf.Cos(r) * q, py = cy + Mathf.Sin(r) * q;
+                        float hw = Mathf.Max(0.6f, (wmax / 2) * Mathf.Pow(1 - Mathf.Abs(t), 0.75f));
+                        for (int k = -Mathf.CeilToInt(hw + 1.5f); k <= Mathf.CeilToInt(hw + 1.5f); k++)
+                        {
+                            float d = Mathf.Abs(k); int x = Mathf.RoundToInt(px + nx * k), y = Mathf.RoundToInt(py + ny * k);
+                            if (d <= hw) _c.PutRgb(x, y, col.r, col.g, col.b, a * ak, true);
+                            else if (!s.thin && d <= hw + 1.5f) _c.PutRgb(x, y, glow.r, glow.g, glow.b, a * 0.5f, true);
+                        }
                     }
                 }
+                foreach (var r in _rings)
+                {
+                    float u = r.t / r.life; int rad = Mathf.RoundToInt(Mathf.Lerp(r.r0, r.r1, r.r0 > r.r1 ? u : EaseOutF(u))); float a = Cl(1 - u, 0, 1);
+                    var rc1 = _isHologram ? new Col(150, 248, 255) : new Col(255, 240, 208);
+                    var rc2 = _isHologram ? new Col(56, 214, 255) : new Col(255, 220, 170);
+                    _c.Ellipse(r.x, r.y, rad, Mathf.RoundToInt(rad * 0.6f), rc1, a, true); if (rad > 2) _c.Ellipse(r.x, r.y, rad - 1, Mathf.RoundToInt(rad * 0.6f) - 1, rc2, a * 0.6f, true);
+                }
+                foreach (var d in _debris)
+                {
+                    if (d.t < 0) continue; float u = d.t / d.life, a = Cl(1.4f - u * 1.4f, 0, 1) * (0.7f + 0.3f * Mathf.Sin(d.t * 60 + d.spin * 6));
+                    _c.Rect(Mathf.RoundToInt(d.x), Mathf.RoundToInt(d.y), d.sz, d.sz, u < 0.5f ? new Col(255, 240, 205) : new Col(255, 214, 150), a, true);
+                    if (d.sz >= 5) _c.Rect(Mathf.RoundToInt(d.x) + 1, Mathf.RoundToInt(d.y) + 1, d.sz - 2, d.sz - 2, new Col(255, 255, 245), a, true);
+                }
+                foreach (var p in _sparks) { float a = Cl(1 - p.t / p.life, 0, 1); _c.Rect(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), 2, 2, p.c, a, true); }
             }
-            foreach (var r in _rings)
+            _fx.RemoveAll(f =>
             {
-                float u = r.t / r.life; int rad = Mathf.RoundToInt(Mathf.Lerp(r.r0, r.r1, r.r0 > r.r1 ? u : EaseOutF(u))); float a = Cl(1 - u, 0, 1);
-                _c.Ellipse(r.x, r.y, rad, Mathf.RoundToInt(rad * 0.6f), new Col(255, 240, 208), a, true); if (rad > 2) _c.Ellipse(r.x, r.y, rad - 1, Mathf.RoundToInt(rad * 0.6f) - 1, new Col(255, 220, 170), a * 0.6f, true);
-            }
-            foreach (var d in _debris)
-            {
-                if (d.t < 0) continue; float u = d.t / d.life, a = Cl(1.4f - u * 1.4f, 0, 1) * (0.7f + 0.3f * Mathf.Sin(d.t * 60 + d.spin * 6));
-                _c.Rect(Mathf.RoundToInt(d.x), Mathf.RoundToInt(d.y), d.sz, d.sz, u < 0.5f ? new Col(255, 240, 205) : new Col(255, 214, 150), a, true);
-                if (d.sz >= 5) _c.Rect(Mathf.RoundToInt(d.x) + 1, Mathf.RoundToInt(d.y) + 1, d.sz - 2, d.sz - 2, new Col(255, 255, 245), a, true);      // 大きい破片は芯が白い
-            }
-            foreach (var p in _sparks) { float a = Cl(1 - p.t / p.life, 0, 1); _c.Rect(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), 2, 2, p.c, a, true); }
-            _fx.RemoveAll(f => (f.life >= 0f && f.t >= f.life) || !f.s.Draw(_c, f.t, f.x, f.y, f.add));
+                if (f.life >= 0f && f.t >= f.life) return true;
+                if (impactMode != 0)
+                {
+                    if (!f.weaponMain) return false;
+                    return !f.s.DrawImpact(_c, f.t, f.x, f.y, impactMode == 1, ex0, ex1, eyTop, eyBody, eyBot, f.holo);
+                }
+                if (f.holo) return !f.s.DrawHologram(_c, f.t, f.x, f.y, _holoStep, f.holoHitFrame);
+                return !f.s.Draw(_c, f.t, f.x, f.y, f.add);
+            });
         }
 
         // ── 敵の周りの印 (2026-11-11) ──
@@ -1088,13 +1377,7 @@ namespace UI.Game2D.Battle
             return x + 14 + Game2DJpFont.Width(s) + MarkGap;
         }
 
-        // ── 3×5 のドット字 (ダメージの数字と CRITICAL!) ──
-        private static readonly Dictionary<char, string> F35 = new Dictionary<char, string>
-        {
-            {'0',"111101101101111"},{'1',"010110010010111"},{'2',"110001010100111"},{'3',"110001010001110"},{'4',"101101111001001"},{'5',"111100110001110"},{'6',"011100111101111"},
-            {'7',"111001010010010"},{'8',"111101111101111"},{'9',"111101111001110"},{'-',"000000111000000"},{'!',"010010010000010"},
-            {'C',"011100100100011"},{'G',"011100101101011"},{'U',"101101101101111"},{'D',"110101101101110"},{'R',"110101110101101"},{'I',"111010010010111"},{'T',"111010010010010"},{'A',"010101111101101"},{'L',"100100100100111"},
-        };
+        // ── ダメージの数字と CRITICAL! ──
 
         /// <summary>字を scale 倍のドットで打つ (既定のフォント・GameFont・2026-11-11 に旧 3×5 の字から変更)。 align: 0 = 左 / 1 = 中央。 影つき。
         /// scale は整数倍 (1 dot を scale×scale の四角で打つ・補間しない)。</summary>

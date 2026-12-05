@@ -80,7 +80,7 @@ cs += ['', '        /// <summary>数字のキー (0〜9)。</summary>',
 open(os.path.join(ROOT, 'Assets', 'Scripts', 'UI', 'Game2D', 'KeyGlyph.cs'), 'w', encoding='utf-8').write('\n'.join(cs))
 
 # 1 色の絵 (天候)。 WeatherKind の絵の名前 (Game2DNavExtras.WeatherIcons) と同じ名前で置く。 霧・雹は合う絵が無いので置かない (字のまま)
-MONO = {'still': (27, 11), 'sand': (26, 11), 'snow': (30, 12)}
+MONO = {'still': (27, 11), 'sand': (26, 11), 'snow': (30, 12), 'bag': (47, 4)}      # bag = 航行の持ち物のボタン
 d = os.path.join(ROOT, 'Assets', 'Resources', 'Game2DIcons', 'mono'); os.makedirs(d, exist_ok=True)
 for name, (c, r) in MONO.items():
     ONE.crop((c * T, r * T, c * T + T, r * T + T)).save(os.path.join(d, name + '.png.bytes'), format='PNG')

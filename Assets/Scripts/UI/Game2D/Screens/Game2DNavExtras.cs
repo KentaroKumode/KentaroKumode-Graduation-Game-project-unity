@@ -13,7 +13,7 @@ namespace UI.Game2D
     /// <item>上の帯: 天気と嵐の時計 / 経過ターン・近道の残り・2 行目 (説明・見つかっている時の警告・時限効果) / 所持金 (増減で点滅し、 増えた時は金の粒が上がって硬貨の音)</item>
     /// <item>右の列: [測量] [囮罠] [待つ] と、 航行アイテムの 3 枠 (V / B / N・〈前哨の旗〉を立てる)</item>
     /// <item>下の帯: HP (戦闘の画面の左下と同じ位置・同じ棒 = 戦闘に入っても HP だけが同じ所に残る) と物資 (行き先の見込みの分が点滅)</item>
-    /// <item>左の列: 所持品 (2 列 × 5 段・押すと持ち物の画面)</item>
+    /// <item>左上: 持ち物のボタン (バッグの絵・押すと持ち物の画面)</item>
     /// </list>
     /// 旧い筐体の部品 (GOLD の入れ物・TRAP/FLARE/RECON のボタン盤・円いレーダー・資源バー・数字ドラム) は 2026-11-24 に削除 (GAME.md §24)。 戦闘中は 4 方向へ引っ込む (<see cref="Drive"/>)。
     /// <para>終点 (ボス・〈門〉) へ踏み出す前の確認の窓 (<see cref="ConfirmExit"/>)・持ち物の画面もここ。</para>
@@ -26,8 +26,8 @@ namespace UI.Game2D
         private Texture2D _tt, _tl, _tr, _tb;
         // 位置 (GUI の 480×270 の dot・左上が原点)。 全部 LcdSafeArea (x 16〜464・y 9〜259) の内側
         private static readonly RectInt TopR = new RectInt(16, 9, 448, 28);
-        /// <summary>左の列: 所持品。 上の帯の下・下の帯の上。</summary>
-        private static readonly RectInt LeftR = new RectInt(16, 42, 40, 122);
+        /// <summary>左上: 持ち物のボタン (右の列の航行アイテムの枠と同じ 20×20)。 上の帯の下。</summary>
+        private static readonly RectInt LeftR = new RectInt(16, 42, 20, 20);
         /// <summary>右の列: 操作 3 つと航行アイテムの 3 枠。</summary>
         private static readonly RectInt RightR = new RectInt(416, 42, 48, 142);
         /// <summary>下の帯: HP と物資。 HP の数と棒は戦闘の画面の左下 (<see cref="BattleLcdLayout.MBarX0"/>・<see cref="BattleLcdLayout.MBarY"/>・<see cref="BattleLcdLayout.MNumY"/>) と同じ所 (棒の黒い縁の分だけ左へ 1 dot)。</summary>
@@ -134,9 +134,10 @@ namespace UI.Game2D
             var sim = gm.CurrentPhase == GameManager.GamePhase.MapNavigation ? gm.FreeMap : null;
             var run = gm.Run;
             bool free = sim != null && !Game2DModal.Active && !Game2DLoadingScreen.Blocking;
-            _hoverSlot = -1; _hoverBtn = -1;
+            _hoverSlot = -1; _hoverBtn = -1; _hoverBag = false;
             if (free && screen != null && Game2DPointer.TryDot(screen, out var hd))
             {
+                _hoverBag = In(hd, LeftR);
                 for (int i = 0; i < 3; i++) if (In(hd, SlotRect(i))) _hoverSlot = i;
                 for (int i = 0; i < Btns; i++) if (In(hd, BtnRect(i))) _hoverBtn = i;
             }
@@ -164,11 +165,11 @@ namespace UI.Game2D
             int preBlink = pre > 0f ? 1 + (Mathf.FloorToInt(Time.unscaledTime / 0.18f) & 1) : 0;      // 物資の見込みの点滅 (180ms ごと)
             int h = floor * 7 + passives * 31 + cons * 131 + (run != null ? run.playerHP * 389 + run.playerMaxHP * 13 + run.provision * 977 + run.provisionCap * 53 + run.coins * 7333 : 0)
                     + weather * 17 + (foe + 2) * 1009 + (sim != null ? sim.Version * 7919 : 0) + blink * 104729 + (_hoverSlot + 2) * 15485863 + (_hoverBtn + 2) * 179424673
-                    + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0);
+                    + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0) + (_hoverBag ? 86028121 : 0);
             if (h == _hash && Time.unscaledTime < _next && !Animating) return;
             _hash = h; _next = Time.unscaledTime + 0.5f;
             RedrawTop(gm, sim, run, weather, blink == 0);
-            RedrawLeft(run, passives, cons);
+            RedrawLeft();
             RedrawRight(gm, sim, run);
             RedrawBottom(sim, run, pre, preBlink == 1);
         }
@@ -320,6 +321,7 @@ namespace UI.Game2D
         //   ほかの品は持っているだけで効くので、 持ち物の画面 (秘宝) で読む。 絵は無いので、 名前の最後の 1 字で出す。
 
         private int _hoverSlot = -1;
+        private bool _hoverBag;
         private FreeMapSim _lastSim; private int _lastTurn, _jumpN; private float _jumpUntil;
 
         private static RectInt SlotRect(int i) => new RectInt(RightR.x + 16, RightR.y + SlotTop + i * SlotPitch, SlotSize, SlotSize);
@@ -628,56 +630,19 @@ namespace UI.Game2D
             if (Game2DKit.Chip != null) p.NineSlice(Game2DKit.Chip, 6, Game2DKit.Well, x, y, w, h); else p.Plate(x, y, w, h, mul);
         }
 
-        /// <summary>所持品の欄の 1 枠 (18×18)。 itemId = 品のアイコン (Resources/Icons/Items・16×16 をそのまま打つ・拡大縮小しない)。
-        /// 絵の無い品は、 系統の代わりのアイコン (fallback) を塗る。 dim = 今は使えない消耗品 (明度を落として出す ── 大きさは変えない)。</summary>
-        private static void Slot(KitPix p, int x, int y, string itemId, string fallback, bool dim)
-        {
-            const int size = SlotCell;
-            if (Game2DKit.Slot != null) p.Sprite(Game2DKit.Slot, x, y, size, size); else p.Box(x, y, size, size, Game2DKit.Off, Game2DKit.Dark);
-            if (itemId == null) return;
-            var ic = Game2DKit.ItemIcon(itemId);
-            if (ic != null) p.Sprite(ic, x + 1, y + 1, 16, 16);
-            else p.AnyIcon(fallback, x + 2, y + 2, size - 4, Game2DKit.Ink);
-            if (!dim) return;
-            for (int j = 1; j < size - 1; j++)
-                for (int i = 1; i < size - 1; i++)
-                {
-                    int px = x + i, py = y + j; if (px < 0 || py < 0 || px >= p.w || py >= p.h) continue;
-                    int k = (p.h - 1 - py) * p.w + px; var c = p.px[k];
-                    p.px[k] = new Color32((byte)(c.r * 2 / 5), (byte)(c.g * 2 / 5), (byte)(c.b * 2 / 5), c.a);
-                }
-        }
-
-        /// <summary>所持品の欄の枠の大きさと間隔 (2 列 × 5 段)。</summary>
-        private const int SlotCell = 18, SlotStep = 19, SlotCols = 2, SlotRows = 5;
-
-        /// <summary>所持品の欄に並べる品: 消耗品 (同じ品は 1 枠・持っている順) → パッシブ。 枠に入りきらない分は最後の枠に「+」。</summary>
-        private static List<string> ShelfItems(RunState run, out int consKinds)
-        {
-            var l = new List<string>(); consKinds = 0;
-            if (run?.ownedConsumables != null) foreach (var id in run.ownedConsumables) if (!l.Contains(id)) l.Add(id);
-            consKinds = l.Count;
-            if (run?.ownedPassiveItems != null) l.AddRange(run.ownedPassiveItems);
-            return l;
-        }
-
-        /// <summary>所持品の欄 (左の列): 品のアイコンを消耗品 → パッシブの順に 2 列 × 5 段。 今は使えない消耗品 (戦闘の中だけで使える品・HP が満ちている時の回復薬 等) は暗く。 押すと持ち物の画面。</summary>
-        private void RedrawLeft(RunState run, int passives, int cons)
+        /// <summary>持ち物のボタン (左上): 航行アイテムの枠と同じ箱に、 バッグの 1 色の絵 (Kenney・mono/bag)。 押すと持ち物の画面。</summary>
+        private void RedrawLeft()
         {
             Ensure(ref _tl, _left, LeftR);
             var p = new KitPix(LeftR.width, LeftR.height);
-            p.Text("所持品", 0, 0, Game2DKit.Dim);
-            var shelf = ShelfItems(run, out int consKinds);
-            int slots = SlotCols * SlotRows; bool more = shelf.Count > slots;
-            for (int i = 0; i < slots; i++)
+            p.Box(0, 0, LeftR.width, LeftR.height, Game2DKit.Off, _hoverBag ? Game2DKit.Amber : Game2DKit.Dim);
+            var m = Game2DKit.MonoIcon("bag");
+            if (m == null) p.TextC("袋", new RectInt(0, 0, LeftR.width, LeftR.height), Game2DKit.Ink);
+            else
             {
-                int x = (i % SlotCols) * SlotStep, y = 13 + (i / SlotCols) * SlotStep;
-                bool last = i == slots - 1;
-                if (more && last) { Slot(p, x, y, null, null, false); p.TextC("+" + (shelf.Count - slots + 1), new RectInt(x, y, SlotCell, SlotCell), Game2DKit.Ink); continue; }
-                string id = i < shelf.Count ? shelf[i] : null; bool isCons = i < consKinds;
-                Slot(p, x, y, id, isCons ? "supply" : "relic", id != null && isCons && !Consumables.CanUse(run, id));
+                int ox = (LeftR.width - m.w) / 2, oy = (LeftR.height - m.h) / 2;
+                for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) p.Set(ox + i, oy + j, Game2DKit.Ink);
             }
-            p.Text((cons + passives) + "個", 0, 13 + SlotRows * SlotStep + 1, Game2DKit.Ink);
             p.Apply(_tl);
         }
     }

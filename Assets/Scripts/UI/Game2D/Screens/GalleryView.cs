@@ -62,7 +62,7 @@ namespace UI.Game2D
         private readonly List<Section> _secs = new List<Section>();
         private int _contentH, _itemOwned;
 
-        private sealed class AchRow { public AchievementCategory cat; public AchievementDefinition def; }
+        private sealed class AchRow { public AchievementCategory cat; public AchievementDefinition def; public int defIdx = -1; }
         private readonly List<AchRow> _achRows = new List<AchRow>();
         private readonly List<int> _achRowOf = new List<int>();          // 実績の通し番号 → 行
         private readonly List<AchievementDefinition> _achDefs = new List<AchievementDefinition>();
@@ -83,7 +83,6 @@ namespace UI.Game2D
 
         private Color32[] _bg;
         private KitPix _layer;
-        private int _lastLineH = -1;
 
         // ============================================================
         //  中身を作る
@@ -99,7 +98,8 @@ namespace UI.Game2D
             LoadItems(); LoadAchievements();
         }
 
-        private static int FamilyOrder(string f) => f == "sword" ? 0 : f == "axe" ? 1 : f == "dagger" ? 2 : f == "shield" ? 3 : 9;
+        private static int FamilyOrder(string f)
+            => f == ItemIds.FamilySword ? 0 : f == ItemIds.FamilyAxe ? 1 : f == ItemIds.FamilyDagger ? 2 : f == ItemIds.FamilyShield ? 3 : 9;
 
         private void LoadItems()
         {
@@ -159,7 +159,7 @@ namespace UI.Game2D
                 var l = AchievementCatalog.InCategory(c);
                 if (l.Count == 0) continue;
                 _achRows.Add(new AchRow { cat = c });
-                foreach (var d in l) { _achRowOf.Add(_achRows.Count); _achDefs.Add(d); _achRows.Add(new AchRow { cat = c, def = d }); }
+                foreach (var d in l) { int idx = _achDefs.Count; _achRowOf.Add(_achRows.Count); _achDefs.Add(d); _achRows.Add(new AchRow { cat = c, def = d, defIdx = idx }); }
             }
         }
 
@@ -172,7 +172,6 @@ namespace UI.Game2D
         public void Draw(KitPix p)
         {
             if (_layer == null || _layer.w != p.w || _layer.h != p.h) _layer = new KitPix(p.w, p.h);
-            if (_lastLineH != Game2DJpFont.LineH) { _lastLineH = Game2DJpFont.LineH; }
             _hits.Clear(); _terms.Clear();
             Backdrop(p);
             switch (page)
@@ -542,7 +541,7 @@ namespace UI.Game2D
                     p.Rect(nx + 6, y + 8, Mathf.Max(0, L + AchListW - 12 - (nx + 6)), 1, Edge);
                     continue;
                 }
-                int k = _achDefs.IndexOf(row.def);
+                int k = row.defIdx;
                 bool sel = k == _achSel, got = AchievementService.IsUnlocked(row.def.id), masked = AchievementService.IsMasked(row.def);
                 if (sel) RowSel(p, L + 3, y, AchListW - 10, RowH, true);
                 else if (IsHover(HitKind.AchRow, k)) Outline(p, L + 3, y, AchListW - 10, RowH, Edge);

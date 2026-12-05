@@ -90,11 +90,8 @@ namespace UI.Game2D
             return null;
         }
 
-        private static readonly string[] IcoBase = IcoTreasure;      // 交換 (旧アトラスに専用の絵が無い)
         private static readonly string[] IcoDone = { "01110", "10001", "10001", "10001", "01110" };       // 既定 (どの種別にも当たらない時)
         private static readonly string[] IcoFoe = { "000010000", "000111000", "000111000", "001111100", "001101100", "011111110", "011111110", "111111111" };
-        private static readonly string[] GlyphExcl = { "01110", "11011", "11011", "11011", "11111", "11011", "01110" };     // 位置がバレた印「!」
-        private static readonly string[] GlyphX = { "101", "010", "101" };
         private static readonly string[] GlyphPlus = { "010", "111", "010" };
 
         // =====================================================================
@@ -152,9 +149,6 @@ namespace UI.Game2D
         {
             for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) Put(x + i, y + j, c);
         }
-
-        /// <summary>中心 (x, y)・1 辺 w の四角 (HTML の px)。</summary>
-        private void PxC(float x, float y, int w, Color32 c) => Rect(Mathf.RoundToInt(x - w / 2f), Mathf.RoundToInt(y - w / 2f), w, w, c);
 
         private static Color32 Mix(Color32 a, Color32 b, float t)
             => new Color32((byte)Mathf.Round(a.r + (b.r - a.r) * t), (byte)Mathf.Round(a.g + (b.g - a.g) * t), (byte)Mathf.Round(a.b + (b.b - a.b) * t), 255);

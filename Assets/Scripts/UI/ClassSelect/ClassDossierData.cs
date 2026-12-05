@@ -35,7 +35,7 @@ namespace UI.ClassSelect
                          "古株たちは、あなたが五度の出撃と保たずに死ぬ方へ賭けた。" +
                          "あなたはその賭け金を総取りした後、傭兵団を去った。",
                 starterId = ClassStarter.PolishId,
-                starterNameFallback = "瞬間研磨剤",
+                starterNameFallback = ClassStarter.PolishId,
                 starterDescFallback = "次の1撃だけ、与ダメージ+150%。",
                 flavorFallback = "認めるかどうかと、斬れるかどうかは、別の話だ。",
                 weaponNameFallback = "訓練用の剣",
@@ -50,7 +50,7 @@ namespace UI.ClassSelect
                          "型だけを教えたのは騎士団を追われた男たちで、彼らは新入りの名を葬式まで覚えない。" +
                          "彼らがあなたの名を覚えるより先に、あなたは辺境を去った。",
                 starterId = ClassStarter.OathId,
-                starterNameFallback = "不抜の聖紋",
+                starterNameFallback = ClassStarter.OathId,
                 starterDescFallback = "戦闘中、HP80%以上を保っている間、被ダメージ-40%。一度でも80%を割った時点で以後無効。",
                 flavorFallback = "誓いとは、そういうものらしい。",
                 weaponNameFallback = "端材の盾",
@@ -65,7 +65,7 @@ namespace UI.ClassSelect
                          "氷原の民の薬は痛みを消し、冬は他の何もかもを消した。" +
                          "冬があなたを消すより先に、あなたは南へ戻る隊商に紛れ、氷原を去った。",
                 starterId = ClassStarter.PainkillerId,
-                starterNameFallback = "痛覚遮断剤",
+                starterNameFallback = ClassStarter.PainkillerId,
                 starterDescFallback = "使用ターン、致命ダメージを受けてもHP1で踏みとどまる。次ターン開始時HP=1なら攻撃+10・最終与ダメージ+10、ただし攻撃終了時に死亡する。",
                 flavorFallback = "「効いている間は死なない。切れた時に、まとめて来る」",
                 weaponNameFallback = "薪割りの斧",
@@ -80,7 +80,7 @@ namespace UI.ClassSelect
                          "教団はそういう人間を刃と呼び、研いで、折れるまで使う。" +
                          "あなたは折れなかった。処分される前に、自分の足で教団を去った。",
                 starterId = ClassStarter.DaggerId,
-                starterNameFallback = "仕込み刃",
+                starterNameFallback = ClassStarter.DaggerId,
                 starterDescFallback = "次のターンに受けるダメージを0にし、その5倍を相手に軽減不可ダメージとして与える。",
                 flavorFallback = "負けた側が生き残る型が、ひとつだけあるという。",
                 weaponNameFallback = "懐刀",

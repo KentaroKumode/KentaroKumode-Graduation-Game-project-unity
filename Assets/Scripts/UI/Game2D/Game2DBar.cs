@@ -34,7 +34,6 @@ namespace UI.Game2D
         private Color32[] _frame;          // 合成した全長 256×19 (上が先頭行)
         private int _wx0 = -1, _wx1, _wy0, _wy1;   // 窓
         private int _drawnLen = -1, _drawnLit = -1;
-        private float _drawnValue = -1f;
 
         private void Awake() { _img = GetComponent<RawImage>(); }
 

@@ -97,11 +97,24 @@ namespace UI.Game2D
             string name;
             switch (fam)
             {
-                case "axe": name = crit ? "crit_axe" : "hit_axe"; break;
-                case "shield": name = crit ? "crit_shield" : "hit_shield"; break;
+                case GameLoop.ItemIds.FamilyAxe: name = crit ? "crit_axe" : "hit_axe"; break;
+                case GameLoop.ItemIds.FamilyShield: name = crit ? "crit_shield" : "hit_shield"; break;
                 default: name = crit && (kind == "chop" || kind == "finish" || kind == "dragon") ? "hit_crit" : "hit_slash"; break;      // 剣・短剣・竜閃
             }
             Play(name, 1f, pitch * Random.Range(0.97f, 1.03f));
+        }
+
+        /// <summary>連撃を 1 回の武器アニメに集約した際、 決めコマの着弾から少し遅らせて 2 撃目以降の命中音を鳴らす (乱数を引かない)。</summary>
+        public static void HitDelayed(string fam, string kind, bool crit, float delaySec, float pitch = 1f, float vol = 1f)
+        {
+            string name;
+            switch (fam)
+            {
+                case GameLoop.ItemIds.FamilyAxe: name = crit ? "crit_axe" : "hit_axe"; break;
+                case GameLoop.ItemIds.FamilyShield: name = crit ? "crit_shield" : "hit_shield"; break;
+                default: name = crit && (kind == "chop" || kind == "finish" || kind == "dragon") ? "hit_crit" : "hit_slash"; break;
+            }
+            PlayDelayed(name, delaySec, vol, pitch);
         }
 
         /// <summary>

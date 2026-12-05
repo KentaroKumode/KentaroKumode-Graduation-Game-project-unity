@@ -87,8 +87,10 @@ namespace UI.Game2D
             public List<EventChoice.CostChip> chips;
             /// <summary>選べない (名前を暗く・札を赤く)。</summary>
             public bool disabled;
-            /// <summary>ターンの札を警告の色に (捕捉されていて、 使うターンのうちに捕まる見込み)。</summary>
+            /// <summary>ターンの札を警告の色に (捕捉されていて、 使うターンのうちに捕まる見込み・または嵐の中で待機ダメージを受ける)。</summary>
             public bool warnTurns;
+            /// <summary>選んでいる時の説明を危険 (赤) で出す (嵐の待機ダメージで致死圏)。</summary>
+            public bool dangerNote;
             /// <summary>選んでいる時に箱の下に出す説明 (改行で行を分ける・null = 板を出さない)。</summary>
             public string note;
         }
@@ -192,7 +194,7 @@ namespace UI.Game2D
                     {
                         var ch = c.chips[k];
                         cx -= EventLayout.ChipW(ch, Game2DJpFont.Advance);
-                        var col = c.disabled ? Bad : (ch.turns && c.warnTurns ? Warn : ChipCol);
+                        var col = c.disabled ? Bad : (ch.storm ? (ch.lethal ? Bad : Warn) : (ch.turns && c.warnTurns ? Warn : ChipCol));
                         int tx = cx;
                         if (ch.turns) { DrawHourglass(p, tx, ty + 2, col); tx += EventLayout.HourglassW + EventLayout.HourglassGap; }
                         Text(p, ch.text, tx, ty, col);
@@ -209,7 +211,7 @@ namespace UI.Game2D
                     {
                         int nh = EventLayout.NoteH(nl.Count, LH);
                         Shade(p, x, y, w, nh, PlateFill, Edge);
-                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, c.disabled ? Bad : Warn);
+                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, (c.disabled || c.dangerNote) ? Bad : Warn);
                         y += nh + EventLayout.BoxGap;
                     }
                 }

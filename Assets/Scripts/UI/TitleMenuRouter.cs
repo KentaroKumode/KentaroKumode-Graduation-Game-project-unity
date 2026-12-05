@@ -39,35 +39,26 @@ namespace UI
         /// 解除→購読の順で行うため二重購読しない。 冪等。</summary>
         public void Rewire()
         {
-            if (playButton != null)
-            {
-                playButton.Clicked -= OnPlayClicked;
-                playButton.Clicked += OnPlayClicked;
-            }
-            if (metaPanelButton != null)
-            {
-                metaPanelButton.Clicked -= OnMetaPanelClicked;
-                metaPanelButton.Clicked += OnMetaPanelClicked;
-            }
-            if (classSelect != null)
-            {
-                classSelect.Decided -= OnClassDecided;
-                classSelect.Decided += OnClassDecided;
-            }
+            UnsubscribeAll();
+            if (playButton != null) playButton.Clicked += OnPlayClicked;
+            if (metaPanelButton != null) metaPanelButton.Clicked += OnMetaPanelClicked;
+            if (classSelect != null) classSelect.Decided += OnClassDecided;
         }
 
         private void OnDisable()
         {
-            if (playButton != null)
-                playButton.Clicked -= OnPlayClicked;
-            if (metaPanelButton != null)
-                metaPanelButton.Clicked -= OnMetaPanelClicked;
-            if (classSelect != null)
-                classSelect.Decided -= OnClassDecided;
+            UnsubscribeAll();
             _classSelectOpen = false;
         }
 
-        /// <summary>「SKILL TREE」: 整備パネルの窓を開く。 挑戦・遺物も同じ窓の頁。 ラン中・職業選択中は開かない。</summary>
+        private void UnsubscribeAll()
+        {
+            if (playButton != null) playButton.Clicked -= OnPlayClicked;
+            if (metaPanelButton != null) metaPanelButton.Clicked -= OnMetaPanelClicked;
+            if (classSelect != null) classSelect.Decided -= OnClassDecided;
+        }
+
+        /// <summary>「SKILL TREE」: 整備盤の窓を開く。 挑戦も同じ窓の頁。 ラン中・職業選択中は開かない。</summary>
         private void OnMetaPanelClicked()
         {
             var gm = GameManager.Instance;

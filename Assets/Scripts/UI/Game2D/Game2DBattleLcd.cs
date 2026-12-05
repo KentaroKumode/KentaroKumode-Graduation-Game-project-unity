@@ -67,6 +67,15 @@ namespace UI.Game2D
         private static int _releaseFrame = -10;
         private enum Zone { None, Head, Hp, Orb, Deck }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Instance = null;
+            _releaseFrame = -10;
+            _art.Clear();
+            _noArt.Clear();
+        }
+
         /// <summary>出目・カードをつかんでいる間と、 離したフレーム (の次まで) は true (敵の詳細の窓 Game2DEnemyPanel を開かない)。</summary>
         public static bool PointerBusy => Instance != null && (Instance._dragDie >= 0 || Instance._dragCard >= 0 || Instance._pressDie >= 0 || Instance._pressCard >= 0 || Time.frameCount <= _releaseFrame + 1);
 
@@ -368,6 +377,9 @@ namespace UI.Game2D
         private void TxtC(string s, int cx, int y, Color32 col, bool edge = true) => Txt(s, cx - Game2DJpFont.Width(s) / 2, y, col, edge);
         private void TxtR(string s, int right, int y, Color32 col, bool edge = true) => Txt(s, right - Game2DJpFont.Width(s), y, col, edge);
 
+        private static Color32 ScaleRgb(Color32 c, float k)
+            => k == 1f ? c : new Color32((byte)Mathf.Min(255, c.r * k), (byte)Mathf.Min(255, c.g * k), (byte)Mathf.Min(255, c.b * k), 255);
+
         /// <summary>上の行から並んだ絵 (Color32[]・w×h) を打つ。 透明 (α &lt; 128) は飛ばす。 k = 明るさ。</summary>
         private void Stamp(Color32[] img, int w, int h, int x, int y, float k = 1f)
         {
@@ -375,8 +387,7 @@ namespace UI.Game2D
                 for (int i = 0; i < w; i++)
                 {
                     var c = img[j * w + i]; if (c.a < 128) continue;
-                    if (k != 1f) c = new Color32((byte)Mathf.Min(255, c.r * k), (byte)Mathf.Min(255, c.g * k), (byte)Mathf.Min(255, c.b * k), 255);
-                    Px(x + i, y + j, c);
+                    Px(x + i, y + j, ScaleRgb(c, k));
                 }
         }
 
@@ -582,30 +593,36 @@ namespace UI.Game2D
             Txt(RerollLabel, BattleLcdLayout.RerollTextX + ox, cy - 6, can ? Bone : DimC);
         }
 
+        private void DrawSideItem(int k, Color32 col)
+        {
+            var r = SideRect(k);
+            Txt(SideLabel(k), r.x + 1, r.y + 1, col);
+        }
+
         /// <summary>右: 右の列の小さな操作 (仮) と「決める」(字と下線だけ)。</summary>
         private void DrawRight()
         {
-            var s = _sim; int ox = RightOff;
+            var s = _sim;
             if (s.CanOperate && _rightOff < RightHide)
             {
                 bool[] on = { s.CanOperate, _win != null && _win.AnyUsable(), s.CanFlee };
-                for (int k = 0; k < 3; k++) { var r = SideRect(k); Txt(SideLabel(k), r.x + 1, r.y + 1, k == 2 && _fleeArmed ? RedC : on[k] ? Bone : DimC); }
+                for (int k = 0; k < 3; k++) DrawSideItem(k, k == 2 && _fleeArmed ? RedC : on[k] ? Bone : DimC);
                 // 充電のコアアクション (仮): 見込みで成り立つ時は金・選んだが成り立たない時は白・選んでいない時は暗く
-                if (s.HasReboot) { var r = SideRect(-1); Txt(SideLabel(-1), r.x + 1, r.y + 1, s.RebootLive ? Gold2 : s.rebootSel >= 0 ? Bone : DimC); }
-                if (s.HasOverclock) { var r = SideRect(-2); Txt(SideLabel(-2), r.x + 1, r.y + 1, s.OverclockLive ? Gold2 : s.overclockOn ? Bone : DimC); }
+                if (s.HasReboot) DrawSideItem(-1, s.RebootLive ? Gold2 : s.rebootSel >= 0 ? Bone : DimC);
+                if (s.HasOverclock) DrawSideItem(-2, s.OverclockLive ? Gold2 : s.overclockOn ? Bone : DimC);
                 // 毒の【起爆】の見込み (仮): このターン起爆するなら金・しないなら暗く (表示だけ)
-                if (s.HasDetonate) { var r = SideRect(-3); Txt(SideLabel(-3), r.x + 1, r.y + 1, s.DetonateLive ? Gold2 : DimC); }
+                if (s.HasDetonate) DrawSideItem(-3, s.DetonateLive ? Gold2 : DimC);
                 // シールドの【ジャスト防御】の見込み (仮): 防御 (ブロック + シールド)/予告+許容幅。 成立するなら金・しないなら暗く (表示だけ)
-                if (s.HasJustGuard) { var r = SideRect(-4); Txt(SideLabel(-4), r.x + 1, r.y + 1, s.JustGuardLive ? Gold2 : DimC); }
+                if (s.HasJustGuard) DrawSideItem(-4, s.JustGuardLive ? Gold2 : DimC);
                 // 出血の撃ごとの出血の見込み (仮): 今の出血 + この配線で与える出血。 〈血桜〉が働く見込みなら金 (表示だけ)
-                if (s.HasBleedHits) { var r = SideRect(-5); Txt(SideLabel(-5), r.x + 1, r.y + 1, s.BleedLive ? Gold2 : Bone); }
-                if (s.HasHeat) { var r = SideRect(-6); Txt(SideLabel(-6), r.x + 1, r.y + 1, s.HeatLive ? Gold2 : Bone); }
+                if (s.HasBleedHits) DrawSideItem(-5, s.BleedLive ? Gold2 : Bone);
+                if (s.HasHeat) DrawSideItem(-6, s.HeatLive ? Gold2 : Bone);
                 // 会心率と会心倍率 (仮): 100% を超えた分は倍率に入る。 100% 以上なら金 (表示だけ)
-                if (s.HasCrit) { var r = SideRect(-7); Txt(SideLabel(-7), r.x + 1, r.y + 1, s.CritLive ? Gold2 : Bone); }
+                if (s.HasCrit) DrawSideItem(-7, s.CritLive ? Gold2 : Bone);
                 // 山札の品 (仮): この戦闘で使い捨てを使った回数 + この配線で使う数・別枠の倍率。 この配線で使い捨てを使うなら金 (表示だけ)
-                if (s.HasDeckItems) { var r = SideRect(-8); Txt(SideLabel(-8), r.x + 1, r.y + 1, s.DeckLive ? Gold2 : Bone); }
+                if (s.HasDeckItems) DrawSideItem(-8, s.DeckLive ? Gold2 : Bone);
                 // 役の軸の品 (仮): この戦闘で役が成立した回数 (+ このターン)・続いたターン・別枠の倍率。 このターン役が立つなら金 (表示だけ)
-                if (s.HasRoleItems) { var r = SideRect(-9); Txt(SideLabel(-9), r.x + 1, r.y + 1, s.RoleLive ? Gold2 : Bone); }
+                if (s.HasRoleItems) DrawSideItem(-9, s.RoleLive ? Gold2 : Bone);
             }
             if (!GoVisible) return;
             bool en = s.ButtonEnabled;
@@ -737,6 +754,7 @@ namespace UI.Game2D
         }
 
         private static Color32 Half(Color32 c) => new Color32((byte)(c.r / 2), (byte)(c.g / 2), (byte)(c.b / 2), 255);
+        private readonly List<int> _cardDiceBuf = new List<int>(4);
 
         private void DrawCard(int s)
         {
@@ -775,8 +793,8 @@ namespace UI.Game2D
                 else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, iy + 3, front, false);
             }
             // 差し口 (2 個挿せる札は 2 つ・仮)。 空なら出目の条件・挿すと出目
-            int cap = Mathf.Max(1, d.capacity), k2 = 0;
-            var dice = new List<int>(cap);
+            int cap = Mathf.Max(1, d.capacity);
+            var dice = _cardDiceBuf; dice.Clear();
             for (int i = 0; i < sim.slot.Length; i++) if (sim.slot[i] == s && i != _dragDie) dice.Add(i);
             for (int q = 0; q < cap; q++)
             {
@@ -791,7 +809,6 @@ namespace UI.Game2D
                     if (!sim.Rolling(i)) DrawDie(sr.x + 1, sr.y + 1, sim.pd[i], plugged && !fires ? 0.6f : 1f);      // 挿したが発動しない = 暗く
                     else DrawRolling(i, sr.x + 1, sr.y + 1);
                     if (sim.IsRoleDie(i)) Frame1(sr.x, sr.y, sr.width, sr.height, Game2DKit.Gold);
-                    k2++;
                 }
                 else if (q == 0 && !string.IsNullOrEmpty(d.condLabel)) Txt(d.condLabel, sr.x + 2, sr.y + 4, dim ? Half(kc) : kc, false);
             }
@@ -1055,10 +1072,12 @@ namespace UI.Game2D
                 if (icon != null) StampSrc(icon, r.x, r.y, 16, 16, k);
                 else { string nm = ItemSystem.ItemDatabase.DisplayNameOf(id) ?? id; Txt(nm.Length > 0 ? nm.Substring(0, 1) : "?", r.x + 2, r.y + 2, Bone, false); }
                 if (glow > 0f && !(mode == ItemSystem.PassiveSkills.RelicMode.State && v.spent))
-                    _c.Rect(r.x - 1, r.y - 1, 18, 1, C(RelicGlow), glow, true);
-                if (glow > 0f && !(mode == ItemSystem.PassiveSkills.RelicMode.State && v.spent))
                 {
-                    _c.Rect(r.x - 1, r.y + 16, 18, 1, C(RelicGlow), glow, true); _c.Rect(r.x - 1, r.y, 1, 16, C(RelicGlow), glow, true); _c.Rect(r.x + 16, r.y, 1, 16, C(RelicGlow), glow, true);
+                    var gc = C(RelicGlow);
+                    _c.Rect(r.x - 1, r.y - 1, 18, 1, gc, glow, true);
+                    _c.Rect(r.x - 1, r.y + 16, 18, 1, gc, glow, true);
+                    _c.Rect(r.x - 1, r.y, 1, 16, gc, glow, true);
+                    _c.Rect(r.x + 16, r.y, 1, 16, gc, glow, true);
                 }
                 if (mode == ItemSystem.PassiveSkills.RelicMode.State && v.count >= 0) TxtR(v.count + (v.percent ? "%" : ""), r.x + 18, r.y + 7, Gold2);
                 if (_hoverRelic == i) Rect(r.x, r.y + 17, 16, 1, Bone);
@@ -1073,8 +1092,7 @@ namespace UI.Game2D
                 for (int i = 0; i < w; i++)
                 {
                     var c = s.px[(j * s.h / h) * s.w + (i * s.w / w)]; if (c.a < 128) continue;
-                    if (k != 1f) c = new Color32((byte)Mathf.Min(255, c.r * k), (byte)Mathf.Min(255, c.g * k), (byte)Mathf.Min(255, c.b * k), 255);
-                    Px(x + i, y + j, c);
+                    Px(x + i, y + j, ScaleRgb(c, k));
                 }
         }
 
