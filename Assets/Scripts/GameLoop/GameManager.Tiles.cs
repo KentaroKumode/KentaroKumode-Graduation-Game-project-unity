@@ -116,6 +116,7 @@ namespace GameLoop
                 if (!string.IsNullOrEmpty(id) && !cands.Contains(id)) cands.Add(id);
             }
             string got = OfferPassiveChoice(cands);
+            LastTreasureItemId = null; LastTreasureGold = 0;
             LastTreasureSummary = cands.Count == 0 ? "支給の秘宝: （なし）"
                 : got == null ? $"支給の秘宝: {cands.Count} つから 1 つ選ぶ" : got == "" ? "支給の秘宝: 見送った" : $"支給の秘宝: {ItemDatabase.Instance?.GetItem(got)?.displayName ?? got}";
             Log(LastTreasureSummary);

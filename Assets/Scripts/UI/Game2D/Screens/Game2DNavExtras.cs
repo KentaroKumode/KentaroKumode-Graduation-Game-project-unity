@@ -25,17 +25,19 @@ namespace UI.Game2D
         [SerializeField] private RectTransform _top, _left, _right, _bottom;
         private Texture2D _tt, _tl, _tr, _tb;
         // 位置 (GUI の 480×270 の dot・左上が原点)。 全部 LcdSafeArea (x 16〜464・y 9〜259) の内側
-        private static readonly RectInt TopR = new RectInt(16, 9, 448, 28);
+        private static readonly RectInt TopR = new RectInt(16, 9, 448, 38);
+        /// <summary>上の帯のうち、 板の並ぶ 1 段目 (地図のクリックを通さない所)。 2 段目は知らせの板が出る時だけ。</summary>
+        private static readonly RectInt TopHit = new RectInt(16, 9, 448, TopH);
+        private const int TopH = 19, MsgX = 24, MsgY = 21, MsgH = 17;
         /// <summary>左上: 持ち物のボタン (右の列の航行アイテムの枠と同じ 20×20)。 上の帯の下。</summary>
         private static readonly RectInt LeftR = new RectInt(16, 42, 20, 20);
         /// <summary>右の列: 操作 3 つと航行アイテムの 3 枠。</summary>
         private static readonly RectInt RightR = new RectInt(416, 42, 48, 142);
         /// <summary>下の帯: HP と物資。 HP の数と棒は戦闘の画面の左下 (<see cref="BattleLcdLayout.MBarX0"/>・<see cref="BattleLcdLayout.MBarY"/>・<see cref="BattleLcdLayout.MNumY"/>) と同じ所 (棒の黒い縁の分だけ左へ 1 dot)。</summary>
-        private static readonly RectInt BottomR = new RectInt(BattleLcdLayout.MBarX0 - 1, BattleLcdLayout.MNumY - 2, 184, BattleLcdLayout.MBarY + 7 - (BattleLcdLayout.MNumY - 2));
+        private static readonly RectInt BottomR = new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, 2 * PlateW + 4, BattleLcdLayout.HpPlateH);
         // 上の帯の中の区切り (帯の左上が原点)
-        private const int WeatherW = 86, StatusX = 90, StatusW = 252, GoldX = 346, GoldW = 102;
         // 右の列の中: 操作のボタン (幅いっぱい・高さ 18・送り 21) → 航行アイテムの枠 (20×20・送り 25)
-        private const int BtnH = 18, BtnStep = 21, Btns = 3, SlotTop = 72;
+        private const int BtnH = 19, BtnStep = 21, Btns = 3, SlotTop = 72;
         private const int SlotSize = 20, SlotPitch = 25;
         /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので、 設計 (Q / W / E) から V / B / N に変えた (2026-11-11: Q / E も視点の移動の隣で紛らわしいので下の段へ) (F は測量・L は囮罠・数字は移動)。</summary>
         private static readonly KeyCode[] SlotKeys = { KeyCode.V, KeyCode.B, KeyCode.N };
@@ -50,7 +52,7 @@ namespace UI.Game2D
         private Game2DMapView _view;
 
         /// <summary>この dot (GUI の 480×270) がボタン・計器の上か (地図のクリック・ドラッグに渡さない)。</summary>
-        public static bool Consumes(Vector2 d) => _shown && (In(d, TopR) || In(d, LeftR) || In(d, RightR) || In(d, BottomR));
+        public static bool Consumes(Vector2 d) => _shown && (In(d, TopHit) || In(d, LeftR) || In(d, RightR) || In(d, BottomR));
         private static bool In(Vector2 d, RectInt r) => d.x >= r.x && d.x < r.x + r.width && d.y >= r.y && d.y < r.y + r.height;
 
         public void Build()
@@ -119,9 +121,9 @@ namespace UI.Game2D
             _goldShown = run.coins; _goldUp = d > 0; _goldFlashUntil = Time.unscaledTime + GoldFlashSec;
             if (d <= 0) return;
             Game2DSfx.DiceCoin(d);
-            int n = Mathf.Clamp(2 + d / 5, 2, 12), right = GoldX + GoldW - 6;
+            int n = Mathf.Clamp(2 + d / 5, 2, 12), right = TopR.width - 6;
             for (int i = 0; i < n; i++)
-                _motes.Add(new Mote { x = right - 4 - ((i * 7) % 28), y = 18, vy = 14f + (i * 5) % 9, t0 = Time.unscaledTime + i * 0.04f });
+                _motes.Add(new Mote { x = right - 4 - ((i * 7) % 28), y = 12, vy = 14f + (i * 5) % 9, t0 = Time.unscaledTime + i * 0.04f });
         }
 
         private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0;
@@ -182,34 +184,31 @@ namespace UI.Game2D
         private void RedrawTop(GameManager gm, FreeMapSim sim, RunState run, int weather, bool blinkOn)
         {
             Ensure(ref _tt, _top, TopR);
-            var p = new KitPix(TopR.width, TopR.height);
-            // ── 天気 ──
-            Plate(p, 0, 0, WeatherW, TopR.height);
+            var p = new KitPix(TopR.width, TopR.height);      // 板の無い所は透明 (地図が見える)
+            int ty = (TopH - Game2DJpFont.Cell + 1) / 2;
+            // ── 左: 天気 (絵 + 名前・嵐の層は嵐の時計も) → 経過ターン ──
             string wn = weather >= 0 && weather < WeatherNames.Length ? WeatherNames[weather] : "W" + weather;
-            p.AnyIcon(weather >= 0 && weather < WeatherIcons.Length ? WeatherIcons[weather] : "still", 3, 5, 18, Game2DKit.Ink);
             bool storm = sim != null && sim.StormMode;
             if (storm && weather == 0) wn = "嵐";                                                   // 嵐の層の種類なし (素の嵐・2026-11-13)
-            p.Text("天気", 24, 2, Game2DKit.Dim); p.Text(wn, 48, 2, weather == 0 && !storm ? Game2DKit.Ink : Game2DKit.Amber);
-            if (storm)
-            {
-                // 嵐 (2026-11-13): 2 行目に嵐の時計 (静かな間は「不安定の累計/崩れ始める境目」、 崩れ始めたら段と次の段までの不安定化ポイント)
-                int ph = sim.StormPhase, n = sim.StormTurnsToNext;
-                p.Text("嵐", 24, 15, Game2DKit.Dim);
-                string v = ph == 0 ? (sim.InstabilityMode ? sim.Instability + "/" + FreeMapParams.InstabilityPhase1AtOf(sim.Floor) : "まで" + n) : ph >= 4 ? "段4" : "段" + ph + " " + n;
-                p.Text(v, 40, 15, ph == 0 ? Game2DKit.Ink : Game2DKit.Amber);
-            }
-            // ── 経過ターンと 2 行目 ──
+            string sv = null; int sph = 0;
+            if (storm)      // 嵐の時計 (静かな間は「不安定の累計/崩れ始める境目」、 崩れ始めたら段と次の段までの不安定化ポイント)
+            { sph = sim.StormPhase; int n = sim.StormTurnsToNext; sv = sph == 0 ? (sim.InstabilityMode ? sim.Instability + "/" + FreeMapParams.InstabilityPhase1AtOf(sim.Floor) : "まで" + n) : sph >= 4 ? "段4" : "段" + sph + " " + n; }
+            int ww = 24 + Game2DJpFont.Width(wn) + (sv != null ? Game2DJpFont.Width(sv) + 6 : 0) + 7;
+            p.PlateB(new RectInt(0, 0, ww, TopH));
+            p.AnyIcon(weather >= 0 && weather < WeatherIcons.Length ? WeatherIcons[weather] : "still", 4, 1, 17, Game2DKit.Ink);
+            int wx = 24 + p_Text(p, wn, 24, ty, weather == 0 && !storm ? Game2DKit.Ink : Game2DKit.Amber);
+            if (sv != null) p.Text(sv, wx + 6, ty, sph == 0 ? Game2DKit.Ink : Game2DKit.Amber);
             if (sim != null)
             {
-                int x0 = StatusX;
-                Plate(p, x0, 0, StatusW, TopR.height);
-                const string tl0 = KeyGlyph.Hourglass + "ターン";
-                p.Text(tl0, x0 + 5, 2, Game2DKit.Dim);
-                string tn = Mathf.Min(9999, sim.Turn).ToString(); int tx = x0 + 5 + Game2DJpFont.Width(tl0) + 4;
-                p.Text(tn, tx, 2, Game2DKit.Ink);
-                if (Time.unscaledTime < _jumpUntil) p.Text("+" + _jumpN, tx + Game2DJpFont.Width(tn) + 4, 2, Game2DKit.Amber);      // まとめて進んだ分
-                if (sim.FreeMovesLeft > 0) p.TextR("近道 " + sim.FreeMovesLeft + "回", x0 + StatusW - 5, 2, Game2DKit.Amber);      // 時限バフ「近道」の残り (時限バフの「(N回)」と同じ数え方)
-                string line = null; var col = Game2DKit.Dim;
+                string tn = Mathf.Min(9999, sim.Turn).ToString(), plus = Time.unscaledTime < _jumpUntil ? "+" + _jumpN : null, free = sim.FreeMovesLeft > 0 ? "近道 " + sim.FreeMovesLeft + "回" : null;
+                int x0 = ww + 2, tw0 = 7 + Game2DJpFont.Width("ターン") + 6 + Game2DJpFont.Width(tn) + (plus != null ? Game2DJpFont.Width(plus) + 4 : 0) + (free != null ? Game2DJpFont.Width(free) + 8 : 0) + 7;
+                p.PlateB(new RectInt(x0, 0, tw0, TopH));
+                int tx = x0 + 7 + p_Text(p, "ターン", x0 + 7, ty, Game2DKit.Dim) + 6;
+                tx += p_Text(p, tn, tx, ty, Game2DKit.Ink);
+                if (plus != null) tx += 4 + p_Text(p, plus, tx + 4, ty, Game2DKit.Amber);      // まとめて進んだ分
+                if (free != null) p.Text(free, tx + 8, ty, Game2DKit.Amber);                   // 時限バフ「近道」の残り
+                // ── 2 段目: 知らせの板 (言うことがある時だけ)。 優先順に「ボタン・枠の説明」→「見つかっている時の ETA」→「時限効果」 ──
+                string line = null; var col = Game2DKit.Dim; bool alarm = false;
                 if (_hoverBtn >= 0) { line = BtnHint(sim, run, _hoverBtn); col = Game2DKit.Ink; }
                 else if (_hoverSlot >= 0) { line = SlotHint(gm, sim, run, _hoverSlot); col = Game2DKit.Ink; }
                 else if (sim.FoeAlive && sim.FoeMode == FoeMode.Chase)
@@ -217,7 +216,7 @@ namespace UI.Game2D
                     // 見つかっている: こちらが動かなかった場合に最短で何ターンで捕まるか (§5-9・FreeMapSim.Eta)。 誰が来るかは出さない (性質は明かさない)
                     var eta = sim.Eta();
                     line = KeyGlyph.Bang + (eta.Valid ? "見つかった あと" + eta.turns + "ターンで捕まる" : "見つかった");
-                    col = blinkOn ? Game2DKit.Red : Game2DKit.Off;
+                    col = blinkOn ? Game2DKit.Red : Game2DKit.Dim; alarm = true;
                 }
                 if (string.IsNullOrEmpty(line))
                 {
@@ -225,17 +224,23 @@ namespace UI.Game2D
                     string tl = TimedEffectLine(run);
                     if (tl != null) { line = tl; col = Game2DKit.Amber; }
                 }
-                if (!string.IsNullOrEmpty(line)) p.Text(Game2DJpFont.Clip(line, StatusW - 10), x0 + 5, 15, col);
+                if (!string.IsNullOrEmpty(line))
+                {
+                    line = Game2DJpFont.Clip(line, 400 - MsgX - 14); int mw = Game2DJpFont.Width(line) + 14;
+                    p.PlateB(MsgX, MsgY, mw, MsgH, Game2DKit.Off, alarm && blinkOn ? Game2DKit.Red : Game2DKit.Dim, Game2DKit.PlateLo);
+                    p.Text(line, MsgX + 7, MsgY + (MsgH - Game2DJpFont.Cell + 1) / 2, col);
+                }
             }
-            // ── 所持金 ──
-            Plate(p, GoldX, 0, GoldW, TopR.height);
-            p.Text("所持金", GoldX + 5, 2, Game2DKit.Dim);
+            // ── 右: 出現の枠 (動的 4 枠ロック・full-item-rework-spec §1-5) → 所持金 ──
+            int rx = TopR.width;
             if (run != null)
             {
                 float now = Time.unscaledTime;
                 bool flash = now < _goldFlashUntil && (Mathf.FloorToInt((_goldFlashUntil - now) * 10f) & 1) == 0;      // 0.1 秒ごとに明滅
                 var gc = flash ? (_goldUp ? Game2DKit.Ivory : Game2DKit.Red) : Game2DKit.Gold;
-                p.TextR(run.coins + "G", GoldX + GoldW - 5, 15, gc);
+                string gs = run.coins + "G"; int gw = 7 + 10 + Game2DJpFont.Width(gs) + 7;
+                p.PlateB(new RectInt(rx - gw, 0, gw, TopH)); p.Bits(Coin, rx - gw + 7, 6, Game2DKit.Gold);
+                p.Text(gs, rx - 7 - Game2DJpFont.Width(gs), ty, gc);
                 for (int i = _motes.Count - 1; i >= 0; i--)
                 {
                     var m = _motes[i]; float t = now - m.t0;
@@ -244,9 +249,22 @@ namespace UI.Game2D
                     int mx = Mathf.RoundToInt(m.x), my = Mathf.RoundToInt(m.y - m.vy * t);
                     p.Rect(mx, my, 1, 1, t < MoteLife * 0.6f ? Game2DKit.Gold : Game2DKit.Dim);      // 粒は 1 dot (大きさは変えない・終わりは暗く)
                 }
+                rx -= gw + 2;
+                if (sim != null)
+                {
+                    bool lk = ItemSystem.AxisPool.IsLocked(run); string sl = ItemSystem.AxisPool.SlotsLabel(run) + (lk ? " ロック" : "");
+                    int sw = 7 + Game2DJpFont.Width("出現") + 5 + Game2DJpFont.Width(sl) + 7;
+                    p.PlateB(new RectInt(rx - sw, 0, sw, TopH));
+                    p.Text("出現", rx - sw + 7, ty, Game2DKit.Dim); p.Text(sl, rx - 7 - Game2DJpFont.Width(sl), ty, lk ? Game2DKit.Amber : Game2DKit.Ink);
+                }
             }
             p.Apply(_tt);
         }
+
+        private static readonly string[] Coin = { "..###..", ".#####.", "##.#.##", "##.#.##", "##.#.##", ".#####.", "..###.." };
+        private static readonly string[] HeartPx = { "##.##", "#####", "#####", ".###.", "..#.." };
+        /// <summary>字を描いて幅を返す。</summary>
+        private static int p_Text(KitPix p, string s, int x, int y, Color32 c) { p.Text(s, x, y, c); return Game2DJpFont.Width(s); }
 
         /// <summary>持っている時限デバフ → 時限バフの順で、 説明を持つ最初の 1 つを「〈名〉残りN 説明」の 1 行にする (無ければ null)。</summary>
         private static string TimedEffectLine(RunState run)
@@ -375,10 +393,10 @@ namespace UI.Game2D
             {
                 var r = BtnRect(i); int y = r.y - RightR.y;
                 bool on = BtnEnabled(gm, sim, run, i), hv = i == _hoverBtn, pr = i == _pressBtn && Time.unscaledTime < _pressUntil;
-                p.Box(0, y, RightR.width, BtnH, pr ? Game2DKit.Dark : Game2DKit.Off, hv && on ? Game2DKit.Amber : on ? Game2DKit.Dim : Game2DKit.Faint);
-                int ty = y + (BtnH - Game2DJpFont.Cell) / 2 + 1;
-                p.Text(BtnNames[i], 5, ty, on ? Game2DKit.Ink : Game2DKit.Faint);
-                if (i == 1) p.TextR(Mathf.Min(99, CountLures(run)).ToString(), RightR.width - 4, ty, on ? Game2DKit.Amber : Game2DKit.Faint);      // 囮罠の残り
+                if (pr) p.PlateB(0, y, RightR.width, BtnH, Game2DKit.Dark, Game2DKit.Amber, Game2DKit.PlateLo); else p.PlateB(new RectInt(0, y, RightR.width, BtnH), false, hv && on, !on);
+                int ty = y + (BtnH - Game2DJpFont.Cell + 1) / 2;
+                p.Text(BtnNames[i], 6, ty, on ? Game2DKit.Ink : Game2DKit.Faint);
+                if (i == 1) p.TextR(Mathf.Min(99, CountLures(run)).ToString(), RightR.width - 6, ty, on ? Game2DKit.Gold : Game2DKit.Faint);      // 囮罠の残り
             }
             var items = SlotItems(run);
             for (int i = 0; i < 3; i++)
@@ -386,7 +404,7 @@ namespace UI.Game2D
                 var r = SlotRect(i); int x = r.x - RightR.x, y = r.y - RightR.y;
                 bool has = i < items.Count, ready = has && SlotReady(gm, sim, items[i]), hv = i == _hoverSlot;
                 p.Text(SlotKeyNames[i], 1, y + (SlotSize - Game2DJpFont.Cell) / 2 + 1, hv ? Game2DKit.Ink : Game2DKit.Dim);      // キーの絵 (幅 13) が枠 (x 16〜) にかからない所
-                p.Box(x, y, SlotSize, SlotSize, Game2DKit.Off, hv ? Game2DKit.Amber : has ? Game2DKit.Dim : Game2DKit.Faint);
+                p.PlateB(new RectInt(x, y, SlotSize, SlotSize), false, hv, !has && !hv);
                 if (!has) continue;
                 var icon = Game2DKit.ItemIcon(items[i]);      // 品のアイコン (16×16・所持品の枠と同じ絵)
                 if (icon != null && icon.px != null) p.Sprite(icon, x + (SlotSize - 16) / 2, y + (SlotSize - 16) / 2, 16, 16);
@@ -400,34 +418,34 @@ namespace UI.Game2D
         //   HP は戦闘の画面の左下と同じ規則 (数 = 骨色・棒 = 黒い縁 + 暗い地 + 緑・上の 1 行は明るい緑)。 物資は同じ形の棒を右に並べ、 行き先の見込みの分を点滅させて数の横に −N。
 
         private static readonly Color32 BarEdge = new Color32(10, 8, 10, 255), BarEmpty = new Color32(38, 30, 30, 255), Bone = new Color32(242, 236, 216, 255),
-            HpC = new Color32(104, 170, 108, 255), HpHi = new Color32(160, 214, 160, 255), SupC = new Color32(0xd8, 0xa8, 0x2c, 255), SupHi = new Color32(0xf0, 0xc9, 0x3c, 255);
+            HpC = new Color32(104, 170, 108, 255), HpHi = new Color32(160, 214, 160, 255), HeartC = new Color32(228, 88, 64, 255), SupC = new Color32(0xd8, 0xa8, 0x2c, 255), SupHi = new Color32(0xf0, 0xc9, 0x3c, 255);
         /// <summary>下の帯の地 (neon の配置 §A-1 の暗い平たい帯 #15171C)。</summary>
-        private static readonly Color32 BandBg = new Color32(0x15, 0x17, 0x1c, 255);
-        private const int BarW = BattleLcdLayout.MBarX1 - BattleLcdLayout.MBarX0, SupX = 104;
+        private const int BarW = BattleLcdLayout.MBarX1 - BattleLcdLayout.MBarX0, PlateW = BarW + 11, SupX = PlateW + 4;
 
         private void RedrawBottom(FreeMapSim sim, RunState run, float preFrac, bool blinkOn)
         {
             if (_bottom == null) return;
             Ensure(ref _tb, _bottom, BottomR);
             var p = new KitPix(BottomR.width, BottomR.height);
-            p.Rect(0, 0, BottomR.width, BottomR.height, BandBg);      // 地図の点や道の上でも字が読めるよう、 平たい暗い地を敷く
             if (run == null) { p.Apply(_tb); return; }
-            int ny = BattleLcdLayout.MNumY - BottomR.y, by = BattleLcdLayout.MBarY - BottomR.y, hx = BattleLcdLayout.MBarX0 - BottomR.x;
+            // 戦闘の左下と同じ板 2 枚: ♥ HP/最大 + 棒 ・ 物資 今/上限 + 棒
+            const int ny = 3, by = 17;
+            p.PlateB(new RectInt(0, 0, PlateW, BottomR.height)); p.PlateB(new RectInt(SupX, 0, PlateW, BottomR.height));
             int max = Mathf.Max(1, run.playerMaxHP), hp = Mathf.Clamp(run.playerHP, 0, max);
-            p.Text(hp.ToString(), hx, ny, Bone);
-            Bar(p, hx, by, hp / (float)max, HpC, HpHi);
+            p.Bits(HeartPx, 5, ny + 3, HeartC);
+            int hx = 13 + p_Text(p, hp.ToString(), 13, ny, Bone); p.Text("/" + max, hx, ny, Game2DKit.Dim);
+            Bar(p, 5, by, hp / (float)max, HpC, HpHi);
             int cap = Mathf.Max(1, run.provisionCap), sup = Mathf.Clamp(run.provision, 0, cap);
-            p.Text("物資", SupX, ny, Game2DKit.Dim);
-            string sn = sup + "/" + cap; int sx = SupX + Game2DJpFont.Width("物資") + 4;
-            p.Text(sn, sx, ny, Bone);
-            int e = Bar(p, SupX, by, sup / (float)cap, SupC, SupHi);
+            int sx = SupX + 5 + p_Text(p, "物資", SupX + 5, ny, Game2DKit.Dim) + 4;
+            string sn = sup.ToString(); sx += p_Text(p, sn, sx, ny, Bone); sx += p_Text(p, "/" + cap, sx, ny, Game2DKit.Dim);
+            int e = Bar(p, SupX + 5, by, sup / (float)cap, SupC, SupHi);
             string preText = sim != null && _view != null ? _view.SupplyPreviewText : null;
-            if (preFrac > 0f && e > SupX)
+            if (preFrac > 0f && e > SupX + 5)
             {
-                int lose = Mathf.Min(e - SupX + 1, Mathf.Max(2, Mathf.RoundToInt(BarW * preFrac)));
+                int lose = Mathf.Min(e - (SupX + 5) + 1, Mathf.Max(2, Mathf.RoundToInt(BarW * preFrac)));
                 p.Rect(e - lose + 1, by, lose, 5, blinkOn ? Game2DKit.Ivory : BarEmpty);      // 使う予定ぶん (180ms ごとに明・暗)
             }
-            if (!string.IsNullOrEmpty(preText)) p.Text(preText, sx + Game2DJpFont.Width(sn) + 6, ny, Game2DKit.Red);
+            if (!string.IsNullOrEmpty(preText)) p.Text(preText, sx + 3, ny, Game2DKit.Red);
             p.Apply(_tb);
         }
 
@@ -638,18 +656,12 @@ namespace UI.Game2D
         private static readonly string[] WeatherIcons = { "still", "fog", "still", "sand", "snow", "hail", "crumble", "sink" };      // WeatherKind: None, Fog, (2 = 旧 沈む静寂・空き), Sand, Snow, Hail, Crumble, Sink
         private static readonly string[] WeatherNames = { "凪", "霧", "静寂", "砂", "雪", "雹", "崩れ", "沈み" };
 
-        /// <summary>計器の台 (PixelLab のチップ台を 9 分割)。 無ければコード描画の板。</summary>
-        private static void Plate(KitPix p, int x, int y, int w, int h, float mul = 1f)
-        {
-            if (Game2DKit.Chip != null) p.NineSlice(Game2DKit.Chip, 6, Game2DKit.Well, x, y, w, h); else p.Plate(x, y, w, h, mul);
-        }
-
         /// <summary>持ち物のボタン (左上): 航行アイテムの枠と同じ箱に、 バッグの 1 色の絵 (Kenney・mono/bag)。 押すと持ち物の画面。</summary>
         private void RedrawLeft()
         {
             Ensure(ref _tl, _left, LeftR);
             var p = new KitPix(LeftR.width, LeftR.height);
-            p.Box(0, 0, LeftR.width, LeftR.height, Game2DKit.Off, _hoverBag ? Game2DKit.Amber : Game2DKit.Dim);
+            p.PlateB(new RectInt(0, 0, LeftR.width, LeftR.height), false, _hoverBag);
             var m = Game2DKit.MonoIcon("bag");
             if (m == null) p.TextC("袋", new RectInt(0, 0, LeftR.width, LeftR.height), Game2DKit.Ink);
             else

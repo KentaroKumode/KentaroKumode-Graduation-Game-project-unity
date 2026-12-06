@@ -299,8 +299,8 @@ namespace UI.Game2D
         //   経過ターン・天候・嵐の時計は航行の計器の上の帯 (Game2DNavExtras) が出すので、 ここでは描かない (2026-11-24・二重に出していた)
         private static readonly string[] Compass = { "北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西" };
 
-        /// <summary>縄張りの宝の知らせの左上 (dot)。 上の帯 (y 9〜36・Game2DNavExtras.TopR) の下 4 dot・左の列 (所持品・x 16〜55) の右。</summary>
-        private const int TreasureNoteX = 64, TreasureNoteTop = 41;
+        /// <summary>縄張りの宝の知らせの左上 (dot)。 上の帯 (y 9〜46・Game2DNavExtras.TopR・2 段目は知らせの板) の下 4 dot・左の列 (所持品・x 16〜55) の右。</summary>
+        private const int TreasureNoteX = 64, TreasureNoteTop = 50;
         /// <summary>出口の方角・縮尺・現在の格子位置の左端 (dot)。 航行の計器の下の帯 (HP・物資・x 15〜198) の右。</summary>
         private const int ReadoutX = 212;
 
@@ -327,16 +327,8 @@ namespace UI.Game2D
             int row = Mathf.FloorToInt((float)me.y / 2f) + 1;
             Text("現在 " + col + row, ReadoutX, H - 9, _lc.dim, Align.Left);
 
-            // 出現の枠 (動的 4 枠ロック・2026-11-21・full-item-rework-spec §1-5): 右上の上の帯の真下に「出現 [毒][充電][？][？]」。 4 つ埋まったら明るい色と「ロック」
-            var runL = GameLoop.GameManager.Instance?.Run;
-            if (runL != null)
-            {
-                bool lk = ItemSystem.AxisPool.IsLocked(runL);
-                string slots = "出現 " + ItemSystem.AxisPool.SlotsLabel(runL) + (lk ? " ロック" : "");
-                int sw = Game2DJpFont.Width(slots), sh = Game2DJpFont.Cell, sx = W - 8 - 89 - sw;
-                Rect(sx - 2, TreasureNoteTop - 1, sw + 4, sh + 2, _lc.bg);
-                Text(slots, W - 8 - 89, TreasureNoteTop + sh / 2f, lk ? _lc.hot : _lc.mid, Align.Right);
-            }
+            // 読み出しの左の括り (地図の線の色): 3 行が 1 つの計器だと分かるように。 出現の枠は上の帯の板 (Game2DNavExtras) が出す
+            Rect(ReadoutX - 6, H - 41, 1, 38, _lc.dim); Rect(ReadoutX - 6, H - 41, 3, 1, _lc.dim); Rect(ReadoutX - 6, H - 4, 3, 1, _lc.dim);
             // 縄張りの宝を取った後 (2026-11-12・仮置き): 何を得たかを左上に出す (航行のまま渡すので、 専用の画面は挟まない)
             //   液晶の上端 (y 9〜36) は上の帯 (Game2DNavExtras の TopR) に覆われるので、 その真下に、
             //   地図の点や道と重なっても読めるよう地の色の下敷きを敷いて出す (y = 8 だと上の帯の裏で見えなかった)。

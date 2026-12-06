@@ -115,5 +115,8 @@ namespace GameLoop
 
         /// <summary>最後に開けた宝箱の中身（HUD表示用）</summary>
         public string LastTreasureSummary { get; private set; }
+        /// <summary>直前の宝箱の中身 (画面が札と箱の演出で出す): 品の id (空・なし は null) と、 入っていた金。 宝の点を開けるたびに入れ直す。</summary>
+        public string LastTreasureItemId { get; private set; }
+        public int LastTreasureGold { get; private set; }
     }
 }

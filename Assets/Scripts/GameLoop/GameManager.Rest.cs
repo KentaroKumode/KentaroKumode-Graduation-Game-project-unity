@@ -29,6 +29,19 @@ namespace GameLoop
             ReturnToMapOrClearFloor();
         }
 
+        /// <summary>「休む」で回復する見込み (休憩の画面が先に見せる・<see cref="RestHeal"/> と同じ式。 上乗せは取り出さずに読むだけ)。</summary>
+        public int RestHealPreview
+        {
+            get
+            {
+                if (Run == null) return 0;
+                float ratio = (ActiveModifier?.restHealMultiplier ?? 0.3f) + (Run.nextRestHealBonusPct > 0 ? Run.nextRestHealBonusPct / 100f : 0f);
+                return Mathf.CeilToInt(Run.playerMaxHP * ratio
+                                       * MetaProgression.MetaDebuffApplicator.GetHealMultiplier()
+                                       * (1f + MetaProgression.MetaBuffApplicator.GetRestHealPct() / 100f));
+            }
+        }
+
         private int ApplyRestHealAndChronicle(int healAmount)
         {
             int beforeHP = Run.playerHP;

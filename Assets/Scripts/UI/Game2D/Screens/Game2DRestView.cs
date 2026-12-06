@@ -1,0 +1,132 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace UI.Game2D
+{
+    /// <summary>
+    /// 休憩の画面の中身 (2026-12-07・全画面・<see cref="ScreenDef.bare"/> の窓に <see cref="ScreenDef.canvas"/> として置く)。
+    /// 背景の絵 → 上に題と手持ちの板 → 真ん中に、 選んでいるボタンの結果の見込みと決める板 → 下にアイコン付きのボタン 5 つ。
+    /// ボタンを押すと選ぶだけ・決めるのは真ん中の板か Enter (誤って即決しない)。 中身 (できる・できない・見込み) は <see cref="Game2DPhaseScreens"/> が入れる。
+    /// 絵は Resources/Game2D/Gui/screens (rest_bg と rest_*・仮の絵)。
+    /// </summary>
+    public sealed class Game2DRestView : IModalCanvas
+    {
+        public sealed class Opt
+        {
+            public string name, icon, note, desc, verb, warn; public Color32 noteTone = Game2DKit.Dim; public bool off;
+            /// <summary>回復の見込み (0 = 回復しない)。</summary>
+            public int hpGain;
+        }
+
+        public List<Opt> opts = new List<Opt>();
+        public int sel, hp, maxHp, provision, materials;
+        /// <summary>決めた (選んでいるボタンの番号)。</summary>
+        public System.Action<int> onPick;
+        private int _hover = -1; private bool _hoverGo;
+
+        private const int BtnY = 194, BtnW = 84, BtnH = 68, PanelX = 18, PanelY = 140, PanelW = 444, PanelH = 48;
+        private static readonly int[] BtnX = { 18, 106, 202, 290, 378 };
+        private static readonly string[] Heart = { "##.##", "#####", "#####", ".###.", "..#.." };
+        private static readonly Color32 HeartRed = new Color32(228, 88, 64, 255), BarEmpty = new Color32(38, 30, 30, 255), GreenLo = new Color32(70, 124, 78, 255), GreenHi = new Color32(160, 214, 160, 255);
+
+        private static RectInt GoRect => new RectInt(PanelX + PanelW - 104, PanelY + 12, 94, 23);
+        private static int Dy(int h) => (h - Game2DJpFont.Cell + 1) / 2;
+
+        public bool Draw(KitPix p, RectInt area, int glintTick)
+        {
+            p.Sprite(Game2DKit.Art("rest_bg"), 0, 0, p.w, p.h);
+            // 上: 題と手持ち
+            var tr = new RectInt(16, 9, Game2DJpFont.Width("休憩") + 18, 19); p.PlateB(tr); Game2DJpFont.Draw(p, "休憩", tr.x + 9, tr.y + Dy(19), Game2DKit.Ink);
+            int xr = p.w - 16;
+            xr = Stat(p, xr, "素材", materials.ToString(), false); xr = Stat(p, xr, "物資", provision.ToString(), false); Stat(p, xr, hp.ToString(), "/" + maxHp, true);
+            if (opts.Count == 0) return false;
+            sel = Mathf.Clamp(sel, 0, opts.Count - 1); var o = opts[sel];
+            // 真ん中: 結果の見込み
+            p.PlateB(PanelX, PanelY, PanelW, PanelH, Game2DKit.Off, Game2DKit.Dim, Game2DKit.PlateLo);
+            Game2DJpFont.Draw(p, o.name, PanelX + 10, PanelY + 7, Game2DKit.Ink);
+            int midX = PanelX + 184, midW = 132;
+            if (o.hpGain > 0)
+            {
+                Game2DJpFont.Draw(p, Game2DJpFont.Clip(o.desc ?? "", midX - PanelX - 20), PanelX + 10, PanelY + 25, Game2DKit.Dim);
+                int after = Mathf.Min(maxHp, hp + o.hpGain);
+                p.Bits(Heart, midX, PanelY + 11, HeartRed);
+                int x = midX + 9; x += Game2DJpFont.Draw(p, hp.ToString(), x, PanelY + 7, Game2DKit.Ink) + 3;
+                p.Rect(x, PanelY + 13, 5, 1, Game2DKit.Dim); p.Set(x + 3, PanelY + 12, Game2DKit.Dim); p.Set(x + 3, PanelY + 14, Game2DKit.Dim); x += 8;      // 矢印
+                x += Game2DJpFont.Draw(p, after.ToString(), x, PanelY + 7, GreenHi); Game2DJpFont.Draw(p, "/" + maxHp, x, PanelY + 7, Game2DKit.Dim);
+                string gain = "+" + (after - hp); Game2DJpFont.Draw(p, gain, midX + midW - Game2DJpFont.Width(gain), PanelY + 7, GreenHi);
+                if (!string.IsNullOrEmpty(o.warn)) Game2DJpFont.Draw(p, Game2DJpFont.Clip(o.warn, midW + 8), midX, PanelY + 30, Game2DKit.Red);
+                else
+                {
+                    p.Rect(midX - 1, PanelY + 27, midW + 2, 8, Game2DKit.PlateEdge); p.Rect(midX, PanelY + 28, midW, 6, BarEmpty);
+                    if (maxHp > 0) { p.Rect(midX, PanelY + 28, midW * after / maxHp, 6, GreenLo); p.Rect(midX, PanelY + 28, midW * hp / maxHp, 6, Game2DKit.Green); }
+                }
+            }
+            else      // 回復しない選択肢: 説明を 2 行まで
+            {
+                var lines = Game2DJpFont.Lines(o.desc ?? "", PanelW - 104 - 30);
+                for (int i = 0; i < lines.Count && i < 2; i++) Game2DJpFont.Draw(p, lines[i], PanelX + 10 + (i == 0 ? Game2DJpFont.Width(o.name) + 12 : 0), PanelY + 7 + i * 18, o.off ? Game2DKit.Red : Game2DKit.Dim);
+            }
+            var go = GoRect; p.PlateB(go, !o.off, _hoverGo && !o.off, o.off);
+            string verb = o.verb ?? o.name; Game2DJpFont.Draw(p, verb, go.x + (go.width - Game2DJpFont.Width(verb)) / 2, go.y + Dy(go.height), o.off ? Game2DKit.Faint : Game2DKit.Ink);
+            // 下: アイコン付きのボタン
+            for (int i = 0; i < opts.Count && i < BtnX.Length; i++)
+            {
+                var b = opts[i]; var r = new RectInt(BtnX[i], BtnY, BtnW, BtnH);
+                p.PlateB(r, i == sel, i == _hover && i != sel, b.off && i != sel);
+                var ic = Game2DKit.Art(b.icon);
+                if (ic != null) for (int j = 0; j < 32; j++) for (int k = 0; k < 32; k++)
+                {
+                    var c = ic.px[(j * ic.h / 32) * ic.w + k * ic.w / 32]; if (c.a < 128) continue;
+                    p.Set(r.x + 26 + k, r.y + 5 + j, b.off ? new Color32((byte)(c.r * 45 / 100), (byte)(c.g * 45 / 100), (byte)(c.b * 45 / 100), 255) : new Color32(c.r, c.g, c.b, 255));
+                }
+                string nm = Game2DJpFont.Clip(b.name, BtnW - 4), nt = Game2DJpFont.Clip(b.note ?? "", BtnW - 4);
+                Game2DJpFont.Draw(p, nm, r.x + (BtnW - Game2DJpFont.Width(nm)) / 2, r.y + 40, b.off ? Game2DKit.Faint : Game2DKit.Ink);
+                Game2DJpFont.Draw(p, nt, r.x + (BtnW - Game2DJpFont.Width(nt)) / 2, r.y + 53, b.noteTone);
+            }
+            return false;
+        }
+
+        /// <summary>手持ちの板 1 枚 (右端 xr から左へ)。 heart = ♥ + 数 + 暗い字。 戻り値 = 次の板の右端。</summary>
+        private static int Stat(KitPix p, int xr, string a, string b, bool heart)
+        {
+            int w = Game2DJpFont.Width(a) + Game2DJpFont.Width(b) + (heart ? 23 : 18), x = xr - w;
+            p.PlateB(new RectInt(x, 9, w, 19));
+            if (heart) { p.Bits(Heart, x + 7, 16, HeartRed); int nx = x + 15; nx += Game2DJpFont.Draw(p, a, nx, 9 + Dy(19), Game2DKit.Ink); Game2DJpFont.Draw(p, b, nx, 9 + Dy(19), Game2DKit.Dim); }
+            else { Game2DJpFont.Draw(p, a, x + 7, 9 + Dy(19), Game2DKit.Dim); Game2DJpFont.Draw(p, b, xr - 7 - Game2DJpFont.Width(b), 9 + Dy(19), Game2DKit.Ink); }
+            return x - 2;
+        }
+
+        public void DrawOverlay(KitPix p) { }
+
+        public bool Pointer(Vector2 local, bool inside, bool click)
+        {
+            int hv = -1; bool go = false;
+            if (inside)
+            {
+                for (int i = 0; i < opts.Count && i < BtnX.Length; i++) if (local.x >= BtnX[i] && local.x < BtnX[i] + BtnW && local.y >= BtnY && local.y < BtnY + BtnH) hv = i;
+                var g = GoRect; go = local.x >= g.x && local.x < g.x + g.width && local.y >= g.y && local.y < g.y + g.height;
+            }
+            bool dirty = hv != _hover || go != _hoverGo;
+            if (dirty && (hv >= 0 || go)) Game2DSfx.Play("ui_hover", 0.7f);
+            _hover = hv; _hoverGo = go;
+            if (click && hv >= 0) { if (hv != sel) { sel = hv; Game2DSfx.Play("ui_click"); } return true; }
+            if (click && go) { Pick(); return true; }
+            return dirty;
+        }
+
+        public bool Keys()
+        {
+            if (opts.Count == 0) return false;
+            if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) { sel = (sel + opts.Count - 1) % opts.Count; Game2DSfx.Play("ui_click"); return true; }
+            if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) { sel = (sel + 1) % opts.Count; Game2DSfx.Play("ui_click"); return true; }
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) { Pick(); return true; }
+            return false;
+        }
+
+        private void Pick()
+        {
+            if (opts[sel].off) { Game2DSfx.Error(); return; }
+            Game2DSfx.Play("ui_confirm"); onPick?.Invoke(sel);
+        }
+    }
+}

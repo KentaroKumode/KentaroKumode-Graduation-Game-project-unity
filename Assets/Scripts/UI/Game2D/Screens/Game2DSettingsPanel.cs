@@ -62,7 +62,12 @@ namespace UI.Game2D
             if (esc && !modal.IsOpen && !Game2DModal.Active && CanOpenNow()) Open();      // Active = 閉じる途中の窓も含む (同じ Esc で別の窓を閉じた直後に開かない)
         }
 
-        private GameSettings.Key[] Keys => _page == 0 ? ScreenKeys : SoundKeys;
+        private GameSettings.Key[] Keys => _page == 0 ? ScreenKeys : _page == 1 ? SoundKeys : new GameSettings.Key[0];
+
+        /// <summary>項目の束 (画面の頁): 液晶の効果・文字。 明るさと音は束なし。</summary>
+        private static string GroupOf(GameSettings.Key k)
+            => k == GameSettings.Key.LineGap || k == GameSettings.Key.CharGap ? "文字"
+             : k == GameSettings.Key.Scan || k == GameSettings.Key.Curve || k == GameSettings.Key.Chroma || k == GameSettings.Key.Vignette || k == GameSettings.Key.Noise || k == GameSettings.Key.Bloom ? "液晶の効果" : null;
 
         /// <summary>ホーム画面の「SETTINGS」から開く (2026-11-16・<see cref="TitleMenuLayout"/>)。 Esc と同じ窓・同じ条件 (<see cref="CanOpenNow"/>・ほかの窓が出ていない)。 開いたら true。</summary>
         public static bool OpenFromMenu()
@@ -115,35 +120,37 @@ namespace UI.Game2D
         private ScreenDef Build()
         {
             var keys = Keys;
+            // 板の窓 (2026-12-07): 行き先は上の札 (画面・音・その他)・項目は束ねる・増減は選んだ行の溝の両端に付く。 高さは 3 頁とも同じ (札を替えても窓が動かない)
             var d = new ScreenDef
             {
-                // rowH 13: 画面の頁は 9 行 (2026-11-17・ブルームを足した)。 窓の高さ = 16 + 20 + 4 + 9 × (13 + 1) + (2 × 行送り + 6) + 4 + 行送り + 4 + 22 + 16
-                //   = 行間 0 (行送り 13) で 257・行間 3 (行送り 16) で 266 (上限 ModalJpMetrics.MaxH = 266 ちょうど)。 14 のままだと行間 1 で 269・行間 3 で 275 になり下の行が描かれなかった
-                id = "settings_panel", jp = true, w = 472, cols = 1, rowH = 13, sliders = true, sliderNoTicks = true, sliderNameW = 74,
-                title = _page == 0 ? "設定 ― 画面" : "設定 ― 音",
-                sub = "動かすとすぐ効く。 閉じると保存する",
+                id = "settings_panel", jp = true, w = 472, h = ModalJpMetrics.MaxH, cols = 1, rowH = _page == 2 ? 0 : 13, plate = true,
+                sliders = _page != 2, sliderNoTicks = true, segments = _page == 2, sliderNameW = 120, segW = 112,
+                topTabs = new[] { "画面", "音", "その他" }, topTabActs = new[] { "page0", "page1", "page2" }, topTab = _page,
             };
+            d.head.Add(new HeadSeg { value = "動かすとすぐ効く。 閉じると保存する", tone = Game2DKit.Dim });
             foreach (var k in keys)
             {
                 var def = GameSettings.Defs[(int)k]; int v = GameSettings.Get(k);
-                d.Items.Add(new ModalItem { name = def.name, count = v, max = def.max, numText = v.ToString(), desc = def.desc + " (" + def.min + "〜" + def.max + "・既定 " + def.def + ")", effect = Effect(k) });
+                d.Items.Add(new ModalItem { name = def.name, count = v, max = def.max, numText = v.ToString(), desc = def.desc + " (" + def.min + "〜" + def.max + "・既定 " + def.def + ")", effect = Effect(k), group = GroupOf(k) });
             }
-            d.buttons.Add(new ModalBtn { label = "−", action = "dec" });
-            d.buttons.Add(new ModalBtn { label = "+", action = "inc" });
-            d.buttons.Add(new ModalBtn { label = _page == 0 ? "音へ" : "画面へ", action = "page" });
-            d.buttons.Add(new ModalBtn { label = "既定に戻す", action = "reset" });
             // 中断セーブ (issue #84): 航行のマップで開いた時だけ。 押せない時 (選ぶものが残っている など) は押した時に理由を出す
             var gmNow = GameManager.Instance;
             bool canSuspendHere = gmNow != null && gmNow.CurrentPhase == GameManager.GamePhase.MapNavigation && gmNow.Run != null && gmNow.Run.isRunActive;
-            if (canSuspendHere) d.buttons.Add(new ModalBtn { label = "中断して終える", action = "suspend" });
-            d.buttons.Add(new ModalBtn { label = "手引きをもう一度", action = "tutorial" });
+            if (_page == 2)
+            {
+                d.Items.Add(new ModalItem { name = "手引き", segs = new[] { "もう一度見る" }, effect = "見た印を消す。 その場面でまた出る" });
+                if (canSuspendHere) d.Items.Add(new ModalItem { name = "このラン", segs = new[] { "中断して終える" }, effect = "保存してタイトルへ戻る" });
+            }
+            else d.buttons.Add(new ModalBtn { label = "既定に戻す", action = "reset", left = true });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
-            d.footer = "バーを押す・引く / " + KeyGlyph.Left + KeyGlyph.Right + " で 1 ずつ (Shift で 10 ずつ) / " + KeyGlyph.Esc + " で閉じる";
+            if (_page != 2) d.footer = "バーを押す・引く / " + KeyGlyph.Left + KeyGlyph.Right + " で 1 ずつ (Shift で 10 ずつ) / " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, sel) =>
             {
                 switch (a)
                 {
                     case "close": Close(); return;
+                    case "seg" when sel == 0: a = "tutorial"; break;
+                    case "seg":
                     case "suspend":
                     {
                         var gm = GameManager.Instance;
@@ -157,11 +164,14 @@ namespace UI.Game2D
                     case "slide":
                         if (sel >= 0 && sel < keys.Length) GameSettings.Set(keys[sel], Game2DModal.SlideTarget);
                         break;
-                    case "page": _page = 1 - _page; Game2DSfx.Play("ui_tab"); break;
+                    case "page0": case "page1": case "page2": _page = a[4] - '0'; break;
                     case "reset":
                         foreach (var k in keys) GameSettings.Set(k, GameSettings.Defs[(int)k].def);
                         modal.ShowToast("この頁を既定に戻した");
                         break;
+                }
+                switch (a)
+                {
                     case "tutorial":      // 手引き (issue #86) の見た印を全部消す ── 次にその場面へ来た時にまた出る
                         Game2DTutorial.ResetAll();
                         modal.ShowToast("手引きの見た印を消した (その場面でまた出る)");

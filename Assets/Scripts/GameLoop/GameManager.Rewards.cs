@@ -522,6 +522,7 @@ namespace GameLoop
         /// <summary>宝箱マス到達時。ゴールドランダム + パッシブ/消費アイテム1個。</summary>
         private void OpenTreasure()
         {
+            LastTreasureItemId = null; LastTreasureGold = 0;
             LastTreasureSummary = ToilEmptiesChest() ? "宝箱: " + ToilEmptyChestLine : GrantTreasureChestContents();
             Log(LastTreasureSummary);
             // 不安定化 (2026-11-13): 宝の点を開けた +3 (中身の品が秘宝でも重ねない ── 宝の点は開けた時の +3 だけ)
@@ -568,6 +569,7 @@ namespace GameLoop
                 else Loadout.Gain(Run, itemId);
             }
 
+            LastTreasureItemId = string.IsNullOrEmpty(itemId) ? null : itemId; LastTreasureGold = gold;
             return $"宝箱: ゴールド+{gold}, {itemLabel}";
         }
 

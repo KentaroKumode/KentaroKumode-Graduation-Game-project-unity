@@ -42,8 +42,8 @@ namespace UI.Game2D
                 switch (it.rarity.Value)
                 {
                     case ItemSystem.ItemRarity.BRONZE: return new CardLook { edge = new Color32(168, 112, 68, 255), head = new Color32(64, 47, 36, 255), name = new Color32(216, 156, 104, 255) };
-                    case ItemSystem.ItemRarity.SILVER: return new CardLook { edge = new Color32(180, 192, 200, 255), head = new Color32(50, 59, 66, 255), name = new Color32(212, 224, 232, 255), orn = 3 };
-                    case ItemSystem.ItemRarity.GOLD: return new CardLook { edge = new Color32(224, 176, 64, 255), edge2 = new Color32(134, 105, 38, 255), head = new Color32(74, 59, 24, 255), name = new Color32(242, 200, 80, 255), orn = 6, dbl = true, tier = 1 };
+                    case ItemSystem.ItemRarity.SILVER: return new CardLook { edge = SilverEdge, head = new Color32(50, 59, 66, 255), name = new Color32(212, 224, 232, 255), orn = 3 };
+                    case ItemSystem.ItemRarity.GOLD: return new CardLook { edge = GoldEdge, edge2 = new Color32(134, 105, 38, 255), head = new Color32(74, 59, 24, 255), name = new Color32(242, 200, 80, 255), orn = 6, dbl = true, tier = 1 };
                     default: return new CardLook { edge = new Color32(216, 122, 240, 255), edge2 = new Color32(129, 73, 144, 255), head = new Color32(60, 33, 74, 255), name = new Color32(232, 156, 255, 255), orn = 6, dbl = true, stars = true, tier = 2 };
                 }
             return new CardLook { edge = Game2DKit.Dim, head = Game2DKit.Off, name = it.tone ?? Game2DKit.Ink };
@@ -51,13 +51,14 @@ namespace UI.Game2D
 
         private static void CardLayout(ScreenDef d, out int n, out int cw, out int sx, out int top, out int h)
         {
+            if (d.chest) { n = Mathf.Min(d.Items.Count, 1); cw = ChestIcon; sx = (d.w - cw) / 2; top = 96; h = ChestIcon; return; }      // 宝箱: 品の絵だけを箱の上に (枠・名前・説明は出さない。 指した時の吹き出し)
             n = Mathf.Min(d.Items.Count, 4); int iw = d.w - 2 * Inset;
             cw = Mathf.Min(CardWDots, (iw - (Mathf.Max(1, n) - 1) * CardGapDots) / Mathf.Max(1, n));
             sx = Inset + (iw - (n * cw + (n - 1) * CardGapDots)) / 2; top = Inset - 2; h = d.h - Inset - 22 - 6 - top;
         }
 
         /// <summary>窓のテクスチャの細かさ (カードの窓だけ <see cref="CardK"/>)。</summary>
-        private static int TexK(ScreenDef d) => d != null && d.jp && d.cards ? CardK : 1;
+        private static int TexK(ScreenDef d) => d != null && d.jp && (d.cards || d.tiles) ? CardK : 1;      // 店の升目 (tiles) も絵を細かい画素で描く (ArtHi・2026-12-06)
 
         // ── 提示の動き ──
 
@@ -72,13 +73,60 @@ namespace UI.Game2D
             _cardSig = sig; _sparks.Clear();
             CardLayout(d, out int n, out int cw, out int sx, out int top, out int h);
             _cardRv = new int[n]; int end = 0; var rng = new System.Random(sig.GetHashCode());
+            // 宝箱: 箱が落ちる (6) → タメ (レアリティで長さが変わる) → 少し開く (2) → 開いて札が上がる。 タメは箱が受け持つので、 札はすぐめくる
+            _cardLead = 0;
+            if (d.chest && n > 0)
+            {
+                int tier = LookOf(d.Items[0]).tier; var vr = new System.Random(); double dr = vr.NextDouble();      // 見せ方のくじは画面だけのもの (ゲームの乱数は使わない)
+                // タメの見せ方: 伝説だけ: 50% は初めから紫の長いタメ (3)。 残りが偽装で、 25% が金から化ける (2)・12.5% が金のまま (1)・12.5% がタメなし (0)。 化けない偽装は、 開いた時に本当のレアリティが出る
+                int ht = _chestHold = QaChestHold >= 0 && tier == 2 ? QaChestHold : tier == 2 ? (dr < 0.5 ? 3 : dr < 0.75 ? 2 : dr < 0.875 ? 1 : 0) : tier;
+                int holdC = ht == 3 ? 34 : ht == 2 ? ChestFake + 2 + 26 : ht == 1 ? ChestFake : 8;
+                // タメなしの箱の薄い光の色: 銅か銀。 偽装の時はどちらかをくじで選ぶ
+                _chestGlow = ht < tier ? (vr.Next(2) == 0 ? HaloBronze : SilverEdge) : d.Items[0].rarity == ItemSystem.ItemRarity.BRONZE ? HaloBronze : LookOf(d.Items[0]).edge; _cardLead = CardDrop.Length + holdC + 2;
+                var cr = ChestRect(d); var edge = LookOf(d.Items[0]).edge;
+                if (ht > 0) for (int f = CardDrop.Length; f < CardDrop.Length + holdC; f++)
+                {
+                    bool fake = ht == 2 && f < ChestUp;      // 伝説: 金のふりをしている間は、 粒の数も色も金と同じ
+                    float pp = ht == 2 ? (fake ? (f - CardDrop.Length) / (float)ChestFake : (f - ChestUp) / (float)(CardDrop.Length + holdC - ChestUp)) : (f - CardDrop.Length) / (float)holdC; int cnt = fake && f >= ChestUp - 2 ? 0 : ht == 2 && !fake ? 2 + (int)(pp * 4f) : ht == 3 ? 1 + (int)(pp * 4f) : pp > 0.3f ? 1 : 0;
+                    for (int k = 0; k < cnt; k++) { Perim(rng, cr, out float x, out float y); _sparks.Add(new Spark { t0 = f, x = x, y = y, vx = SparkVx[rng.Next(4)], vy = -(8 + rng.Next(3) * 4), life = 7 + rng.Next(5), size = ChestPx, col = fake || ht == 1 ? GoldEdge : edge, drag = 1f }); }
+                }
+                if (ht == 2) for (int k = 0; k < 72; k++)      // 伝説へ化ける瞬間: 金の殻が割れて、 箱のふちから金と紫の粒が四方へ弾ける
+                {
+                    Perim(rng, cr, out float x, out float y); float dx = x - (cr.x + cr.width / 2f), dy = y - (cr.y + cr.height / 2f), len = Mathf.Max(1f, Mathf.Sqrt(dx * dx + dy * dy)), sp = 30f + (float)rng.NextDouble() * 80f;
+                    _sparks.Add(new Spark { t0 = ChestUp, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = 8 + rng.Next(12), size = ChestPx, col = k % 4 == 0 ? FlashCol : k % 4 == 1 ? GoldEdge : edge, drag = 0.82f });
+                }
+                if (ht == 2) for (int f = ChestUp + UpHop.Length; f < CardDrop.Length + holdC - 6; f++) for (int k = 0; k < 3; k++)      // 化けたあとのタメ: まわりから箱へ粒が吸い込まれる
+                {
+                    float a = (float)rng.NextDouble() * 6.2832f, R = (50 + rng.Next(40)) * K, cx = cr.x + cr.width / 2f, cy = cr.y + cr.height / 2f;
+                    _sparks.Add(new Spark { t0 = f, x = cx + Mathf.Cos(a) * R, y = cy + Mathf.Sin(a) * R, vx = -Mathf.Cos(a) * R / 9f, vy = -Mathf.Sin(a) * R / 9f, life = 8, size = ChestPx, col = k == 0 ? FlashCol : edge, drag = 1f });
+                }
+                if (ht < tier) for (int k = 0; k < 16; k++)      // 化けない偽装: 開きかけた一瞬に、 本当のレアリティの色の粒が箱のふちから弾ける
+                {
+                    Perim(rng, cr, out float x, out float y); float dx = x - (cr.x + cr.width / 2f), dy = y - (cr.y + cr.height / 2f), len = Mathf.Max(1f, Mathf.Sqrt(dx * dx + dy * dy)), sp = 24f + (float)rng.NextDouble() * 40f;
+                    _sparks.Add(new Spark { t0 = CardDrop.Length + holdC, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = 6 + rng.Next(6), size = ChestPx, col = k % 4 == 0 ? FlashCol : edge, drag = 0.82f });
+                }
+                for (int k = 0; k < 6; k++)      // 着地の土ぼこり: 箱の両脇から床に沿って散る
+                { bool l = k % 2 == 0; _sparks.Add(new Spark { t0 = 3, x = l ? cr.x : cr.xMax, y = cr.yMax - ChestPx, vx = (l ? -1 : 1) * (10 + rng.Next(5) * 4), vy = -rng.Next(3) * 4, life = 5 + rng.Next(4), size = ChestPx, col = Game2DKit.Dim, drag = 0.78f }); }
+                int burstC = tier == 2 ? 80 : tier == 1 ? 24 : 10;
+                for (int k = 0; k < burstC; k++)      // 開いた瞬間: 口から上へ扇に噴き出す
+                {
+                    float a = ((float)rng.NextDouble() - 0.5f) * (tier == 2 ? 3f : 2.2f), sp = 26f + (float)rng.NextDouble() * (tier == 2 ? 84f : tier == 1 ? 42f : 30f);
+                    _sparks.Add(new Spark { t0 = _cardLead, x = cr.x + cr.width * (0.2f + 0.6f * (float)rng.NextDouble()), y = cr.y, vx = Mathf.Sin(a) * sp, vy = -Mathf.Cos(a) * sp, life = 7 + rng.Next(tier == 2 ? 18 : tier == 1 ? 10 : 7), size = ChestPx, col = k % 3 == 0 ? Game2DKit.Gold : tier > 0 ? edge : Game2DKit.Gold, drag = 0.84f });
+                }
+                if (tier > 0)      // 金以上: 品が止まったあとも、 まわりで粒がまたたく
+                {
+                    for (int f = _cardLead + 6; f < _cardLead + (tier == 2 ? 60 : 32); f += tier == 2 ? 1 : 2) for (int m = 0; m < (tier == 2 ? 2 : 1); m++)
+                        _sparks.Add(new Spark { t0 = f, x = (sx - 14 + rng.Next(cw + 28)) * K, y = (top - 14 + rng.Next(h + 28)) * K, vx = 0, vy = -4, life = 5 + rng.Next(3), size = ChestPx, col = edge, drag = 1f });
+                    end = _cardLead + (tier == 2 ? 60 : 32);
+                }
+            }
             for (int i = 0; i < n; i++)
             {
                 var lk = LookOf(d.Items[i]);
-                int st = i * 3 + CardDrop.Length, hold = lk.tier == 2 ? 34 : lk.tier == 1 ? 13 : 2, rv = st + hold;
+                int st = i * 3 + _cardLead + (d.chest ? 0 : CardDrop.Length), hold = d.chest ? 2 : lk.tier == 2 ? 34 : lk.tier == 1 ? 13 : 2, rv = st + hold;      // 宝箱: 品は開いた 4 コマ後に止まる (rv + 2)
                 _cardRv[i] = rv;
                 var r = new RectInt((sx + i * (cw + CardGapDots)) * K, top * K, cw * K, h * K);
-                if (lk.tier > 0)
+                if (lk.tier > 0 || d.chest)
                 {
                     for (int f = st; f < rv; f++)          // タメの間、 縁から立ちのぼる粒
                     {
@@ -86,21 +134,142 @@ namespace UI.Game2D
                         for (int k = 0; k < cnt; k++)
                         {
                             Perim(rng, r, out float x, out float y);
-                            _sparks.Add(new Spark { t0 = f, x = x, y = y, vx = SparkVx[rng.Next(4)], vy = -(8 + rng.Next(3) * 4), life = 7 + rng.Next(5), size = K, col = lk.edge, drag = 1f });
+                            _sparks.Add(new Spark { t0 = f, x = x, y = y, vx = SparkVx[rng.Next(4)], vy = -(8 + rng.Next(3) * 4), life = 7 + rng.Next(5), size = d.chest ? ChestPx : K, col = lk.edge, drag = 1f });
                         }
                     }
-                    int burst = lk.tier == 2 ? 46 : 16; float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f;
+                    int burst = d.chest ? (lk.tier == 2 ? 44 : lk.tier == 1 ? 12 : 6) : lk.tier == 2 ? 46 : 16; float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f;
                     for (int k = 0; k < burst; k++)      // めくった瞬間に弾ける粒
                     {
                         Perim(rng, r, out float x, out float y);
                         float dx = x - cx, dy = y - cy, len = Mathf.Max(1f, Mathf.Sqrt(dx * dx + dy * dy)), sp = lk.tier == 2 ? 28f + (float)rng.NextDouble() * 36f : 16f + (float)rng.NextDouble() * 16f;
-                        _sparks.Add(new Spark { t0 = rv + 2, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = lk.tier == 2 ? 10 + rng.Next(8) : 7 + rng.Next(4), size = lk.tier == 2 && rng.Next(5) < 2 ? 2 * K : K, col = lk.edge, drag = 0.82f });
+                        _sparks.Add(new Spark { t0 = rv + 2, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = lk.tier == 2 ? 10 + rng.Next(8) : 7 + rng.Next(4), size = d.chest ? ChestPx : lk.tier == 2 && rng.Next(5) < 2 ? 2 * K : K, col = lk.edge, drag = 0.82f });
                     }
                 }
                 end = Mathf.Max(end, rv + 5 + (lk.tier == 2 ? 20 : lk.tier == 1 ? 10 : 3));
             }
             _cardEnd = end + 6;      // 最後の 6 コマで、 選んでいるカードの後光が育つ
             _cardAnim = n > 0; _cardT0 = Time.unscaledTime + (fresh ? CardDelay : 0.05f); _cardTick = int.MinValue; _dirty = true;
+        }
+
+        private Color32 _chestGlow;
+        private int _cardLead, _chestHold;      // _chestHold = タメの見せ方 (0 = なし / 1 = 金 / 2 = 金から伝説へ化ける / 3 = 初めから紫)。 本当のレアリティより低いことがある
+        /// <summary>目視の確認用: タメの見せ方を決め打ちする (-1 = くじ)。</summary>
+        public static int QaChestHold = -1;
+        private const int ChestCx = 240, ChestBottom = 225, ChestScale = 3, ChestIcon = 48, ChestPx = ChestScale * K;      // ChestPx = 箱・品の絵の 1 画素 (3 dot)。 粒・後光・柱もこの粒の大きさで描く
+        /// <summary>閉じた箱の位置 (画素)。</summary>
+        private static RectInt ChestRect(ScreenDef d)
+        {
+            var s = Game2DKit.Art("chest_closed"); int w = (s != null ? s.w : 26) * ChestScale, h = (s != null ? s.h : 15) * ChestScale;
+            return new RectInt((d.w / 2 - w / 2) * K, (ChestBottom - h) * K, w * K, h * K);
+        }
+
+        private static readonly int[] ChestHop = { -5, -2, 0, 1, 0 }, ChestBeamW = { 16, 12, 8, 6, 4 }, RisePct = { 50, 80, 96, 104, 100 };
+        /// <summary>宝箱 (品の後ろ): 落ちる (着地で土ぼこり) → タメ (終わりの 5 コマは震える・伝説は後半ずっと) → 少し開いて沈む → 跳ねて開く + 画面の上まで届く太い光の柱。
+        /// 柱は細くなりながら消える。 開いたら箱の右に入っていた金。</summary>
+        private void DrawChest(KitPix hp, ScreenDef d, int tick, int tier, int cardBottomDots)
+        {
+            bool done = tick == int.MaxValue; if (!done && tick < 0) return;
+            int holdEnd = _cardLead - 2; string st = done || tick >= _cardLead ? "open" : tick >= holdEnd || (_chestHold == 2 && tick >= ChestUp - 2 && tick < ChestUp) ? "ajar" : "closed";      // 伝説: 金なら開く所で、 いったん開きかける
+            var s = Game2DKit.Art("chest_" + st); if (s == null) return;
+            int w = s.w * ChestScale, h = s.h * ChestScale, x = d.w / 2 - w / 2, y = ChestBottom - h;
+            int k = done ? 99 : tick - _cardLead;
+            if (!done && tick < CardDrop.Length) y += CardDrop[tick];
+            if (!done) { x += ChestJit(tick, _chestHold, holdEnd); if (_chestHold == 2 && tick >= ChestUp && tick < ChestUp + UpHop.Length) y += UpHop[tick - ChestUp]; }      // 伝説へ化ける瞬間に箱が跳ね上がる
+            if (!done && (tick >= holdEnd || (_chestHold == 2 && tick >= ChestUp - 2 && tick < ChestUp)) && k < 0) y += 1;                      // 開く前に 1 dot 沈む
+            if (k >= 0 && k < ChestHop.Length) y += ChestHop[k];               // 開いた勢いで跳ねる
+            float ba = 0.9f - (tier == 2 ? 0.035f : tier == 1 ? 0.07f : 0.1f) * k;
+            if (k >= 0 && ba > 0.08f)      // 光の柱: 画面の上まで。 初めは太く、 細くなりながら消える (残さない)。 太さは絵の画素 (3 dot) の偶数倍
+            {
+                int bwPx = ((k < ChestBeamW.Length ? ChestBeamW[k] : 4) * (tier == 2 ? 5 : tier == 1 ? 3 : 2) / 2) & ~1, bx = d.w / 2 - bwPx / 2 * ChestScale;
+                var bc = tier > 0 ? Mix(FlashCol, LookOf(d.Items[0]).edge, Mathf.Min(0.6f, 0.15f * k)) : FlashCol;      // 金以上: 柱が白からレアリティの色へ
+                int yEnd = (y + 2 * ChestScale) * K;
+                for (int i = 0; i < bwPx; i++)
+                {
+                    float e = i == 0 || i == bwPx - 1 ? 0.5f : 1f; int X0 = (bx + i * ChestScale) * K;      // 柱の縁は 1 画素ぶん薄い
+                    for (int Y = 0; Y < yEnd; Y += K) for (int X = X0; X < X0 + ChestPx; X += K) hp.Rect(X, Y, K, K, Mix(hp.px[(hp.h - 1 - Y) * hp.w + X], bc, ba * e));
+                }
+            }
+            hp.Sprite(s, x * K, y * K, w * K, h * K);
+            if (k >= 0 && !string.IsNullOrEmpty(d.chestGold)) TextK(hp, d.chestGold, (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
+        }
+
+        /// <summary>箱から出た品: 白い影のまま口から飛び出し (4 コマ・行き過ぎて戻る)、 止まった所で色がつく。 レアリティは絵の形に沿った後光の色
+        /// (止まった瞬間は白く光り、 次のコマから色)。</summary>
+        private void DrawChestItem(KitPix hp, ScreenDef d, int tick, ModalItem it, int top)
+        {
+            bool done = tick == int.MaxValue; int k = done ? 99 : tick - _cardLead; if (k < 0) return;
+            int from = ChestBottom - ChestIcon, y = from + (top - from) * RisePct[Mathf.Min(k, RisePct.Length - 1)] / 100, x = d.w / 2 - ChestIcon / 2;
+            var ic = it.art18 == null && it.icon != null ? Game2DKit.ItemIcon(it.icon) : null; bool white = k < 3;
+            if (!white)
+            {
+                int iw = ic != null ? ic.w : 16, ih = ic != null ? ic.h : 16;
+                Halo(hp, HaloOf(it.icon ?? "", ic, iw, ih), x, y, iw, ih, ChestIcon / iw, k < 5 ? FlashCol : it.rarity == ItemSystem.ItemRarity.BRONZE ? HaloBronze : it.rarity == ItemSystem.ItemRarity.GOLD ? HaloGold : it.rarity == ItemSystem.ItemRarity.LEGENDARY ? HaloLegend : LookOf(it).edge, HaloLv.Length, it.rarity == ItemSystem.ItemRarity.GOLD ? 1.35f : it.rarity == ItemSystem.ItemRarity.LEGENDARY ? 1.6f : 1f, HaloItemLv);      // 品の後光は鋭く落とす (絵に接する 1 画素がいちばん濃く、 その外はすぐ薄い)
+            }
+            int x0 = x * K, y0 = y * K, S = ChestIcon * K;
+            if (it.art18 != null) { int u = S / 18, o = (S - u * 18) / 2; for (int n = 0; n < 18 * 18; n++) hp.Rect(x0 + o + (n % 18) * u, y0 + o + (n / 18) * u, u, u, white ? FlashCol : it.art18[n]); }
+            else if (ic != null && !white) hp.Sprite(ic, x0, y0, S, S);
+            else if (ic != null) { int u = S / ic.w; for (int j = 0; j < ic.h; j++) for (int i = 0; i < ic.w; i++) if (ic.px[j * ic.w + i].a >= 128) hp.Rect(x0 + i * u, y0 + j * u, u, u, FlashCol); }
+        }
+
+        private const int HaloR = 4; private static readonly float[] HaloLv = { 0.92f, 0.64f, 0.36f, 0.16f }, HaloWhite = { 0.5f, 0.2f, 0f, 0f }, HaloItemLv = { 0.55f, 0.2f, 0.06f };
+        private static readonly Color32 GoldEdge = new Color32(224, 176, 64, 255), SilverEdge = new Color32(180, 192, 200, 255);
+        private const int ChestFake = 18;      // 金のタメの長さ。 伝説の箱は、 ここまで金のふりをする
+        /// <summary>タメの間の箱の横ぶれ。 開く直前の 5 コマ。 伝説は、 金のふりの終わりの 5 コマと、 化けたあと開くまでずっと (終わりは大きく)。</summary>
+        private static int ChestUp => CardDrop.Length + ChestFake + 2;      // 伝説が化けるコマ = 金なら開くコマ
+        private static readonly int[] UpHop = { -9, -12, -8, -3, 0, 1 };
+        private static int ChestJit(int tick, int tier, int holdEnd)
+        {
+            int up = ChestUp, sgn = tick % 2 == 1 ? 1 : -1;
+            if (tick >= holdEnd) return 0;
+            if (tier == 2 && tick < up) return tick >= up - 7 && tick < up - 2 ? sgn : 0;      // 金と同じ: 開きかける前の 5 コマ
+            if (tier == 2) return tick < up + UpHop.Length ? 0 : sgn * (tick >= holdEnd - 8 ? 3 : 2);
+            if (tier == 3) return tick >= holdEnd - 5 || tick - CardDrop.Length > (holdEnd - CardDrop.Length) / 2 ? sgn * (tick >= holdEnd - 8 ? 2 : 1) : 0;      // 初めから紫: タメの後半ずっと震える
+            return tick >= holdEnd - 5 ? sgn : 0;
+        }
+        private static void Ring(KitPix hp, int cx, int cy, int r, Color32 col, float a)      // 衝撃の輪 (絵の画素の大きさの点で描く)
+        {
+            int n = Mathf.Max(8, (int)(6.3f * r / ChestPx)), lx = -1, ly = -1;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i * 6.2832f / n; int X = (cx + (int)(Mathf.Cos(t) * r)) / ChestPx * ChestPx, Y = (cy + (int)(Mathf.Sin(t) * r)) / ChestPx * ChestPx;
+                if ((X == lx && Y == ly) || X < 0 || Y < 0 || X + ChestPx > hp.w || Y + ChestPx > hp.h) continue;
+                lx = X; ly = Y;
+                for (int yy = Y; yy < Y + ChestPx; yy += K) for (int xx = X; xx < X + ChestPx; xx += K) hp.Rect(xx, yy, K, K, Mix(hp.px[(hp.h - 1 - yy) * hp.w + xx], col, a));
+            }
+        }
+        private static readonly Color32 HaloLegend = new Color32(236, 150, 255, 255);      // 伝説の後光: 札の縁の色より明るい紫
+        private static readonly Color32 HaloGold = new Color32(255, 230, 120, 255);      // 金の後光: 札の縁の色より明るい金
+        private static readonly Color32 HaloBronze = new Color32(222, 118, 44, 255);      // 銅の後光: 札の縁の色 (くすんだ茶) だと暗い地に沈むので、 彩度を上げた色      // 内側の段ほど濃く、 白に寄せる (暗い地に沈まないように)
+        private static readonly Dictionary<string, byte[]> _haloCache = new Dictionary<string, byte[]>();
+        /// <summary>後光の段の地図 (絵の画素の単位・絵 w×h の外側 <see cref="HaloR"/> 画素まで): 絵の不透明な所からの距離 1 画素ごとに 1 段。 255 = 塗らない (絵の中・遠い所)。 絵が無ければ四角を形とみなす。</summary>
+        private static byte[] HaloOf(string key, KitSrc ic, int w, int h)
+        {
+            if (_haloCache.TryGetValue(key, out var m)) return m;
+            int hw = w + 2 * HaloR, hh = h + 2 * HaloR; m = new byte[hw * hh]; var solid = new bool[w * h];
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) solid[j * w + i] = ic == null || ic.px[j * ic.w + i].a >= 128;
+            for (int j = 0; j < hh; j++) for (int i = 0; i < hw; i++)
+            {
+                int px = i - HaloR, py = j - HaloR, best = int.MaxValue;
+                if (px >= 0 && py >= 0 && px < w && py < h && solid[py * w + px]) { m[j * hw + i] = 255; continue; }
+                for (int v = Mathf.Max(0, py - HaloR); v <= Mathf.Min(h - 1, py + HaloR); v++) for (int u = Mathf.Max(0, px - HaloR); u <= Mathf.Min(w - 1, px + HaloR); u++)
+                    if (solid[v * w + u]) best = Mathf.Min(best, (u - px) * (u - px) + (v - py) * (v - py));
+                int dist = best == int.MaxValue ? 99 : Mathf.RoundToInt(Mathf.Sqrt(best));
+                m[j * hw + i] = dist > HaloR ? (byte)255 : (byte)(dist - 1);
+            }
+            _haloCache[key] = m; return m;
+        }
+
+        /// <summary>絵 (左上 x, y は dot・大きさ w×h は絵の画素・1 画素 = unit dot) の形に沿った後光を、 内側から bands 段だけ描く。 絵と同じ粒の大きさになる。 gain = 濃さの倍率。</summary>
+        private static void Halo(KitPix hp, byte[] halo, int x, int y, int w, int h, int unit, Color32 col, int bands, float gain, float[] lv = null)
+        {
+            int hw = w + 2 * HaloR, hh = h + 2 * HaloR, U = unit * K; lv = lv ?? HaloLv; bands = Mathf.Min(bands, lv.Length);
+            for (int j = 0; j < hh; j++) for (int i = 0; i < hw; i++)
+            {
+                int b = halo[j * hw + i]; if (b >= bands) continue;
+                int X0 = (x + (i - HaloR) * unit) * K, Y0 = (y + (j - HaloR) * unit) * K; if (X0 < 0 || Y0 < 0 || X0 + U > hp.w || Y0 + U > hp.h) continue;
+                float t = Mathf.Min(1f, lv[b] * gain); var bc = lv == HaloLv ? Mix(col, FlashCol, HaloWhite[b]) : col;      // 品の後光は白に寄せない (品の絵より明るくしない)
+                for (int Y = Y0; Y < Y0 + U; Y += K) for (int X = X0; X < X0 + U; X += K) { var under = hp.px[(hp.h - 1 - Y) * hp.w + X]; if (under.a != 0) hp.Rect(X, Y, K, K, Mix(under, bc, t)); }
+            }
         }
 
         private static void Perim(System.Random rng, RectInt r, out float x, out float y)
@@ -140,9 +309,10 @@ namespace UI.Game2D
             }
             _termR.Clear();
             DrawCardsHi(_hi, d, _cardAnim ? _cardTick : int.MaxValue);
-            if (_termHover != null)
+            bool chestTip = d.chest && !_cardAnim && _hoverRow == 0 && _rowR.Count > 0 && d.Items.Count > 0;
+            if (_termHover != null || chestTip)
             {
-                var ov = new KitPix(p.w, p.h); TermText.Tip(ov, _termHover, _termHoverAt);
+                var ov = new KitPix(p.w, p.h); if (chestTip) ItemTip(ov, d.Items[0], _rowR[0]); else TermText.Tip(ov, _termHover, _termHoverAt);
                 for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = ov.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
             }
             if (_tex == null || _tex.width != W || _tex.height != H) { _tex = Resize(_tex, W, H); if (_img != null) _img.texture = _tex; }
@@ -156,13 +326,42 @@ namespace UI.Game2D
             while (_faceBuf.Count < n) _faceBuf.Add(null);
             for (int i = 0; i < n; i++) _rowR.Add(new RectInt(sx + i * (cw + CardGapDots), top, cw, h));
             float dim = 0f, flash = 0f;
+            if (d.chest)
+            {
+                int ct = LookOf(items[0]).tier, ht = _chestHold, ck = done ? 99 : tick - _cardLead;
+                if (ht > 0 && !done && tick >= CardDrop.Length && ck < 0)      // 金以上のタメ: 画面が暗くなっていき、 箱のまわりにレアリティの色の光が育つ
+                {
+                    int pt = ChestUp, he = _cardLead - 2; bool fk = ht == 2 && tick < pt, up = ht == 2 && !fk;      // 伝説: 金のタメと同じ見た目で始まり (fk)、 金なら開く所で紫に化けて (up) もう一段タメる
+                    float pp = Mathf.Min(1f, fk ? Mathf.Min(1f, (tick - CardDrop.Length) / (float)ChestFake) : up ? (tick - pt) / (float)Mathf.Max(1, he - pt) : (tick - CardDrop.Length) / (float)Mathf.Max(1, he - CardDrop.Length)); var cr = ChestRect(d);
+                    Blend(hp, DimCol, up ? 0.45f + pp * 0.25f : pp * (ht == 3 ? 0.5f : 0.3f));
+                    var cs = Game2DKit.Art("chest_closed"); int jx = ChestJit(tick, ht, he), jy = up && tick < pt + UpHop.Length ? UpHop[tick - pt] : 0;
+                    if (up && tick < pt + 4) flash = 0.95f - 0.25f * (tick - pt);
+                    if (cs != null) Halo(hp, HaloOf("chest_closed", cs, cs.w, cs.h), cr.x / K + jx, cr.y / K + jy, cs.w, cs.h, ChestScale, fk || ht == 1 ? GoldEdge : LookOf(items[0]).edge, up ? HaloLv.Length : Mathf.Min(HaloLv.Length, 1 + (int)(pp * 4f)), 1f);      // 箱の形に沿った光 (震えにも付いていく)
+                    if (up) for (int q = 0; q < 2; q++) { int rt = tick - pt - q * 3; if (rt >= 0 && rt < 10) Ring(hp, cr.x + cr.width / 2, cr.y + cr.height / 2, (10 + rt * 14) * K, q == 0 && rt < 3 ? FlashCol : LookOf(items[0]).edge, 0.85f - 0.085f * rt); }      // 化けた瞬間に輪が 2 つ広がる
+                }
+                if (ht == 0 && !done && tick >= CardDrop.Length && ck < 0)      // 銅・銀のタメ (と、 そのふりをした箱): 箱の形に沿った薄い光だけ。 画面は暗くしない
+                {
+                    var cr0 = ChestRect(d); var cs0 = Game2DKit.Art("chest_closed");
+                    if (cs0 != null) Halo(hp, HaloOf("chest_closed", cs0, cs0.w, cs0.h), cr0.x / K + ChestJit(tick, 0, _cardLead - 2), cr0.y / K, cs0.w, cs0.h, ChestScale, _chestGlow, 2, 0.6f);
+                }
+                if (!done && ht < ct)      // 化けない偽装: 開きかけた一瞬だけ、 箱が本当のレアリティの色に光って輪が 1 つ広がる
+                {
+                    int rt = tick - (_cardLead - 2); var cr = ChestRect(d); var te = LookOf(items[0]).edge; var cs = Game2DKit.Art("chest_closed");
+                    if (rt >= 0 && rt < 2 && cs != null) Halo(hp, HaloOf("chest_closed", cs, cs.w, cs.h), cr.x / K, cr.y / K, cs.w, cs.h, ChestScale, rt == 0 ? FlashCol : te, HaloLv.Length, 1f);
+                    if (rt >= 0 && rt < 8) Ring(hp, cr.x + cr.width / 2, cr.y + cr.height / 2, (10 + rt * 14) * K, rt < 2 ? FlashCol : te, 0.85f - 0.1f * rt);
+                    if (rt == 0) flash = 0.3f;
+                }
+                DrawChest(hp, d, tick, ct, top + h); DrawChestItem(hp, d, tick, items[0], top);
+                if (ck == 0) flash = ct == 2 ? 0.9f : ct == 1 ? 0.55f : 0.4f; else if (ck == 1) flash = ct == 2 ? 0.55f : ct == 1 ? 0.25f : 0.18f; else if (ct == 2 && ck >= 2 && ck < 6) flash = ck == 3 ? 0.4f : ck == 4 ? 0.2f : ck == 2 ? 0.3f : 0.1f;      // 開いた瞬間に画面が白く飛ぶ
+            }
             for (int pass = 0; pass < 2; pass++)
             {
+                if (d.chest) break;
                 if (pass == 1) { if (dim <= 0f) break; Blend(hp, DimCol, dim); }
                 for (int i = 0; i < n; i++)
                 {
                     var it = items[i]; var lk = LookOf(it); int x0 = (sx + i * (cw + CardGapDots)) * K;
-                    int arr = i * 3, st = arr + CardDrop.Length, rv = done ? 0 : _cardRv[i], f = done ? 9999 : tick - rv;
+                    int arr = i * 3 + _cardLead, st = arr + CardDrop.Length, rv = done ? 0 : _cardRv[i], f = done ? 9999 : tick - rv;
                     if (!done && tick < arr) continue;
                     float pr = done || tick >= rv ? 1f : Mathf.Max(0, tick - st) / (float)Mathf.Max(1, rv - st);
                     // 伝説のタメは、 暗くした窓の上に描く (2 周目)
@@ -173,7 +372,7 @@ namespace UI.Game2D
                     var buf = _faceBuf[i];
                     if (f < 0)          // 伏せている (落ちてくる → タメ)。 めくる番が来るまでは全部同じ裏面
                     {
-                        int k = tick - arr, x = x0, y = y0 + (k < CardDrop.Length ? CardDrop[k] * K : 0);
+                        int k = tick - arr, x = x0, y = y0 + (k < CardDrop.Length ? CardDrop[k] * K * (d.chest ? -1 : 1) : 0);      // 宝箱の札は下 (箱) から上がる
                         float step = lk.tier == 0 ? 0f : (int)(pr * 4f) / 4f;
                         if (lk.tier > 0 && tick >= st && tick % 4 < 2) step = Mathf.Min(1f, step + 0.12f);
                         if (lk.tier == 2 && pr > 0.55f) x += (tick % 2 == 1 ? K : -K) * (pr > 0.85f ? 2 : 1);
@@ -196,8 +395,8 @@ namespace UI.Game2D
             }
             // 選んでいるカードの後光 (動きの最後に 1 段ずつ育つ)・指しているカードの細い光
             int rings = done ? 5 : Mathf.Clamp(tick - (_cardEnd - 6) + 1, 0, 5);
-            if (rings > 0 && _sel >= 0 && _sel < n) Glow(hp, (sx + _sel * (cw + CardGapDots)) * K, y0, cwP, chP, rings, HaloCol, 0);
-            if (done && _hoverRow >= 0 && _hoverRow < n && _hoverRow != _sel) Glow(hp, (sx + _hoverRow * (cw + CardGapDots)) * K, y0, cwP, chP, 2, HaloCol, 1);
+            if (!d.chest && rings > 0 && _sel >= 0 && _sel < n) Glow(hp, (sx + _sel * (cw + CardGapDots)) * K, y0, cwP, chP, rings, HaloCol, 0);
+            if (!d.chest && done && _hoverRow >= 0 && _hoverRow < n && _hoverRow != _sel) Glow(hp, (sx + _hoverRow * (cw + CardGapDots)) * K, y0, cwP, chP, 2, HaloCol, 1);
             if (!done)
             {
                 foreach (var s in _sparks)
@@ -205,7 +404,8 @@ namespace UI.Game2D
                     int k = tick - s.t0; if (k < 0 || k >= s.life) continue;
                     float px = s.x, py = s.y, vx = s.vx, vy = s.vy;
                     for (int j = 0; j < k; j++) { px += vx; py += vy; vx *= s.drag; vy *= s.drag; }
-                    hp.Rect(Mathf.FloorToInt(px / K) * K, Mathf.FloorToInt(py / K) * K, s.size, s.size, k < 2 ? FlashCol : k < s.life - 3 ? s.col : Mix(CardBody, s.col, 0.45f));
+                    int g = s.size >= ChestPx ? ChestPx : K;      // 宝箱の粒は絵の画素の格子に乗せる
+                    hp.Rect(Mathf.FloorToInt(px / g) * g, Mathf.FloorToInt(py / g) * g, s.size, s.size, k < 2 ? FlashCol : k < s.life - 3 ? s.col : Mix(CardBody, s.col, 0.45f));
                 }
                 if (flash > 0f) Blend(hp, FlashCol, flash);
             }

@@ -82,6 +82,21 @@ namespace UI.Game2D
             return _mono[name] = s;
         }
 
+        private static readonly Dictionary<string, KitSrc> _art = new Dictionary<string, KitSrc>();
+        /// <summary>画面の絵 (Resources/Game2D/Gui/screens/&lt;name&gt;.png.bytes・宝箱・休憩の背景とボタンの絵)。 色はそのまま打つ。 無ければ null。</summary>
+        public static KitSrc Art(string name)
+        {
+            if (_art.TryGetValue(name, out var s)) return s;
+            var a = Resources.Load<TextAsset>("Game2D/Gui/screens/" + name + ".png");
+            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
+            return _art[name] = s;
+        }
+
+        // ── 戦闘の HUD と同じ板 (Game2DBattleLcd.Plate) の色: 店・休憩・設定・地図の HUD が使う ──
+        public static readonly Color32 PlateEdge = new Color32(10, 8, 10, 255), PlateLo = new Color32(0x1a, 0x15, 0x0f, 255),
+            GoBody = new Color32(0x3a, 0x2e, 0x16, 255), OffBody = new Color32(0x1a, 0x16, 0x12, 255), OffHi = new Color32(0x3a, 0x36, 0x2f, 255),
+            Band = new Color32(0x2c, 0x34, 0x30, 255), Khaki = new Color32(0x6a, 0x56, 0x38, 255);
+
         /// <summary>テクスチャを KitSrc にする。 取り込みで読み出し不可でも、 一度描き写して読む。 null なら null。</summary>
         private static KitSrc LoadReadable(Texture2D t)
         {
@@ -180,6 +195,47 @@ namespace UI.Game2D
             Rect(x, y, rw, rh, Game2DKit.Dark);
             Rect(x + 1, y + 1, rw - 2, rh - 2, F(0x2c, 0x34, 0x30));
             Rect(x + 1, y + 1, rw - 2, 1, F(0x4a, 0x54, 0x4c)); Rect(x + 1, y + rh - 2, rw - 2, 1, F(0x1c, 0x22, 0x1e));
+        }
+
+        /// <summary>戦闘と同じ板: 黒い縁 1 + 帯 1 (上と左が hi・下と右が lo) + 面。 四隅は斜めに落とす (cut)。 式は Game2DBattleLcd.Plate と同じ。</summary>
+        public void PlateB(int x, int y, int rw, int rh, Color32 body, Color32 hi, Color32 lo, int cut = 2)
+        {
+            for (int j = 0; j < rh; j++)
+                for (int i = 0; i < rw; i++)
+                {
+                    int d = Mathf.Min(Mathf.Min(i + j, (rw - 1 - i) + j), Mathf.Min(i + (rh - 1 - j), (rw - 1 - i) + (rh - 1 - j)));
+                    if (d < cut) continue;
+                    bool edge = i == 0 || j == 0 || i == rw - 1 || j == rh - 1 || d == cut;
+                    Set(x + i, y + j, edge ? Game2DKit.PlateEdge : i == 1 || j == 1 || (d == cut + 1 && i + j == cut + 1) ? hi : i == rw - 2 || j == rh - 2 ? lo : body);
+                }
+        }
+        /// <summary>板の決まった色: go = 主役 (暗い金の面 + 金の帯)・hover = 琥珀の帯・off = 押せない (沈んだ面)。</summary>
+        public void PlateB(RectInt r, bool go = false, bool hover = false, bool off = false)
+            => PlateB(r.x, r.y, r.width, r.height, off ? Game2DKit.OffBody : go ? Game2DKit.GoBody : Game2DKit.Off,
+                      off ? Game2DKit.OffHi : hover ? Game2DKit.Amber : go ? Game2DKit.Gold : Game2DKit.Dim, Game2DKit.PlateLo);
+
+        /// <summary>窓の盤: 黒い外枠 (角 2 dot 落とし) + カーキの細い線 + 面。</summary>
+        public void Board(int x, int y, int rw, int rh)
+        {
+            Rect(x + 2, y, rw - 4, rh, Game2DKit.PlateEdge); Rect(x, y + 2, rw, rh - 4, Game2DKit.PlateEdge); Rect(x + 1, y + 1, rw - 2, rh - 2, Game2DKit.PlateEdge);
+            Rect(x + 2, y + 1, rw - 4, rh - 2, Game2DKit.Khaki); Rect(x + 1, y + 2, rw - 2, rh - 4, Game2DKit.Khaki);
+            Rect(x + 2, y + 2, rw - 4, rh - 4, Game2DKit.Well);
+        }
+
+        /// <summary>四隅の照準 (選んでいる品の印・長さ n)。</summary>
+        public void Ticks(int x, int y, int rw, int rh, Color32 c, int n = 5)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                Set(x + i, y, c); Set(x, y + i, c); Set(x + rw - 1 - i, y, c); Set(x + rw - 1, y + i, c);
+                Set(x + i, y + rh - 1, c); Set(x, y + rh - 1 - i, c); Set(x + rw - 1 - i, y + rh - 1, c); Set(x + rw - 1, y + rh - 1 - i, c);
+            }
+        }
+
+        /// <summary>'#' の所を col で打つ小さな絵。</summary>
+        public void Bits(string[] rows, int x, int y, Color32 col)
+        {
+            for (int j = 0; j < rows.Length; j++) for (int i = 0; i < rows[j].Length; i++) if (rows[j][i] == '#') Set(x + i, y + j, col);
         }
 
         /// <summary>絵を (x, y) へ tw×th に最近傍で合わせて打つ (透明は飛ばす)。 色・明るさは変えない。</summary>
