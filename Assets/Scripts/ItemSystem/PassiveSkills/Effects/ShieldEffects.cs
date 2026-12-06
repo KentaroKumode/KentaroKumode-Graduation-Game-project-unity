@@ -273,11 +273,11 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>盾押しの心得【規則】: 攻撃の端子を挿したターン、 現在のシールドの 35% (切り捨て) が全撃の基礎攻撃に加わる (シールドは減らない)。</summary>
+    /// <summary>盾押しの心得【規則】: 攻撃の端子を挿したターン、 現在のシールドの 50% (切り捨て・2026-12-06 v4c: 旧 35%) が全撃の基礎攻撃に加わる (シールドは減らない)。</summary>
     public class ShieldPushArt : IPassiveSkillEffect
     {
         public string SkillId => "盾押しの心得";
-        public const int Pct = 35;
+        public const int Pct = 50;
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -312,13 +312,13 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── L: 規則破壊 ──
 
-    /// <summary>破城斧: シールドが 20 以上のターン (最初の 1 撃の時のシールドで決める)、 攻撃の端子 1 枚につき (撃ごとに) シールドを 6 使い、 その撃の最終与ダメージ +130% (final6: 旧 +110%)・敵の防御を全部無視。
-    /// 撃の途中でシールドが 6 を切ったら、 その後の撃には乗らない。 シールド 20 未満のターンは発動しない (2026-11-22 旧: 15 / 8 / +80%)。</summary>
+    /// <summary>破城斧: シールドが 12 以上のターン (最初の 1 撃の時のシールドで決める)、 攻撃の端子 1 枚につき (撃ごとに) シールドを 4 使い、 その撃の最終与ダメージ +130% (final6: 旧 +110%)・敵の防御を全部無視。
+    /// 撃の途中でシールドが 4 を切ったら、 その後の撃には乗らない。 シールド 12 未満のターンは発動しない (2026-12-06 v4c: 旧 20 / 6・2026-11-22 旧: 15 / 8 / +80%)。</summary>
     public class SiegeAxe : IPassiveSkillEffect, IRelicDisplay
     {
         public const string Id = "破城斧";
         public string SkillId => Id;
-        public const int MinShield = 20, PerHitShield = 6, FinalPct = 130;
+        public const int MinShield = 12, PerHitShield = 4, FinalPct = 130;
         private const string TurnKey = "shd.siegeAxe.turn";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.consShield >= MinShield);
         public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
@@ -390,14 +390,14 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>落城の礎石: 吸収またはターン開始の減衰で 1 ターンにシールドを 12 以上 (2026-11-22 neon 収束: 旧 20) 失ったとき、 次のターンの全撃の基礎攻撃 +「そのターンに失ったシールドの半分」(攻撃 +N・撃ごと)・
+    /// <summary>落城の礎石: 吸収またはターン開始の減衰で 1 ターンにシールドを 10 以上 (2026-12-06 v4c: 旧 12・2026-11-22 旧 20) 失ったとき、 次のターンの全撃の基礎攻撃 +「そのターンに失ったシールドの半分」(攻撃 +N・撃ごと)・
     /// 全撃の最終与ダメージ +80%。 失ったシールド 1 につき、 ボスの次の目盛りを最大 HP の 0.5% ぶん上げる (1 ターン最大 10%・2026-11-25 neon answer_gauge・旧: 減るたびひびを入れる)。
     /// 2026-11-22 (neon 最終仕上げ §2-2) 旧: 減るたび 減った量 × 2 の軽減不可ダメージ。</summary>
     public class FallenCastleCornerstone : IPassiveSkillEffect, IRelicDisplay
     {
         public const string Id = "落城の礎石";
         public string SkillId => Id;
-        public const int Need = 12, FinalPct = 80, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-11-26: 目盛り → 失ったシールド 5 につき混乱 +1 (1 ターン 4 まで)   // 2026-11-22 neon 収束: 失うシールド 20 → 12・final6: +60% → +80%
+        public const int Need = 10, FinalPct = 80, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-12-06 v4c: Need 12 → 10・2026-11-26: 失ったシールド 5 につき混乱 +1 (1 ターン 4 まで)
         /// <summary>このターンに失ったシールド (Psn.TurnN) / 上乗せが働くターン / その攻撃 +N。</summary>
         private const string LostKey = "shd.castle.lost", TurnKey = "shd.castle.turn", AtkKey = "shd.castle.atk";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };

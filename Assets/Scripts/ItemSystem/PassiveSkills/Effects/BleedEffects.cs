@@ -33,11 +33,11 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>血の滴る刃先: 敵の出血が 8 以上の間、 攻撃が当たるたび HP +1 (1 ターン最大 +3)。</summary>
+    /// <summary>血の滴る刃先: 敵の出血が 6 以上の間、 攻撃が当たるたび HP +1 (1 ターン最大 +4)。</summary>
     public class DrippingEdge : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "血の滴る刃先";
-        public const int Need = 8, Heal = 1, MaxPerTurn = 3;
+        public const int Need = 6, Heal = 1, MaxPerTurn = 4;
         private const string Key = "bld.dripping";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
         public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
@@ -53,12 +53,12 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── S: エンジン・安定 ── (〈鋸刃の山刀〉〈血止め知らずの針箱〉は端子の解決の中だけ)
 
-    /// <summary>血吸いの護石: 敵の出血が消費か自然減衰で減るたび、 減った量と同じブロックを得る (1 ターン最大 12)。
+    /// <summary>血吸いの護石: 敵の出血が消費か自然減衰で減るたび、 減った量 × 2 のブロックを得る (1 ターン最大 14)。
     /// 自然減衰 (ターンの頭) の分はそのターンのブロック、 攻撃の中で消費した分 (配線の後) は次のターンのブロックに入る。</summary>
     public class SoulBloodstone : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "血吸いの護石";
-        public const int MaxPerTurn = 12;
+        public const int Mul = 2, MaxPerTurn = 14;
         /// <summary>[ターンごと] このターンに得たブロック (Psn.TurnN) / [persistent] 次のターンに入れるブロック。</summary>
         private const string Key = "bld.soul", PendingKey = "bld.soul.pending";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };
@@ -83,29 +83,30 @@ namespace ItemSystem.PassiveSkills.Effects
 
         private static void Give(CombatContext ctx, int n)
         {
-            n = System.Math.Min(n, MaxPerTurn - Psn.TurnN(ctx, Key));
+            if (n <= 0) return;
+            n = System.Math.Min(n * Mul, MaxPerTurn - Psn.TurnN(ctx, Key));
             if (n <= 0) return;
             Psn.AddTurnN(ctx, Key, n);
             ctx.itemBlockBonus += n;
         }
     }
 
-    /// <summary>血呼びの腕輪: 戦闘開始時、 敵に出血 +3。 各ターン最初に攻撃が当たったとき、 敵に出血 +1 (BleedCore の旗・5f)。</summary>
+    /// <summary>血呼びの腕輪: 戦闘開始時、 敵に出血 +4。 各ターン最初に攻撃が当たったとき、 敵に出血 +1 (BleedCore の旗・5f)。</summary>
     public class BloodFate : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.BleedFirstBlood;
-        public const int Opening = 3;
+        public const int Opening = 4;
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.AddEnemyBleed(Opening);
     }
 
     /// <summary>鎧縫いの針: 敵の出血 1 につき、 攻撃が敵の防御を 1 無視する (items.json の stats・per=enemyBleed)。
-    /// 敵の出血が 15 以上の間、 攻撃が当たるたび、 ボスの次の目盛りがその撃のダメージの 20% だけ上がる (目盛りへの削り +20%・CombatManager.RaiseBossNextNotch)。</summary>
+    /// 敵の出血が 10 以上の間、 攻撃が当たるたび、 ボスの混乱 +1。</summary>
     public class ArmorStitchNeedle : IPassiveSkillEffect, IRelicDisplay
     {
         public const string Id = "鎧縫いの針";
         public string SkillId => Id;
-        public const int Need = 15, Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)
+        public const int Need = 10, Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)・v4c: Need 15 → 10
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
         public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
@@ -166,11 +167,11 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>凝血の小瓶: 敵の出血が 20 以上の間、 敵の攻撃 −20% (final5: 旧 16・−25%)。 30 以上なら、 さらにボスの大技の倍率 −0.5 (大技のターンの攻撃 × (倍率 − 0.5) / 倍率・ターン開始時の出血で見る)。</summary>
+    /// <summary>凝血の小瓶: 敵の出血が 15 以上の間、 敵の攻撃 −20% (v4c: 旧 20)。 24 以上なら、 さらにボスの大技の倍率 −0.5 (大技のターンの攻撃 × (倍率 − 0.5) / 倍率・ターン開始時の出血で見る)。</summary>
     public class ClotVial : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "凝血の小瓶";
-        public const int Need = 20, HeavyNeed = 30;
+        public const int Need = 15, HeavyNeed = 24;
         public const float Cut = 0.20f, HeavyMulCut = 0.5f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
         public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
@@ -189,7 +190,7 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── L: 規則破壊 ──
 
-    /// <summary>血桜 (分岐 A): 敵の出血が 12 以上のとき、 そのターンの 2 撃目以降の攻撃で敵の出血を 2 使い、 その撃の最終与ダメージ + 消費前の出血 × 2% (最大 +120%・ctx.hitFinalDamagePct)。</summary>
+    /// <summary>血桜 (分岐 A): 敵の出血が 8 以上のとき、 そのターンの 2 撃目以降の攻撃で敵の出血を 2 使い、 その撃の最終与ダメージ + 消費前の出血 × 2% (最大 +120%・ctx.hitFinalDamagePct)。</summary>
     public class BloodStrike : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.BleedSakura;
@@ -226,8 +227,8 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>紅の搾り具 (分岐 B): 敵の出血が 15 以上の敵に攻撃が当たったとき、 出血の 1/3 (切り上げ) を使い、 使った量 × 8 の軽減不可ダメージ・ボスの次の目盛りをそのダメージの 100% ぶん上げる
-    /// (1 ターン 1 回・2026-11-25 neon answer_gauge・旧: ひびを入れる)。</summary>
+    /// <summary>紅の搾り具 (分岐 B): 敵の出血が 10 以上の敵に攻撃が当たったとき、 出血の 1/3 (切り上げ) を使い、 使った量 × 8 の軽減不可ダメージ・ボスの混乱 +3
+    /// (1 ターン 1 回・v4c: Need 15 → 10)。</summary>
     public class CrimsonPress : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.BleedPress;
@@ -247,7 +248,7 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>涸れぬ血晶【規則】(分岐 A): 敵の出血が既に 5 以上ある時、 敵へ与える出血がすべて 2 倍 (ctx.bleedDouble・CombatContext.AddEnemyBleed)。</summary>
+    /// <summary>涸れぬ血晶【規則】(分岐 A): 敵の出血が既に 8 以上ある時、 敵へ与える出血がすべて 2 倍 (ctx.bleedDouble・CombatContext.AddEnemyBleed)。</summary>
     public class EndlessSpringCrystal : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.BleedCrystal;
@@ -296,7 +297,7 @@ namespace ItemSystem.PassiveSkills.Effects
     }
 
     /// <summary>血の楔 (分岐 A/B): 敵が得るシールドと回復の量、 敵の被ダメ軽減のパッシブで減るダメージを、 出血 ÷ (出血 + 30) の割合だけ弱める
-    /// (<see cref="CombatContext.WedgeEnemyGain"/>・0 にはならない)。 敵の出血が 20 以上の間、 すべての撃の最終与ダメージ +40% (ctx.hitFinalDamagePct)。</summary>
+    /// (<see cref="CombatContext.WedgeEnemyGain"/>・0 にはならない)。 敵の出血が 16 以上の間、 すべての撃の最終与ダメージ +40% (ctx.hitFinalDamagePct)。</summary>
     public class BloodWedge : IPassiveSkillEffect, IRelicDisplay
     {
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage };

@@ -18,8 +18,11 @@ namespace ItemSystem.Shop
         // 2026-08-10 経済リスケール: 3 → 15 (価格 ×5。 二重デノミ解消に合わせる)
         public int materialBasePrice = 15;
 
-        /// <summary>このショップの価格倍率（フロアデバフ等から設定）</summary>
+        /// <summary>このショップの価格倍率（フロアデバフ・進行倍率等から設定）</summary>
         public float priceMultiplier = 1f;
+
+        /// <summary>非回復消耗品 (護符・油・古い手紙) 用の価格倍率（進行倍率のみ上限 2.0x に抑えたもの）。</summary>
+        public float nonHealConsPriceMultiplier = 1f;
 
         /// <summary>このショップで購入された通常品の数（嫉妬デバフが1で打ち止めにする）</summary>
         public int purchaseCount;

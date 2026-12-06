@@ -347,15 +347,15 @@ namespace GameLoop
                 }
             }
 
-            // 整備パネル〈戦術の懐刀〉(補助の枠・2026-11-20): ランダムな戦術消耗品を 1 個 (1 品の重みは同じ・乱数は専用のキーなので他の抽選は変わらない)。
+            // 整備パネル〈戦術の懐刀〉(補助の枠・v4c): ランダムな護符・油 (cons_def / cons_dmg, T1〜T4 の 8 種) を 1 個 (1 品の重みは同じ・乱数は専用のキーなので他の抽選は変わらない)。
             //   (旧: 種火 r3 の開幕の品 2 つは、 種火が枠のモジュールになった時に外した・docs/GAME.md §15-1)
             if (MetaProgression.MetaBuffApplicator.HasTacticKnife() && (spec == null || !spec.noStarterItems))
             {
-                var tactics = Consumables.TacticPool();
-                if (tactics.Count > 0)
+                var pool = Consumables.TacticKnifePool;
+                if (pool.Length > 0)
                 {
-                    string tid = tactics[GameRng.Range(0, tactics.Count, "meta.tacticKnife")].id;
-                    if (Run.TryAddConsumable(tid)) Log($"メタ報酬:〈戦術の懐刀〉戦術消耗品「{tid}」を獲得");
+                    string cid = pool[GameRng.Range(0, pool.Length, "meta.tacticKnife")];
+                    if (Run.TryAddConsumable(cid)) Log($"メタ報酬:〈戦術の懐刀〉護符・油「{cid}」を獲得");
                 }
             }
 

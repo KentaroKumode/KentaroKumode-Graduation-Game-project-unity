@@ -100,8 +100,9 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>行商人の見本箱: 店の戦術消耗品の値段 −50% (<see cref="PriceMul"/>・ShopManager が読む)。 戦闘の始めに消耗品を 1 つも持っていなければ、
-    /// BRONZE か SILVER の戦術消耗品を 1 つ借りる (その戦闘の間だけ ── 使わなければ戦闘の終わりに返す・乱数キー "link.sampleBox")。</summary>
+    /// <summary>行商人の見本箱: 店の護符・油 (cons_def / cons_dmg) の値段 −50% (<see cref="PriceMul"/>・ShopManager が読む)。
+    /// 戦闘の始めに消耗品を 1 つも持っていなければ、 BRONZE か SILVER の護符または油 (木の護符・鉄の護符・鬼火の油・燐の油の 4 種) を 1 つ借りる
+    /// (その戦闘の間だけ ── 使わなければ戦闘の終わりに返す・乱数キー "link.sampleBox")。</summary>
     public class SampleBox : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.LinkSampleBox;
@@ -124,9 +125,9 @@ namespace ItemSystem.PassiveSkills.Effects
             }
             _grantedId = null; _ctx = null;
             if (run.ownedConsumables.Count > 0) return;
-            var pool = Consumables.TacticPool(ItemRarity.SILVER);
-            if (pool.Count == 0) return;
-            string id = pool[GameRng.Range(0, pool.Count, "link.sampleBox")].id;
+            var pool = Consumables.SampleBoxLendPool;
+            if (pool.Length == 0) return;
+            string id = pool[GameRng.Range(0, pool.Length, "link.sampleBox")];
             run.ownedConsumables.Add(id);
             _grantedId = id; _ctx = ctx;
             Rw.Log($"[行商人の見本箱] 消耗品が無い → 〈{id}〉をこの戦闘の間だけ借りる");

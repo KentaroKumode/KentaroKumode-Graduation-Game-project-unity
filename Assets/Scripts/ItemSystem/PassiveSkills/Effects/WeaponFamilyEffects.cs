@@ -463,12 +463,12 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>黎明: 敵の攻撃を HP の減り 0 で受け切ったターン、 軽減前のダメージ 10 につき敵の最大 HP の 5% を削る。
-    /// 【ジャスト防御】が成立したターンは 8% にして、 ボスの次の目盛りを削ったダメージの 50% ぶん上げる (2026-11-25 neon answer_gauge・旧: ひびを入れる)。 2 体戦は 2 体目にも同じ量 (CombatManager が <see cref="DealtKey"/> を読む)。
+    /// <summary>黎明: 敵の攻撃を HP の減り 0 で受け切ったターン、 軽減前のダメージ 10 につき敵の最大 HP の 4% を削る (2026-12-06 v4c: 旧 5%)。
+    /// 【ジャスト防御】が成立したターンは 6% (2026-12-06 v4c: 旧 8%) にして、 ボスの混乱 +3 (2026-11-26)。 2 体戦は 2 体目にも同じ量 (CombatManager が <see cref="DealtKey"/> を読む)。
     /// 削りは敵の HP を直接減らす (〈天与の才〉の踏みとどまりは通す)。</summary>
     public class Daybreak : IPassiveSkillEffect
     {
-        public const int PerUnit = 10, PctPerUnit = 5, JustPctPerUnit = 8, JustGauge = 3;   // 2026-11-26: 目盛り → 混乱 +3
+        public const int PerUnit = 10, PctPerUnit = 4, JustPctPerUnit = 6, JustGauge = 3;   // 2026-12-06 v4c: 5%/8% → 4%/6%・2026-11-26: 混乱 +3
         /// <summary>このターンに 1 体目へ入れた削り。 2 体戦で 2 体目へ同じ量を写すために CombatManager が読む (読んだら消す)。</summary>
         public const string DealtKey = "daybreakDealt";
         internal const string Id = "黎明";

@@ -28,13 +28,13 @@ namespace GameLoop
         public const int KindNeutral = 10;  // 軸なし・余り武器 (枠外)
         public const int KindCount   = 11;
 
-        // ── ① 外縁の再構成 (最大HP −35% → 基礎攻撃 +Max(4, Floor(削った最大HP / 5))・2026-12-05 門血ジレンマ較正 v4) ──
-        public const int BloodMinAtkBonus = 4;
+        // ── ① 外縁の再構成 (最大HP −35% → 基礎攻撃 +Max(3, Floor(削った最大HP × 15%))・2026-12-06 v4c 門血ジレンマ較正) ──
+        public const int BloodMinAtkBonus = 3;
         public static int CalcBloodDemand(int maxHp) => maxHp <= 0 ? 1 : (maxHp * 7 + 19) / 20;   // Ceil(maxHp * 0.35)
         public static int CalcBloodAtkBonus(int demand)
         {
             if (demand <= 0) return 0;
-            int v = demand / 5;   // Floor(demand / 5)
+            int v = demand * 3 / 20;   // Floor(demand * 0.15)
             return v < BloodMinAtkBonus ? BloodMinAtkBonus : (v > 63 ? 63 : v);
         }
 

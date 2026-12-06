@@ -31,7 +31,7 @@ namespace CombatSystem
             return block > 0 && block >= enemyAtk ? (block - enemyAtk) * ratePct / 100 : 0;
         }
 
-        /// <summary>盾〈黎明〉: 敵の最大 HP を削る量 (最低 1)。 <paramref name="units"/> = 軽減前の敵の攻撃 / <see cref="Daybreak.PerUnit"/> (0 以下で呼ばない)。 ジャスト防御なら 8%・それ以外 5%。</summary>
+        /// <summary>盾〈黎明〉: 敵の最大 HP を削る量 (最低 1)。 <paramref name="units"/> = 軽減前の敵の攻撃 / <see cref="Daybreak.PerUnit"/> (0 以下で呼ばない)。 ジャスト防御なら 6%・それ以外 4% (2026-12-06 v4c)。</summary>
         public static int DaybreakCut(int enemyMaxHp, int units, bool justGuard)
             => System.Math.Max(1, enemyMaxHp * (justGuard ? Daybreak.JustPctPerUnit : Daybreak.PctPerUnit) * units / 100);
 

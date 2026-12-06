@@ -456,8 +456,8 @@ namespace CombatSystem
         /// <summary>〈剥ぎ取り〉: 撃破したターンに、 戦闘後の端子の選択肢が増える数 (RunState.terminalExtraChoices に足す)。</summary>
         public const int StripperChoices = 1;
         /// <summary>軸の端子 (2026-11-22・偏重から戦闘の状態へ・§24): 〈一閃〉〈弱点看破〉この戦闘の会心 1 回あたりの会心倍率 / 〈裁きの雷〉このターンの充電の消費 1 回あたりの倍率 /
-        /// 〈重装突撃〉攻撃に回す今のシールドの割合。 *Up = 強化した端子。</summary>
-        public const float SightPerCrit = 0.08f, SightPerCritUp = 0.10f, VitalPerCrit = 0.08f, VitalPerCritUp = 0.10f, BigDischargePerSpend = 0.25f, ShieldPushPct = 0.50f, ShieldPushPctUp = 0.75f;
+        /// 〈重装突撃〉攻撃に足す今のシールドの割合 (ShieldPushPct / *Up) と消費する割合 (ShieldPushCostPct・2026-12-06 v4c)。 *Up = 強化した端子。</summary>
+        public const float SightPerCrit = 0.08f, SightPerCritUp = 0.10f, VitalPerCrit = 0.08f, VitalPerCritUp = 0.10f, BigDischargePerSpend = 0.25f, ShieldPushPct = 0.75f, ShieldPushPctUp = 1.00f, ShieldPushCostPct = 0.25f;
         public const float BloodTapPct = 0.06f;
         /// <summary>〈鉤爪〉出血 = 敵の出血 ÷ N (下限 Min・強化は MinUp・上限 Max / MaxUp) / 〈毒霧〉毒 +出目 +Base (敵に毒があれば Poisoned) / 〈火種〉臨界 +出目 +Base (前のターンかこのターンに爆発していれば Hot) /
         /// 〈招雷〉充電 +出目 +Base (過充電なら Over) / 〈装甲板〉シールド +Base (前のターンに【ジャスト防御】なら Just)。 強化の上乗せは *BonusUp。</summary>
@@ -588,7 +588,7 @@ namespace CombatSystem
             [TerminalIds.Leak] = "出目をブロックに。充電 +出目 +" + (LeakBase + LeakBonusUp) + " (過充電なら +" + (LeakOver + LeakBonusUp) + ")。",
             [TerminalIds.BigDischarge] = "充電をすべて払い、払った充電を攻撃に足す (このターンに先に充電を使った 1 回につき +" + (int)(BigDischargePerSpend * 100) + "%)。挿した出目も攻撃に足す。",
             [TerminalIds.Patch] = "出目をブロックに。シールド +" + (PatchBase + PatchBonusUp) + " (前のターンに【ジャスト防御】なら +" + (PatchJust + PatchBonusUp) + ")。",
-            [TerminalIds.ShieldPush] = "出目を攻撃に。今のシールドの " + (int)Math.Round(ShieldPushPctUp * 100) + "% を攻撃に足し、足した分のシールドを払う。",
+            [TerminalIds.ShieldPush] = "出目を攻撃に。今のシールドの " + (int)Math.Round(ShieldPushPctUp * 100) + "% を攻撃に足し、" + (int)Math.Round(ShieldPushCostPct * 100) + "% を払う。",
             [TerminalIds.Detonator] = "出目 ×" + DetonatorMulUp + " を攻撃に。",
             [TerminalIds.Piercer] = "出目 ×" + PiercerMulUp + " を攻撃に。このターン敵の防御を無視。",
             [TerminalIds.ReliefValve] = "敵が攻撃を予告したターンだけ発動。このターンの被ダメージ −" + ReliefCutPct + "%。シールド +" + ReliefShieldUp + "。",
@@ -783,7 +783,7 @@ namespace CombatSystem
                 // 2026-11-19: 使い捨てに (作者の決定)。 〈繋ぎの賽〉で毎ターン撃ち続けられ、 溜めて撃つ判断が消えていた
                 Once(D(TerminalIds.BigDischarge, A, "充電をすべて払い、払った充電を攻撃に足す (このターンに先に充電を使った 1 回につき +" + (int)(BigDischargePerSpend * 100) + "%)。", TerminalCond.None, ac)),
                 D(TerminalIds.Patch, B, "出目をブロックに。シールド +" + PatchBase + " (前のターンに【ジャスト防御】なら +" + PatchJust + ")。", TerminalCond.None, asx),
-                D(TerminalIds.ShieldPush, A, "出目を攻撃に。今のシールドの " + (int)Math.Round(ShieldPushPct * 100) + "% を攻撃に足し、足した分のシールドを払う。", TerminalCond.None, asx),
+                D(TerminalIds.ShieldPush, A, "出目を攻撃に。今のシールドの " + (int)Math.Round(ShieldPushPct * 100) + "% を攻撃に足し、" + (int)Math.Round(ShieldPushCostPct * 100) + "% を払う。", TerminalCond.None, asx),
                 // ── 使い捨て ──
                 //   2026-11-22 (neon 最終仕上げ §2-1): 使い捨ての機会を出目の条件と発動の条件で絞る (上限でなく機会)
                 Once(D(TerminalIds.Detonator, A, "出目 ×" + DetonatorMul + " を攻撃に。", TerminalCond.AtLeast5)),
@@ -1595,10 +1595,11 @@ namespace CombatSystem
                 case TerminalIds.Patch: o.blockAdd += sum; o.shield += (env.justGuardLast ? PatchJust : PatchBase) + (up ? PatchBonusUp : 0); break;
                 case TerminalIds.ShieldPush:
                 {
-                    // 足した分と同じ量のシールドを払う (払える分まで・〈残響〉の 2 回目は残りのシールドから)
+                    // 今のシールドの 25% を払い、75% (強化 100%) を攻撃に足す (〈残響〉の 2 回目は残りのシールドから・2026-12-06 v4c)
                     int left = Math.Max(0, env.shield - o.shieldSpend);
-                    int push = Math.Min(left, (int)Math.Floor(left * (up ? ShieldPushPctUp : ShieldPushPct)));
-                    o.attackAdd += sum + push; o.shieldSpend += push; break;
+                    int push = (int)Math.Floor(left * (up ? ShieldPushPctUp : ShieldPushPct));
+                    int cost = Math.Min(left, (int)Math.Floor(left * ShieldPushCostPct));
+                    o.attackAdd += sum + push; o.shieldSpend += cost; break;
                 }
                 // 使い捨て
                 case TerminalIds.Detonator: o.attackAdd += sum * (up ? DetonatorMulUp : DetonatorMul); break;

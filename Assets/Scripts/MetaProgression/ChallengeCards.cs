@@ -76,23 +76,23 @@ namespace MetaProgression
 
         static ChallengeCards()
         {
-            // ── 表 (純デバフ) 16 種 (2026-12-06 挑戦レベル較正 v4b: 原スケジュール維持・デバフ認識 Super Lv10 ≈ 2%・逃げ道圧縮) ──
-            K(EnemyAtk, false, Family.Attack, null, T(20, 65, 110));                        // 猛攻: 敵の攻撃 +N%
+            // ── 表 (純デバフ) 16 種 (2026-12-06 挑戦レベル較正 v4c: 原スケジュール・大罪・バフ維持 / 極端な避け札 4 種緩和・逃げ道 5 種圧縮) ──
+            K(EnemyAtk, false, Family.Attack, null, T(15, 45, 80));                         // 猛攻: 敵の攻撃 +N%
             K(Heavy, false, Family.Attack, null, T(1.5f, 3.5f, 5.5f));                      // 致命的な一撃: 大技の倍率 +N
-            K(Twin, false, Family.Attack, null, T(null, 130, 180));                         // 連撃: 敵の攻撃が 2 回・2 回目は N%
-            K(Opener, false, Family.Attack, null, T(null, 200, 320));                       // 先手必殺: ボスの各形態の 1 ターン目 敵の攻撃 +N%
+            K(Twin, false, Family.Attack, null, T(null, 90, 130));                          // 連撃: 敵の攻撃が 2 回・2 回目は N%
+            K(Opener, false, Family.Attack, null, T(null, 160, 250));                       // 先手必殺: ボスの各形態の 1 ターン目 敵の攻撃 +N%
             K(EnemyHp, false, Family.Durability, null, T(55, 140, 230));                    // 厚い皮: 敵の最大 HP +N%
             K(Steel, false, Family.Durability, null, T(1, 1, 1), T(40, 130, 220));          // 鋼の皮膚: 致命傷を HP1 で耐える / v2 = ボスの最大 HP +N%
-            K(Regen, false, Family.Durability, null, T(null, 12, 20));                      // 再生: 敵が毎ターン最大 HP の N% を回復
+            K(Regen, false, Family.Durability, null, T(null, 8, 14));                       // 再生: 敵が毎ターン最大 HP の N% を回復
             K(Ukemi, false, Family.Durability, null, T(null, 1.00f, 1.00f), T(null, 140, 250)); // 受身: ダウン中の被ダメ倍率 / v2 = 目盛りの間隔 +N%
             K(Deadline, false, Family.Hand, null, T(2, 5, 7), T(0, 1, 1));                  // 刻限: 段の到達を N ターン早める / v2 = 1 ならボス戦は毎ターン進む
-            K(HeavyDice, false, Family.Hand, null, T(8, 22, 40));                           // 重い賽: 振り直しの充電の費用 +N (無料は除く)
+            K(HeavyDice, false, Family.Hand, null, T(12, 30, 55));                          // 重い賽: 振り直しの充電の費用 +N (無料は除く)
             K(Clog, false, Family.Hand, null, T(2, 4, 4), T(3, 6, 99));                     // 目詰まり: 各戦闘の最初の v2 ターン、 手札の端子 N 枚が止まる
             K(Heal, false, Family.Hand, null, T(45, 80, 95));                               // 深い傷: 回復 −N% (層の入口の全回復も)
-            K(Price, false, Family.Economy, null, T(75, 200, 350));                         // 暴騰: 店の品物の値段 +N%
-            K(Money, false, Family.Economy, null, T(60, 95, 100));                          // 通行料: 層を移るたび所持金の N% を失う
-            K(Lowball, false, Family.Economy, null, T(75, 100, null));                      // 買い叩き: 秘宝の見送り換金の額 −N%
-            K(Bag, false, Family.Economy, null, T(1, 1, 1), T(2, 1, 1));                    // 浅い鞄: 1 戦闘で使える消耗品 N 個まで / v2 = 持てる数 (0 = 制限なし)
+            K(Price, false, Family.Economy, null, T(100, 260, 450));                        // 暴騰: 店の品物の値段 +N%
+            K(Money, false, Family.Economy, null, T(80, 95, 100));                          // 通行料: 層を移るたび所持金の N% を失う
+            K(Lowball, false, Family.Economy, null, T(90, 100, null));                      // 買い叩き: 秘宝の見送り換金の額 −N%
+            K(Bag, false, Family.Economy, null, T(1, 1, 1), T(1, 1, 1));                    // 浅い鞄: 1 戦闘で使える消耗品 N 個まで / v2 = 持てる数 (0 = 制限なし)
 
             // ── 七つの大罪 (IV・2026-12-06 較正 v4b: 強欲 v=1 維持・逃げ道 4 柱を底上げ) ──
             K(SinPride, false, Family.Hand, null, IV(100), IV(95));      // 傲慢: 防御の端子に挿した出目 −N% / v2 = シールドの獲得 −N%

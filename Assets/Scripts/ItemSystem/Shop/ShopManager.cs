@@ -264,6 +264,15 @@ namespace ItemSystem.Shop
         /// <summary>レア度による価格の倍率。</summary>
         public static float RarityPriceMul(ItemRarity rarity) => 1f + RaritySlope * (int)rarity;
 
+        /// <summary>非回復消耗品 (護符・油・古い手紙) に適用する進行価格倍率の上限 (v4c)。</summary>
+        public const float NonHealConsProgressPriceCap = 2.0f;
+
+        /// <summary>進行価格倍率の上限 (<see cref="NonHealConsProgressPriceCap"/>) を掛ける非回復消耗品か (護符・油・古い手紙)。</summary>
+        public static bool IsNonHealScaledConsumable(CompleteItemData item)
+            => item != null && (item.consFamily == GameLoop.ItemIds.ConsShieldFamily
+                             || item.consFamily == GameLoop.ItemIds.ConsPowerFamily
+                             || item.internalName == GameLoop.ItemIds.OldLetter);
+
         /// <summary>今の層の、 進行に合わせた価格の倍率。</summary>
         public static float ProgressPriceMultiplier(GameLoop.RunState run)
         {
@@ -271,6 +280,10 @@ namespace ItemSystem.Shop
             float p = UnityEngine.Mathf.Clamp01(run.currentFloor / (float)MapSystem.FreeMove.FloorPlan.LastOrdinal);
             return 1f + ProgressPriceK * p * p;
         }
+
+        /// <summary>非回復消耗品 (護符・油・古い手紙) 用の進行価格倍率 (上限 <see cref="NonHealConsProgressPriceCap"/> = 2.0x)。</summary>
+        public static float NonHealConsProgressPriceMultiplier(GameLoop.RunState run)
+            => UnityEngine.Mathf.Min(ProgressPriceMultiplier(run), NonHealConsProgressPriceCap);
 
         public ShopInventory Generate(int floor)
         {
@@ -282,8 +295,9 @@ namespace ItemSystem.Shop
             var run = GameLoop.GameManager.Instance?.Run;
             var floorMod = MapSystem.FloorModifierDatabase.Get(floor);
             float baseMul = floorMod != null ? floorMod.shopPriceMultiplier : 1f;
-            inv.priceMultiplier = baseMul * MetaProgression.MetaDebuffApplicator.GetShopPriceMultiplier();
-            inv.priceMultiplier *= ProgressPriceMultiplier(run);   // 進行に合わせた値上げ
+            float preProgMul = baseMul * MetaProgression.MetaDebuffApplicator.GetShopPriceMultiplier();
+            inv.priceMultiplier = preProgMul * ProgressPriceMultiplier(run);   // 進行に合わせた値上げ
+            inv.nonHealConsPriceMultiplier = preProgMul * NonHealConsProgressPriceMultiplier(run);   // 護符・油・古い手紙は進行倍率上限 2.0x
             // (商人の符牒 半額フックは 2026-07-18 アイテム削除に伴い除去)
 
             // 値下げ交渉(=強盗) の代償: 以降のショップは足元を見られる (2026-09-12)。
@@ -291,6 +305,7 @@ namespace ItemSystem.Shop
             if (run != null && run.shopRobberyDone && RobberySurcharge != 1f)
             {
                 inv.priceMultiplier *= RobberySurcharge;
+                inv.nonHealConsPriceMultiplier *= RobberySurcharge;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 値下げ交渉の代償: 全価格 ×{RobberySurcharge:F2}");
             }
 
@@ -298,6 +313,7 @@ namespace ItemSystem.Shop
             if (run != null && run.nextShopHalfPrice)
             {
                 inv.priceMultiplier *= 0.5f;
+                inv.nonHealConsPriceMultiplier *= 0.5f;
                 run.nextShopHalfPrice = false;
                 Debug.Log("[ShopManager] 商人の鈴: 全価格-50%");
             }
@@ -305,6 +321,7 @@ namespace ItemSystem.Shop
             if (run != null && run.nextShopPriceMul != 1f)
             {
                 inv.priceMultiplier *= run.nextShopPriceMul;
+                inv.nonHealConsPriceMultiplier *= run.nextShopPriceMul;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] イベントの値引き: 全価格 ×{run.nextShopPriceMul:F2}");
                 run.nextShopPriceMul = 1f;
             }
@@ -331,14 +348,12 @@ namespace ItemSystem.Shop
                 inv.slots.Add(BuildSlot(ShopSlotKind.Passive, inv.priceMultiplier));
             _passUpSlotsLeft = 0;
 
-            // 消費 ×3 (2026-11-20・item-overhaul-spec §2-4): 枠 0 = 回復 (固定) / 枠 1 = シールドか攻撃強化から 1 系統を抽選 / 枠 2 = 戦術消耗品から 1 種。
-            //   回復が並ばない店があると消費で耐久を賄う設計が成立しないので 1 枠目は固定。 Tier は T1〜4 から一様。 物資は棚ではなく「物資の包」で買う。
-            //   旧 (2026-08-05〜11-20): 枠 1・2 にシールドと攻撃強化を両方並べた。
+            // 消費 ×3 (v4c): 枠 0 = 回復 (固定・1 店 1 個まで: TryReroll は売却済み枠を再補充しない) / 枠 1 = 護符 (T4 の 50% は古い手紙) / 枠 2 = 油 (攻撃強化)。
+            //   回復が並ばない店があると消費で耐久を賄う設計が成立しないので 1 枠目は固定。 Tier はすべて T1〜4 から一様。 戦術消耗品は排出から撤去。 物資は棚ではなく「物資の包」で買う。
             {
-                inv.slots.Add(BuildConsumableSlot(RollFixedConsumableId(), inv.priceMultiplier));
-                inv.slots.Add(BuildConsumableSlot(RollGuardOrPowerId(), inv.priceMultiplier));
-                string tactic = RollTacticId();
-                if (tactic != null) inv.slots.Add(BuildConsumableSlot(tactic, inv.priceMultiplier));
+                inv.slots.Add(BuildConsumableSlot(RollFixedConsumableId(), inv));
+                inv.slots.Add(BuildConsumableSlot(RollShieldConsumableId(), inv));
+                inv.slots.Add(BuildConsumableSlot(RollPowerConsumableId(), inv));
             }
 
             // 武器 ×1 (2026-09-03: 2 → 1)
@@ -346,7 +361,9 @@ namespace ItemSystem.Shop
             //   死に枠ではなく `Loadout.WouldUpgrade` が「装備更新にならない武器は買わない」と
             //   明示的に弾いているためで、 武器の主経路が素材強化 (T1→T4) だから。
             //   2 枠は過剰なので 1 枠へ。 直引き LEGENDARY の確率は §16-2 の MUST を守り据え置き。
-            inv.slots.Add(BuildSlot(ShopSlotKind.Weapon, inv.priceMultiplier));
+            // [撤去 2026-12-06・作者「武器の乗り換えなんて 99% 起きないんだから、 武器枠を消していい」] 棚に武器を並べない。
+            //   買う処理 (TryBuy の Weapon・下取り WeaponTradeIn) は残してある (棚に出ないので通らない)。
+            // inv.slots.Add(BuildSlot(ShopSlotKind.Weapon, inv.priceMultiplier));
 
             // 賽 ×2 (ADR-0015・2026-11-18: 出目パーツの枠の置き換え。 陳列数は据え置き)
             //   最初の賽と、 いま装備している賽は並べない (EquippedDie.Offerable)。 同じ店に同じ賽は 2 つ並べない (棚の重複排除)。
@@ -354,7 +371,8 @@ namespace ItemSystem.Shop
             if (!SuppressFacePartOffers)
             {
                 _diceSilverSlotsLeft = run != null && run.Depth >= 5 ? 1 : 0;
-                for (int i = 0; i < 2; i++)
+                // [2026-12-06・作者] 賽は 2 → 1 枠 (武器の枠を外し、 強化素材を残して、 棚を 10 枠の 5 列 × 2 段にそろえるため)
+                for (int i = 0; i < 1; i++)
                 {
                     var slot = BuildSlot(ShopSlotKind.Dice, inv.priceMultiplier);
                     if (slot.itemId != null) inv.slots.Add(slot);
@@ -363,6 +381,7 @@ namespace ItemSystem.Shop
             }
 
             // 武器強化素材 ×1（在庫無限、価格は base × 2^N × priceMultiplier）
+            //   (2026-12-06 に一度撤去したが、 作者の判断で戻した。 代わりに賽を 2 → 1 枠)
             inv.slots.Add(new ShopSlot
             {
                 kind = ShopSlotKind.WeaponMaterial,
@@ -492,9 +511,11 @@ namespace ItemSystem.Shop
         public static int ExpectedShopPrice(string id, GameLoop.RunState run)
         {
             if (string.IsNullOrEmpty(id)) return 0;
-            float prog = ProgressPriceMultiplier(run);
             var item = ItemDatabase.Instance?.GetItem(id);
             if (item == null) return 0;
+            float prog = IsNonHealScaledConsumable(item)
+                ? NonHealConsProgressPriceMultiplier(run)
+                : ProgressPriceMultiplier(run);
             float basePrice = item.buyPrice != null ? (item.buyPrice.min + item.buyPrice.max) / 2f : 10f;
             return Mathf.CeilToInt(basePrice * ItemPriceScale * RarityPriceMul(item.rarity) * prog) + ItemPriceAdd;
         }
@@ -505,45 +526,33 @@ namespace ItemSystem.Shop
         private static string RollFixedConsumableId()
             => GameLoop.ItemIds.ConsId(GameLoop.ItemIds.ConsumableFixedFamily, RollConsumableTier());
 
-        /// <summary>消費の枠 1: シールドか攻撃強化 (<see cref="GameLoop.ItemIds.ConsumableRandomFamilies"/>) から 1 系統 ("shop.consFamily")、 Tier は一様 ("shop.consTier")。
-        /// 古い手紙 (2026-10-31): シールドで LEGENDARY を引いたとき、 OldLetterShopChance で〈惜別の護符〉と入れ替わる
+        /// <summary>消費の枠 1: シールド護符 (T1〜4 一様・"shop.consTier")。
+        /// 古い手紙 (2026-10-31): LEGENDARY を引いたとき、 OldLetterShopChancePct で〈惜別の護符〉と入れ替わる
         /// (系統を持たない単品なので、 抽選に入る道はここだけ・乱数は専用キー "shop.oldLetter")。</summary>
-        private static string RollGuardOrPowerId()
+        private static string RollShieldConsumableId()
         {
-            var fams = GameLoop.ItemIds.ConsumableRandomFamilies;
-            string fam = fams[GameLoop.GameRng.Range(0, fams.Length, "shop.consFamily")];
             int tier = RollConsumableTier();
-            string consId = GameLoop.ItemIds.ConsId(fam, tier);
-            if (fam == GameLoop.ItemIds.ConsShieldFamily && tier == GameLoop.ItemIds.ConsumableMaxTier
+            string consId = GameLoop.ItemIds.ConsId(GameLoop.ItemIds.ConsShieldFamily, tier);
+            if (tier == GameLoop.ItemIds.ConsumableMaxTier
                 && GameLoop.GameRng.Range(0, 100, "shop.oldLetter") < OldLetterShopChancePct)
                 consId = GameLoop.ItemIds.OldLetter;
             return consId;
         }
 
-        /// <summary>消費の枠 2: 戦術消耗品から 1 種 (2026-11-20・乱数キー "shop.consTactic")。 1 品の重み = レア度の重み (<see cref="TierOfferWeight"/>) ÷ そのレア度の品の数
-        /// (レア度の出方は秘宝の枠と同じ 45 / 32 / 18 / 5%)。 戦術消耗品が無ければ null (枠を並べない)。</summary>
-        private static string RollTacticId()
-        {
-            var pool = GameLoop.Consumables.TacticPool();
-            if (pool.Count == 0) return null;
-            var n = new Dictionary<ItemRarity, int>();
-            foreach (var it in pool) { n.TryGetValue(it.rarity, out int c); n[it.rarity] = c + 1; }
-            float total = 0f; var w = new float[pool.Count];
-            for (int i = 0; i < pool.Count; i++) { w[i] = TierOfferWeight(pool[i].rarity) / n[pool[i].rarity]; total += w[i]; }
-            float r = GameLoop.GameRng.Value("shop.consTactic") * total;
-            for (int i = 0; i < pool.Count; i++) { r -= w[i]; if (r <= 0f) return pool[i].id; }
-            return pool[pool.Count - 1].id;
-        }
+        /// <summary>消費の枠 2: 攻撃強化の油・膏薬 (T1〜4 一様・"shop.consTier")。</summary>
+        private static string RollPowerConsumableId()
+            => GameLoop.ItemIds.ConsId(GameLoop.ItemIds.ConsPowerFamily, RollConsumableTier());
 
         /// <summary>消費枠を id 直指定で組む (2026-08-04)。 系統ごとに 1 枠を保証するため、
         /// レア重み抽選 (PickItemByKind) を通さず、 呼び出し側が決めた id をそのまま並べる。
-        /// 価格は items.json の basePrice を採用 ── Tier に比例 (5/12/25/45G)。</summary>
-        private ShopSlot BuildConsumableSlot(string id, float priceMultiplier)
+        /// 非回復消耗品 (護符・油・古い手紙) は進行価格倍率上限 2.0x (<see cref="ShopInventory.nonHealConsPriceMultiplier"/>) を使う。</summary>
+        private ShopSlot BuildConsumableSlot(string id, ShopInventory inv)
         {
             var item = ItemDatabase.Instance?.GetItem(id);
-            int price = ScaleSlotPrice(item, RollBasePrice(item), priceMultiplier);
-            // 〈行商人の見本箱〉(2026-11-20): 戦術消耗品の値段 −50% (切り上げ・下限 1G)
-            if (item != null && item.consFamily == GameLoop.ItemIds.ConsTacticFamily
+            float mul = IsNonHealScaledConsumable(item) ? inv.nonHealConsPriceMultiplier : inv.priceMultiplier;
+            int price = ScaleSlotPrice(item, RollBasePrice(item), mul);
+            // 〈行商人の見本箱〉(v4c): 護符・油 (cons_def / cons_dmg) の値段 −50% (切り上げ・下限 1G)
+            if (item != null && (item.consFamily == GameLoop.ItemIds.ConsShieldFamily || item.consFamily == GameLoop.ItemIds.ConsPowerFamily)
                 && ItemSystem.PassiveSkills.AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.LinkSampleBox))
                 price = Mathf.Max(1, Mathf.CeilToInt(price * ItemSystem.PassiveSkills.Effects.SampleBox.PriceMul));
             price = PassPrice(price);   // 〈黄金の通行手形〉(見本箱と重なれば掛け算)
@@ -892,16 +901,16 @@ namespace ItemSystem.Shop
                 ShopSlot fresh;
                 switch (s.kind)
                 {
-                    // 消費は 3 枠の形 (回復 / シールドか攻撃強化 / 戦術消耗品・2026-11-20) を保つ。
-                    //   回復は Tier だけ・枠 1 は系統から引き直す・枠 2 は戦術消耗品から引き直す (Generate と同じ関数)。
-                    //   以前は全消費アイテムから引き直しており、 回復が消えたり同じ系統が 2 枠並んだりした。
+                    // 消費は 3 枠の形 (枠 0 = 回復 / 枠 1 = 護符(or 古い手紙) / 枠 2 = 油・v4c) を保つ。
+                    //   売却済み枠 (s.sold) は上で飛ばされるため、 購入済みの回復枠は再補充されない (1 店最大 1 個)。
+                    //   未売却の枠だけ同じ系統で Tier を引き直す (Generate と同じ関数)。
                     case ShopSlotKind.Consumable:
                     {
-                        string fam = GameLoop.ItemIds.ConsFamilyOf(s.itemId) ?? GameLoop.ItemIds.ConsShieldFamily;   // 惜別の護符はシールド枠の差し替え
-                        string consId = fam == GameLoop.ItemIds.ConsTacticFamily ? RollTacticId()
-                                      : fam == GameLoop.ItemIds.ConsumableFixedFamily ? RollFixedConsumableId()
-                                      : RollGuardOrPowerId();
-                        fresh = consId != null ? BuildConsumableSlot(consId, Current.priceMultiplier) : s;
+                        string fam = GameLoop.ItemIds.ConsFamilyOf(s.itemId) ?? GameLoop.ItemIds.ConsShieldFamily;   // 古い手紙はシールド枠の差し替え
+                        string consId = fam == GameLoop.ItemIds.ConsumableFixedFamily ? RollFixedConsumableId()
+                                      : fam == GameLoop.ItemIds.ConsShieldFamily      ? RollShieldConsumableId()
+                                      : RollPowerConsumableId();
+                        fresh = consId != null ? BuildConsumableSlot(consId, Current) : s;
                         break;
                     }
                     default:

@@ -241,10 +241,10 @@ namespace GameLoop
 
                 // 攻撃強化: 最終与ダメージ +X% (その戦闘中・2026-11-25 に与ダメの池から最終へ移した・CombatManager.Damage)。 旧: outgoingDamageMultiplier は**加算プール**
                 //   (実測 ×2.00) なので、 +75% でも最終与ダメは ×1.375 に薄まる。
-                case ItemIds.PowerOil1: return AddTimedDmgMult(run, ctx, 15, -1);
-                case ItemIds.PowerOil2: return AddTimedDmgMult(run, ctx, 30, -1);
-                case ItemIds.PowerOil3: return AddTimedDmgMult(run, ctx, 50, -1);
-                case ItemIds.PowerOil4: return AddTimedDmgMult(run, ctx, 75, -1);
+                case ItemIds.PowerOil1:
+                case ItemIds.PowerOil2:
+                case ItemIds.PowerOil3:
+                case ItemIds.PowerOil4: return AddTimedDmgMult(run, ctx, PowerOilPct(id), -1);
 
                 // 古い手紙 (2026-10-31): 次のターンの被ダメを 0 にする。 戦闘中だけ使える。
                 //   仕込み刃と同じ位置 (CombatManager の敵攻撃の解決) で消す。 反撃は無い。
@@ -308,12 +308,41 @@ namespace GameLoop
         public const int MercuryCopies = 2;
 
         /// <summary>戦術消耗品の一覧 (items.json の consFamily = <see cref="ItemIds.ConsTacticFamily"/>・レア度が <paramref name="maxRarity"/> 以下・items.json の並び順)。
-        /// 店の 3 枠目 (ShopManager) と〈行商人の見本箱〉が引く。</summary>
+        /// v4c で新規排出からは除外 (セーブ・RL トークン互換のため定義は残置)。</summary>
         public static System.Collections.Generic.List<CompleteItemData> TacticPool(ItemRarity maxRarity = ItemRarity.LEGENDARY)
         {
             var all = ItemDatabase.Instance?.GetItemsByCategory(ItemCategory.Consumable);
             var l = new System.Collections.Generic.List<CompleteItemData>();
             if (all != null) foreach (var it in all) if (it.consFamily == ItemIds.ConsTacticFamily && it.rarity <= maxRarity) l.Add(it);
+            return l;
+        }
+
+        /// <summary>〈行商人の見本箱〉が戦闘開始時に消耗品 0 個のとき借りる 4 品 (BRONZE/SILVER の護符・油・items.json の並び順)。
+        /// 乱数キー "link.sampleBox" の添字順の正本 (GPU AxGold / RunTables と共有)。</summary>
+        public static readonly string[] SampleBoxLendPool =
+        {
+            ItemIds.Talisman1, ItemIds.Talisman2,
+            ItemIds.PowerOil1, ItemIds.PowerOil2,
+        };
+
+        /// <summary>整備パネル〈戦術の懐刀〉がラン開始時に配る 8 品 (T1〜T4 の護符・油・items.json の並び順)。
+        /// 乱数キー "meta.tacticKnife" の添字順の正本 (GPU RunTables / TileRoom と共有)。</summary>
+        public static readonly string[] TacticKnifePool =
+        {
+            ItemIds.Talisman1, ItemIds.Talisman2, ItemIds.Talisman3, ItemIds.Talisman4,
+            ItemIds.PowerOil1, ItemIds.PowerOil2, ItemIds.PowerOil3, ItemIds.PowerOil4,
+        };
+
+        /// <summary>護符・油 (items.json の consFamily = <see cref="ItemIds.ConsShieldFamily"/> / <see cref="ItemIds.ConsPowerFamily"/>・
+        /// レア度が <paramref name="maxRarity"/> 以下・items.json の並び順)。</summary>
+        public static System.Collections.Generic.List<CompleteItemData> GuardOrPowerPool(ItemRarity maxRarity = ItemRarity.LEGENDARY)
+        {
+            var all = ItemDatabase.Instance?.GetItemsByCategory(ItemCategory.Consumable);
+            var l = new System.Collections.Generic.List<CompleteItemData>();
+            if (all != null)
+                foreach (var it in all)
+                    if ((it.consFamily == ItemIds.ConsShieldFamily || it.consFamily == ItemIds.ConsPowerFamily) && it.rarity <= maxRarity)
+                        l.Add(it);
             return l;
         }
 
@@ -350,8 +379,11 @@ namespace GameLoop
             switch (id)
             {
                 case ItemIds.TacticSwap:
-                    if (Debug.unityLogger.logEnabled) Debug.Log($"[風替わりの羽根] 手札を捨てて {dk.SwapHand()} 枚引き直した");
+                {
+                    int swapped = dk.SwapHand();
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[風替わりの羽根] 手札を捨てて {swapped} 枚引き直した");
                     return true;
+                }
                 case ItemIds.TacticOil:
                     dk.state.ignoreCond = true;      // 〈無形の構え〉の「条件を無視」と同じ旗 (このターンだけ・BeginTurn が戻す)
                     return true;
@@ -462,10 +494,10 @@ namespace GameLoop
         {
             switch (id)
             {
-                case ItemIds.HealPotion1: return 0.25f;
-                case ItemIds.HealPotion2: return 0.40f;
-                case ItemIds.HealPotion3: return 0.60f;
-                case ItemIds.HealPotion4: return 1.00f;
+                case ItemIds.HealPotion1: return 0.20f;
+                case ItemIds.HealPotion2: return 0.32f;
+                case ItemIds.HealPotion3: return 0.48f;
+                case ItemIds.HealPotion4: return 0.75f;
                 default: return 0f;
             }
         }
@@ -475,10 +507,23 @@ namespace GameLoop
         {
             switch (id)
             {
-                case ItemIds.Talisman1: return 15;
-                case ItemIds.Talisman2: return 30;
-                case ItemIds.Talisman3: return 50;
-                case ItemIds.Talisman4: return 80;
+                case ItemIds.Talisman1: return 25;
+                case ItemIds.Talisman2: return 45;
+                case ItemIds.Talisman3: return 75;
+                case ItemIds.Talisman4: return 120;
+                default: return 0;
+            }
+        }
+
+        /// <summary>油・膏薬の最終与ダメージ加算 (%) (油・膏薬以外は 0)。 <b>攻撃強化の効果量の正本</b> (Apply もここを引く)。</summary>
+        public static int PowerOilPct(string id)
+        {
+            switch (id)
+            {
+                case ItemIds.PowerOil1: return 20;
+                case ItemIds.PowerOil2: return 35;
+                case ItemIds.PowerOil3: return 55;
+                case ItemIds.PowerOil4: return 80;
                 default: return 0;
             }
         }

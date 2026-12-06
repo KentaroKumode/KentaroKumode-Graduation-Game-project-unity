@@ -64,6 +64,8 @@ namespace ItemSystem.Shop
         public static bool IsAllowed(CompleteItemData item)
         {
             if (item == null) return false;
+            // v4c: 戦術消耗品は全排出プール (店・宝箱・戦闘報酬・イベント・ランダム付与) から除外 (定義はセーブ・RL 互換で残置)
+            if (item.consFamily == GameLoop.ItemIds.ConsTacticFamily) return false;
             // 航行アイテム (2026-11-11): 配布の山に混ぜるかを 1 か所で切り替える (GameLoop.NavItems.InRandomPools)
             if (!GameLoop.NavItems.InRandomPools && GameLoop.NavItems.IsNavItem(item.internalName)) return false;
             return !IsExcluded(item.internalName);
