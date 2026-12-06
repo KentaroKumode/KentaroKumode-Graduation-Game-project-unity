@@ -16,7 +16,7 @@ namespace UI.Game2D.Battle
     /// C = 会心 (確率・常に・なし) / T = 攻撃の速さ (1・0.5・0.25・0.1) / R = 敵を戻す /
     /// K = 試験のボスを替える・J = そのボスのチャージ → 待機の間にもう一度で大技 / H = 武器の絵の入り切り (2026-11-14)。</para>
     /// <para>2026-11-14〜: ボスの大技 (<see cref="BossFx"/>)・ボスの通常の技・剣/斧/短剣/盾の攻撃は、 作者が合格を出した pixelfx の絵を流す
-    /// (Resources/Game2DFx・Tools/pixelfx/dicebound/export_fx.py)。 武器の絵は最初にダメージが入る着弾から流し、 その攻撃の手描きの痕・輪・瓦礫・火花・閃光は出さない
+    /// (Resources/Game2D/Fx・Tools/pixelfx/dicebound/export_fx.py)。 武器の絵は最初にダメージが入る着弾から流し、 その攻撃の手描きの痕・輪・瓦礫・火花・閃光は出さない
     /// (武器の動き・数字・揺れ・止め・音は残す)。 素手・竜閃・4 家系以外は手描きのまま。</para>
     /// </summary>
     public class Game2DBattleFx : MonoBehaviour
@@ -40,7 +40,7 @@ namespace UI.Game2D.Battle
             QaBattleMaxSheet = null;
         }
 
-        private const int W = BattleCanvas.W, H = BattleCanvas.H, FLOOR = BattleMotion.FloorY, EX = BattleMotion.EX, EY = BattleMotion.EY, WSC = BattleMotion.WSC;
+        private const int W = BattleCanvas.W, H = BattleCanvas.H, Drop = BattleLcdLayout.EnemyDrop, FLOOR = BattleMotion.FloorY + Drop, EX = BattleMotion.EX, EY = BattleMotion.EY + Drop, WSC = BattleMotion.WSC;      // 敵は演出の元の床から Drop だけ下に立つ。 武器の動き (PoseAtD)・武器の絵も同じだけ下げる
         private static readonly Col White = new Col(255, 255, 255);
 
         // ── 武器 (HTML の WEAPONS) ──
@@ -313,7 +313,7 @@ namespace UI.Game2D.Battle
         public int EnemyMax => _eMax;
         /// <summary>液晶の中の GUI (敵の HP の棒・新しい戦闘の画面) を暗くする割合 (1 = そのまま・大技の暗幕 GuiDark に合わせる)。</summary>
         public float LcdDark => _boss.Active ? Mathf.Clamp01(_boss.GuiDark) : 1f;
-        /// <summary>今の背景の名前 (Resources/Game2DBackdrops の bg_*・null = 仮の背景)。 形態移行で替える予定の背景は <see cref="PendingBackdropName"/>。</summary>
+        /// <summary>今の背景の名前 (Resources/Game2D/Backdrops の bg_*・null = 仮の背景)。 形態移行で替える予定の背景は <see cref="PendingBackdropName"/>。</summary>
         public string BackdropName => _bgName;
         public string PendingBackdropName => _bgAfterOff;
 
@@ -377,7 +377,7 @@ namespace UI.Game2D.Battle
                 int hitFrame = Mathf.RoundToInt(BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, crit) * 24f);
                 _weaponPlay = new FxPlay
                 {
-                    s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false,
+                    s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY + Drop, add = false,
                     freezeSync = true, holo = isHologram, weaponMain = true, holoHitFrame = hitFrame
                 };
                 _fx.Add(_weaponPlay);
@@ -414,7 +414,7 @@ namespace UI.Game2D.Battle
         /// <summary>敵の攻撃の演出 (敵が手前へ飛び込み、 赤い斬撃と画面の縁の赤)。 taken = 受けたダメージ。</summary>
         public void EnemyAttack(int taken) => EnemyAttack(taken, null);
 
-        /// <summary>敵の攻撃の演出。 moveSheet = 当たった瞬間に流す技の絵 (Resources/Game2DFx の名前・王とシュヴァリエの通常攻撃)。 無ければ手描きの赤い斬撃。</summary>
+        /// <summary>敵の攻撃の演出。 moveSheet = 当たった瞬間に流す技の絵 (Resources/Game2D/Fx の名前・王とシュヴァリエの通常攻撃)。 無ければ手描きの赤い斬撃。</summary>
         public void EnemyAttack(int taken, string moveSheet)
         {
             Init(); FlushDot(); _taken = taken; _phase = Phase.EAttack; _t = 0; _hitDone = false; Showing = true; EnemyHitLanded = false;
@@ -471,13 +471,14 @@ namespace UI.Game2D.Battle
         /// 終わるまで戦闘の流れを止める。 前の段の大技の待機が出ていたら消して、 敵を出し直す (倒した演出の途中でも)。
         /// <para>backdropAfter = 移行の後の背景 (<see cref="BattleBackdrops"/> の名前・null = 替えない)。 3→4 は信号が切れて画面が黒い間に替え
         /// (<see cref="BossFx.SignalOff"/>)、 1→2・2→3 (と演出が流れなかった時) は演出が終わった所で替える。</para></summary>
-        public void VescaTransition(bool final, string backdropAfter = null)
+        public void VescaTransition(bool final, string backdropAfter = null, string enemyAfter = null)
         {
             Init(); FlushDot(); Showing = true;
             _phase = Phase.Idle; _t = 0; _dissolve = 0; _boss.OnHit = null;
             _boss.Clear(); _boss.Transition(final);
             _bgAfterOff = backdropAfter != null && backdropAfter != _bgName ? backdropAfter : null;
             if (_bgAfterOff != null) BattleBackdrops.Load(_bgAfterOff);      // 替える瞬間に PNG を戻さないよう、 先に戻しておく
+            _artAfterOff = enemyAfter;
             QaNote("transition:" + (final ? "3→4" : "→2/3"));
         }
 
@@ -524,7 +525,7 @@ namespace UI.Game2D.Battle
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; }
 
         private void Init()
         {
@@ -561,7 +562,8 @@ namespace UI.Game2D.Battle
 #endif
             float dt = rawDt * (_phase == Phase.PAttack ? _timeScale : 1f);
             _clockU += rawDt; _boss.Tick(rawDt);      // ボスの絵はヒットストップ・攻撃の速さ (T) に左右されない
-            if (_bgAfterOff != null && (_boss.SignalOff || !_boss.Active)) { var next = _bgAfterOff; SetBackdrop(next); }      // ヴェスカ 4 段の背景: 信号が切れて黒い間に替える
+            if (_bgAfterOff != null && (_boss.SignalOff || !_boss.Active)) { var next = _bgAfterOff; SetBackdrop(next); }
+            if (_artAfterOff != null && (_boss.SignalOff || !_boss.Active)) SetEnemyArt(_artAfterOff);      // 敵の絵も同じ間に替える (4 段の絵)      // ヴェスカ 4 段の背景: 信号が切れて黒い間に替える
             if (_bgSrc != null && !Mathf.Approximately(_bgMulApplied, BattleReadability.BackdropMul)) ApplyBackdropDim();      // 読みやすさの B を切り替えた (見比べ用の口)
             Tick(dt);
             Frame();
@@ -604,7 +606,9 @@ namespace UI.Game2D.Battle
         // =====================================================================
 
         private float FadeA() => _hitAgo == null ? 1f : Mathf.Clamp01(1f - _hitAgo.Value / 0.2f);
-        private Pose PoseNow(Plan A, float t) { var p = BattleMotion.PoseAt(A, t); if (p != null) p.a *= FadeA(); return p; }
+        private Pose PoseNow(Plan A, float t) { var p = PoseAtD(A, t); if (p != null) p.a *= FadeA(); return p; }
+        /// <summary>武器の姿勢 (BattleMotion の座標は元の床が前提) を、 敵の立ち位置に合わせて下げる。</summary>
+        private static Pose PoseAtD(Plan A, float t) { var p = BattleMotion.PoseAt(A, t); if (p != null) p.y += Drop; return p; }
         private static float R(float a, float b) => UnityEngine.Random.Range(a, b);
 
         private void Tick(float dt)
@@ -686,7 +690,7 @@ namespace UI.Game2D.Battle
 
         private void UpdatePlayerAttack(float dt)
         {
-            var A = _anim; var p = BattleMotion.PoseAt(A, _t);
+            var A = _anim; var p = PoseAtD(A, _t);
             if (p != null && p.seg != null && p.seg.trail && _t - _ghostAt >= 0.0125f) { var g = p.Copy(); _ghosts.Add(g); _ghostAt = _t; }
             if (p != null && p.charge && _t - _cpAt >= 0.0125f)
             {
@@ -739,7 +743,7 @@ namespace UI.Game2D.Battle
                     int hitFrame = Mathf.RoundToInt(BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, _crit) * 24f);
                     _weaponPlay = new FxPlay
                     {
-                        s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY, add = false,
+                        s = _weaponSheet, x = _weaponSheet.PivotX, y = _weaponSheet.PivotY + Drop, add = false,
                         freezeSync = true, holo = _isHologram, weaponMain = true, holoHitFrame = hitFrame
                     };
                     _fx.Add(_weaponPlay);
@@ -968,6 +972,85 @@ namespace UI.Game2D.Battle
             _borderRays = rays;
         }
 
+        // ── 敵の絵 (2026-12-06): Resources/Game2D/EnemyArt/<敵の id>.png.bytes (元は Captures/enemy_art/adopted/)。 絵の 1 画素 = 2 dot (最近傍)。
+        //   ファイル名 = 敵の id (精鋭・ヴェスカ 2〜3 段は元の絵の写しを同じ名前の決まりで置く ── id は解釈しない)。 絵の無い敵は豆腐のまま ──
+        public const string EnemyArtDir = "Game2D/EnemyArt/";
+        private readonly Dictionary<string, BSprite> _arts = new Dictionary<string, BSprite>();
+        private BSprite _art; private int _artX0, _artY0, _artW, _artH;      // 不透明な範囲 (絵の画素)。 足もと = その下の端
+        private string _artAfterOff;                                          // ヴェスカ 4 段: 信号が切れた所で替える絵 (背景の _bgAfterOff と同じ間)
+        /// <summary>体の幅と高さ (dot)。 豆腐は 100×120。</summary>
+        private int BodyW => _art != null ? _artW * 2 : 100;
+        private int BodyH => _art != null ? _artH * 2 : 120;
+        /// <summary>頭上の印の基準の足もと: 頭の高さに付いていく (豆腐の高さ 120 からの差)。 大きなボスは、 上の秘宝の列にかからない所で止める (体の上の端に重なる)。</summary>
+        private int HeadFeet(int feet) => Mathf.Max(feet - (BodyH - 120), BattleMotion.FloorY - 13);
+        /// <summary>揺れを含めない頭上の基準 (HP の棒・頭上に触る範囲)。</summary>
+        public int HeadFeetNow => HeadFeet(FLOOR);
+
+        /// <summary>戦闘の入りで敵の絵を替える。 id = null・絵が無い時は豆腐。</summary>
+        public void SetEnemyArt(string id)
+        {
+            _artAfterOff = null; _art = null;
+            if (string.IsNullOrEmpty(id)) return;
+            if (!_arts.TryGetValue(id, out var s))
+            {
+                var a = Resources.Load<TextAsset>(EnemyArtDir + id + ".png");
+                if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); if (t.LoadImage(a.bytes)) s = new BSprite(t); Destroy(t); Resources.UnloadAsset(a); }
+                if (s == null) Debug.LogWarning("[Game2DBattleFx] Resources/" + EnemyArtDir + id + ".png.bytes が無い (豆腐で出す)");
+                _arts[id] = s;
+            }
+            if (s == null) return;
+            int x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
+            for (int j = 0; j < s.h; j++) for (int i = 0; i < s.w; i++)
+                    if (s.d[(j * s.w + i) * 4 + 3] >= 128) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+            if (x1 < 0) return;
+            _art = s; _artX0 = x0; _artY0 = y0; _artW = x1 - x0 + 1; _artH = y1 - y0 + 1;
+        }
+
+        /// <summary>敵の絵を打つ (絵の 1 画素 = 2×2 dot)。 flash / glow / cyan / darkMul は豆腐と同じ意味。 sil = 黒い影の濃さ (出現)。
+        /// solid を渡すと形だけを単色で塗る (インパクトのコマ)・rim = その上の端の色。</summary>
+        private void Art(int cx, int feet, float flash, float glow, float cyan, float darkMul, float sil = 0f, Col? solid = null, Col? rim = null)
+        {
+            var s = _art; int bx = cx - _artW, by = feet - _artH * 2;
+            float ga = 0.32f * glow, fa = flash > 0.05f ? 0.7f * flash : 0f, ca = cyan > 0.02f ? Mathf.Min(1f, 0.55f * cyan) : 0f;
+            for (int j = 0; j < _artH; j++)
+                for (int i = 0; i < _artW; i++)
+                {
+                    int o = ((_artY0 + j) * s.w + _artX0 + i) * 4; if (s.d[o + 3] < 128) continue;
+                    float r, g, b;
+                    if (solid != null)
+                    {
+                        var c = rim != null && (_artY0 + j == 0 || s.d[o - s.w * 4 + 3] < 128) ? rim.Value : solid.Value; r = c.r; g = c.g; b = c.b;
+                    }
+                    else
+                    {
+                        r = s.d[o] * darkMul; g = s.d[o + 1] * darkMul; b = s.d[o + 2] * darkMul;
+                        if (ga > 0) { r += (255 - r) * ga; g += (60 - g) * ga; b += (40 - b) * ga; }
+                        if (fa > 0) { r += (255 - r) * fa; g += (248 - g) * fa; b += (226 - b) * fa; }
+                        if (ca > 0) { r += (140 - r) * ca; g += (242 - g) * ca; b += (255 - b) * ca; }
+                    }
+                    for (int q = 0; q < 4; q++)
+                    {
+                        int px = bx + i * 2 + (q & 1), py = by + j * 2 + (q >> 1);
+                        if (sil > 0.001f && (sil >= 0.999f || sil * 16f > BattleCanvas.Bayer[(py & 3) * 4 + (px & 3)])) _c.PutRgb(px, py, 2, 2, 4, 1f, false);
+                        else _c.PutRgb(px, py, r, g, b, 1f, false);
+                    }
+                }
+        }
+
+        /// <summary>敵の体: 絵があれば絵 (足もとに網点の影)、 無ければ豆腐。 sil = 出現の黒い影の濃さ。</summary>
+        private void Body(int cx, int feet, Col tone, float flash, float glow, float cyan, float darkMul, float sil = 0f)
+        {
+            if (_art == null) { Tofu(cx, feet, 100, 120, tone, flash, glow, cyan, darkMul); Silhouette(sil, feet); return; }
+            int hw = Mathf.RoundToInt(BodyW * 0.6f);
+            for (int i = -hw; i < hw; i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cx + i, feet + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点・豆腐と同じ)
+            Art(cx, feet, flash, glow, cyan, darkMul, sil);
+        }
+        private void BodySolid(int cx, int feet, Col solid, bool whiteRim, bool holoRim = false)
+        {
+            if (_art == null) { TofuSolid(cx, feet, 100, 120, solid, whiteRim, holoRim); return; }
+            Art(cx, feet, 0, 0, 0, 1f, 0f, solid, whiteRim ? (holoRim ? new Col(135, 246, 255) : new Col(255, 248, 228)) : (Col?)null);
+        }
+
         private void TofuSolid(float cx, float feet, int w, int h, Col solid, bool whiteRim, bool holoRim = false)
         {
             int x = Mathf.RoundToInt(cx - w / 2f), y = Mathf.RoundToInt(feet - h), d = 10;
@@ -1013,7 +1096,8 @@ namespace UI.Game2D.Battle
                             : _impactElapsed < ImpactPhase2End ? 2 : 3;
 
             int ecx = EX + ep.dx, efeet = FLOOR + bob + ep.y;
-            int ex0 = ecx - 50, ex1 = ecx + 57, eyTop = efeet - 120, eyBody = eyTop + 10, eyBot = efeet;
+            int bw = BodyW, bh = BodyH;
+            int ex0 = ecx - bw / 2, ex1 = ecx + bw / 2 + (_art != null ? 0 : 7), eyTop = efeet - bh, eyBody = _art != null ? eyTop : eyTop + 10, eyBot = efeet;
 
             if (impactStage == 1)
             {
@@ -1022,7 +1106,7 @@ namespace UI.Game2D.Battle
                 uint paper = BattleCanvas.Pack(248, 240, 222), ink = BattleCanvas.Pack(16, 12, 18);
                 var fb = _c.FB;
                 for (int i = 0; i < W * H; i++) fb[i] = _borderRays[i] ? ink : paper;
-                if (_phase != Phase.Won) TofuSolid(ecx, efeet, 100, 120, new Col(16, 12, 18), false);
+                if (_phase != Phase.Won) BodySolid(ecx, efeet, new Col(16, 12, 18), false);
                 DrawEffects(1, ex0, ex1, eyTop, eyBody, eyBot);
                 for (int py = EY - 1; py <= EY + 1; py++)
                 {
@@ -1042,7 +1126,7 @@ namespace UI.Game2D.Battle
                 bool firstHalf = _impactElapsed < 0.06f;
                 var fb = _c.FB;
                 for (int i = 0; i < W * H; i++) fb[i] = firstHalf && _borderRays[i] ? rayCol : pitch;
-                if (_phase != Phase.Won) TofuSolid(ecx, efeet, 100, 120, _impactHologram ? new Col(12, 22, 30) : new Col(20, 16, 22), true, _impactHologram);
+                if (_phase != Phase.Won) BodySolid(ecx, efeet, _impactHologram ? new Col(12, 22, 30) : new Col(20, 16, 22), true, _impactHologram);
                 DrawEffects(2, ex0, ex1, eyTop, eyBody, eyBot);
                 if (firstHalf)
                 {
@@ -1081,21 +1165,20 @@ namespace UI.Game2D.Battle
                 {
                     if (_phase == Phase.Dying)
                     {
-                        Tofu(EX, FLOOR + bob, 100, 120, tone, 0, 0, 0, tofuDark); float d = _dissolve;
-                        for (int r = 0; r < 124; r += 2)
+                        Body(EX, FLOOR + bob, tone, 0, 0, 0, tofuDark); float d = _dissolve;
+                        for (int r = 0; r < bh + 4; r += 2)
                         {
-                            float gate = r / 124f * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR + bob - 122 + r; if (a >= 1) continue;
-                            for (int j = 0; j < 2; j++) for (int x = EX - 52; x < EX + 62; x++)
-                                if (BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
+                            float gate = r / (bh + 4f) * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR + bob - bh - 2 + r; if (a >= 1) continue;
+                            for (int j = 0; j < 2; j++) for (int x = EX - bw / 2 - 2; x < EX + bw / 2 + 12; x++)
+                                if (x >= 0 && x < W && BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
                         }
                     }
                     else if (_phase == Phase.Intro)
                     {
-                        Tofu(EX, FLOOR + bob, 100, 120, tone, _flashE, 0);
                         float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
-                        Silhouette(1f - u * u * (3f - 2f * u), FLOOR + bob);
+                        Body(EX, FLOOR + bob, tone, _flashE, 0, 0, 1f, 1f - u * u * (3f - 2f * u));
                     }
-                    else Tofu(ecx, efeet, 100, 120, tone, _flashE, ep.glow, _flashCyan, tofuDark);
+                    else Body(ecx, efeet, tone, _flashE, ep.glow, _flashCyan, tofuDark);
                 }
                 _boss.PreDark(_c);      // 大技の暗幕 (見本で、 効果を貼る前の舞台に掛けている物)
                 DrawEffects(0, ex0, ex1, eyTop, eyBody, eyBot);
@@ -1112,8 +1195,8 @@ namespace UI.Game2D.Battle
             if (!hideForImpact)
             {
                 var lcd = Game2DBattleLcd.Drawing ? Game2DBattleLcd.Instance : null;
-                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, efeet); }
-                if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawFoot(_c, _phase == Phase.Dying ? Cl(1 - (_dissolve - 0.55f) / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん下の帯 (gate 0.55) と同じ割合で棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
+                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, HeadFeet(efeet)); }
+                if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawBar(_c, _phase == Phase.Dying ? Cl(1 - _dissolve / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん上の帯 (gate 0) と同じ割合で頭上の棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
                 if (SimDriven && lcd != null) lcd.DrawUi(_c);      // 手札・出目・左下・右下 (ダメージの数字より奥)
                 foreach (var d in _dmgs)
                 {
@@ -1211,7 +1294,7 @@ namespace UI.Game2D.Battle
                 var w = Weapons[_wi]; var pv = Pivot[w.fam]; var A = _anim; var pose = PoseNow(A, _t);
                 float fl = A.flip ? -1 : 1;
                 // 光の軌跡: 刃の光そのものを、 動いてきた向きへ引き伸ばす。 速いほど長く伸び、 根元側ほど短い
-                var pp = BattleMotion.PoseAt(A, Mathf.Max(0, _t - 0.012f));
+                var pp = PoseAtD(A, Mathf.Max(0, _t - 0.012f));
                 if (pose != null && pp != null && pose.vis != 0 && pose.a > 0.02f && w.fam != ItemIds.FamilyDagger)
                 {
                     Func<Pose, float, Vector2> pt = (q, f) => { float vx = 26 * WSC * f, vy = -26 * WSC * f, th = q.rot * Mathf.PI / 180f, c = Mathf.Cos(th), sn = Mathf.Sin(th); return new Vector2(q.x + fl * (vx * c - vy * sn), q.y + (vx * sn + vy * c) * (q.sy <= 0 ? 1 : q.sy)); };
@@ -1226,7 +1309,7 @@ namespace UI.Game2D.Battle
                             float vx = su * WSC, vy = sv * WSC, th = q.rot * Mathf.PI / 180f, c = Mathf.Cos(th), sn = Mathf.Sin(th);
                             return new Vector2(q.x + fl * (vx * c - vy * sn), q.y + (vx * sn + vy * c) * (q.sy <= 0 ? 1 : q.sy));
                         };
-                        var qs = new List<Pose>(); for (int i = 0; i <= N; i++) { var q = BattleMotion.PoseAt(A, Mathf.Max(0, _t - TW * i / N)); if (q == null) break; qs.Add(q); }
+                        var qs = new List<Pose>(); for (int i = 0; i <= N; i++) { var q = PoseAtD(A, Mathf.Max(0, _t - TW * i / N)); if (q == null) break; qs.Add(q); }
                         float rmax = 1; for (int i = 0; i < all.Count; i += 2) rmax = Mathf.Max(rmax, Mathf.Sqrt((all[i].x + 0.5f - pv.x) * (all[i].x + 0.5f - pv.x) + (all[i].y + 0.5f - pv.y) * (all[i].y + 0.5f - pv.y)));
                         for (int pi = 0; pi < all.Count; pi += 2)
                         {
@@ -1304,16 +1387,19 @@ namespace UI.Game2D.Battle
         }
 
         // ── 敵の周りの印 (2026-11-11) ──
-        // 絵は 12×12 の手打ち (IconWork/intent_icons12/make12.py)。 Resources/Game2DIcons/*.png.bytes を読む (取り込みの設定に左右されない)。
+        // 絵は 12×12 の手打ち (IconWork/intent_icons12/make12.py)。 Resources/Game2D/Icons/*.png.bytes を読む (取り込みの設定に左右されない)。
         private static readonly Dictionary<string, BSprite> _icons = new Dictionary<string, BSprite>();
         private static BSprite Icon(string name)
         {
             if (_icons.TryGetValue(name, out var s)) return s;
-            var a = Resources.Load<TextAsset>("Game2DIcons/" + name + ".png");
+            var a = Resources.Load<TextAsset>("Game2D/Icons/" + name + ".png");
             if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = new BSprite(t); Destroy(t); }
-            else Debug.LogWarning("[Game2DBattleFx] Resources/Game2DIcons/" + name + " が無い");
+            else Debug.LogWarning("[Game2DBattleFx] Resources/Game2D/Icons/" + name + " が無い");
             return _icons[name] = s;
         }
+
+        /// <summary>頭上の印の絵を 1 つ打つ (液晶の中の戦闘の画面 Game2DBattleLcd.DrawHead が、 前触れの行に使う)。</summary>
+        public void StampIcon(string name, int x, int y) { var s = Icon(name); if (BattleReadability.Outline) StampRim(s, x, y); Stamp(s, x, y); }
 
         /// <summary>1 dot ずつ写す (拡縮・回転なし)。</summary>
         private void Stamp(BSprite s, int x, int y)
@@ -1335,18 +1421,18 @@ namespace UI.Game2D.Battle
             var m = marks; int x0 = Mathf.RoundToInt(cx), fe = Mathf.RoundToInt(feet);
             if (m.intent > 0)
             {
-                string v = m.atk.ToString(); int tw = Game2DJpFont.Width(v), w = 12 + 3 + tw, x = x0 - w / 2, y = fe - 120 - 18;
+                string v = m.atk.ToString(); int tw = Game2DJpFont.Width(v), w = 12 + 3 + tw, x = x0 - w / 2, y = HeadFeet(fe) + BattleLcdLayout.HeadIntentDy;
                 if (BattleReadability.Outline) { StampRim(Icon(m.intent == 2 ? "heavy" : "attack"), x, y); TextRim(v, x + 15, y); }
                 Stamp(Icon(m.intent == 2 ? "heavy" : "attack"), x, y);
                 Text35(v, x + 15, y, 1, m.intent == 2 ? MarkHeavy : MarkAtk, 0);
             }
             // 足もとの下と体の下の端は筐体の計器 (HP・物資・丸い窓) に隠れるので、 体の脇の計器より上に、 下から上へ積む (2026-11-11)
-            int dy = fe - 50, dx = x0 + 60;      // デバフ: 体の右下
+            int dy = fe - 50, dx = x0 + BodyW / 2 + 10;      // デバフ: 体の右下
             if (m.poison > 0) { MarkItem("poison", m.poison, dx, dy, MarkPoison); dy -= 14; }
             if (m.bleed > 0) { MarkItem("bleed", m.bleed, dx, dy, MarkBleed); dy -= 14; }
             if (m.guard)      // バフ: 体の左下。 「構え」の真上に盾の絵 (Kenney・guard)。 左に並べると戦闘のダイスの絵に隠れる
             {
-                const string g = "構え"; int gw = Game2DJpFont.Width(g), gx = x0 - 54 - gw, gy = fe - 50;
+                const string g = "構え"; int gw = Game2DJpFont.Width(g), gx = x0 - BodyW / 2 - 4 - gw, gy = fe - 50;
                 var gi = Icon("guard"); int ix = gi != null ? gx + (gw - gi.w) / 2 : gx, iy = gi != null ? gy - gi.h - 1 : gy;
                 if (BattleReadability.Outline) { StampRim(gi, ix, iy); TextRim(g, gx, gy); }
                 Stamp(gi, ix, iy);
@@ -1366,7 +1452,7 @@ namespace UI.Game2D.Battle
         /// <summary><see cref="Text35"/> (scale 1・左寄せ・斜体なし) の字の縁。 影 (右下 1 ドット) も縁の内側に入る。</summary>
         private void TextRim(string s, int x, int y) => Game2DJpFont.Draw((px, py) => RimAt(px, py), s, x, y);
 
-        // ── 敵の HP の棒は、 液晶の中の戦闘の画面 (Game2DBattleLcd.DrawFoot) が描く (2026-11-16〜・旧 DrawEnemyHp は旧い戦闘の HUD と一緒に削除) ──
+        // ── 敵の HP の棒は、 液晶の中の戦闘の画面 (Game2DBattleLcd.DrawBar) が描く (2026-11-16〜・旧 DrawEnemyHp は旧い戦闘の HUD と一緒に削除) ──
 
         private int MarkItem(string icon, int n, int x, int y, Col col)
         {

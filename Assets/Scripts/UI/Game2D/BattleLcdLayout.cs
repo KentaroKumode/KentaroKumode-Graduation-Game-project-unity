@@ -32,12 +32,16 @@ namespace UI.Game2D
         public const int ArtX = 1, ArtY = 14, ArtW = 62, ArtH = 36;
         /// <summary>出目の差し口 (カードの左上から・左下に置く)。 中に 18×18 の出目 (<see cref="Game2DDiceRoll.Face"/>) が入る。 2 個挿せる札は右へ <see cref="SockStep"/> ずらして 2 つ目を置く (仮)。</summary>
         public const int SockX = 1, SockY = 31, SockSize = 20, SockStep = 21;
-        /// <summary>挿したカードを持ち上げる量 (dot)。 2026-11-16: 5 → 3 (札の底を安全な範囲に入れるために行を上げ、 敵の足もとの棒との間を詰めた)。</summary>
+        /// <summary>挿したカードを持ち上げる量 (dot)。 2026-11-16: 5 → 3 (札の底を安全な範囲に入れるために行を上げ、 敵の棒との間を詰めた)。</summary>
         public const int Lift = 3;
         /// <summary>手札の並び: 左端・右端 (この間に並べる)・基準の送り・行の上端 (弧の分を足す)。</summary>
         public const int HandX0 = 96, HandX1 = 426, HandStep = 66, HandY = 207;      // 2026-11-16: 216 → 207 (真ん中の札の底 y 258・端の札は弧で y 260)
         /// <summary>弧 (端ほど下げる) の最大。 5 枚の時に見本の [2, 1, 0, 1, 2]。</summary>
         public const int Arc = 2;
+        /// <summary>手札に触っていない間に下げる量 (2026-12-06 作者): 名前の帯 (<see cref="BandH"/>) だけを画面の下の端に残す。 マウスを手札に乗せる・出目や札をつかむ、 で上がる。</summary>
+        public const int HandPeek = 43;
+        /// <summary>敵の立ち位置を、 演出の元の床 (BattleMotion.FloorY) から下げる量 (2026-12-06 作者・手札を隠す代わり)。 武器の絵と当たりの演出も同じだけ下げる (Game2DBattleFx)。</summary>
+        public const int EnemyDrop = 28;
         /// <summary>解決の間に手札を引っ込める距離 (下へ・画面の外まで)。</summary>
         public const int HandHide = 66;
         /// <summary>札の印 (「残す」「停止」「不発」など) の字の右端と上端 (カードの左上から・絵の窓の右上の角)。
@@ -49,10 +53,10 @@ namespace UI.Game2D
         /// <summary>1 個目の出目の左上と送り。 3 個で 1 段・4 個目からは上の段へ (仮)。 右端は敵の左下の「構え」の字 (x 170〜・Game2DBattleFx.DrawMarks) にかからない所まで。</summary>
         public const int FloorX = 96, FloorY = 162, FloorStepX = 24, FloorZig = 6, FloorRowStep = 26, FloorPerRow = 3;
 
-        // ── 敵の棒 (足もと) ──
+        // ── 敵の棒 (頭上・2026-12-06 作者: HP の棒は頭上・その下に混乱の黄色いゲージ) ──
         /// <summary>棒 (枠 1 dot + 中身 5 dot) の左端と上端 (敵の体の中心・足もとからのずれ) と幅。</summary>
-        /// 2026-11-16: 足もとの下 (y 204〜) → 足もとの上 (y 197〜203・体の下端に 7 dot 重ねる)。 札の行を上げたので、 持ち上げた札 (y 204〜) と重ならないように。
-        public const int EBarDx = -50, EBarDy = -7, EBarW = 102, EBarH = 7;
+        /// 上端は頭上の基準の足もとから (頭の上 11 dot)。 そのすぐ下に混乱のゲージ (枠 1 dot + 中身 2 dot・ボスだけ)。 体の上の端 (−120) までに収める。
+        public const int EBarDx = -50, EBarDy = -131, EBarW = 102, EBarH = 7, EGaugeH = 4;
         /// <summary>数字の左端 (棒の右端から) と上端 (棒の上端から)。</summary>
         public const int ENumGap = 5, ENumDy = -4;
 
@@ -61,26 +65,32 @@ namespace UI.Game2D
         public const int MBarX0 = 16, MBarX1 = 92, MBarY = 252;
         /// <summary>HP の数字の行の上端。</summary>
         public const int MNumY = 238;
-        /// <summary>充電の玉の中心と半径・横の「振り直す」の字の左端。</summary>
-        public const int OrbX = 28, OrbY = 224, OrbR = 10, RerollTextX = 42;
-        /// <summary>シールドの行・与ダメの補正の行 (どちらも出す物がある時だけ)。</summary>
-        public const int ShieldY = 202, ModY = 189, LeftX = 16;
+        /// <summary>左下の板 (振り直す・充電・HP) の左端と幅。 板は 黒い縁 1 + 帯 1 + 面・四隅を斜めに落とす (<see cref="Game2DBattleLcd"/> の Plate)。</summary>
+        public const int LeftX = 16, LeftW = 78;
+        /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> のまま (航行の下の帯と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
+        public const int HpPlateY = 235, HpPlateH = 25, HpBarX = 20, HpBarW = 70;
+        /// <summary>充電の板 (数の窓 + ランプ 10 個 + 巡った回数の点 3 つ) と、 その上の「振り直す」の板の上端と高さ。</summary>
+        public const int ChgY = 215, ChgH = 18, RerollY = 197, RerollH = 16;
+        /// <summary>シールドの行・与ダメの補正の行の送り (左下の板の上に積む・どちらも出す物がある時だけ)。</summary>
+        public const int LeftRowStep = 13;
 
         // ── 右 ──
-        /// <summary>「決める」の字の中心 x と上端・下線の y と幅。</summary>
-        public const int GoCx = 440, GoY = 236, GoLineY = 252, GoLineW = 36;
-        /// <summary>右の列の小さな操作 (おまかせ・道具・逃げる・仮置き) の右端と 1 行目の上端と送り。</summary>
-        public const int SideRight = 460, SideY = 176, SideStep = 15;
-        /// <summary>山と捨て札の枚数 (右上・右端と上端)。</summary>
-        public const int DeckRight = 464, DeckY = 10;
+        /// <summary>「決める」の板 (主のボタン・押せる時は琥珀の面)。 手札の右 (<see cref="HandX1"/>) から安全な範囲の右端まで。</summary>
+        public const int GoX = 428, GoY = 212, GoW = 36, GoH = 46;
+        /// <summary>右の列の操作 (おまかせ・逃げる) の板: 左端・幅・1 個目の上端・送り・高さ。 消耗品は持ち物の画面から使う。</summary>
+        public const int SideX = 408, SideW = 56, SideY = 171, SideStep = 17, SideH = 16;
+        /// <summary>操作の上に積む見込みの行 (再起動・ジャスト防御など・出ている物だけを下から詰める): 右端・1 行目の上端・送り・高さ。</summary>
+        public const int SideRight = 464, ReadY = 155, ReadStep = 15, ReadH = 14;
+        /// <summary>山と捨て札の枚数の板 (右上・右端と上端と高さ)。</summary>
+        public const int DeckRight = 464, DeckY = 9, DeckH = 15;
 
         // ── 左上 ──
-        /// <summary>[持ち物] の字の左上 (仮置き) と、 秘宝の列の左端・上端・送り・右の止め。</summary>
-        public const int InvX = 16, InvY = 10, RelicX = 52, RelicY = 9, RelicPitch = 18, RelicRight = 380;
+        /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 秘宝の列の左端・上端・送り・右の止め。</summary>
+        public const int InvX = 16, InvY = 9, InvSize = 20, RelicX = 52, RelicY = 9, RelicPitch = 18, RelicRight = 380;
 
         // ── 敵の頭上 ──
-        /// <summary>予告の行 (Game2DBattleFx.DrawMarks と同じ行・足もとから) と、 その上の前触れの行。</summary>
-        public const int HeadIntentDy = -138, HeadNextDy = -152;
+        /// <summary>予告の行 (Game2DBattleFx.DrawMarks と同じ行・足もとから) と、 その上の前触れの行。 予告の行の下に HP の棒 (EBarDy)。</summary>
+        public const int HeadIntentDy = -147, HeadNextDy = -161;
         /// <summary>激化の段の印 (小さな四角) の大きさ・送り・最大の段。</summary>
         public const int PipSize = 4, PipStep = 6, PipMax = 5;
 
@@ -97,6 +107,14 @@ namespace UI.Game2D
             x = x0 + i * step;
             float half = (m - 1) / 2f;
             arcDy = half <= 0f ? 0 : (int)System.Math.Round(Arc * System.Math.Abs(i - half) / half);
+        }
+
+        /// <summary>振っている間の出目 i (n 個中) の左上 (2026-12-06 作者: 画面の中央に並べる)。 2 倍で回る立方体 (幅 60 dot ほど) が重なりすぎない送り。 多い時は詰める。</summary>
+        public const int RollCy = 120, RollStep = 56;
+        public static void RollPos(int i, int n, out int x, out int y)
+        {
+            int step = n > 1 ? System.Math.Min(RollStep, (SafeX1 - SafeX0 - 60) / (n - 1)) : 0;
+            x = 240 + (int)System.Math.Round((i - (n - 1) / 2.0) * step) - 9; y = RollCy - 9;
         }
 
         /// <summary>床の出目 i (n 個中) の左上。</summary>

@@ -116,6 +116,10 @@ namespace CombatSystem
     public sealed class TerminalDef
     {
         public string id;
+        /// <summary>画面に出す名前 (既定は id と同じ。 改名時は内部 id / baseId を据え置きここだけ変えることで RL 語彙・セーブ互換を 1-bit 維持)。</summary>
+        public string displayName;
+        /// <summary>表示名 (未設定時は id)。</summary>
+        public string DisplayName => string.IsNullOrEmpty(displayName) ? id : displayName;
         /// <summary>基の端子の名前 (素の端子は id と同じ・強化した端子は強化する前の名前)。 効果の分かれ道はこの名前で見る。</summary>
         public string baseId;
         /// <summary>強化した端子 (休憩で得る・名前の後ろに「＋」・<see cref="TerminalIds.Upgraded"/>・2026-11-20)。 店・報酬・付与の抽選には出ない。 強化した端子はもう強化できない。</summary>
@@ -611,6 +615,7 @@ namespace CombatSystem
         {
             var u = b.Copy();
             u.id = TerminalIds.Upgraded(b.id); u.baseId = b.id; u.upgraded = true;
+            u.displayName = TerminalIds.Upgraded(b.DisplayName);
             u.description = UpgradedText[b.id];
             switch (b.id)
             {
@@ -673,13 +678,34 @@ namespace CombatSystem
         private static TerminalDef ClockDef(TerminalDef d) { d.basic = true; d.permanent = true; return d; }
         private static TerminalDef Perm(TerminalDef d) { d.permanent = true; return d; }
 
+        /// <summary>内部 id (baseId) → 画面表示名の上書き表 (方法 A: RL 512 語彙の Ordinal 順・セーブデータを 1-bit 維持するため内部 id は据え置き)。</summary>
+        private static readonly Dictionary<string, string> DisplayNameOverrides = new Dictionary<string, string>
+        {
+            [TerminalIds.Igniter]   = "牽制",
+            [TerminalIds.Detector]  = "奇襲",
+            [TerminalIds.Relay]     = "追撃",
+            [TerminalIds.Grinder]   = "戦旗",
+            [TerminalIds.Rectifier] = "サージ",
+            [TerminalIds.Battery]   = "帯電",
+            [TerminalIds.Whet]      = "断頭台",
+            [TerminalIds.AfterHeat] = "爆砕",
+            [TerminalIds.BurnOut]   = "火葬",
+            [TerminalIds.BurnSlash] = "焼き捨て",
+            [TerminalIds.Mikiri]    = "見切り",
+            [TerminalIds.Crush]     = "足払い",
+        };
+
         /// <summary>全部の端子 (素の端子の後ろに強化した端子)。 抽選 (店・報酬・付与) は <see cref="TerminalDef.upgraded"/> を外して使う。</summary>
         public static readonly List<TerminalDef> All = Build();
 
         private static List<TerminalDef> Build()
         {
             var l = BuildBase();
-            foreach (var b in l) b.baseId = b.id;
+            foreach (var b in l)
+            {
+                b.baseId = b.id;
+                b.displayName = DisplayNameOverrides.TryGetValue(b.id, out var dn) ? dn : b.id;
+            }
             int n = l.Count;
             for (int i = 0; i < n; i++)
                 if (!NotUpgradable.Contains(l[i].id) && UpgradedText.ContainsKey(l[i].id)) l.Add(MakeUpgraded(l[i]));
@@ -797,6 +823,17 @@ namespace CombatSystem
 
         /// <summary>基の端子の名前 (強化した端子なら強化する前の名前・素の端子と知らない名前はそのまま)。 効果の分かれ道・品の判定はこれで見る。</summary>
         public static string BaseOf(string id) => Get(id)?.baseId ?? id;
+
+        /// <summary>画面表示名 (素の端子は上書きがあればその名前、強化「＋」は自動で「表示名＋」、未定義は id そのまま)。</summary>
+        public static string DisplayNameOf(string id) => string.IsNullOrEmpty(id) ? id : (Get(id)?.DisplayName ?? id);
+
+        /// <summary>素の端子の画面表示名 (絵柄ファイル検索などで「＋」を外した表示名が必要な時に使う)。</summary>
+        public static string BaseDisplayNameOf(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return id;
+            string b = BaseOf(id);
+            return DisplayNameOverrides.TryGetValue(b, out var dn) ? dn : b;
+        }
 
         /// <summary>id の端子を強化できるか (強化できる素の端子)。 強化した端子は <see cref="TerminalIds.Upgraded"/> の名前で引ける。</summary>
         public static bool CanUpgrade(string id)

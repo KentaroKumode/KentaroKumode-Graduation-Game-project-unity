@@ -96,14 +96,14 @@ namespace UI.Game2D
     public sealed class ItemCardInfo
     {
         /// <summary>種類 (持ち物の画面の区切りの順)。</summary>
-        public enum Kind { Relic = 0, Weapon = 1, Consumable = 2, Dice = 3, Keepsake = 4 }
+        public enum Kind { Consumable = 0, Relic = 1, Weapon = 2, Dice = 3, Keepsake = 4 }
         /// <summary>区切りの見出し (<see cref="Kind"/> の順)。 ランの中の持ち物は「秘宝」(CLAUDE.md の用語)。
         /// 「大事な物」は ownedFlags のフラグの品 (イベントの〈苦難の予言〉〈迷い犬の首輪〉など)。</summary>
-        public static readonly string[] KindNames = { "秘宝", "武器", "消耗品", "賽", "大事な物" };
+        public static readonly string[] KindNames = { "消耗品", "秘宝", "武器", "賽", "大事な物" };
         public const int KindCount = 5;
 
         public Kind kind;
-        /// <summary>アイコンの名前 (Resources/Icons/Items/&lt;iconId&gt;.png)。 null は絵を探さない (賽・強化素材・大事な物)。</summary>
+        /// <summary>アイコンの名前 (Resources/Game2D/Icons/Items/&lt;iconId&gt;.png)。 null は絵を探さない (賽・強化素材・大事な物)。</summary>
         public string iconId;
         /// <summary>同じ品を見分ける鍵 (使った後にフォーカスを同じ品へ戻す)。</summary>
         public string key;

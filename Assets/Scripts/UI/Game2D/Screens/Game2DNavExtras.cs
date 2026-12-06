@@ -477,7 +477,7 @@ namespace UI.Game2D
 
         private InventoryGridView _grid;
         private bool _invLocked; private int _invShownFrame = -1;
-        /// <summary>戦闘の画面から開いた (2026-11-13): 見るだけ。 消耗品の [使う] は出さない (戦闘中に使うのは [道具] の窓・二重の入口にしない)。</summary>
+        /// <summary>戦闘の画面から開いた: 消耗品の [使う] は戦闘の口 (<see cref="Battle.BattleWindows.UseFromBag"/>) を通す。</summary>
         private bool _invBattle;
 
         /// <summary>戦闘の画面 (<see cref="Game2DBattleLcd"/> の [持ち物]・キー I) から持ち物の画面を開く。 開いたら true。
@@ -500,9 +500,6 @@ namespace UI.Game2D
             modal.Open(Inventory(gm));
             return true;
         }
-
-        /// <summary>戦闘中の 1 行 (消耗品の詳細の欄の「今は使えない:」の後ろ)。</summary>
-        public const string BattleUseNote = "戦闘中は [道具] から使う";
 
         /// <summary>持ち物の画面 (升目かステータスの頁) が出ているか。</summary>
         private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null && _grid != null
@@ -531,8 +528,15 @@ namespace UI.Game2D
             if (_invTab == 2) return Status(gm);
             var run = gm.Run;
             var cards = ItemCards.Collect(run);
-            if (_invBattle)      // 戦闘中: [使う] を出さない。 消耗品の詳細の欄に「戦闘中は [道具] から使う」
-                foreach (var sec in cards) foreach (var c in sec) if (c.usable) { c.usable = false; c.block = BattleUseNote; }
+            if (_invBattle)      // 戦闘中: 使えない理由は戦闘の口が決める。 〈シュヴァリエのレイピア〉(秘宝) も [使う] で切り替える
+            {
+                var bw = Game2DBattleLcd.Instance?.Windows;
+                foreach (var sec in cards) foreach (var c in sec)
+                {
+                    if (c.key == ItemIds.ChevalierRapier) c.usable = true;
+                    if (c.usable) c.block = bw != null ? bw.BagBlock(run, c.key) : "今は使えない";
+                }
+            }
             _grid.SetItems(cards);
             var d = new ScreenDef { id = "inventory_grid", jp = true, w = InventoryLayout.W, h = InventoryLayout.H, canvas = _grid,
                 title = "持ち物",
@@ -552,6 +556,16 @@ namespace UI.Game2D
                     {
                         var c = _grid.Focused;
                         if (c == null || !c.usable) return;
+                        if (_invBattle)
+                        {
+                            var bw = Game2DBattleLcd.Instance?.Windows;
+                            string toast = null; bool replaced = false;
+                            string err = bw == null ? "今は使えない" : bw.UseFromBag(c.key, out toast, out replaced);
+                            if (err != null) { modal.ShowError(err); return; }
+                            if (replaced) return;      // 写す札を選ぶ窓に替わった
+                            Game2DSfx.Play("ui_confirm"); modal.ShowToast(toast);
+                            break;
+                        }
                         string why = Consumables.BlockReason(run, c.key);
                         if (why != null) { modal.ShowError(why); return; }
                         if (Consumables.Use(run, c.key)) { Game2DSfx.Play("ui_confirm"); modal.ShowToast("使った"); }

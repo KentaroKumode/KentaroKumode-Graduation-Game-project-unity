@@ -16,7 +16,7 @@ namespace UI.Game2D.Battle
         private readonly System.Action _redraw;
         public BattleWindows(Game2DBattleSim sim, System.Action redraw) { this.sim = sim; _redraw = redraw; }
 
-        /// <summary>持ち物の画面を開く (見るだけ・消耗品の [使う] は出さない ── 戦闘中に使うのは [道具] の窓)。 戦闘の進行・乱数・判断待ちには触らない。</summary>
+        /// <summary>持ち物の画面を開く。 消耗品はここの [使う] から使う (<see cref="UseFromBag"/>)。 戦闘の進行・乱数・判断待ちには触らない。</summary>
         public void OpenInventory()
         {
             if (GameHooks.BotDriving || Game2DModal.Active) return;
@@ -35,7 +35,7 @@ namespace UI.Game2D.Battle
                 if (disc == null || disc.Count == 0) return "捨て札が空 (戻すカードが無い)";
                 if (!sim.IsRecaller(f)) return "出目に挿すと、 捨て札から戻す 1 枚を選べる";
                 int r = sim.RecallOf(f);
-                return r >= 0 ? "戻す: 〈" + disc[r] + "〉 (押して選び直す)" : null;
+                return r >= 0 ? "戻す: 〈" + CombatSystem.TerminalCards.DisplayNameOf(disc[r]) + "〉 (押して選び直す)" : null;
             }
             if (!CombatSystem.TerminalCards.PicksTarget(id)) return null;
             int t = -1;
@@ -49,48 +49,49 @@ namespace UI.Game2D.Battle
             else
             {
                 if (!sim.IsPicker(f))
-                    return CombatSystem.TerminalCards.BaseOf(id) == CombatSystem.TerminalIds.BurnOut      // 〈火葬の剣〉(2026-11-14): 外す端子が無ければ挿しても不発
+                    return CombatSystem.TerminalCards.BaseOf(id) == CombatSystem.TerminalIds.BurnOut      // 〈火葬〉(2026-11-14): 外す端子が無ければ挿しても不発
                         ? "出目に挿すと、 挿していない手札のカードを外す対象に選べる (外すカードが無いと発動しない)"
                         : "出目に挿すと、 挿していない手札のカードを対象に選べる";
                 t = sim.TargetOf(f);
             }
-            return t >= 0 && t < sim.board.Count ? "対象: 〈" + sim.board[t] + "〉" : "対象: なし (空けたカードが無い)";
+            return t >= 0 && t < sim.board.Count ? "対象: 〈" + CombatSystem.TerminalCards.DisplayNameOf(sim.board[t]) + "〉" : "対象: なし (空けたカードが無い)";
         }
 
         private Game2DModal _modal;
-        // ── 道具 (消耗品・issue #11・gui-needed.md #31) ──
-        //   [道具] = 所持品の消耗品の窓。 使えるのはターンの判断 (振り直し・配線) で止まっている間だけ (Game2DBattleSim.CanUseItems)。
+        // ── 消耗品 (issue #11・gui-needed.md #31) ──
+        //   持ち物の画面 (鞄) の [使う] から使う。 使えるのはターンの判断 (振り直し・配線) で止まっている間だけ (Game2DBattleSim.CanUseItems)。
         //   使うのは本体の Consumables.Use (BOT と同じ関数)。 使えない品 (HP が満ちている・戦闘の外でだけ使える・死翔で封じられた 等) は
-        //   Consumables.BlockReason で暗く出し、 押すと理由を足元に出す。 囮罠は航行の道具なので並べない。
-        //   〈シュヴァリエのレイピア〉(パッシブ・消費しない) も同じ窓の先頭で切り替える (Consumables.TryUseRapier・BOT と同じ関数)。
+        //   Consumables.BlockReason の理由を出す。 囮罠は航行の道具なので戦闘では使えない。
+        //   〈シュヴァリエのレイピア〉(秘宝・消費しない) も同じ [使う] で切り替える (Consumables.TryUseRapier・BOT と同じ関数)。
 
-        /// <summary>窓の 1 行: 消耗品 (id・同じ品は 1 行) か、 レイピアの切り替え。</summary>
-        private struct ItemRow { public string id; public bool rapier; }
-
-        /// <summary>戦闘の窓に並べる品 (レイピア → 消耗品の持っている順・同じ品は 1 行・囮罠は除く)。</summary>
-        private static List<ItemRow> CombatItems()
+        /// <summary>持ち物の画面の品 id を、 今この戦闘で使えない理由 (使えるなら null)。</summary>
+        public string BagBlock(RunState run, string id)
         {
-            var l = new List<ItemRow>(); var run = GameManager.Instance?.Run;
-            if (run == null) return l;
-            if (run.ownedPassiveItems != null && run.ownedPassiveItems.Contains(ItemIds.ChevalierRapier)) l.Add(new ItemRow { id = ItemIds.ChevalierRapier, rapier = true });
-            if (run.ownedConsumables == null) return l;
-            var seen = new HashSet<string>();
-            foreach (var id in run.ownedConsumables)
-                if (seen.Add(id) && ItemIds.ConsFamilyOf(id) != ItemIds.ConsLureFamily) l.Add(new ItemRow { id = id });
-            return l;
+            if (run == null) return "使えない";
+            if (!sim.CanUseItems) return "ターンの判断の間だけ使える";
+            if (id == ItemIds.ChevalierRapier) return Consumables.CanUseRapier(run) ? null : "今は切り替えられない";
+            if (ItemIds.ConsFamilyOf(id) == ItemIds.ConsLureFamily) return "航行中に使う";
+            return Consumables.BlockReason(run, id);
         }
 
-        /// <summary>今その行を使えるか (使えなければ理由)。 段 (判断の間か) は呼び手が見る。</summary>
-        private static string RowBlock(RunState run, ItemRow r)
-            => r.rapier ? (Consumables.CanUseRapier(run) ? null : "今は切り替えられない") : Consumables.BlockReason(run, r.id);
-
-        /// <summary>[道具] を明るく出すか: 判断の間で、 使える品が 1 つでもある。</summary>
-        public bool AnyUsable()
+        /// <summary>持ち物の画面の [使う] (戦闘中)。 使えなければ理由を返す。 使えたら null で、 toast に足元の字。
+        /// 〈複製の水銀〉は写す札を選ぶ窓へ替える (replaced = true・持ち物の画面は閉じる)。</summary>
+        public string UseFromBag(string id, out string toast, out bool replaced)
         {
-            if (!sim.CanUseItems) return false;
-            var run = GameManager.Instance?.Run; if (run == null) return false;
-            foreach (var r in CombatItems()) if (RowBlock(run, r) == null) return true;
-            return false;
+            toast = null; replaced = false;
+            var run = GameManager.Instance?.Run;
+            string why = BagBlock(run, id); if (why != null) return why;
+            bool rapier = id == ItemIds.ChevalierRapier;
+            if (!rapier && id == ItemIds.TacticMercury)
+            {
+                if (_modal == null) _modal = Object.FindObjectOfType<Game2DModal>();
+                if (_modal == null) return "今は使えない";
+                _modal.Replace(MercuryDef()); replaced = true; return null;
+            }
+            if (!(rapier ? sim.UseRapier() : sim.UseItem(id))) return "今は使えない";
+            toast = rapier ? (Consumables.RapierContreOn() ? "構えた" : "構えを解いた") : "使った";
+            _redraw?.Invoke();
+            return null;
         }
 
         // ── 〈有効活用〉の窓 (捨て札から 1 枚・仮の見た目 = 道具の窓と同じ部品) ──
@@ -110,12 +111,12 @@ namespace UI.Game2D.Battle
         {
             var disc = sim.Discard ?? new List<string>();
             int cur = sim.RecallOf(s);
-            var d = new ScreenDef { id = "battle_recall", jp = true, title = "〈" + sim.board[s] + "〉: 戻す 1 枚", w = 460, cols = 2,
+            var d = new ScreenDef { id = "battle_recall", jp = true, title = "〈" + CombatSystem.TerminalCards.DisplayNameOf(sim.board[s]) + "〉: 戻す 1 枚", w = 460, cols = 2,
                 sub = "捨て札 " + disc.Count + " 枚から選ぶ (次のターンの手札に入る)", sel0 = Mathf.Max(0, cur) };
             for (int i = 0; i < disc.Count; i++)
             {
                 var td = CombatSystem.TerminalCards.Get(disc[i]);
-                d.Items.Add(new ModalItem { name = disc[i], value = i == cur ? "戻す" : "", desc = td?.description });
+                d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(disc[i]), value = i == cur ? "戻す" : "", desc = td?.description });
             }
             d.buttons.Add(new ModalBtn { label = "これを戻す", action = "pick", primary = true });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
@@ -143,99 +144,20 @@ namespace UI.Game2D.Battle
                 {
                     slots.Add(s);
                     var td = CombatSystem.TerminalCards.Get(dk.board[s]);
-                    d.Items.Add(new ModalItem { name = dk.board[s], desc = td?.description });
+                    d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(dk.board[s]), desc = td?.description });
                 }
             d.buttons.Add(new ModalBtn { label = "写す", action = "pick", primary = true });
-            d.buttons.Add(new ModalBtn { label = "戻る", action = "back" });
+            d.buttons.Add(new ModalBtn { label = "やめる", action = "back" });
             d.onAction = (a, sel) =>
             {
-                if (a == "back") { _modal.Replace(ItemsDef()); return; }
+                if (a == "back") { _modal.Close(); return; }
                 if (a != "pick" || sel < 0 || sel >= slots.Count) return;
                 if (!sim.CanUseItems || !sim.UseItem(ItemIds.TacticMercury, slots[sel])) { _modal.ShowError("今は使えない"); return; }
                 Game2DSfx.Play("ui_confirm"); _modal.ShowToast("使った");
                 _redraw?.Invoke();
-                if (CombatItems().Count == 0) { _modal.Close(); return; }
-                _modal.Replace(ItemsDef());
+                _modal.Close();
             };
             return d;
         }
-
-        private int _itemPage;
-        private const int ItemsPerPage = 10;
-
-        /// <summary>消耗品を選んで使う窓 (判断の間だけ)。 使っても窓は閉じずに中身を写し直す (続けて使える・HP とシールドは題の下に出す)。</summary>
-        public void OpenItems()
-        {
-            if (!sim.CanUseItems) { Game2DSfx.Play("ui_click"); return; }
-            if (_modal == null) _modal = Object.FindObjectOfType<Game2DModal>();
-            var run = GameManager.Instance?.Run;
-            if (_modal == null || run == null || CombatItems().Count == 0) { Game2DSfx.Play("ui_click"); return; }
-            _itemPage = 0;
-            _modal.Open(ItemsDef());
-        }
-
-        private ScreenDef ItemsDef()
-        {
-            var run = GameManager.Instance?.Run;
-            var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
-            var all = CombatItems();
-            int pages = Mathf.Max(1, (all.Count + ItemsPerPage - 1) / ItemsPerPage); _itemPage = Mathf.Clamp(_itemPage, 0, pages - 1);
-            int first = _itemPage * ItemsPerPage, cnt = Mathf.Min(ItemsPerPage, all.Count - first);
-            int shield = ctx != null ? ctx.consShield : 0;
-            var d = new ScreenDef { id = "battle_items", jp = true, title = "道具", w = 460, cols = 2,
-                sub = "HP " + sim.playerHp + "/" + sim.playerMax + "  シールド " + shield };
-            var rows = new List<ItemRow>();
-            for (int i = 0; i < cnt; i++)
-            {
-                var r = all[first + i]; rows.Add(r);
-                var data = ItemSystem.ItemDatabase.Instance?.GetItem(r.id);
-                string name = ItemSystem.ItemDatabase.DisplayNameOf(data, r.id);
-                string block = run != null ? RowBlock(run, r) : "使えない";
-                string value;
-                if (r.rapier) value = Consumables.RapierContreOn() ? "構え中" : "";
-                else
-                {
-                    int n = 0; foreach (var c in run.ownedConsumables) if (c == r.id) n++;
-                    value = "x" + n;
-                }
-                string desc = data?.description;
-                if (!r.rapier && r.id == ItemIds.OldLetter)      // 1 枚で数回使える (使い切った時だけ所持から減る)
-                    desc = (desc ?? "") + "\n(今の 1 枚はあと " + Mathf.Max(1, ItemIds.OldLetterUses - run.oldLetterUsesSpent) + " 回)";
-                if (block != null) desc = string.IsNullOrEmpty(desc) ? "(" + block + ")" : desc + "\n(" + block + ")";
-                d.Items.Add(new ModalItem { icon = r.id, rarity = data != null ? data.rarity : (ItemSystem.ItemRarity?)null, name = name, value = value, desc = desc, disabled = block != null });
-            }
-            if (cnt <= 0) d.body = "使える品を持っていない。";
-            d.buttons.Add(new ModalBtn { label = "使う", action = "use", primary = true });
-            if (pages > 1) d.buttons.Add(new ModalBtn { label = "次の頁 " + (_itemPage + 1) + "/" + pages, action = "page" });
-            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.footer = "このターンの判断の間に使う (敵の攻撃より先に効く)";
-            d.onAction = (a, sel) =>
-            {
-                switch (a)
-                {
-                    case "close": _modal.Close(); return;
-                    case "page": _itemPage = (_itemPage + 1) % pages; break;
-                    case "use":
-                    {
-                        if (sel < 0 || sel >= rows.Count) return;
-                        if (!sim.CanUseItems) { _modal.ShowError("今は使えない"); return; }
-                        var r = rows[sel]; var rs = GameManager.Instance?.Run;
-                        string why = rs != null ? RowBlock(rs, r) : "使えない";
-                        if (why != null) { _modal.ShowError(why); return; }
-                        if (!r.rapier && r.id == ItemIds.TacticMercury) { _modal.Replace(MercuryDef()); return; }   // 写す手札の端子を選ぶ
-                        bool ok = r.rapier ? sim.UseRapier() : sim.UseItem(r.id);
-                        if (!ok) { _modal.ShowError("今は使えない"); return; }
-                        Game2DSfx.Play("ui_confirm"); _modal.ShowToast(r.rapier ? (Consumables.RapierContreOn() ? "構えた" : "構えを解いた") : "使った");
-                        _redraw?.Invoke();
-                        if (CombatItems().Count == 0) { _modal.Close(); return; }
-                        break;
-                    }
-                    default: return;
-                }
-                _modal.Replace(ItemsDef());
-            };
-            return d;
-        }
-
     }
 }

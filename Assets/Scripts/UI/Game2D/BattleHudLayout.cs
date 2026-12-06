@@ -10,7 +10,7 @@ namespace UI.Game2D
     public static class BattleHudLayout
     {
         /// <summary>入口 [持ち物] の押せる範囲 (液晶の中の左上の字・<see cref="BattleLcdLayout.InvX"/>)。</summary>
-        public static readonly InventoryLayout.Box Inv = new InventoryLayout.Box(BattleLcdLayout.InvX, BattleLcdLayout.InvY - 1, BattleLcdLayout.RelicX - BattleLcdLayout.InvX - 2, 14);
+        public static readonly InventoryLayout.Box Inv = new InventoryLayout.Box(BattleLcdLayout.InvX, BattleLcdLayout.InvY, BattleLcdLayout.InvSize, BattleLcdLayout.InvSize);
         /// <summary>敵の絵の範囲 (敵の詳細の窓を開く所・Game2DEnemyPanel)。</summary>
         public static readonly InventoryLayout.Box Enemy = new InventoryLayout.Box(190, 84, 100, 120);
         /// <summary>液晶の安全に見える範囲 (<see cref="BattleLcdLayout.SafeX0"/> ほか)。 入口はこの中に置く。</summary>
@@ -26,7 +26,7 @@ namespace UI.Game2D
         public static InventoryLayout.Box[] Others => new[]
         {
             new InventoryLayout.Box(BattleLcdLayout.RelicX - 1, BattleLcdLayout.RelicY - 1, BattleLcdLayout.RelicRight - BattleLcdLayout.RelicX + 2, 18),
-            new InventoryLayout.Box(BattleLcdLayout.DeckRight - 80, BattleLcdLayout.DeckY, 80, 13),
+            new InventoryLayout.Box(BattleLcdLayout.DeckRight - 80, BattleLcdLayout.DeckY, 80, BattleLcdLayout.DeckH),
             Enemy,
             new InventoryLayout.Box(BattleLcdLayout.HandX0, BattleLcdLayout.HandY - BattleLcdLayout.Lift, BattleLcdLayout.HandX1 - BattleLcdLayout.HandX0, BattleLcdLayout.CardH + BattleLcdLayout.Lift + BattleLcdLayout.Arc),
             new InventoryLayout.Box(BattleLcdLayout.FloorX, BattleLcdLayout.FloorY - 2 * BattleLcdLayout.FloorRowStep, 3 * BattleLcdLayout.FloorStepX + BattleLcdLayout.FloorStepX / 2, 2 * BattleLcdLayout.FloorRowStep + 18 + BattleLcdLayout.FloorZig),

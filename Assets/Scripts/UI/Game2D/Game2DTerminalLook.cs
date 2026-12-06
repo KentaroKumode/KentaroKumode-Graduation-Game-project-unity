@@ -46,7 +46,7 @@ namespace UI.Game2D
 
         /// <summary>説明の全文: 「名前（印）効果」。</summary>
         public static string Describe(TerminalDef d, RunState run)
-            => d == null ? "" : d.id + "（" + Marks(d, run) + "）" + d.description;
+            => d == null ? "" : d.DisplayName + "（" + Marks(d, run) + "）" + d.description;
 
         public static Color32 Mix(Color32 a, Color32 b, float k)
             => new Color32((byte)(a.r + (b.r - a.r) * k), (byte)(a.g + (b.g - a.g) * k), (byte)(a.b + (b.b - a.b) * k), 255);

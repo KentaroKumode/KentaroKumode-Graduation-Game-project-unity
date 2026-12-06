@@ -487,7 +487,7 @@ namespace UI.Game2D
                 var t = CombatSystem.TerminalCards.Get(s.id);
                 d.Items.Add(new ModalItem
                 {
-                    name = s.id, tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
+                    name = CombatSystem.TerminalCards.DisplayNameOf(s.id), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     value = s.sold ? "売切" : s.price + "G",
                     desc = t != null ? Game2DTerminalLook.Marks(t, run) + "\n" + t.description : null,
                     disabled = s.sold || s.price > run.coins,
@@ -647,7 +647,7 @@ namespace UI.Game2D
                 var t = CombatSystem.TerminalCards.Get(id);
                 d.Items.Add(new ModalItem
                 {
-                    name = id, tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
+                    name = CombatSystem.TerminalCards.DisplayNameOf(id), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     value = t != null ? Game2DTerminalLook.Marks(t, run) : null,
                     desc = t != null ? t.description : null,
                 });
@@ -697,7 +697,7 @@ namespace UI.Game2D
                 var tu = upPick ? CombatSystem.TerminalCards.Get(CombatSystem.TerminalIds.Upgraded(id)) : null;
                 d.Items.Add(new ModalItem
                 {
-                    name = id, value = "×" + counts[id], tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
+                    name = CombatSystem.TerminalCards.DisplayNameOf(id), value = "×" + counts[id], tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     desc = tu != null ? "強化すると: " + Game2DTerminalLook.Describe(tu, run) : t != null ? Game2DTerminalLook.Describe(t, run) : null,
                 });
             }
@@ -809,7 +809,7 @@ namespace UI.Game2D
         private static CompleteItemData SlotItemData(ShopSlot s)
             => s.kind == ShopSlotKind.WeaponMaterial || string.IsNullOrEmpty(s.itemId) ? null : ItemDatabase.Instance?.GetItem(s.itemId);
 
-        /// <summary>行の左のアイコン: 品は id (Resources/Icons/Items)、 素材は枠だけ ("")。</summary>
+        /// <summary>行の左のアイコン: 品は id (Resources/Game2D/Icons/Items)、 素材は枠だけ ("")。</summary>
         /// <summary>行の枠のレアリティ (2026-11-08)。 素材・品の無い枠は null (従来の灰色の枠)。</summary>
         private static ItemRarity? SlotRarity(ShopSlot s) => SlotItemData(s)?.rarity;
 

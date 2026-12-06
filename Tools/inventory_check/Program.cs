@@ -6,7 +6,7 @@
 //   3. items.json の全件: 詳細の欄 (説明文 + フレーバー文・売値と印は最長の形) が、 欄の幅で折り返して頁に割っても字を 1 つも落とさない・
 //      吹き出し (品名 + 説明文) が窓の高さに入る
 //   5. 戦闘の画面の入口 [持ち物] (BattleHudLayout.Inv・液晶の中の左上): 液晶の安全に見える範囲の中で、 ほかの部品 (秘宝の列・山と捨て札・敵・手札・床の出目) に重ならず、 字が入る
-//   4. アイコンの無い品 (Resources/Icons/Items/<id>.png が無い品) の仮の字: 升目の内側に収まり、 アイコンの無い品どうしで (字・レア度) が重ならない
+//   4. アイコンの無い品 (Resources/Game2D/Icons/Items/<id>.png が無い品) の仮の字: 升目の内側に収まり、 アイコンの無い品どうしで (字・レア度) が重ならない
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -96,9 +96,8 @@ static class Program
         Check(inv.Inside(screen), $"戦闘の画面の入口 {inv} が 480×270 の中");
         Check(inv.Inside(BattleHudLayout.Safe), $"戦闘の画面の入口 {inv} が液晶の安全に見える範囲 {BattleHudLayout.Safe} の中 (湾曲で縁が欠けない)");
         Check(hit.Count == 0, "戦闘の画面の入口が、 秘宝の列・山と捨て札・敵・手札・床の出目に重ならない" + (hit.Count > 0 ? ": " + string.Join(" ", hit) : ""));
-        // 入口の箱 BattleHudLayout.Inv は旧い戦闘の HUD の寸法 (今の戦闘の画面 Game2DBattleLcd.InvRect は字の幅から箱を作る)。 行間・字間を足した設定では参考に出すだけ
-        if (lineGap > 1 || charGap > 0) Console.WriteLine($"参考 (旧い HUD の固定の箱・今は字の幅から箱を作る): 入口の字「{BattleHudLayout.InvLabel}」{Width(BattleHudLayout.InvLabel)} dot・入口 ({inv.w}×{inv.h})");
-        else Check(Width(BattleHudLayout.InvLabel) + 6 <= inv.w && LineH <= inv.h + 1, $"入口の字「{BattleHudLayout.InvLabel}」{Width(BattleHudLayout.InvLabel)} dot が入口 ({inv.w}×{inv.h}) に入る");
+        // 入口は袋の絵のボタン (Game2DBattleLcd.InvRect と同じ箱)。 絵は 16×16・板の縁と帯で上下左右 2 dot ずつ
+        Check(16 + 4 <= inv.w && 16 + 4 <= inv.h, $"入口の袋の絵 (16×16) が入口 ({inv.w}×{inv.h}) に入る");
     }
 
     // ===== 2. 品の数 =====
@@ -243,7 +242,7 @@ static class Program
     // ===== 4. アイコンの無い品の仮の字 =====
     static void Placeholders(string root, List<Item> items)
     {
-        string dir = Path.Combine(root, "Assets/Resources/Icons/Items");
+        string dir = Path.Combine(root, "Assets/Resources/Game2D/Icons/Items");
         var noIcon = items.Where(it => !File.Exists(Path.Combine(dir, it.id + ".png"))).ToList();
         var seen = new Dictionary<string, string>(); int bad = 0;
         foreach (var it in noIcon)
