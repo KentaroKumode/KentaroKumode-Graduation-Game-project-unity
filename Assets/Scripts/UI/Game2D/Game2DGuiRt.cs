@@ -26,7 +26,9 @@ namespace UI.Game2D
         public Camera guiCamera;
         public RawImage present;
         public Material presentMaterial;
-        public const int Width = 960, Height = 540;
+        /// <summary>RT の大きさ。 2026-12-06 に 960×540 (1 dot = 2 画素) から 1920×1080 (1 dot = 4 画素) へ上げた: 提示のカード (Game2DModalCards) の細かい字
+        /// (説明 = 字の 1 ドット 3 画素・名前 = 6 画素) を、 Full HD の画面の画素にそのまま乗せるため。 ほかの GUI は 1 dot = 4 画素の升目のままで、 見た目は変わらない。</summary>
+        public const int Width = 1920, Height = 1080;
 
         /// <summary>GUI に掛ける強さが半分になる距離 (dot)。 窓 (中央の戦闘の窓) に接した画素で 1.0 → HalfDots で 0.5 → 2 倍で 0.25。
         /// 32 (2026-11-14・60 から絞った): 左右のパネル 1 枚 (108 dot) の奥の端で約 0.10・上のバー (約 57 dot) の上端で約 0.30・遠い隅 (約 125 dot) で約 0.07。 調整はここだけ。</summary>
@@ -95,12 +97,19 @@ namespace UI.Game2D
                 guiCamera.targetTexture = _rt;
                 guiCamera.clearFlags = CameraClearFlags.SolidColor;
                 guiCamera.backgroundColor = new Color(0, 0, 0, 0);
+                // GUI のキャンバスの 1 dot を RT の画素数に合わせる (シーンの値は 960×540 の頃の 2)
+                foreach (var cv in FindObjectsOfType<Canvas>(true))
+                {
+                    if (!cv.isRootCanvas || cv.worldCamera != guiCamera) continue;
+                    var sc = cv.GetComponent<CanvasScaler>();
+                    if (sc != null && sc.uiScaleMode == CanvasScaler.ScaleMode.ConstantPixelSize) sc.scaleFactor = Width / (float)Game2DLayout.Width;
+                }
             }
             // RT は実行時に作るものなので、 アセットのマテリアルへは書かず (保存されてしまう)、 複製に入れる
             if (presentMaterial != null && present != null)
             {
                 if (_mat == null) _mat = new Material(presentMaterial) { name = "Game2DGuiPresent (runtime)" };
-                _mat.SetTexture("_GuiTex", _rt); _mat.SetVector("_RtSize", new Vector4(Width, Height, 0, 0));
+                _mat.SetTexture("_GuiTex", _rt); _mat.SetVector("_RtSize", new Vector4(Game2DLayout.Width * 2, Game2DLayout.Height * 2, 0, 0));      // シェーダは「1 dot = この大きさの 2 画素」として読む (RT の実際の画素数ではない)
                 present.material = _mat;
             }
             if (present != null) present.texture = _rt;

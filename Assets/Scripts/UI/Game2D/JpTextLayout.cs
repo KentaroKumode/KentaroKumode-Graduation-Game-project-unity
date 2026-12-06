@@ -61,6 +61,8 @@ namespace UI.Game2D
         private static bool IsSpace(char c) => c == ' ' || c == '　';
         private static bool IsAlnum(char c) => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '０' && c <= '９');
 
+        private static bool IsDigit(char c) => (c >= '0' && c <= '9') || (c >= '０' && c <= '９');
+
         /// <summary>s[i-1] と s[i] の間で、 字の間の折り返しとして許されるか (禁則と、 英数字の語・同じ記号の連なりを割らない)。</summary>
         private static bool CharBreakOk(string s, int i)
         {
@@ -68,6 +70,10 @@ namespace UI.Game2D
             if (NoStart(b) || NoEnd(a)) return false;
             if (a == b && NoSplit(a)) return false;
             if (IsAlnum(a) && IsAlnum(b)) return false;
+            // 数字と、 空白をはさんだ直後の語は離さない (「2 回」「1 枚」「8 以上」・2026-12-06・作者の指定: 「充電を 2／回以上」と折れていた)。
+            //   空白の前でも後ろでも折らない。 数字の前 (「充電を／2 回」) と、 次が記号・英数字の時 (「30 + この」) は今までどおり
+            if (IsSpace(a) && i >= 2 && IsDigit(s[i - 2]) && ScriptOf(b) != Script.Other) return false;
+            if (IsSpace(b) && IsDigit(a) && i + 1 < s.Length && ScriptOf(s[i + 1]) != Script.Other) return false;
             return true;
         }
 

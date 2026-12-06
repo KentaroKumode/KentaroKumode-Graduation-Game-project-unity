@@ -228,13 +228,10 @@ namespace UI.Game2D
         private static ModalItem OfferRow(string id)
         {
             var data = ItemDatabase.Instance?.GetItem(id);
-            var it = new ModalItem { name = ItemDatabase.DisplayNameOf(data, id), desc = data?.description };
+            var it = new ModalItem { name = ItemDatabase.DisplayNameOf(data, id), desc = data?.description, icon = data != null ? data.id : id, rarity = data != null ? data.rarity : (ItemRarity?)null };
+            // 呪い (2026-12-06・作者の指定): 説明の頭に足さず、 名前の下の赤い 1 行と、 カードの内側の赤い線で示す
             if (CombatSystem.DiePassives.IsCursedOffer(GameManager.Instance?.Run, id))
-            {
-                it.value = CombatSystem.DiePassives.CurseMark;
-                it.tone = Game2DKit.Red;
-                it.desc = CombatSystem.DiePassives.CurseNote + (string.IsNullOrEmpty(it.desc) ? "" : "\n" + it.desc);
-            }
+                it.curse = CombatSystem.DiePassives.CurseMark + " 最大HP−" + CombatSystem.DiePassives.CursedMaxHp;
             return it;
         }
 
@@ -243,7 +240,7 @@ namespace UI.Game2D
         private ScreenDef StartingPick(GameManager gm)
         {
             var cands = gm.PendingStartingPassiveChoices[0];
-            var d = New("開幕の秘宝", "残り " + gm.PendingStartingPassiveChoices.Count, 420);
+            var d = New("開幕の秘宝", "残り " + gm.PendingStartingPassiveChoices.Count, 460); d.cards = true;
             d.body = "このランに持っていく秘宝を 1 つ選ぶ。";
             foreach (var id in cands) d.Items.Add(OfferRow(id));
             d.buttons.Add(B("選ぶ", "pick", true));
@@ -257,7 +254,7 @@ namespace UI.Game2D
         private ScreenDef EventPassivePick(GameManager gm)
         {
             var cands = gm.PendingEventPassiveOffers[0];
-            var d = New("品を選ぶ", gm.PendingEventPassiveOffers.Count > 1 ? "残り " + gm.PendingEventPassiveOffers.Count : null, 420);
+            var d = New("品を選ぶ", gm.PendingEventPassiveOffers.Count > 1 ? "残り " + gm.PendingEventPassiveOffers.Count : null, 460); d.cards = true;
             d.body = cands.Count > 1 ? "差し出された品から 1 つ選ぶ。 見送ればゴールドになる。" : "受け取るか、 見送ってゴールドにする。";
             foreach (var id in cands) d.Items.Add(OfferRow(id));
             d.buttons.Add(B(cands.Count > 1 ? "選ぶ" : "受け取る", "pick", true));
@@ -274,12 +271,12 @@ namespace UI.Game2D
         private ScreenDef EventDicePick(GameManager gm)
         {
             var cands = gm.PendingEventDiceOffers[0];
-            var d = New("賽を替える", "今の賽: " + EquippedDie.Label(EquippedDie.IdOf(gm.Run)) + "（面 " + string.Join(" ", EquippedDie.FacesOf(EquippedDie.IdOf(gm.Run))) + "）", 420);
+            var d = New("賽を替える", "今の賽: " + EquippedDie.Label(EquippedDie.IdOf(gm.Run)) + "（面 " + string.Join(" ", EquippedDie.FacesOf(EquippedDie.IdOf(gm.Run))) + "）", 460); d.cards = true;
             d.body = "差し出された賽と、 今の賽を入れ替えられる。 前の賽は手元に残らない。";
             foreach (var id in cands)
             {
                 var data = ItemDatabase.Instance?.GetItem(id);
-                d.Items.Add(new ModalItem { name = EquippedDie.Label(id), desc = "面 " + string.Join(" ", EquippedDie.FacesOf(id)) + (string.IsNullOrEmpty(data?.description) ? "" : "。 " + data.description) });
+                d.Items.Add(new ModalItem { name = EquippedDie.Label(id), art18 = Game2DDiceSkins.Of(id).Img(5), desc = "面 " + string.Join(" ", EquippedDie.FacesOf(id)) + (string.IsNullOrEmpty(data?.description) ? "" : "。 " + data.description) });
             }
             d.buttons.Add(B("替える", "pick", true));
             d.buttons.Add(B("やめる", "keep"));
@@ -481,6 +478,7 @@ namespace UI.Game2D
         {
             var run = gm.Run; int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
             var d = New("ショップ ― カード", "所持金 " + run.coins + "G  山札 " + deckN + " 枚", 460);
+            d.tiles = true; d.cols = Mathf.Max(1, GameManager.TerminalShopSlots);      // 大きなアイコン + 名前の升目 (2026-12-06)。 説明はアイコンを指すと出る
             var shelf = gm.TerminalShop;
             foreach (var s in shelf)
             {
@@ -490,36 +488,32 @@ namespace UI.Game2D
                     name = CombatSystem.TerminalCards.DisplayNameOf(s.id), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     value = s.sold ? "売切" : s.price + "G",
                     desc = t != null ? Game2DTerminalLook.Marks(t, run) + "\n" + t.description : null,
+                    art18 = TerminalArt(s.id, t != null ? Game2DTerminalLook.KindColor(t.kind) : Game2DKit.Dim, s.sold),
                     disabled = s.sold || s.price > run.coins,
                 });
             }
-            int removeRow = d.Items.Count, price = gm.TerminalRemovePrice; bool canRemove = gm.CanRemoveTerminal;
-            d.Items.Add(new ModalItem
-            {
-                name = "山札から 1 枚抜く", value = canRemove ? price + "G" : "抜けない",
-                desc = canRemove ? "山札からカードを 1 枚抜く (この先ずっと)。 抜くたびに値段が上がる。 抜くカードを次に選ぶ。"
-                                 : "山札が下限の枚数 (" + CombatSystem.TerminalCards.MinDeckSize + ") を下回る抜き方はできない。",
-                disabled = !canRemove || price > run.coins,
-            });
+            // 「山札から 1 枚抜く」は升目にせずボタンにする (4 つ目の升目にすると棚の 3 枚が狭くなる・2026-12-06)
+            int price = gm.TerminalRemovePrice; bool canRemove = gm.CanRemoveTerminal;
             d.buttons.Add(B("決める", "do", true));
+            d.buttons.Add(B(canRemove ? "1 枚抜く " + price + "G" : "抜けない", "remove"));
             d.buttons.Add(B("山札を見る", "deck"));
             d.buttons.Add(B("棚へ", "back"));
             d.buttons.Add(B("出る", "leave"));
-            d.footer = "カードを選んで「決める」で山札に加える";
+            d.footer = canRemove ? "選んで「決める」で山札に加える。 「1 枚抜く」は山札から永久に抜く (抜くたびに値上がり)"
+                                 : "選んで「決める」で山札に加える。 山札は下限 (" + CombatSystem.TerminalCards.MinDeckSize + " 枚) なので抜けない";
             d.onAction = (a, sel) =>
             {
                 switch (a)
                 {
                     case "do":
-                        if (sel == removeRow)
-                        {
-                            if (canRemove && price <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
-                            else modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない");
-                        }
-                        else if (sel >= 0 && sel < shelf.Count)
+                        if (sel >= 0 && sel < shelf.Count)
                         {
                             if (gm.ShopBuyTerminal(sel)) Game2DSfx.Play("ui_confirm"); else modal.ShowError("買えない (所持金が足りない・売り切れ)");
                         }
+                        break;
+                    case "remove":
+                        if (canRemove && price <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
+                        else modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない");
                         break;
                     case "deck": _termPick = TermPick.View; _termDeckPage = 0; break;
                     case "back": _shopTerm = false; break;
@@ -530,10 +524,25 @@ namespace UI.Game2D
             return d;
         }
 
+        /// <summary>端子の絵 (<see cref="Game2DTerminalIcons"/>・17×17) を、 升目の絵 (<see cref="ModalItem.art18"/>・18×18) にする。 地は暗い灰、 後ろの飾りは種類の色を半分の明るさ、 主役は白っぽい色 (戦闘の手札と同じ配色)。
+        /// 売り切れは全体を沈める。 絵の無い端子は null (升目は空の枠を描く)。</summary>
+        private static Color32[] TerminalArt(string id, Color32 kind, bool dim)
+        {
+            var icon = Game2DTerminalIcons.Get(id); const int n = Game2DTerminalIcons.Size;
+            if (icon == null || icon.Length < n * n) return null;
+            var a = new Color32[18 * 18]; for (int k = 0; k < a.Length; k++) a[k] = Game2DKit.Off;
+            Color32 front = dim ? Game2DKit.Faint : new Color32(200, 194, 180, 255);
+            Color32 back = new Color32((byte)(kind.r / (dim ? 4 : 2)), (byte)(kind.g / (dim ? 4 : 2)), (byte)(kind.b / (dim ? 4 : 2)), 255);
+            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { byte v = icon[j * n + i]; if (v != 0) a[j * 18 + i] = v == Game2DTerminalIcons.Back ? back : front; }
+            return a;
+        }
+
         private ScreenDef ShopBuy(GameManager gm)
         {
             var run = gm.Run; var sm = ShopManager.Instance; var inv = sm != null ? sm.Current : null;
-            var d = New(_shopSupply ? "ショップ ― 補給" : "ショップ", "所持金 " + run.coins + "G  物資 " + run.provision + "/" + run.provisionCap + "  武器 " + WeaponLabel(run.equippedWeaponId), 460); d.cols = 2;
+            var d = New(_shopSupply ? "ショップ ― 補給" : "ショップ", "所持金 " + run.coins + "G  物資 " + run.provision + "/" + run.provisionCap + "  武器 " + WeaponLabel(run.equippedWeaponId), 460);
+            // 棚は大きなアイコン + 名前の升目 (2026-12-06・作者)。 6 列 × 2 段で 12 品。 並びは棚の順 (選んだ升目の番号 = 棚の枠の番号) のまま。 補給の頁は行のまま
+            if (_shopSupply) d.cols = 2; else { d.tiles = true; d.cols = 6; }
             if (inv != null && !_shopSupply)
             {
                 for (int i = 0; i < inv.slots.Count; i++)
@@ -985,7 +994,7 @@ namespace UI.Game2D
                 string pickLine = offer.Count >= 3 ? "3 つから 1 つを受け取る。" : offer.Count == 2 ? "どちらか 1 つを受け取る。" : "受け取るか選ぶ。";
                 d.body = relicPair ? pickLine + " 見送ればゴールドになる。" : pickLine;
                 foreach (var id in offer) d.Items.Add(OfferRow(id));
-                AddInstabilityLine(gm, d, d.Items.Count);   // 不安定化: 択から選ぶ報酬の窓にも (2026-11-13)
+                d.w = 460; d.cards = true; d.sub = null;      // カードの窓は題・「+NG」・本文・不安定の行を出さない (2026-12-06・作者の指定。 絵と説明に場所を使う)
                 d.buttons.Add(B("受け取る", "pick", true));
                 if (relicPair) d.buttons.Add(SkipButton(offer));
                 int n = offer.Count;
