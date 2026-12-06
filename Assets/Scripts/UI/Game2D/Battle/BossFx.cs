@@ -582,8 +582,8 @@ namespace UI.Game2D.Battle
         private static void LoadShards()
         {
             _shards = new List<List<Shard>>();
-            var a = Resources.Load<TextAsset>("Game2DFx/vesca-shards");
-            if (a == null) { Debug.LogWarning("[BossFx] Resources/Game2DFx/vesca-shards が無い"); return; }
+            var a = Resources.Load<TextAsset>("Game2D/Fx/vesca-shards");
+            if (a == null) { Debug.LogWarning("[BossFx] Resources/Game2D/Fx/vesca-shards が無い"); return; }
             var root = FxJson.Parse(a.text) as Dictionary<string, object>;
             _shardsFps = root.TryGetValue("fps", out var fo) ? Math.Max(1, FxJson.Num(fo)) : 8.0;      // 破片の形の表のコマの刻み (書き出しと同じ 24)
             foreach (var f in (List<object>)root["frames"])
@@ -696,8 +696,8 @@ namespace UI.Game2D.Battle
         private static void LoadTear()
         {
             _tear = new List<List<Band>>(); _tearCharge = new List<List<Band>>(); _tearIdle = new List<List<Band>>();
-            var a = Resources.Load<TextAsset>("Game2DFx/vesca-tear");
-            if (a == null) { Debug.LogWarning("[BossFx] Resources/Game2DFx/vesca-tear が無い"); return; }
+            var a = Resources.Load<TextAsset>("Game2D/Fx/vesca-tear");
+            if (a == null) { Debug.LogWarning("[BossFx] Resources/Game2D/Fx/vesca-tear が無い"); return; }
             var root = FxJson.Parse(a.text) as Dictionary<string, object>;
             Fill(root, "frames", _tear); Fill(root, "charge", _tearCharge); Fill(root, "idle", _tearIdle);
             Resources.UnloadAsset(a);

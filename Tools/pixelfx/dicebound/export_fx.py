@@ -1,5 +1,5 @@
 """ボスの大技・通常の技・武器の攻撃の絵 (2026-11-14 に作者が決めた物) を、 見本と同じ道具で書き出して Tools/pixelfx/dicebound/sheets/ へ置き、
-ゲームが読む形 (Assets/Resources/Game2DFx/<名前>.fxb.bytes・bake_fxb.py) まで焼く。
+ゲームが読む形 (Assets/Resources/Game2D/Fx/<名前>.fxb.bytes・bake_fxb.py) まで焼く。
 
   python Tools/pixelfx/dicebound/export_fx.py            # 全部
   python Tools/pixelfx/dicebound/export_fx.py gouka      # 名前の頭で絞る
@@ -9,8 +9,8 @@
   ・1 回きりの効果は、 後ろの空のコマを捨てる (ループは捨てない・コマの数が周期なので)
   ・書き出した後に、 並べた絵からコマを組み立て直して lcd_frames.mjs の出力と画素で突き合わせる (1 つでも違えば止まる)
 出力: sheets/<名前>.png.bytes (中身は PNG) と sheets/<名前>.json ({ frames: [{ frame, spriteSourceSize }], meta: { pixelfx: { id, fps, frames, frameSize, pivot, loop } } })。
-→ bake_fxb.py が Resources/Game2DFx/<名前>.fxb.bytes を作る (読む側は Assets/Scripts/UI/Game2D/Battle/FxSheet.cs)。
-ヴェスカの破片の形 (lab/shard_dump.mjs) と帯の表 (library/dicebound/vesca-tear.json) は Resources/Game2DFx/ へそのまま写す。
+→ bake_fxb.py が Resources/Game2D/Fx/<名前>.fxb.bytes を作る (読む側は Assets/Scripts/UI/Game2D/Battle/FxSheet.cs)。
+ヴェスカの破片の形 (lab/shard_dump.mjs) と帯の表 (library/dicebound/vesca-tear.json) は Resources/Game2D/Fx/ へそのまま写す。
 """
 import io, json, math, os, shutil, subprocess, sys, tempfile
 from PIL import Image
@@ -19,7 +19,7 @@ import bake_fxb
 HERE = os.path.dirname(os.path.abspath(__file__))
 PFX = os.path.dirname(HERE)
 PROJ = os.path.abspath(os.path.join(PFX, "..", ".."))
-DEST = os.path.join(PROJ, "Assets", "Resources", "Game2DFx")      # ゲームが読む物 (.fxb と表の json)
+DEST = os.path.join(PROJ, "Assets", "Resources", "Game2D", "Fx")      # ゲームが読む物 (.fxb と表の json)
 SHEETS = bake_fxb.SRC                                               # 書き出した絵 (PNG と json・ビルドに入れない)
 
 # 烈炎の数 (ash) は戦闘で変わるので、 数ごとに焼く。 ASH_MAX を超えた分は ASH_MAX の絵を使う (ゲーム側で頭打ち)

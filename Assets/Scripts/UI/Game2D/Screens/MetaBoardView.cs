@@ -5,7 +5,7 @@ using UnityEngine;
 namespace UI.Game2D
 {
     /// <summary>
-    /// 整備盤の画面の部品の絵 (2026-11-23・PixelLab・部品表 Captures/ui/meta_board/parts.md)。 Resources/Game2DMetaBoard/&lt;名前&gt;.png.bytes を読む
+    /// 整備盤の画面の部品の絵 (2026-11-23・PixelLab・部品表 Captures/ui/meta_board/parts.md)。 Resources/Game2D/MetaBoard/&lt;名前&gt;.png.bytes を読む
     /// (シーンに絵を挿さない・Game2DIcons と同じ読み方)。 マスの絵は透明な余白を切り落として持つ (置く時にマスの真ん中へ寄せる)。
     /// </summary>
     internal static class MetaBoardArt
@@ -17,7 +17,7 @@ namespace UI.Game2D
         {
             string key = name + (trim ? "#t" : "");
             if (_cache.TryGetValue(key, out var s)) return s;
-            var ta = Resources.Load<TextAsset>("Game2DMetaBoard/" + name + ".png");
+            var ta = Resources.Load<TextAsset>("Game2D/MetaBoard/" + name + ".png");
             if (ta != null)
             {
                 var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
@@ -432,7 +432,7 @@ namespace UI.Game2D
             "1" => "1 マス", "I2" => "2 マス", "I3" => "3 マス (I)", "L3" => "3 マス (L)", "T" => "4 マス (T)", "O" => "4 マス (2×2)", "S" => "4 マス (S)", "Z" => "4 マス (Z)", _ => shape,
         };
 
-        /// <summary>パネルの 1 bit アイコン (16×16・Resources/Game2DMetaBoard/icons/&lt;id&gt;) を col で打つ。 outline = 面の上で読めるよう暗い縁を 1 dot 付ける。</summary>
+        /// <summary>パネルの 1 bit アイコン (16×16・Resources/Game2D/MetaBoard/icons/&lt;id&gt;) を col で打つ。 outline = 面の上で読めるよう暗い縁を 1 dot 付ける。</summary>
         private static void Icon(KitPix p, BoardPanelDef d, int x, int y, Color32 col, bool outline)
         {
             var s = MetaBoardArt.Get("icons/" + d.id, false); if (s == null) return;

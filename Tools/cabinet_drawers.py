@@ -281,7 +281,7 @@ FACES = [(f, 0) for f in range(1, 7)] + [(7, 1), (4, 3), (9, 2), (2, 4)]   # 素
 WEAPON = "鍛鉄の剣"
 ITEMS = ["工廠の材料箱", "無限モーター", "呼雷粉", "逆さ避雷針", "過負荷チューナー"]  # 見えている 5 品 (続きは送り)
 
-ICON_DIR = os.path.join(ROOT, "Assets", "Resources", "Icons", "Items")
+ICON_DIR = os.path.join(ROOT, "Assets", "Resources", "Game2D", "Icons", "Items")
 
 
 def item_desc(name):
@@ -375,7 +375,7 @@ LCD_X, LCD_Y, LCD_W, LCD_H = 32, 20, 256, 139                 # 液晶 = day.png
 
 def draw_lcd(target):
     """液晶: day.png (256×139) を 1:1 で中央に置く。 外は筐体 (draw_cabinet) が覆うので何も描かない。"""
-    img.paste(Image.open(os.path.join(ROOT, "Assets", "Materials", "day.png")).convert("RGBA"), (LCD_X, LCD_Y))
+    img.paste(Image.open(os.path.join(ROOT, "Assets", "Resources", "Game2D", "Materials", "day.png")).convert("RGBA"), (LCD_X, LCD_Y))
     ox, oy = 152, 84                                             # 敵 (仮): 槍を持つ蜥蜴の戦士
     m = (round_m(ox + 4, oy, 7, 6, 2) | rect_m(ox + 1, oy + 2, 4, 3) | round_m(ox + 3, oy + 5, 9, 9, 2)
          | rect_m(ox + 10, oy + 11, 4, 2) | rect_m(ox + 13, oy + 12, 3, 2) | rect_m(ox + 15, oy + 13, 2, 2)

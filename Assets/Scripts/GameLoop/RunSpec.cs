@@ -58,7 +58,7 @@ namespace GameLoop
         /// <summary>enemy の戦闘で、 turn (1 始まり) のターン、 または when (<see cref="WhenCharge"/> = 敵のチャージのターン / <see cref="WhenHeavy"/> = 大技のターン) に、
         /// parts を順に光らせる (済んだ部品は飛ばす・画面の規則は Game2DBattleLcd)。 turn と when の両方が空の行は使わない。</summary>
         [Serializable] public sealed class Hint { public string enemy; public int turn; public string when; public string[] parts; }
-        /// <summary>絵の列の 1 枚。 art = Resources/Game2DEndingArt の名前。 frame があれば窓の場面 (art が窓の外を横に流れる・mid = 場面の真ん中で窓の左端に映る art の x・
+        /// <summary>絵の列の 1 枚。 art = Resources/Game2D/EndingArt の名前。 frame があれば窓の場面 (art が窓の外を横に流れる・mid = 場面の真ん中で窓の左端に映る art の x・
         /// yoff = 窓に映す縦の位置・arrive = 最後に減速して止まる)。 adapt = 白飛びから目が慣れて止まる最後の絵。 どちらでもなければ止め絵。</summary>
         [Serializable] public sealed class Slide { public string art; public string frame; public int mid; public int yoff; public bool arrive; public bool adapt; }
 

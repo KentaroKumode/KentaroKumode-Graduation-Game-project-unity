@@ -19,7 +19,7 @@ from sfx_tail import add_tail
 
 SR = 32768          # GBA のサンプル再生に近い (NES の APU より細かい)
 FR = 60.0
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2DSfx')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2D', 'Sfx')
 NOISE_HZ = [447443, 223721, 111860, 55930, 27965, 18643, 13982, 11186, 8860, 7046, 4710, 3523, 2348, 1761, 880, 440]
 
 

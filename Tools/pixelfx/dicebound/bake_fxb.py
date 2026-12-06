@@ -1,5 +1,5 @@
 """書き出した絵 (Tools/pixelfx/dicebound/sheets/<名前>.png.bytes + <名前>.json) を、 ゲームが読み込んだ後の形まで作って
-Assets/Resources/Game2DFx/<名前>.fxb.bytes に置く (2026-11-15)。 ゲームが読むのはこれだけ (PNG と json はビルドに入れない)。
+Assets/Resources/Game2D/Fx/<名前>.fxb.bytes に置く (2026-11-15)。 ゲームが読むのはこれだけ (PNG と json はビルドに入れない)。
 export_fx.py / export_game.py が書き出しの最後に呼ぶ。 手で呼ぶ時:
 
   python Tools/pixelfx/dicebound/bake_fxb.py            # 全部
@@ -28,7 +28,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 SRC = os.path.join(HERE, "sheets")
-DEST = os.path.join(PROJ, "Assets", "Resources", "Game2DFx")
+DEST = os.path.join(PROJ, "Assets", "Resources", "Game2D", "Fx")
 RUN_MIN = 4          # FxSheet.RunMin
 
 

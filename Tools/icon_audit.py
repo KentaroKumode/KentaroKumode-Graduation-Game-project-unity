@@ -2,7 +2,7 @@
 """アイテムアイコンと items.json を 1:1 で突き合わせる。 Unity 不要。
 
 規約 (2026-09-14 制定):
-    Assets/Resources/Icons/Items/<表示名>.png
+    Assets/Resources/Game2D/Icons/Items/<表示名>.png
     ファイル名 = items.json の name。 それ以外の対応表は持たない。
     解像度は カテゴリ Weapon = 32x32 / それ以外 = 16x16 (PPU=32)。
 
@@ -27,7 +27,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ITEMS = os.path.join(ROOT, "Assets", "Data", "InventorySystem", "items.json")
-ICONS = os.path.join(ROOT, "Assets", "Resources", "Icons", "Items")
+ICONS = os.path.join(ROOT, "Assets", "Resources", "Game2D", "Icons", "Items")
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")

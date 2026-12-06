@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace AutoTest.EditorTools
 {
-    /// <summary><c>Assets/Resources/Icons/Items/</c> 配下の png へインポート設定を自動適用する。
+    /// <summary><c>Assets/Resources/Game2D/Icons/Items/</c> 配下の png へインポート設定を自動適用する。
     ///
     /// <para><b>なぜ自動か。</b> アイコンは 16x16 (武器のみ 32x32) のドット絵で、
     /// 既定のインポート設定 (Bilinear + 圧縮) だと<b>輪郭がぼやけて色も濁る</b>。
@@ -18,9 +18,9 @@ namespace AutoTest.EditorTools
     /// 絵を描く側は表示名で認識するため (理由は icon_audit.py の冒頭)。</para></summary>
     public sealed class ItemIconImporter : AssetPostprocessor
     {
-        private const string TargetDir = "Assets/Resources/Icons/Items/";
+        private const string TargetDir = "Assets/Resources/Game2D/Icons/Items/";
         /// <summary>レアリティの枠 (18x18・2026-11-08)。 アイコンと同じ設定にする。</summary>
-        private const string FrameDir = "Assets/Resources/Icons/Frames/";
+        private const string FrameDir = "Assets/Resources/Game2D/Icons/Frames/";
 
         /// <summary>ピクセル規約 (PPU=32)。 <b>スケール倍率で見た目を作らない</b>ため、
         /// 解像度と PPU の対応をここで固定する。</summary>

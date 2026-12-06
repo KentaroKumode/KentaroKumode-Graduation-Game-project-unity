@@ -853,7 +853,7 @@ namespace UI.Game2D
     /// </summary>
     public static class GalleryIcons
     {
-        public const string Dir = "Game2DGallery/";
+        public const string Dir = "Game2D/Gallery/";
         public static readonly string[] Names = { "icon_items", "icon_books", "icon_achievements" };
         private static readonly KitSrc[] _cache = new KitSrc[3];
         private static readonly bool[] _tried = new bool[3];

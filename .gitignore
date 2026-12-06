@@ -62,8 +62,8 @@
 *.otf
 
 # フォルダ単位
-Assets/sound/
-Assets/Materials/
+Assets/Resources/Game2D/Bgm/
+Assets/Resources/Game2D/Materials/
 Assets/Prefabs/
 Assets/ボドゲ.fbm/
 

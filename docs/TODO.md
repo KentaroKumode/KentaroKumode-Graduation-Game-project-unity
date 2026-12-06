@@ -55,11 +55,11 @@
 
 ## 6. アイテムアイコン
 
-- [x] プレースホルダ生成（`Assets/Resources/Icons/Items/<表示名>.png`・135 品）
+- [x] プレースホルダ生成（`Assets/Resources/Game2D/Icons/Items/<表示名>.png`・135 品）
 - [x] `Tools/icon_audit.py`（1:1 突き合わせ / `--todo` で未着手一覧）
 - [x] `Assets/Editor/ItemIconImporter.cs`（Sprite / PPU=32 / Point / 非圧縮 を自動適用）
 - [ ] `docs/tools/item-dex.html` に画像列を追加
-- [ ] `ItemDatabase` に `Resources.Load<Sprite>($"Icons/Items/{name}")` の経路を 1 本
+- [ ] `ItemDatabase` に `Resources.Load<Sprite>($"Game2D/Icons/Items/{name}")` の経路を 1 本
 - [ ] 絵（135 枚 / 完成 12）
 
 ## 6b. 金のダブつき（据え置き・2026-09-19）

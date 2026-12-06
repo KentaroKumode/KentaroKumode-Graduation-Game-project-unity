@@ -54,7 +54,7 @@ namespace UI.Game2D
         /// <summary>本文の後ろに敷く結びの絵の明るさの係数 (元の色 × これ・0..1)。 0 なら今までどおりの暗い地。 調整はこの 1 か所。</summary>
         public static float BackdropDim = DefaultBackdropDim;
         /// <summary>結びの絵の置き場 (Resources の下・*.png.bytes)。</summary>
-        public const string ArtDir = "Game2DEndingArt/";
+        public const string ArtDir = "Game2D/EndingArt/";
         /// <summary>結びの絵が明るくなりきってから、 エンディング名が浮かび始めるまでの間 (秒・仮置き)。 絵の無い結末は最後の頁を送ってからの間。</summary>
         public const float NameDelay = 0.6f;
         /// <summary><see cref="NameScale"/> の初期値。</summary>

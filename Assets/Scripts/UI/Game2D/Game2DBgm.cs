@@ -11,7 +11,7 @@ namespace UI.Game2D
     /// 追跡者と使い魔 = bgm_pursuer・エリート = bgm_elite・それ以外 = bgm_battle) / 店 = bgm_shop・休憩 = bgm_rest・イベント = bgm_event・〈門〉と裂け目の一択 = bgm_gate /
     /// 層を抜けた = bgm_floor_clear (1 回)・力尽きた = bgm_gameover (1 回) / 報酬の画面 = 前の曲のまま / 航行 = 嵐が来ていれば (嵐の段 1 以上) bgm_nav_storm、 それ以外は bgm_nav /
     /// エンディングの画面 (<see cref="Game2DEndingScreen"/>) = bgm_end_true / bgm_end_good / bgm_end_other。
-    /// 名前は issue #293〜#312 の曲の名前。 曲は Resources/Game2DBgm/&lt;名前&gt; に置く。 <b>無ければ何も鳴らさない</b> (今は 1 曲も無い)。</para>
+    /// 名前は issue #293〜#312 の曲の名前。 曲は Resources/Game2D/Bgm/&lt;名前&gt; に置く。 <b>無ければ何も鳴らさない</b> (今は 1 曲も無い)。</para>
     ///
     /// <para><b>鳴らし方</b>: 2 本の AudioSource のクロスフェード (<see cref="Crossfade"/> 秒)。 音量 = <see cref="BaseVolume"/> × 設定の BGM の音量 (<see cref="GameSettings.Bgm01"/>)。
     /// メインの音量は AudioListener 側で掛かる。 BOT がランを動かしている間・バッチモードでは鳴らさない。</para>
@@ -24,7 +24,7 @@ namespace UI.Game2D
             Gate = "bgm_gate", EndTrue = "bgm_end_true", EndGood = "bgm_end_good", EndOther = "bgm_end_other",
             GameOver = "bgm_gameover", FloorClear = "bgm_floor_clear", Loading = "bgm_loading";
         /// <summary>曲の置き場所 (Resources の下)。</summary>
-        public const string Folder = "Game2DBgm/";
+        public const string Folder = "Game2D/Bgm/";
         /// <summary>ループしない曲 (ジングル)。</summary>
         private static readonly HashSet<string> OneShot = new HashSet<string> { FloorClear, GameOver };
 

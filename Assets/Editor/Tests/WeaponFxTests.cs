@@ -22,7 +22,7 @@ namespace AutoTest.EditorTests
                     Assert.That(FxLayerPreload.BaseFamily(key), Is.EqualTo(fam));
                     foreach (var k in new[] { "-normal", "-crit" })
                     {
-                        Assert.That(Resources.Load<TextAsset>("Game2DFx/weapon-" + key + k + ".fxb"), Is.Not.Null, "絵 weapon-" + key + k);
+                        Assert.That(Resources.Load<TextAsset>("Game2D/Fx/weapon-" + key + k + ".fxb"), Is.Not.Null, "絵 weapon-" + key + k);
                         Assert.That(BattleMotion.WeaponSheetHits.ContainsKey(key + k), "当たる時刻 " + key + k);
                     }
                 }

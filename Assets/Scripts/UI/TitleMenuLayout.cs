@@ -13,7 +13,7 @@ namespace UI
     ///
     /// <para><b>SETTINGS の絵</b>: 2026-11-17〜 4 行とも DenkiChip で作り直した字の絵「v3-2」(字の高さ 18 dot・字の間 1 dot・単語の間 7 dot・作り方 Captures/title_menu_font/v3s/work/make_v3s.py・
     /// 1 dot = 2 px・全画素が不透明か透明・旧い絵の控えは Captures/title_menu_font/work/orig_menu/)。 旧: 3 つのボタンの絵の字を切り出して並べた物 (Captures/title_options/work/make_settings.py)。 3 つの絵はシーンが参照する取り込み済みのテクスチャだが、 これはシーンに無いので、
-    /// Resources/TitleMenu/settings_day / night.png.bytes をテキストの資産として読み、 <see cref="Texture2D.LoadImage(byte[])"/> で戻して Sprite を作る
+    /// Resources/Game2D/TitleMenu/settings_day / night.png.bytes をテキストの資産として読み、 <see cref="Texture2D.LoadImage(byte[])"/> で戻して Sprite を作る
     /// (PPU 32・点の補間・圧縮なし ── 3 つの絵と同じ扱い。 .meta が git 管理外でも取り込みの設定に左右されない・戦闘の背景と同じ読み方)。</para>
     ///
     /// <para>押すと設定の窓 (<see cref="Game2D.Game2DSettingsPanel"/>・Esc と同じ窓) を開く。 両端の矢印 (<see cref="MenuHoverCursor"/>) と
@@ -26,7 +26,7 @@ namespace UI
         /// <summary>タイトルの液晶のリグの 1 unit の dot 数と、 液晶の真ん中の dot の y。</summary>
         public const float DotsPerUnit = 16f, CenterY = 135f;
         /// <summary>SETTINGS の絵の置き場 (Resources の下・*.png.bytes)・PPU。</summary>
-        public const string ArtDay = "TitleMenu/settings_day.png", ArtNight = "TitleMenu/settings_night.png";
+        public const string ArtDay = "Game2D/TitleMenu/settings_day.png", ArtNight = "Game2D/TitleMenu/settings_night.png";
         public const float Ppu = 32f;
         public const string SettingsName = "SettingsButton";
 

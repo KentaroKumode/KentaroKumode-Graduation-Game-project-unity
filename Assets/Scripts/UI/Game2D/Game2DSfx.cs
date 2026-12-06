@@ -4,7 +4,7 @@ using UnityEngine;
 namespace UI.Game2D
 {
     /// <summary>
-    /// Game2D の効果音 (2026-10-24)。 音は earshot の音のバンクから作った WAV (Assets/Resources/Game2DSfx/) で、 名前で鳴らす。
+    /// Game2D の効果音 (2026-10-24)。 音は earshot の音のバンクから作った WAV (Assets/Resources/Game2D/Sfx/) で、 名前で鳴らす。
     /// 音の対応: ui_hover / ui_click / ui_confirm / ui_open / ui_close / ui_tab / gui_in / gui_out /
     /// dice_1〜3 (ダイスの転がり) / wire / decide / swing / hit / crit / enemy_hit / block / enemy_appear / battle_start / victory / defeat。
     /// 鳴らす所は 2D の 1 つの AudioSource。 少し遅らせて鳴らす (<see cref="PlayDelayed"/>) 場合は <see cref="Game2DSfxHost"/> が時刻を見て鳴らす。
@@ -27,7 +27,7 @@ namespace UI.Game2D
         private static AudioClip Get(string name)
         {
             if (Clips.TryGetValue(name, out var c) && c != null) return c;
-            c = Resources.Load<AudioClip>("Game2DSfx/" + name); Clips[name] = c;
+            c = Resources.Load<AudioClip>("Game2D/Sfx/" + name); Clips[name] = c;
             return c;
         }
 

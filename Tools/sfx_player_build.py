@@ -4,7 +4,7 @@
 import base64, json, os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SFX = os.path.join(ROOT, '..', 'Assets', 'Resources', 'Game2DSfx')
+SFX = os.path.join(ROOT, '..', 'Assets', 'Resources', 'Game2D', 'Sfx')
 CAND = os.path.join(ROOT, 'sfx_ref', 'candidates')
 
 GROUPS = [

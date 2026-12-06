@@ -16,7 +16,7 @@ from scipy.signal import butter, sosfilt
 from sfx_tail import add_tail
 
 SR = 44100
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2DSfx')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2D', 'Sfx')
 RNG = np.random.default_rng(21)
 
 

@@ -6,7 +6,7 @@
   * 打撃・斬撃は、 短い雑音のバースト + 下がるピッチの矩形波 (胴) + 非整数倍音の金属音 (キン)。
   * サンプリング周波数 22.05kHz、 振幅は 7bit に粗くする (GBA の PCM の粗さ)。
 
-使い方: earshot の仮想環境の python で `python Tools/sfx_gba.py` → Assets/Resources/Game2DSfx/*.wav を上書きする。
+使い方: earshot の仮想環境の python で `python Tools/sfx_gba.py` → Assets/Resources/Game2D/Sfx/*.wav を上書きする。
 元の earshot バンク版は Tools/sfx_src/earshot_v1/ に残してある。
 """
 import os
@@ -16,7 +16,7 @@ from sfx_tail import add_tail
 from scipy.signal import butter, sosfilt
 
 SR = 22050
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2DSfx')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Assets', 'Resources', 'Game2D', 'Sfx')
 RNG = np.random.default_rng(7)
 
 

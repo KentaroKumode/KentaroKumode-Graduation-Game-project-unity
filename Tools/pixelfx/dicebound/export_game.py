@@ -1,4 +1,4 @@
-"""ゲームに入れているエフェクトを書き出し直して Tools/pixelfx/dicebound/sheets/ へ置き、 ゲームが読む形 (Assets/Resources/Game2DFx/<名前>.fxb.bytes) まで焼く。
+"""ゲームに入れているエフェクトを書き出し直して Tools/pixelfx/dicebound/sheets/ へ置き、 ゲームが読む形 (Assets/Resources/Game2D/Fx/<名前>.fxb.bytes) まで焼く。
 
   python Tools/pixelfx/dicebound/export_game.py
 
@@ -10,7 +10,7 @@ import bake_fxb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-DEST = bake_fxb.SRC      # 書き出した絵 (PNG と json) の置き場所。 ゲームが読むのは bake_fxb.py が作る Resources/Game2DFx/<名前>.fxb.bytes
+DEST = bake_fxb.SRC      # 書き出した絵 (PNG と json) の置き場所。 ゲームが読むのは bake_fxb.py が作る Resources/Game2D/Fx/<名前>.fxb.bytes
 
 # (ゲームでの名前, 効果の id, 色の組, 追加の指定)
 GAME_FX = [

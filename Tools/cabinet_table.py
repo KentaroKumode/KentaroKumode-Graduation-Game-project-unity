@@ -76,7 +76,7 @@ def draw_table():
 
 def draw_lcd():
     """液晶: day.png (256×139) を 1:1 で。 敵は仮の影絵 (引き出し版と同じ位置)。"""
-    cd.img.paste(Image.open(os.path.join(ROOT, "Assets", "Materials", "day.png")).convert("RGBA"), (LCD_X, LCD_Y))
+    cd.img.paste(Image.open(os.path.join(ROOT, "Assets", "Resources", "Game2D", "Materials", "day.png")).convert("RGBA"), (LCD_X, LCD_Y))
     ox, oy = LCD_X + 120, LCD_Y + 64
     m = (round_m(ox + 4, oy, 7, 6, 2) | rect_m(ox + 1, oy + 2, 4, 3) | round_m(ox + 3, oy + 5, 9, 9, 2)
          | rect_m(ox + 10, oy + 11, 4, 2) | rect_m(ox + 13, oy + 12, 3, 2) | rect_m(ox + 15, oy + 13, 2, 2)

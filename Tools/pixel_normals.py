@@ -9,7 +9,7 @@ Pixel Art Lighter v3.5.22 (MIT License, Copyright (c) 2026 Red Hat Sprite) の�
   - 暗い細い輪郭線は、 隣の面と同じ向きにする (輪郭は絵の様式で、 形の段差ではない)。
 
 使い方:
-  python Tools/pixel_normals.py Assets/gui2d/hp_bar_left.png [他の png ...] --out Assets/gui2d/lit
+  python Tools/pixel_normals.py Assets/Resources/Game2D/Gui/hp_bar_left.png [他の png ...] --out Assets/Resources/Game2D/Gui/lit
   → <名前>_normal.png (RGB = 法線 x,y,z を 0..255 に・A = 元の透明度)・<名前>_mask.png (光の受けやすさ・灰色)・
     <名前>_emit.png (自分で光る画素の印・照明から外す)
 出力は Pixel Art Lighter に読み込んで、 向きの違う面を手で直せる (Modify)。

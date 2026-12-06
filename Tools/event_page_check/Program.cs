@@ -4,7 +4,7 @@
 //   2. 画面の配置 (2026-11-16・EventLayout): 本文 8 行が本文の板に収まる・板と列が画面に収まる・画面が使う字がドット字にある
 //   3. 全イベント: 導入・結果の文が全部どこかの頁に出る (切り捨て 0・1 頁 8 行まで)・選択肢の列 (箱 + 説明の板) が画面に収まる・
 //      箱の下の説明 (選べない理由・捕捉中の見込み) が 2 行に収まる。 名前が札と当たって「…」で切れる選択肢の数と一覧を出す
-//   4. 背景の絵の対応表 (Resources/Game2DBackdrops/event_backdrops.txt): 全イベントに対応がある・表の名前が全部実在する・表の絵が全部ある (480×270 の PNG)
+//   4. 背景の絵の対応表 (Resources/Game2D/Backdrops/event_backdrops.txt): 全イベントに対応がある・表の名前が全部実在する・表の絵が全部ある (480×270 の PNG)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -345,7 +345,7 @@ static class Program
         // ===== 4. 背景の絵の対応表 (2026-11-16・EventBackdropTable) =====
         //   全イベントに対応がある・表の名前が全部実在する (改名で黙って層の絵へ落ちない)・表の絵が全部ある (480×270 の PNG)
         {
-            string dir = Path.Combine(root, "Assets/Resources/Game2DBackdrops");
+            string dir = Path.Combine(root, "Assets/Resources/Game2D/Backdrops");
             var bad = new List<string>();
             var table = EventBackdropTable.Parse(File.ReadAllText(Path.Combine(root, "Assets/Resources", EventBackdropTable.ResourcePath + ".txt")), bad);
             var names = new HashSet<string>(evs.Select(e => e.def.name));

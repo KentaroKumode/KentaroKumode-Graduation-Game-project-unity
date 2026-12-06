@@ -70,7 +70,7 @@ python Tools/sfx_real_apply.py
 ```
 
 - 後のスクリプトが同じ名前の音を上書きするので、`sfx_real_apply.py` は**いつも最後**に実行する。
-- `sfx_real_apply.py` は、コードから呼ばれていない音を `Assets/Resources/Game2DSfx/` から消す。
+- `sfx_real_apply.py` は、コードから呼ばれていない音を `Assets/Resources/Game2D/Sfx/` から消す。
   - 名前を組み立てて鳴らす音（`dice_1` など）は、`Game2DSfx.ComposedPrefixes` に頭を足しておかないと消される。
   - 鳴らさないが残す音は `KEEP_UNUSED` に足す。
 
@@ -110,7 +110,7 @@ python Tools/sfx_real_apply.py
 ## 注意
 
 - **wav は git の管理外**（素材のライセンスのため）。
-  - `Tools/sfx_real/approved/` と `Assets/Resources/Game2DSfx/` が消えると、生成した音は戻せない。
+  - `Tools/sfx_real/approved/` と `Assets/Resources/Game2D/Sfx/` が消えると、生成した音は戻せない。
   - 同じ説明文でも、生成し直すと同じ音にはならない。
   - バックアップは別に取る（例: `Captures/sfx_backup_20261115/`）。
 - **採用しなかった候補は、掃除で消えることがある。** 天候の音は元の生成音が残っていない。

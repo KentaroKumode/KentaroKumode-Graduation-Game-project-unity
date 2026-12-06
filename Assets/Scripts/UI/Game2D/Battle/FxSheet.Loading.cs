@@ -16,7 +16,7 @@ namespace UI.Game2D.Battle
     /// </summary>
     public sealed partial class FxSheet
     {
-        private const string Dir = "Game2DFx/";
+        private const string Dir = "Game2D/Fx/";
         private static readonly Dictionary<string, FxSheet> Cache = new Dictionary<string, FxSheet>();
 
         /// <summary>読みかけの絵 1 枚: ファイルの読み込み (主スレッドの外で進む) → 解釈 (別のスレッド) → キャッシュへ。</summary>

@@ -9,8 +9,8 @@
      文の中に混ぜて打てる (幅の計算・折り返し・切り詰めも字と同じに効く)。
      キーの絵は元が 13 行なので、 中の空いた行を 1 行抜いて 12 行にする (縮めない・画素は変えない)。
   2. Assets/Scripts/UI/Game2D/KeyGlyph.cs ── 字の番号の定数 (このスクリプトが書く・手で直さない)。
-  3. Assets/Resources/Game2DIcons/mono/<名前>.png.bytes ── 1 色 (白) の 16×16 の絵。 描く時に色を乗せる (天候)。
-  4. Assets/Resources/Game2DIcons/guard.png.bytes ── 戦闘の「構え」の印 (色つき・ほかの印と同じ置き場)。
+  3. Assets/Resources/Game2D/Icons/mono/<名前>.png.bytes ── 1 色 (白) の 16×16 の絵。 描く時に色を乗せる (天候)。
+  4. Assets/Resources/Game2D/Icons/guard.png.bytes ── 戦闘の「構え」の印 (色つき・ほかの印と同じ置き場)。
 
 使い方: python Tools/kenney/bake_kenney.py
 """
@@ -81,7 +81,7 @@ open(os.path.join(ROOT, 'Assets', 'Scripts', 'UI', 'Game2D', 'KeyGlyph.cs'), 'w'
 
 # 1 色の絵 (天候)。 WeatherKind の絵の名前 (Game2DNavExtras.WeatherIcons) と同じ名前で置く。 霧・雹は合う絵が無いので置かない (字のまま)
 MONO = {'still': (27, 11), 'sand': (26, 11), 'snow': (30, 12), 'bag': (47, 4)}      # bag = 航行の持ち物のボタン
-d = os.path.join(ROOT, 'Assets', 'Resources', 'Game2DIcons', 'mono'); os.makedirs(d, exist_ok=True)
+d = os.path.join(ROOT, 'Assets', 'Resources', 'Game2D', 'Icons', 'mono'); os.makedirs(d, exist_ok=True)
 for name, (c, r) in MONO.items():
     ONE.crop((c * T, r * T, c * T + T, r * T + T)).save(os.path.join(d, name + '.png.bytes'), format='PNG')
 
@@ -90,7 +90,7 @@ m = bbox(mask(ONE, 37, 4)); img = Image.new('RGBA', (len(m[0]), len(m)), (0, 0, 
 for y, row in enumerate(m):
     for x, v in enumerate(row):
         if v: img.putpixel((x, y), (0x8f, 0xc4, 0xff, 255))
-img.save(os.path.join(ROOT, 'Assets', 'Resources', 'Game2DIcons', 'guard.png.bytes'), format='PNG')
+img.save(os.path.join(ROOT, 'Assets', 'Resources', 'Game2D', 'Icons', 'guard.png.bytes'), format='PNG')
 
 print('字 %d・1 色の絵 %d・構え %dx%d' % (len(glyphs), len(MONO), img.width, img.height))
 

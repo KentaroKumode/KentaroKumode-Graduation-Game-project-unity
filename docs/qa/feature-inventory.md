@@ -254,9 +254,9 @@ base: origin/main 6ea741d
 | F-L-07 | 地図の画面 | 点・道・縄張りの赤・宝の印・状態の帯・近道 N 回・ETA | `Game2DMapView*.cs`・`Game2DNavExtras.cs` | 未確認 | 画 | 仕（§5-9・§17） | 動 |
 | F-L-08 | 場面の画面 | 店・休憩・イベント・宝・交換・門・結果・一択 | `Game2DPhaseScreens.cs` | 未確認 | 画 | 仕（仮置き） | 動 |
 | F-L-09 | 液晶の効果 | 走査線・湾曲・色収差・ビネット・ノイズ | `UI/Lcd/`・`Game2DSettingsApply.cs` | 5 | 画 | 仕（memory 11-02） | 固 |
-| F-L-10 | 効果音 | 名前で鳴らす WAV（`Resources/Game2DSfx/`） | `UI/Game2D/Game2DSfx.cs` | 未確認（WAV は git 管理外） | 画 | 食（G-33） | 仮 |
+| F-L-10 | 効果音 | 名前で鳴らす WAV（`Resources/Game2D/Sfx/`） | `UI/Game2D/Game2DSfx.cs` | 未確認（WAV は git 管理外） | 画 | 食（G-33） | 仮 |
 | F-L-11 | BGM | タイトルの曲 | `UI/TitleBgm.cs` | 未確認 | 画 | コ | 仮 |
-| F-L-12 | 戦闘の演出 | 毒・出血・会心の FX シート | `UI/Game2D/Battle/Game2DBattleFx.cs`・`Resources/Game2DFx` | FX 3 | 画 | 仕（memory: CombatManager 未接続） | 仮 |
+| F-L-12 | 戦闘の演出 | 毒・出血・会心の FX シート | `UI/Game2D/Battle/Game2DBattleFx.cs`・`Resources/Game2D/Fx` | FX 3 | 画 | 仕（memory: CombatManager 未接続） | 仮 |
 
 ## M. BOT と測定の口
 

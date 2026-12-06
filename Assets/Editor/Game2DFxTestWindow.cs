@@ -12,7 +12,7 @@ using UI.Game2D.Battle;
 /// </summary>
 public class Game2DFxTestWindow : EditorWindow
 {
-    private const string FxDir = "Assets/Resources/Game2DFx";
+    private const string FxDir = "Assets/Resources/Game2D/Fx";
     private static readonly string[] Families = { "sword", "axe", "dagger", "shield", "none" };
     private static readonly string[] BossKinds = { "King", "Judge", "Chevalier", "Vesca", "VescaFinal" };
     private static readonly string[] Cats = { "全部", "大技", "通常の技", "武器", "その他" };
@@ -38,7 +38,7 @@ public class Game2DFxTestWindow : EditorWindow
     private void OnPlayMode(PlayModeStateChange s) { if (s == PlayModeStateChange.ExitingPlayMode || s == PlayModeStateChange.EnteredEditMode) { ResetSpeed(); _paused = false; _speed = 0; } }
     private static void ResetSpeed() { if (Application.isPlaying) QaBattle.SetSpeed(1f); }
 
-    /// <summary>Resources/Game2DFx の絵 (<c>名前.fxb.bytes</c>・2026-11-15〜) を全部並べる。 絵を置くだけで一覧に出る。</summary>
+    /// <summary>Resources/Game2D/Fx の絵 (<c>名前.fxb.bytes</c>・2026-11-15〜) を全部並べる。 絵を置くだけで一覧に出る。</summary>
     private void RefreshSheets()
     {
         _sheets.Clear();
@@ -174,7 +174,7 @@ public class Game2DFxTestWindow : EditorWindow
 
         // ── 絵の一覧 ──
         EditorGUILayout.Space();
-        EditorGUILayout.LabelField("絵を 1 枚流す (Resources/Game2DFx)", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("絵を 1 枚流す (Resources/Game2D/Fx)", EditorStyles.boldLabel);
         using (new EditorGUILayout.HorizontalScope())
         {
             _search = EditorGUILayout.TextField("検索", _search);

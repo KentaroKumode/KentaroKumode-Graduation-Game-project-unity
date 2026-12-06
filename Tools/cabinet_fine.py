@@ -164,7 +164,7 @@ cd.mul = _mul
 
 
 # ════════════════════════════════════════════════════════════
-#  液晶の中の部品 (256×139 の格子・8×8)。 背景は Assets/Materials/day.png をそのまま使う
+#  液晶の中の部品 (256×139 の格子・8×8)。 背景は Assets/Resources/Game2D/Materials/day.png をそのまま使う
 # ════════════════════════════════════════════════════════════
 FOE_X, FOE_Y = 120, 64                                             # 敵 (仮) の位置 (液晶の座標)
 
@@ -459,7 +459,7 @@ def draw_item_names():
         lines(40, 87 + k * 18, [(name, C["vfd_hi"])], maxw=158, max_lines=1)
 
 
-LCD_BG = "../../Assets/Materials/day.png"                         # 液晶の背景 (HTML からの相対パス)
+LCD_BG = "../../Assets/Resources/Game2D/Materials/day.png"                         # 液晶の背景 (HTML からの相対パス)
 OUT_DIR = f"cabinet-fine{SUFFIX}"                                   # 部品の書き出し先 (docs/design/ の下)
 
 # ── モニターのフチ（2026-09-28）: 黒い樹脂の枠。 映る部分は角を丸めてブラウン管らしく ──
@@ -562,7 +562,7 @@ def render_part(layer, fn):
 
 def lcd_full(parts, hidden):
     """液晶の層だけを ×8 で重ねた画像 (2048×1112)。 画面の外へ出る端も含む。"""
-    full = Image.open(os.path.join(ROOT, "Assets", "Materials", "day.png")).convert("RGBA").resize((LW * LCD_SCALE, LH * LCD_SCALE), Image.NEAREST)
+    full = Image.open(os.path.join(ROOT, "Assets", "Resources", "Game2D", "Materials", "day.png")).convert("RGBA").resize((LW * LCD_SCALE, LH * LCD_SCALE), Image.NEAREST)
     for name, layer, im, x, y in parts:
         if layer == "lcd" and name not in hidden:
             full.alpha_composite(im.resize((im.width * LCD_SCALE, im.height * LCD_SCALE), Image.NEAREST), (x * LCD_SCALE, y * LCD_SCALE))
@@ -617,7 +617,7 @@ HTML = """<!doctype html>
 <div class="sub">液晶 256×139 (1 px = 8×8 画面 px) · GUI 640×360 (1 px = 3×3 画面 px) · 部品は <code>__OUT__/</code> の PNG を位置指定で重ねている · 生成元 <code>Tools/cabinet_fine.py</code></div></header>
 <div class="warn"><b>試作であって仕様ではない。</b> 液晶は 256×139 のまま (固定) で、 ×8 にして画面いっぱいに広げた (端の左右 8・上下 2 ドットは画面の外)。 その上の引き出しタブだけを細かい格子 (3×3) で描いた。 筐体は無し。
 部品の PNG はドット等倍 (GUI の部品 = 640×360 の格子、 液晶の部品 = 256×139 の格子)。 落とし影は半透明の黒で各部品に含む。 文字は今の中身を焼き込んだもの (仮の字は MS ゴシック)。
-液晶の背景は <code>Assets/Materials/day.png</code> を直接参照している。</div>
+液晶の背景は <code>Assets/Resources/Game2D/Materials/day.png</code> を直接参照している。</div>
 <div class="bar"><span class="grp"><span style="color:var(--ink-3)">状態</span><span id="sb"></span></span>
 <span class="grp"><span style="color:var(--ink-3)">倍率</span><span id="zb"></span></span>
 <button id="fs" type="button">全画面 (F)</button>

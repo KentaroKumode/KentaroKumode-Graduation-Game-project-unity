@@ -6,7 +6,7 @@ using UI.Game2D;
 /// <summary>Game2D シーンに GUI の Canvas を組み立てる (2026-10-19)。 配置は Game2DLayout (gui-full-layout.html)。 何度実行しても作り直す。</summary>
 public static class Game2DBuilder
 {
-    private const string Dir = "Assets/gui2d/";
+    private const string Dir = "Assets/Resources/Game2D/Gui/";
 
 
     private static RectTransform Node(string name, Transform parent, int x, int y, int w, int h)
@@ -200,7 +200,7 @@ public static class Game2DBuilder
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(UnityEngine.SceneManagement.SceneManager.GetActiveScene());
     }
 
-    /// <summary>戦闘演出の絵 (Assets/gui2d/battle/): 1 dot ずつ読むので、 読み出し可・補間なし・非圧縮にそろえる。</summary>
+    /// <summary>戦闘演出の絵 (Assets/Resources/Game2D/Gui/battle/): 1 dot ずつ読むので、 読み出し可・補間なし・非圧縮にそろえる。</summary>
     private static Texture2D BattleTex(string n)
     {
         var path = Dir + "battle/" + n + ".png";
@@ -213,7 +213,7 @@ public static class Game2DBuilder
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 
-    /// <summary>戦闘の GUI の絵 (Assets/gui2d/battle_ui/・PixelLab で作った仮の絵)。 1 dot ずつ読むので、 読み出し可・補間なし・非圧縮にそろえる。 無ければ null (長方形で代用)。</summary>
+    /// <summary>戦闘の GUI の絵 (Assets/Resources/Game2D/Gui/battle_ui/・PixelLab で作った仮の絵)。 1 dot ずつ読むので、 読み出し可・補間なし・非圧縮にそろえる。 無ければ null (長方形で代用)。</summary>
     private static Texture2D BattleUiTex(string n)
     {
         var path = Dir + "battle_ui/" + n + ".png";

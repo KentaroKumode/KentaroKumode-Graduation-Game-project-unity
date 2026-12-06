@@ -1,6 +1,6 @@
 """警告ランプ (HALF / CRIT) の点灯画像を作る。
 
-元画像 (Assets/Resources/Icons/Items/*_lamp_on|off.png・37×15) の層を色で読み分け、
+元画像 (Assets/Resources/Game2D/Icons/Items/*_lamp_on|off.png・37×15) の層を色で読み分け、
 点灯側だけ描き直す。大きさは変えない (ピクセル要素は拡大で状態を表さない)。
 
   外枠 … 元の点灯画像のまま (2026-10-03 ユーザー指摘: 消灯時の暗い金属に替えたのは誤り)
@@ -20,7 +20,7 @@ import math
 import os
 from PIL import Image, ImageFilter
 
-SRC = os.path.join("Assets", "Resources", "Icons", "Items")
+SRC = os.path.join("Assets", "Resources", "Game2D", "Icons", "Items")
 OUT = os.path.join("docs", "design", "lamp")
 GLOW_PAD = 3                                   # 光がランプの外へ広がるドット数 (2026-10-03: 3 に限定)
 GLOW_STEPS = (0.0, 0.10, 0.20, 0.32, 0.46, 0.62)   # 光の濃さの段 (ドット絵なので連続にしない)

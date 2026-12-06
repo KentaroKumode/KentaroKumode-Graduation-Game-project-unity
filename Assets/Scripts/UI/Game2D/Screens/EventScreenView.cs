@@ -40,7 +40,7 @@ namespace UI.Game2D
         /// <see cref="DrawHourglass"/> の 1 か所を直す。</summary>
         private static readonly string[] Hourglass = { "#######", " ##### ", "  ###  ", "   #   ", "  # #  ", " # # # ", "#######" };
 
-        /// <summary><b>イベントの背景の絵の名前</b> (Resources/Game2DBackdrops の名前)。 決めるのはここ 1 か所。
+        /// <summary><b>イベントの背景の絵の名前</b> (Resources/Game2D/Backdrops の名前)。 決めるのはここ 1 か所。
         /// 2026-11-16〜 イベントごとの絵 (対応表 Resources/<see cref="EventBackdropTable.ResourcePath"/>.txt・22 枚の ev_*)。 表に無いイベント (と ev が null) は、
         /// 今いる層の戦闘の背景 (<see cref="BattleBackdrops.ForFloor"/>・見せる層の番号 <c>RunState.currentFloor</c>)。 確認中は <c>QaBackdrop</c> が先 (エディタと開発ビルドだけ)。</summary>
         public static string BackdropName(EventDefinition ev)
@@ -77,7 +77,7 @@ namespace UI.Game2D
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        /// <summary>[確認用] 空でなければ、 どのイベントでもこの絵 (Game2DBackdrops の名前) を出す (<c>UI.Game2D.Battle.QaBattle.EventBackdrop</c> が立てる・null で元へ)。</summary>
+        /// <summary>[確認用] 空でなければ、 どのイベントでもこの絵 (Game2D/Backdrops の名前) を出す (<c>UI.Game2D.Battle.QaBattle.EventBackdrop</c> が立てる・null で元へ)。</summary>
         public static string QaBackdrop;
 #endif
 

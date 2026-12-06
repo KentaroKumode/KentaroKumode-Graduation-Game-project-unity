@@ -61,23 +61,23 @@ namespace UI.Game2D
         public static KitSrc Atlas { get { Init(); return _atlas; } }
 
         private static readonly Dictionary<string, KitSrc> _itemIcons = new Dictionary<string, KitSrc>();
-        /// <summary>品のアイコン (Resources/Icons/Items/&lt;id&gt;.png・16×16)。 無ければ null。 読み出しは 1 品 1 回。</summary>
+        /// <summary>品のアイコン (Resources/Game2D/Icons/Items/&lt;id&gt;.png・16×16)。 無ければ null。 読み出しは 1 品 1 回。</summary>
         public static KitSrc ItemIcon(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
             if (_itemIcons.TryGetValue(id, out var s)) return s;
-            s = LoadReadable(Resources.Load<Texture2D>("Icons/Items/" + id));
+            s = LoadReadable(Resources.Load<Texture2D>("Game2D/Icons/Items/" + id));
             _itemIcons[id] = s;
             return s;
         }
 
         private static readonly Dictionary<string, KitSrc> _mono = new Dictionary<string, KitSrc>();
-        /// <summary>1 色の絵 (Resources/Game2DIcons/mono/&lt;name&gt;.png.bytes・Kenney の 1-bit 素材・Tools/kenney/bake_kenney.py)。 描く時に色を乗せる。 無ければ null。</summary>
+        /// <summary>1 色の絵 (Resources/Game2D/Icons/mono/&lt;name&gt;.png.bytes・Kenney の 1-bit 素材・Tools/kenney/bake_kenney.py)。 描く時に色を乗せる。 無ければ null。</summary>
         public static KitSrc MonoIcon(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
             if (_mono.TryGetValue(name, out var s)) return s;
-            var a = Resources.Load<TextAsset>("Game2DIcons/mono/" + name + ".png");
+            var a = Resources.Load<TextAsset>("Game2D/Icons/mono/" + name + ".png");
             if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
             return _mono[name] = s;
         }
@@ -96,14 +96,14 @@ namespace UI.Game2D
         }
 
         private static readonly Dictionary<ItemSystem.ItemRarity, KitSrc> _frames = new Dictionary<ItemSystem.ItemRarity, KitSrc>();
-        /// <summary>レアリティの枠 (Resources/Icons/Frames/frame_*.png・18×18・2026-11-08)。 銅・銀・金は icon_flame.png の絵、
+        /// <summary>レアリティの枠 (Resources/Game2D/Icons/Frames/frame_*.png・18×18・2026-11-08)。 銅・銀・金は icon_flame.png の絵、
         /// 伝説は手描きの偏光の絵。 品のアイコン (16×16) を 1 ドット内側に置き、 その上に重ねる。 該当なし・絵が無ければ null。</summary>
         public static KitSrc RarityFrame(ItemSystem.ItemRarity r)
         {
             if (_frames.TryGetValue(r, out var s)) return s;
             string n = r == ItemSystem.ItemRarity.BRONZE ? "bronze" : r == ItemSystem.ItemRarity.SILVER ? "silver"
                      : r == ItemSystem.ItemRarity.GOLD ? "gold" : r == ItemSystem.ItemRarity.LEGENDARY ? "legendary" : null;
-            s = n == null ? null : LoadReadable(Resources.Load<Texture2D>("Icons/Frames/frame_" + n));
+            s = n == null ? null : LoadReadable(Resources.Load<Texture2D>("Game2D/Icons/Frames/frame_" + n));
             if (s != null && s.px == null) s = null;
             _frames[r] = s;
             return s;

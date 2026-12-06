@@ -10,7 +10,7 @@ namespace UI.Game2D.Battle
     /// (見本と同じ Tools/pixelfx/lab/lcd_frames.mjs で焼き、 画素を変えずにコマごとの中身のある範囲だけ切り出して並べた物)。
     ///
     /// <para><b>置き場所</b> (2026-11-15 に替えた): 書き出した絵 (<c>名前.png.bytes</c> + <c>名前.json</c>) は Tools/pixelfx/dicebound/sheets/ に置き、
-    /// ゲームが読むのは Resources/Game2DFx/<c>名前.fxb.bytes</c> = 読み込んだ後の形 (下の「持ち方」) まで書き出しの時に作って詰めた物
+    /// ゲームが読むのは Resources/Game2D/Fx/<c>名前.fxb.bytes</c> = 読み込んだ後の形 (下の「持ち方」) まで書き出しの時に作って詰めた物
     /// (Tools/pixelfx/dicebound/bake_fxb.py・形の説明もそこ)。 ゲームの中で PNG を展開して画素を走査すると大きい絵 1 枚で 100〜250 ms 止まったため。
     /// 読む側は解凍して配列へ写すだけで、 Unity の API を使わないので主スレッドの外でできる (<see cref="FromFxb"/>)。 拡縮はしない (1 画素 = 1 dot)。</para>
     ///

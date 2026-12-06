@@ -4,7 +4,7 @@ namespace UI.Game2D
 {
     /// <summary>
     /// 仮置きの画面・計器に使う共通の素材と描画道具 (2026-10-24)。 枠・ボタン・ダイスの絵は PixelLab (参考画像の切り抜き + パレット抽出) で作った
-    /// 仮の絵 (Assets/gui2d/battle_ui/)。 文字は 3×5 のドット字 (英数字だけ)、 アイコンは地図のノードの絵 (17×17) を使う。
+    /// 仮の絵 (Assets/Resources/Game2D/Gui/battle_ui/)。 文字は 3×5 のドット字 (英数字だけ)、 アイコンは地図のノードの絵 (17×17) を使う。
     /// </summary>
     public class Game2DKitAssets : MonoBehaviour
     {

@@ -83,7 +83,7 @@ namespace UI.Game2D.Battle
             return true;
         }
 
-        /// <summary>今の戦闘の背景 (Resources/Game2DBackdrops の名前・"-" = 仮の背景) と、 ヴェスカ 4 段への移行で替える予定の背景。 例: "bg_vesca (次 bg_vesca_p4)"。</summary>
+        /// <summary>今の戦闘の背景 (Resources/Game2D/Backdrops の名前・"-" = 仮の背景) と、 ヴェスカ 4 段への移行で替える予定の背景。 例: "bg_vesca (次 bg_vesca_p4)"。</summary>
         public static string Backdrop() { var f = Fx; if (f == null) return "(戦闘の画面が無い)"; return (f.BackdropName ?? "-") + (f.PendingBackdropName != null ? " (次 " + f.PendingBackdropName + ")" : ""); }
 
         // ── 読みやすさの見比べ (2026-11-16・BattleReadability) ──
@@ -320,9 +320,9 @@ namespace UI.Game2D.Battle
         public static void DemoHeavy(int ash = 3, int taken = 12) => Fx?.BossHeavy(_demo, ash, taken, _demoTenyo);
         /// <summary>待機を止める (ダウンで取り消した時と同じ)。</summary>
         public static void DemoCancel() => Fx?.BossCancel();
-        /// <summary>ボスの通常の技の絵を 1 回 (名前は Resources/Game2DFx の move-*: "move-king-attack" など)。</summary>
+        /// <summary>ボスの通常の技の絵を 1 回 (名前は Resources/Game2D/Fx の move-*: "move-king-attack" など)。</summary>
         public static void DemoMove(string name) => Fx?.PlayMove(name);
-        /// <summary>任意の絵 (Resources/Game2DFx の名前) を 1 回流す (戦闘の流れを通さない)。 画面全体の絵は左上に合わせる。 小さい絵は基準点を、
+        /// <summary>任意の絵 (Resources/Game2D/Fx の名前) を 1 回流す (戦闘の流れを通さない)。 画面全体の絵は左上に合わせる。 小さい絵は基準点を、
         /// ヴェスカの時計 (vesca-*) なら玉の中心 (240,130)・それ以外は敵の足もと (240,196) に置く (見本の舞台と同じ)。 ループの絵は loopSeconds 秒。</summary>
         public static void DemoSheet(string name, float loopSeconds = 4f)
         {
@@ -468,7 +468,7 @@ namespace UI.Game2D.Battle
         /// <summary>今の湾曲 (「curve=0.070 fit=0.00」)。</summary>
         public static string LcdCurveNow() { var m = LcdMat(); return m == null ? "(液晶の材質が無い)" : $"curve={m.GetFloat("_Curve"):0.000} fit={m.GetFloat("_CurveFit"):0.00}"; }
 
-        /// <summary>イベントの画面の背景を、 どのイベントでも名指しの絵にする (Resources/Game2DBackdrops の名前・"ev_wave" など・null か "" で対応表どおりに戻す)。
+        /// <summary>イベントの画面の背景を、 どのイベントでも名指しの絵にする (Resources/Game2D/Backdrops の名前・"ev_wave" など・null か "" で対応表どおりに戻す)。
         /// 絵ごとに板と列に隠れる具合を撮る用。 先に <see cref="ShowEvent"/> で画面を出しておく。 戻り値 = 今出している絵の名前 (読めない名前なら層の絵になり、 警告が出る)。
         /// 例: <c>UI.Game2D.Battle.QaBattle.EventBackdrop("ev_wave")</c></summary>
         public static string EventBackdrop(string name)
