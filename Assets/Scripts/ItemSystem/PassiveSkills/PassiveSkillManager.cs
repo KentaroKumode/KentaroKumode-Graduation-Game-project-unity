@@ -754,23 +754,36 @@ namespace ItemSystem.PassiveSkills
             // 自攻撃が playerAttackPower + 攻撃端子の出目合計 で決まるため一切効かなかった。
             // 消費点は CombatManager.ApplyWinDamageModifiers (outgoingDamageMultiplier) へ移設。
 
+            context.enemyDiceTotal = EnemyDiceTotalFrom(context.enemyDiceTotal);
+        }
+
+        /// <summary>敵ダイスの素の合計 sum に、 **振る前から決まっている補正** (敵ダイスのデバフ・減算・星火燎原などの加算・ボス威風) を掛けた値。
+        /// **式はここだけ** ── <see cref="RecomputeDiceTotals"/> と、 振り直しの判断の予告 (CombatManager.RerollPhase) の 2 か所が呼ぶ。
+        /// 敵のパッシブのこのターンの上乗せ (OnPreRoll で積む enemyDiceTotalTurnBonus) もここで入る。</summary>
+        public int EnemyDiceTotalFrom(int sum)
+        {
+            int total = sum;
             // 敵ダイスデバフ（正義への妄執など）
             int enemyDebuff = (int)context.GetBuff("enemyDiceDebuff");
             if (enemyDebuff > 0)
-                context.enemyDiceTotal = System.Math.Max(0, context.enemyDiceTotal - enemyDebuff);
+                total = System.Math.Max(0, total - enemyDebuff);
 
             // 沈黙の剣帯 等: 床なし減算（負値許容＝大差勝ち→基礎ダメ激増）
             if (context.enemyDiceTotalPenalty != 0)
-                context.enemyDiceTotal -= context.enemyDiceTotalPenalty;
+                total -= context.enemyDiceTotalPenalty;
             // 敵スタンス（ADR-0005）の弱ロールは「面を縮めて実際に振る」方式（CombatManager の RollDice 時）。
             // ＝ここでの合計いじりは無し（事後倍率にしない方針）。
 
             // 星火燎原 等: 敵(ボス)ダイス合計への加算（勝敗判定前＝ロールを実際に押し上げる）
             if (context.enemyDiceTotalBonus > 0)
-                context.enemyDiceTotal += context.enemyDiceTotalBonus;
+                total += context.enemyDiceTotalBonus;
             // ボス威風（別枠・固定）
             if (context.bossDiceBonus > 0)
-                context.enemyDiceTotal += context.bossDiceBonus;
+                total += context.bossDiceBonus;
+            // このターンだけの上乗せ (敵のパッシブが OnPreRoll で積む)。 減らす時 (サン・ジョルジュの第 1 形態) は 0 で止める
+            int turnBonus = context.enemyDiceTotalTurnBonus;
+            total = turnBonus < 0 ? System.Math.Max(0, total + turnBonus) : total + turnBonus;
+            return total;
         }
 
         private void ApplyDiceOverrides(int[] enemyDice)

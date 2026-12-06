@@ -199,7 +199,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int HeavyNeed = 10, FlatNeed = 20, FlatCut = 2;
         public const float HeavyCut = 0.20f;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= HeavyNeed);
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
+        public PassiveSkillTrigger[] Triggers => Rw.PreRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             int p = ctx.EnemyPoison;
@@ -268,12 +268,12 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "水揚げの麻痺瓶";
         public const int Every = 4, MaxCut = 10, Poison = 5;
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnTurnEnd };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPreRoll, PassiveSkillTrigger.OnTurnEnd };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(System.Math.Min(MaxCut, ctx.EnemyPoison / Every));
         public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
-            if (t == PassiveSkillTrigger.OnPostRoll) { ctx.mutualEnemyAttackReduction += System.Math.Min(MaxCut, ctx.EnemyPoison / Every); return; }
+            if (t == PassiveSkillTrigger.OnPreRoll) { ctx.mutualEnemyAttackReduction += System.Math.Min(MaxCut, ctx.EnemyPoison / Every); return; }
             if (Psn.Shutout(ctx)) Rw.Poison(ctx, Poison);
         }
     }

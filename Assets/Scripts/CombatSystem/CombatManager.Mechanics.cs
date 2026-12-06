@@ -269,29 +269,56 @@ namespace CombatSystem
             return Mathf.Max(0, MetaProgression.MetaBuffApplicator.GetSparkRoleFreeRerolls() - used);
         }
 
+        /// <summary>敵の攻撃の予告の値 (敵の攻撃を下げる効果と自分の防御を掛けた後)。 **式はここだけ** ── 振り直しの判断の予告 (<see cref="RerollPhase"/>) と
+        /// 配線の予告 (相互攻撃のターン) の 2 か所が呼ぶ。 別々に書くと、 効果を足した時に片方が古いまま残り、 「決める」を押すと数字が変わる。
+        /// enemyDiceTotal = 補正の後の敵ダイスの合計 (敵のパッシブのこのターンの上乗せを含む)。 raw = 下げる効果の前、 beforeDefense = 防御の前。</summary>
+        private int EnemyAttackTelegraphValue(CombatContext ctx, int enemyDiceTotal, out int raw, out int beforeDefense)
+        {
+            int enemyAtkValue = Escalation.EnemyAttackValue(currentEnemy, EscalationTurn(ctx), enemyDiceTotal, ctx.currentTurn);
+            raw = enemyAtkValue;   // [計装 2026-11-11] 敵の攻撃を下げる効果の前
+            // ADR-0009 D群: 敵攻撃値-N (呪縛 等の敵ダイス弱化系の転生先)
+            enemyAtkValue = Math.Max(0, enemyAtkValue - ctx.mutualEnemyAttackReduction);
+            // ADR-0011 〈封じ・対〉(前ターン成立): 敵の攻撃を N% 減らす。 予告にもそのまま出る (完全情報)。
+            if (ctx.currentBuffs.TryGetValue(YachtRoleEffects.EnemyAtkCutKey, out float roleAtkCut) && roleAtkCut > 0f)
+                enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * (1f - roleAtkCut / 100f)));
+            // 軸の品 (2026-11-07): 敵の攻撃を割合で減らす (〈毒溜まりの主〉など・OnTurnStart / OnPostRoll で積む)
+            if (ctx.enemyAtkCutPct > 0f)
+                enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * (1f - Mathf.Min(1f, ctx.enemyAtkCutPct))));
+            // 2026-07-25 v6: 出血 r2 失血衰弱 (敵の出血 3 以上で攻撃 -2)
+            enemyAtkValue = Math.Max(0, enemyAtkValue - MetaProgression.MetaBuffApplicator.GetBleedWeakenAttack(ctx.enemyBleedStacks));
+            // ADR-0013: プレイヤーの防御は**ブロックの前**に敵の攻撃値へ掛ける。 予告にもこの値が出る (柱3)。
+            //   〈貫きの錐〉は敵の攻撃値に比例してブロックを削るので、 防御で減った後の値を使う。
+            beforeDefense = enemyAtkValue;
+            //   〈狂暴化〉(51T〜・2026-11-21): 防御を掛けない (ブロック・シールド・被ダメの軽減も下の解決で通さない)。 予告にも防御の前の値が出る
+            if (!ctx.enemyAttackIgnoresGuard) enemyAtkValue = ApplyPlayerDefense(ctx, enemyAtkValue, ctx.enemyArmorPen);
+            return enemyAtkValue;
+        }
+
         private IEnumerator<TurnPause> RerollPhase(CombatContext ctx, int[] playerDice, int[] enemyDice, int playerDiceMax,
                                                    int[] playerFaceIdx = null)
         {
             if (ctx == null || playerDice == null || playerDice.Length == 0) yield break;
             if (RerollPolicy == null && !_interactiveTurn) yield break;
 
-            // 予告を仮組みする。 敵ダイスはこの後変わらないので素の合計で作れる。
+            // 予告を先に組む。 攻撃の式も敵ダイスの合計の補正も、 配線の予告と同じ関数。
+            //   予告を動かす効果は OnPreRoll (この直前) で積んである。 ずれが残るのは、 敵の出目そのものを書き換える制約 (ApplyDiceOverrides) だけ。
             int rawEnemyTotal = 0;
             if (enemyDice != null) for (int i = 0; i < enemyDice.Length; i++) rawEnemyTotal += enemyDice[i];
+            var psmNow = ItemSystem.PassiveSkills.PassiveSkillManager.Instance;
+            int enemyTotal = psmNow != null ? psmNow.EnemyDiceTotalFrom(rawEnemyTotal) : rawEnemyTotal;   // 振る前から決まっている補正 (威圧+・嵐・狂暴化など) は配線の予告と同じ関数で掛ける
             var tele = new MutualTurnTelegraph
             {
                 turn = ctx.currentTurn,
-                enemyAttackValue = ApplyPlayerDefense(ctx,
-                    Escalation.EnemyAttackValue(currentEnemy, EscalationTurn(ctx), rawEnemyTotal, ctx.currentTurn),
-                    ctx.enemyArmorPen),
+                enemyAttackValue = EnemyAttackTelegraphValue(ctx, enemyTotal, out _, out _),
                 escalationStage = Escalation.EffectiveStage(EscalationTurn(ctx)),
                 nextThresholdTurn = Escalation.NextThresholdTurn(EscalationTurn(ctx)),
                 turnsToHeavy = Escalation.TurnsToHeavy(currentEnemy, ctx.currentTurn),
                 heavyMul = (currentEnemy?.heavyMul ?? 0f) > 0f ? currentEnemy.heavyMul + MetaProgression.MetaDebuffApplicator.GetHeavyMulBonus() : 0f,   // 挑戦カード: 大技の倍率 +N も予告に出す
                 turnsToGuard = Escalation.TurnsToGuard(currentEnemy, ctx.currentTurn),
+                enemyAttackIgnoresGuard = ctx.enemyAttackIgnoresGuard,
                 enemyDefense = ctx.enemyDefense,
                 enemyDice = enemyDice,
-                enemyDiceTotal = rawEnemyTotal,
+                enemyDiceTotal = enemyTotal,
             };
             // ボスのダウン (2026-11-13): 配線の予告と同じ関数で入れる (ダウンのターンは攻撃 0・目盛りの刻み・次の目盛りの HP)。
             //   BOT の振り直しの値付け (MutualRerollPolicy → 山札の効用) もこの予告を読むので、 ダウンのターンの攻撃 0・与ダメ ×1.5 を見る。

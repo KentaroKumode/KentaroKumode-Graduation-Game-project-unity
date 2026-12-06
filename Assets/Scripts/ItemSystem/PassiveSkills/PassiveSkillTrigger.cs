@@ -17,7 +17,9 @@ namespace ItemSystem.PassiveSkills
         OnBattleEnd,
 
         // === ダイスロール ===
-        /// <summary>ダイスロール直前（ダイス補正用）</summary>
+        /// <summary>振り直しの判断の直前 ── 最初の出目が出た後・予告を組む前 (プレイヤー → 敵の順・CombatManager のターンの中で 1 回)。
+        /// **敵の攻撃の予告を動かす効果はここで積む** (OnPostRoll で積むと、 振り直しの判断の予告に入らず、 「決める」を押すと数字が変わる)。
+        /// 敵の攻撃の上乗せは <see cref="CombatContext.enemyDiceTotalTurnBonus"/> へ。 出目は読まない (振り直しで変わる)。</summary>
         OnPreRoll,
         /// <summary>ダイスロール直後（結果確定前）</summary>
         OnPostRoll,

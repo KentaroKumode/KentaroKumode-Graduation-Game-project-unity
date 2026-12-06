@@ -19,6 +19,7 @@ namespace ItemSystem.PassiveSkills.Effects
             TurnStart       = { PassiveSkillTrigger.OnTurnStart },
             TurnEnd         = { PassiveSkillTrigger.OnTurnEnd },
             BattleEnd       = { PassiveSkillTrigger.OnBattleEnd },
+            PreRoll         = { PassiveSkillTrigger.OnPreRoll },
             PostRoll        = { PassiveSkillTrigger.OnPostRoll },
             Wired           = { PassiveSkillTrigger.OnWired },
             PreDeal         = { PassiveSkillTrigger.OnPreDealDamage },

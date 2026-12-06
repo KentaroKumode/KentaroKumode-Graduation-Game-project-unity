@@ -367,6 +367,10 @@ namespace ItemSystem.PassiveSkills
         /// ProcessPostRoll の勝敗判定前に enemyDiceTotal へ加算される。</summary>
         public int enemyDiceTotalBonus;
 
+        /// <summary>[perTurn] このターンだけの敵ダイス合計への加算 (敵のパッシブが OnPreRoll で積む: 疾駆・暴走・精鋭・号令・サン・ジョルジュの形態)。
+        /// 負にもなる (合計は 0 で止める)。 PassiveSkillManager.EnemyDiceTotalFrom が読むので、 振り直しの判断の予告にも配線の予告にも入る。 BeginNewTurn でリセット。</summary>
+        public int enemyDiceTotalTurnBonus;
+
         /// <summary>[perTurn] 沈黙の剣帯 等: 敵ダイス合計への「床なし」減算ペナルティ。
         /// enemyDiceDebuff は Math.Max(0) で0床処理されるが、こちらは床処理せず
         /// enemyDiceTotal を負値まで押し下げられる（=ロール大差勝ち＝基礎ダメ激増）。BeginNewTurn でリセット。</summary>
@@ -1101,6 +1105,7 @@ namespace ItemSystem.PassiveSkills
             // ダイス制約・補正
             enemyDiceOverrides.Clear();
             enemyDiceTotalPenalty = 0;      // 沈黙の剣帯の1T目-99 等
+            enemyDiceTotalTurnBonus = 0;    // このターンだけの敵の攻撃の上乗せ (OnPreRoll で積み直す)
 
             // 配線は毎ターン確定するので perTurn。
             blockSumThisTurn = 0;

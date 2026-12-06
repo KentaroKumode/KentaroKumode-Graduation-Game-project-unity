@@ -614,6 +614,10 @@ namespace CombatSystem
             //   RerollPhase は配列を **その場で** 書き換えるので、 参照を先に渡せば同期は保たれる。
             ctx.playerDiceFaceIdx = playerFaceIdx;
 
+            // 敵の攻撃の予告を動かす効果は、 予告を組む前にここで積む (プレイヤー → 敵の順 = 旧 OnPostRoll と同じ順)
+            psm.FireTrigger(PassiveSkillTrigger.OnPreRoll);
+            psm.FireEnemyTrigger(PassiveSkillTrigger.OnPreRoll);
+
             var reroll = RerollPhase(ctx, playerDice, enemyDice, playerDiceMax, playerFaceIdx);
             while (reroll.MoveNext()) yield return reroll.Current;
 
@@ -638,23 +642,7 @@ namespace CombatSystem
             // 「何ターン稼いだか」が盤面から読める (完全情報テレグラフ・柱3)。
             int escTurn = EscalationTurn(ctx);
             NoteEscalationForInstability(Escalation.StageOf(escTurn));
-            int enemyAtkValue = Escalation.EnemyAttackValue(currentEnemy, escTurn, ctx.enemyDiceTotal, ctx.currentTurn);
-            int enemyAtkRaw = enemyAtkValue;   // [計装 2026-11-11] 敵の攻撃を下げる効果の前
-            // ADR-0009 D群: 敵攻撃値-N (呪縛 等の敵ダイス弱化系の転生先)
-            enemyAtkValue = Math.Max(0, enemyAtkValue - ctx.mutualEnemyAttackReduction);
-            // ADR-0011 〈封じ・対〉(前ターン成立): 敵の攻撃を N% 減らす。 予告にもそのまま出る (完全情報)。
-            if (ctx.currentBuffs.TryGetValue(YachtRoleEffects.EnemyAtkCutKey, out float roleAtkCut) && roleAtkCut > 0f)
-                enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * (1f - roleAtkCut / 100f)));
-            // 軸の品 (2026-11-07): 敵の攻撃を割合で減らす (〈毒溜まりの主〉など・OnTurnStart / OnPostRoll で積む)
-            if (ctx.enemyAtkCutPct > 0f)
-                enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * (1f - Mathf.Min(1f, ctx.enemyAtkCutPct))));
-            // 2026-07-25 v6: 出血 r2 失血衰弱 (敵の出血 3 以上で攻撃 -2)
-            enemyAtkValue = Math.Max(0, enemyAtkValue - MetaProgression.MetaBuffApplicator.GetBleedWeakenAttack(ctx.enemyBleedStacks));
-            // ADR-0013: プレイヤーの防御は**ブロックの前**に敵の攻撃値へ掛ける。 予告にもこの値が出る (柱3)。
-            //   〈貫きの錐〉は敵の攻撃値に比例してブロックを削るので、 防御で減った後の値を使う。
-            int enemyAtkBeforeDefense = enemyAtkValue;
-            //   〈狂暴化〉(51T〜・2026-11-21): 防御を掛けない (ブロック・シールド・被ダメの軽減も下の解決で通さない)。 予告にも防御の前の値が出る
-            if (!ctx.enemyAttackIgnoresGuard) enemyAtkValue = ApplyPlayerDefense(ctx, enemyAtkValue, ctx.enemyArmorPen);
+            int enemyAtkValue = EnemyAttackTelegraphValue(ctx, ctx.enemyDiceTotal, out int enemyAtkRaw, out int enemyAtkBeforeDefense);   // 式は 1 か所 (振り直しの判断の予告と同じ関数)
 
             // 2 体戦: 2 体目の攻撃も**配線前に**確定させて予告へ載せる (柱3 完全情報テレグラフ)。
             //   解決時に振ると「見えていない一撃」ができ、 ADR-0009 の思想に正面から反する。

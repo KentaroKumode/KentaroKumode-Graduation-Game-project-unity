@@ -91,13 +91,13 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Sprint : IPassiveSkillEffect
     {
         public string SkillId => "Sprint";
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
+        public PassiveSkillTrigger[] Triggers => Rw.PreRoll;
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             if (ctx.isFirstRoll)
             {
-                ctx.enemyDiceTotal += 2;
+                ctx.enemyDiceTotalTurnBonus += 2;
             }
         }
     }
@@ -212,7 +212,7 @@ namespace ItemSystem.PassiveSkills.Effects
 
     /// <summary>暴走 — ロール敗北時、次ターンのダイス合計値+3
     /// <para>相互攻撃モデルでの効き方 (2026-11-11 #104 で修正): プレイヤーの収支プラスのターン (敵視点 OnRollLose) の後、
-    /// <b>次のターンのこの敵の攻撃 +<see cref="Bonus"/></b>。 専用キーで nextTurnBuffs に積み、 次ターンの敵の OnPostRoll で
+    /// <b>次のターンのこの敵の攻撃 +<see cref="Bonus"/></b>。 専用キーで nextTurnBuffs に積み、 次ターンの敵の OnPreRoll で
     /// 敵視点の playerDiceTotal (= この敵の出目の合計 → Escalation.EnemyAttackValue) に足す。 予告にもそのまま出る。</para>
     /// <para>旧実装は共有バフ <c>nextTurnBuffs["diceBonus"]</c> に書いており、 次ターンの RecomputeDiceTotals が
     /// <b>プレイヤーの</b> playerDiceTotal に足していた (向きが逆)。</para></summary>
@@ -221,7 +221,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public const int Bonus = 3;
         /// <summary>nextTurnBuffs の専用キー (書くのはこのクラスだけ。 BOT の先読みが読む)。</summary>
         public const string NextTurnKey = "enemy.rampage.atkUp";
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPostRoll };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnRollLose, PassiveSkillTrigger.OnPreRoll };
         public string SkillId => "Rampage";
         public PassiveSkillTrigger[] Triggers => _triggers;
 
@@ -232,10 +232,10 @@ namespace ItemSystem.PassiveSkills.Effects
                 ctx.AddNextTurnBuff(NextTurnKey, Bonus);
                 return;
             }
-            // OnPostRoll (敵視点): playerDiceTotal = この敵の出目の合計
+            // OnPreRoll: このターンの敵の攻撃の上乗せ
             int up = (int)ctx.GetBuff(NextTurnKey);
             if (up <= 0) return;
-            ctx.enemyDiceTotal += up;
+            ctx.enemyDiceTotalTurnBonus += up;
             if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log($"[暴走] このターンの攻撃 +{up}");
         }
     }
@@ -344,7 +344,7 @@ namespace ItemSystem.PassiveSkills.Effects
     /// T1-2:+0 / T3-5:+1 / T6-8:+2 / T9-11:+3 …</summary>
     public class EliteVigor : IPassiveSkillEffect
     {
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnBattleStart };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPreRoll, PassiveSkillTrigger.OnBattleStart };
         public string SkillId => "EliteVigor";
         public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
@@ -356,7 +356,7 @@ namespace ItemSystem.PassiveSkills.Effects
                 return;
             }
             int bonus = System.Math.Max(0, ctx.currentTurn) / 3; // 3ターンごとに+1
-            if (bonus > 0) ctx.enemyDiceTotal += bonus; // 敵視点で自身のダイス合計
+            if (bonus > 0) ctx.enemyDiceTotalTurnBonus += bonus; // 敵視点で自身のダイス合計
         }
     }
 
@@ -374,12 +374,12 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteDecree13 : IPassiveSkillEffect
     {
         public string SkillId => "EliteDecree13";
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
+        public PassiveSkillTrigger[] Triggers => Rw.PreRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             // Decree13th が OnTurnStart に立てる宣告フラグ。立っているターンのみ+13。
             if (ctx.currentBuffs.TryGetValue(Decree13th.FlagKey, out var armed) && armed > 0f)
-                ctx.enemyDiceTotal += 13;
+                ctx.enemyDiceTotalTurnBonus += 13;
         }
     }
 
@@ -450,8 +450,8 @@ namespace ItemSystem.PassiveSkills.Effects
     public class EliteMinotaur : IPassiveSkillEffect
     {
         public string SkillId => "EliteMinotaur";
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.enemyDiceTotal += 1;
+        public PassiveSkillTrigger[] Triggers => Rw.PreRoll;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.enemyDiceTotalTurnBonus += 1;
     }
 
     /// <summary>精鋭ダークナイト — 闇技: 勝利時、与ダメ+2（4Fへ降格に伴いナーフ）
@@ -688,11 +688,11 @@ namespace ItemSystem.PassiveSkills.Effects
     public class GoblinKingsCall : IPassiveSkillEffect
     {
         public string SkillId => "GoblinKingsCall";
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
+        public PassiveSkillTrigger[] Triggers => Rw.PreRoll;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
             // 敵視点なので playerDiceTotal = ボス自身のダイス合計。 加算量は BossParams.GoblinCall (基準3)。
-            ctx.enemyDiceTotal += UnityEngine.Mathf.Max(0, CombatSystem.BossParams.ParamInt(ctx.bossId, CombatSystem.BossParam.GoblinCall));
+            ctx.enemyDiceTotalTurnBonus += UnityEngine.Mathf.Max(0, CombatSystem.BossParams.ParamInt(ctx.bossId, CombatSystem.BossParam.GoblinCall));
         }
     }
 
@@ -1354,7 +1354,7 @@ namespace ItemSystem.PassiveSkills.Effects
         private static readonly PassiveSkillTrigger[] _triggers = {
             PassiveSkillTrigger.OnBattleStart,
             PassiveSkillTrigger.OnTurnStart,
-            PassiveSkillTrigger.OnPostRoll,
+            PassiveSkillTrigger.OnPreRoll,
             PassiveSkillTrigger.OnPreReceiveDamage,
             PassiveSkillTrigger.OnTurnEnd,
         };
@@ -1405,13 +1405,13 @@ namespace ItemSystem.PassiveSkills.Effects
                     ctx.accumulatedValues[KTurnStartHp] = ctx.enemyCurrentHP;
                     break;
 
-                case PassiveSkillTrigger.OnPostRoll:
+                case PassiveSkillTrigger.OnPreRoll:
                 {
                     int phase = (int)ctx.GetAccumulated(KPhase);
                     int pT = (int)ctx.GetAccumulated(KPlayerTouche);
                     int bT = (int)ctx.GetAccumulated(KBossTouche);
                     int delta = bT * BossToucheAtkPer + pT * PlayerToucheTensionAtk + (phase == 2 ? P2AtkBonus : -P1AtkCut);
-                    ctx.enemyDiceTotal = System.Math.Max(0, ctx.enemyDiceTotal + delta);
+                    ctx.enemyDiceTotalTurnBonus += delta;   // 合計は EnemyDiceTotalFrom が 0 で止める
                     break;
                 }
 

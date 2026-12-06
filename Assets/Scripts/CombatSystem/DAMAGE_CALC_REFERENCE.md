@@ -61,7 +61,7 @@ OnTurnEnd の 4 か所。これ以外の位置で敵パッシブが ctx の HP �
 
 ### ⓪ ダイス振り直しフェーズ（#1・`CombatManager.RerollPhase`・ロール時系効果と ProcessPostRoll の前）
 
-出目書き換え系（落雷の避雷針 等）の後、予告を仮組みしてから、**充電を払って**ダイスを**全部**振り直す
+出目書き換え系（落雷の避雷針 等）の後、予告を先に組んでから（敵の攻撃の式は配線の予告と同じ `EnemyAttackTelegraphValue`、敵ダイスの合計の補正も同じ `PassiveSkillManager.EnemyDiceTotalFrom`。敵の攻撃の予告を動かす効果はこの直前の `OnPreRoll` で積む）、**充電を払って**ダイスを**全部**振り直す
 （`playerDice` を in-place 更新）。払える限り同じターンに何度でも振れる（ルール上の回数制限は無い。
 「1 ターン N 回まで」は BOT の方策 `AutoRunner.RerollMaxPerTurn` 側の打ち切り）。
 
@@ -89,10 +89,11 @@ enemyDiceTotal  = Σ(敵出目)
                 − enemyDiceTotalPenalty    ← 床なし減算(負値許容)。沈黙の剣帯=1T目-99
                 + enemyDiceTotalBonus      ← 星火燎原/業火の遺志/狂暴化 等(累積)
                 + bossDiceBonus            ← 強者/玉座/刹那(※現在enemies.jsonから撤廃・常時0)
+                + enemyDiceTotalTurnBonus  ← このターンだけ。敵のパッシブが OnPreRoll で積む(疾駆/暴走/精鋭各種/号令/シュヴァリエの形態)。負なら合計を 0 で止める
 
 → FireTrigger(OnPostRoll)  ← ここで OnPostRoll パッシブが両合計を加算改変
    (軽量/熟練/技量/筋力/星導/永劫/ヘルメス/黄金卿/復讐/Abyss など、
-    敵側: 号令/精鋭各種/号令/業の連鎖/永劫の燃焼 など)
+    敵の攻撃を動かす物はここではなく OnPreRoll)
 
 diceDifference = playerDiceTotal − enemyDiceTotal
 勝敗 = sign(diceDifference + consDiceRoll)   ← consDiceRoll(消費ダイス補正)は勝敗のみ・ダメ非加算
@@ -102,6 +103,10 @@ diceDifference = playerDiceTotal − enemyDiceTotal
 **注意**: 敵 `OnPostRoll` は ProcessPostRoll の**勝敗判定後**に発火するため、
 敵がダイス合計を判定に乗せたい場合は `OnTurnStart` で `enemyDiceTotalBonus` に積む
 （断絶した時間/業火の遺志/星火燎原/狂暴化 がこの方式）。
+
+**敵の攻撃の予告を動かす効果は `OnPreRoll` で積む**（最初の出目が出た後・振り直しの判断の予告を組む前・プレイヤー → 敵の順）。
+足し先は、敵の攻撃の上乗せ = `enemyDiceTotalTurnBonus`、敵の攻撃の減算 = `mutualEnemyAttackReduction` / `enemyAtkCutPct`。
+`OnPostRoll` で積むと振り直しの判断の予告に入らず、「決める」を押した時に数字が変わる。出目は読まない（振り直しで変わる）。
 
 ### ② ProcessDamage（`PassiveSkillManager` L541-607・勝敗共通）
 
@@ -702,7 +707,7 @@ CombatManager に預け、 プレイヤーの攻撃の直前に固定ダメ枠�
 | 〈瘴気の外套〉 | 5d の takenMul 0.65 (毒 ≥ 15)。 OnTurnEnd に毒 ≥ 25 なら `Damage(Spend(毒), 旗, 回数, ダウン, 50)` を毒を消費せずに入れる (起爆の回数・目盛りの上げ・OnPoisonDetonate には数えない) |
 | 〈毒溜まりの主〉 | TickStatuses: 毒 ≥ 20 なら毒のダメージを 2 回 (同じ量)・減らすのは 1 回 |
 | 〈腐蝕の王冠〉 | AddStatus: 付与 (種火 r2 の上乗せの後) を `ceil(× 1.5)`・上限なし。 SwapEnemy (段の交代): 毒 = 王冠 ? floor(毒 / 2) : 0 (王冠が無ければ段の交代で毒は消える・2026-11-21〜。 旧: そのまま持ち越した) |
-| 蝕みの品 | 〈水揚げの麻痺瓶〉mutualEnemyAttackReduction += min(10, 毒 / 4) (OnPostRoll・2026-11-22 旧 / 5) / 〈口縫いの毒糸〉毒 ≥ 20 で mutualEnemyAttackReduction += 2・毒 ≥ 10 かつ大技のターン (Escalation.IsHeavyTurn・ダウン中は除く) で enemyAtkCutPct += 0.20 / 〈腐し刃〉OnWired で AddOutgoingPct(min(0.45, 毒 × 0.015)) / 〈麻痺の吹き矢〉OnWired で playerArmorPen += 毒 / 3 / 〈酸の小瓶〉毒 ≥ 8 で playerArmorPen += 4 |
+| 蝕みの品 | 〈水揚げの麻痺瓶〉mutualEnemyAttackReduction += min(10, 毒 / 4) (OnPreRoll・2026-11-22 旧 / 5) / 〈口縫いの毒糸〉(OnPreRoll) 毒 ≥ 20 で mutualEnemyAttackReduction += 2・毒 ≥ 10 かつ大技のターン (Escalation.IsHeavyTurn・ダウン中は除く) で enemyAtkCutPct += 0.20 / 〈腐し刃〉OnWired で AddOutgoingPct(min(0.45, 毒 × 0.015)) / 〈麻痺の吹き矢〉OnWired で playerArmorPen += 毒 / 3 / 〈酸の小瓶〉毒 ≥ 8 で playerArmorPen += 4 |
 | BOT | 配線の見積もり (AutoRunner.DeckSums の ItemSight): 〈蓋付きの毒指輪〉を持ち、 このターンまだ起爆していなければ、 攻撃の撃があり 配線の後の毒 (env.enemyPoison + o.poison) ≥ 24 の挿し方に `PoisonCore.Damage(Spend(毒), 旗, 回数, ダウン, ctx.enemyMaxHP)` を軽減不可の分 (extraDmg) として足す。 ボスのひびの割れは見込みに入れない |
 
 個々の品の数値は `PoisonEffects.cs` / `PoisonCore.cs` の定数と XML コメントが正本。
@@ -863,24 +868,24 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
 |---|---|---|
 | Trapper(罠師) | OnRollWin/OnTurnStart | **[#104 修正]** 収支マイナスの次のターン、**プレイヤーの攻撃 −1**（`nextTurnBuffs["enemy.trapper.atkDown"]` → 次ターンの OnTurnStart で `playerAttackPowerPenalty` += → atkBase から減算・下限 0・予告の playerAttackPenalty にも出る）。「相手のダイス合計値」をプレイヤーの攻撃と読む（プレイヤーの〈呪縛〉= 敵攻撃値 −N と同じ向き）。旧: 共有バフ `enemyDiceDebuff` で**この敵自身**の出目の合計を引いていた |
 | Undying(不死者) | OnTurnStart | 自HP +1 |
-| Sprint(疾駆) | OnPostRoll | 1T目 自ダイス +2（＝攻撃 +2） |
+| Sprint(疾駆) | OnPreRoll | 1T目 自ダイス +2（＝攻撃 +2） |
 | BruteForce(剛力) | OnPreDealDamage | **[#104 修正]** この敵の攻撃が通る（ブロックの後に 1 以上残る）たび、ダメージ +2。敵の攻撃の ProcessDamage の中で鳴る（§1 ②）ので、+2 はプレイヤーの被ダメ軽減・シールドを通る。プレイヤーの攻撃には乗らない。旧: 敵の攻撃の前に鳴り条件が立たず、立っても finalDamage が上書きされていた |
 | Flight(飛翔)/Immovable(不動) | OnPrePursuitDamage | **[#104 修正]** 役〈追撃〉（目 3）の追加ダメージを受けない。プレイヤーの攻撃の ProcessDamage の中で鳴り nullifyPursuitDamage=true、CombatManager が ApplyRoleExtraDamage を飛ばす。いまの「追撃」のダメージは役〈追撃〉だけ（`ctx.pursuitDamage` の書き手は無い）。旧: OnPrePursuitDamage が FireEnemyTrigger で一度も焚かれていなかった |
 | HardScales(硬鱗) | OnBattleStart | enemyDefense +4（2026-10-28。旧: 被弾時 −2） |
 | CrackingArmor(割れる装甲) | OnTurnEnd | `lastPlayerDamage > 0` なら `enemyDefense = max(0, enemyDefense − 4)`（2026-11-04。初期の防御は EnemyData.defense） |
 | StackingArmor(積み上がる装甲) | OnTurnEnd | `enemyDefense = min(24, enemyDefense + 3)`（2026-11-04・既に 24 以上なら触らない） |
 | TailStrike(尾撃) | OnRollLose | **[#104 修正]** プレイヤーの収支プラスのターン、その場で `EnemyDealUnmitigable(1)`（軽減無視・シールドは肩代わり・③-C）。収支トリガーの後に CombatManager が ctx の HP を拾う（§9.3）。旧: fixedDamageToEnemy に積み、読まれないまま次の BeginNewTurn で 0 に戻っていた |
-| Rampage(暴走) | OnRollLose/OnPostRoll | **[#104 修正]** 収支プラス（プレイヤー）の次のターン、**この敵の攻撃 +3**（`nextTurnBuffs["enemy.rampage.atkUp"]` → 次ターンの敵の OnPostRoll で自ダイス +3 → 予告値に入る）。旧: 共有バフ `diceBonus` で**プレイヤーの** playerDiceTotal へ入っていた |
+| Rampage(暴走) | OnRollLose/OnPreRoll | **[#104 修正]** 収支プラス（プレイヤー）の次のターン、**この敵の攻撃 +3**（`nextTurnBuffs["enemy.rampage.atkUp"]` → 次ターンの敵の OnPreRoll で自ダイス +3 → 予告値に入る）。旧: 共有バフ `diceBonus` で**プレイヤーの** playerDiceTotal へ入っていた |
 | Ethereal(虚体) | OnPreReceiveDamage | 主攻撃の finalDamage /2（`CombatManager.Damage.cs` の敵の軽減パッシブ。固定ダメ・出血・毒には効かない） |
 | Curse(呪縛/敵) | OnRollWin/OnTurnStart | **[#104 修正]** 罠師と同じ形で、次のターンのプレイヤーの攻撃 −2（`enemy.curse.atkDown`）。旧: この敵自身の攻撃を下げていた |
 | CounterStance(反撃態勢) | OnRollLose/OnPreDealDamage | **[#104 修正]** 収支プラス（プレイヤー）の次のターン、**この敵の攻撃のダメージ +3**（`nextTurnBuffs["enemy.counterStance.dmgUp"]` → 次ターンの敵の OnPreDealDamage で finalDamage += ・剛力と同じ位置）。旧: 共有バフ `damageBonus` で次ターンのプレイヤーの主攻撃と敵の攻撃 2 経路の全部に +3 |
 | HoningDuel(研ぎ澄まし) | OnPreDealDamage | **[#104 修正]** この敵の攻撃が通るたび、ダメージ +currentTurn/3（剛力・闇技と同じ「勝利時の与ダメージ」の読み替え。トリガーを OnRollWin から OnPreDealDamage に替えた）。旧: 収支トリガーで currentBuffs["damageBonus"] に書き、次の BeginNewTurn の `currentBuffs.Clear()` で消えていた |
-| EliteVigor(精鋭・汎用) | OnBattleStart/OnPostRoll | enemyDefense +2（2026-10-28。旧: 被ダメ%軽減 +0.10） / 自ダイス += currentTurn/3 |
-| EliteDecree13(死の重圧) | OnPostRoll | 宣告ターン中 自ダイス +13 |
+| EliteVigor(精鋭・汎用) | OnBattleStart/OnPreRoll | enemyDefense +2（2026-10-28。旧: 被ダメ%軽減 +0.10） / 自ダイス += currentTurn/3 |
+| EliteDecree13(死の重圧) | OnPreRoll | 宣告ターン中 自ダイス +13 |
 | EliteLizard(重甲) | OnBattleStart/OnRollLose | enemyDefense +4（硬鱗と合わせて 8・2026-10-28。旧: 被弾時 −2） / 収支プラス（プレイヤー）のターンに `EnemyDealUnmitigable(1)` の反射（**[#104 修正]** 尾撃と同じ） |
 | EliteWraith(霊体) | OnTurnStart/OnPreReceiveDamage | 奇数T 攻撃ロールを 1 回多く引く(extraDice=1) / 偶数T(霊体) 主攻撃の被ダメ=1 |
 | EliteGolem(巌の意志) | OnTurnEnd | 意志+1、撃破時 意志分を実プレイヤーへ確定ダメ |
-| EliteMinotaur | OnPostRoll | 自ダイス +1 |
+| EliteMinotaur | OnPreRoll | 自ダイス +1 |
 | EliteDarkKnight(闇技) | OnPreDealDamage | **[#104 修正]** 剛力と同じ（この敵の攻撃が通るたびダメージ +2） |
 | MultiHead(多頭攻撃) | OnBattleStart | **[#104 置き換え]** 印 `MutualKeys.EnemyDoubleOnBlockHeavy` を立てる。プレイヤーのブロックの個数 > 攻撃の個数 のターン、CombatManager.Turn.cs が 2 回目の攻撃 (1 回目と同じ攻撃値・ブロックは 2 回とも全額効く) を〈連撃〉と同じパケットで入れる。2 体戦・〈連撃〉で既に 2 回目がある時は増やさない。挿し方で決まるので配線前の予告には載らない。旧: 「ロール勝利時、追撃ダイスを 1 個追加」(読み手が無く不発) |
 | Regeneration(再生) | OnTurnStart | 自HP +1 |
@@ -904,7 +909,7 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
 
 | SkillId(表示) | Trigger | 効果 |
 |---|---|---|
-| GoblinKingsCall(号令) | OnPostRoll | 自ダイス + GoblinCall（基準 3） |
+| GoblinKingsCall(号令) | OnPreRoll | 自ダイス + GoblinCall（基準 3） |
 | MiasmaCorrosion(毒の侵蝕) | OnTurnEnd | 毒stack+1(max PoisonStackCap=4・2026-11-23〜・その前 5)、stack分を実プレイヤーへ軽減無視ダメ。ダウン中は鳴らず、ダウンに入った時に stack −2（2026-11-20・ボスのダウンの節） |
 | MirrorTwinsResponse(鏡映の応答) | OnPostReceiveDamage/OnTurnStart | 閾値 `Thr = max(12, ボス最大HP×4%)`。与ダメ<Thr で reflect=min(MirrorReflectCap=9, Thr−ダメ)を蓄積、次T開始で軽減無視の反射 |
 | JudgmentFlames(審判の炎) | OnTurnEnd | `dmg=min(ChipCap, 1+ceil(currentTurn/3)+罪)`、実プレイヤーへ軽減無視（罪=totalBattles/8,max2 / ChipCap 基準 10・`BossParams` の基準値）。ターン係数は 2026-07-28 に 1→1/2、2026-08-15 に 1/2→1/3 へ緩和（15T 累積 108→90・上限は T≥19 まで届かない）。**シールドは肩代わりする**（③-C） |
@@ -1004,7 +1009,7 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
 リロール (ADR-0010 / ADR-0011・配線より**前**)
          RerollPhase: 充電を払って**ダイスを全部**振り直す。 コスト = 個数 × この戦闘で何回目か (+1 = 時限デバフ〈無力感〉・無料の時は 0)
          (回目はターンでは戻らず戦闘の中で上がる)。 振るかどうかは RerollPolicy が決める (null なら振り直さない)。
-         予告は素の敵ダイス合計から仮組みして渡すので、 **完全情報のまま**判断できる (ADR-0009 柱3)。
+         予告は配線の予告と同じ式 (EnemyDiceTotalFrom → EnemyAttackTelegraphValue) で組んで渡すので、 **完全情報のまま**判断できる (ADR-0009 柱3)。
          〈特別・対〉が前ターンに成立していれば次の N 回 (既定 2) が無料 (currentBuffs["roleFreeReroll"] = 回数)。
          無料の回数と費用は CombatManager.FreeRerollsLeft / RerollCostNow(ctx, 個数, 回目) の 1 か所 (〈擦り切れた賽袋〉〈賽振り台〉・上の ⓪)。
          〈万象の賽盆〉(2026-11-21): 出目が決まった所 (OnPostRoll の後・配線の前・CombatManager.DecideOmniPair) で、 立つ役が 2 個そろいなら
