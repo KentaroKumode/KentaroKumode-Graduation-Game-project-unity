@@ -155,8 +155,10 @@ namespace ItemSystem.PassiveSkills.Keywords
 
         private static void BurstPendingHeat(CombatContext ctx, ref CombatSystem.HeatCore.State s)
         {
+            int bursts = 0;
             while (CombatSystem.HeatCore.TryBurst(ref s, out var b))
             {
+                bursts++;
                 StoreHeat(ctx, in s);
                 ctx.accumulatedValues[BurstExcessKey] = b.excess;
                 ctx.accumulatedValues[BurstTurnKey] = ctx.currentTurn;
@@ -175,6 +177,11 @@ namespace ItemSystem.PassiveSkills.Keywords
                 Raise(ctx, PassiveSkillTrigger.OnRinkaiBurst, b.threshold);
                 if (b.super) Raise(ctx, PassiveSkillTrigger.OnSuperBurst, b.landed);
                 s = HeatState(ctx);   // 出来事の品が臨界を動かしても、 続きは今の値から
+            }
+            if (bursts > 0)
+            {
+                CombatSystem.HeatCore.ApplyGateHeatRefund(ref s);
+                StoreHeat(ctx, in s);
             }
         }
 

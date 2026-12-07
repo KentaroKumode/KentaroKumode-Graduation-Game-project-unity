@@ -66,7 +66,7 @@ namespace CombatSystem
             var floorMod = GameLoop.GameManager.Instance?.ActiveModifier;
 
             // 死の宣告チェック（敵スキル由来の即死ダメージ）
-            if (ctx.fixedDamageToPlayer >= 999)
+            if (ctx.fixedDamageToPlayer >= 999 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
                 playerHP = 0;
 
             // コンテキストにHP同期
@@ -132,7 +132,7 @@ namespace CombatSystem
             {
                 var drainRun = GameLoop.GameManager.Instance?.Run;
                 int drain = GameLoop.GateFlaws.RepairDrainAmount(drainRun, playerMaxHP);
-                if (drain > 0 && playerHP > 0)
+                if (drain > 0 && playerHP > 0 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
                 {
                     playerHP = Math.Max(0, playerHP - drain);
                     ctx.playerCurrentHP = playerHP;
@@ -141,7 +141,7 @@ namespace CombatSystem
             }
 
             // フロアデバフ: 毎ターン自傷（6層 深淵の洗礼: -1）
-            if (floorMod != null && floorMod.perTurnSelfDamage > 0 && playerHP > 0)
+            if (floorMod != null && floorMod.perTurnSelfDamage > 0 && playerHP > 0 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
             {
                 int dmg = floorMod.perTurnSelfDamage;
                 playerHP = Math.Max(0, playerHP - dmg);
@@ -1239,6 +1239,13 @@ namespace CombatSystem
                 {
                     playerHP = Math.Max(0, playerHP - reflect);
                     ctx.playerCurrentHP = playerHP;
+                    ctx.playerDamageThisTurn += reflect;
+                    ctx.AddPlayerDamageSource(DeathCause.Reflect, reflect);
+                    if (playerHP <= 0)
+                    {
+                        ctx.lastDamageCause = DeathCause.Reflect;
+                        if (IsVescaBossId(ctx.bossId)) BossDmgDiag.V7Death(ctx.vescaDrawnRelics);
+                    }
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[ヴェスカ] シールド反射 {ctx.vescaShieldAbsorbedThisTurn}×{ctx.vescaShieldReflectRate:F1} = {reflect} ダメージ");
                 }
             }
@@ -1301,7 +1308,7 @@ namespace CombatSystem
             }
 
             // 吸血 / シールドバッシュ (旧法の勝利分岐と同一)
-            if (ctx.lifestealPct > 0f && dealtDmg > 0)
+            if (ctx.lifestealPct > 0f && dealtDmg > 0 && playerHP > 0)
             {
                 int ls = Mathf.CeilToInt(dealtDmg * ctx.lifestealPct);
                 if (ls > 0) HealPlayer(ls);
@@ -1356,7 +1363,13 @@ namespace CombatSystem
                 ctx.daggerArmed = false;   // 仕込み刃はこのターン限り ── 攻撃が来なくても失効
                 ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);   // 古い手紙も同じ
             }
-            else if (enemyHP > 0)
+            else if (enemyHP > 0 && playerHP <= 0)
+            {
+                // ヴェスカ〈シールド反射〉等で既に 0 HP 死亡済み: 敵攻撃・霧吹き・仕込み刃・痛覚遮断剤 post-clamp 蘇生をすべて実行しない
+                ctx.daggerArmed = false;
+                ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);
+            }
+            else if (enemyHP > 0 && playerHP > 0)
             {
                 primaryAttacked = true;
                 // 〈廃庭の霧吹き〉【規則】: 敵が攻撃するときにも毒のダメージ (威力 50%・毒は減らない) が入る (1 体目の攻撃だけ = 1 ターン 1 回)
@@ -1409,52 +1422,18 @@ namespace CombatSystem
                 // attackerIsEnemy: true ＝ 会心判定を飛ばす。 これが無いと敵の攻撃が
                 //   **プレイヤーの**会心率で会心し、 **プレイヤーの** criticalMultiplier で
                 //   増幅される (§6-10 敵会心の全廃は enemies.json の分子 0 だけでは担保できない)。
-                int savedShieldPrimary = ctx.consShield;
-                var (takenDmg, counterFixed, _) =
+                var (rawTaken, counterFixed, _) =
                     psm.ProcessDamage(lossBase, 0, 0f, attackerIsEnemy: true, fireEnemyDealTriggers: true);
-                takenDmg = ApplyLossDamageModifiers(takenDmg, floorMod, ctx, Math.Min(enemyAtkValue, blockSum));
-                parryBlocked += Math.Min(term.parryBlock, Math.Min(enemyAtkValue, blockSum));
+                int savedShieldPrimary = ctx.consShield;
 
-                // 役 (ADR-0010) の被ダメ側。 敵の直接攻撃パケットに置く。
-                //   fixedDamageToPlayer (毒・出血・反射) は別チャネルなので触らない ──
-                //   ここを含めると「攻撃していない敵の継続ダメージまで役で消える」ことになる。
-                takenDmg = ApplyRoleGuard(ctx, takenDmg, roleOutcome);
-
-                // 仕込み刃 (暗殺者): **使ったターンの被ダメを 0 にし、 その 5 倍を軽減不可で返す** (2026-09-22)。
-                //   旧仕様は「被弾するまで持ち越し・同値で返す」だった。 **効くのはこのターンだけ** ──
-                //   被弾しなくても失効させる (持ち越すと「いつか必ず 1 回は無傷」という保険になり、
-                //   使いどころの判断が消える)。 敵が行動不能のターンは上の分岐で失効させている。
-                if (ctx.daggerArmed)
+                // [2026-11-26] 致死パリィ: ApplyLossDamageModifiers の破壊的副作用（OnShieldBreak・烈炎・不抜の聖紋破棄等）
+                // および痛覚遮断剤クランプより前にドライラン試算して致死判定を行う。
                 {
-                    if (takenDmg > 0)
-                    {
-                        int reflect = takenDmg * DaggerReflectMultiplier;
-                        if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ClassStarter.DaggerId}] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
-                        takenDmg = 0;
-                        EnemyDamage.Apply(ref enemyHP, reflect, DamageChannel.ReflectDagger);
-                    }
-                    ctx.daggerArmed = false;
-                }
-
-                // 古い手紙 (2026-10-31): 使ったターンの被ダメを 0 にする (反撃は無い)。 仕込み刃と同じく
-                //   このターン限りで、 被弾しなくても失効する。 仕込み刃が先に 0 にしていれば何もしない。
-                if (ctx.GetAccumulated(GameLoop.Consumables.OldLetterGuardKey) > 0f)
-                {
-                    if (takenDmg > 0) Debug.Log($"[{GameLoop.ItemIds.OldLetter}] 被ダメ {takenDmg} を無効化");
-                    takenDmg = 0;
-                    ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);
-                }
-
-                // 整備パネル〈装甲〉r10〈不動〉: 1 回の攻撃で受けるダメージは最大 HP の 35% まで (2026-11-10)
-                takenDmg = ApplyArmorCapAndLamp(ctx, takenDmg);
-                if (guardless) takenDmg = enemyAtkValue;   // 〈狂暴化〉: 防御・ブロック・シールド・軽減を通さず HP へ
-
-                // [2026-11-26] 致死パリィ: 敵の攻撃パケット（主攻撃＋付随固定＋業火烈炎）で HP<=0 になる瞬間に発動（痛覚遮断剤より先）
-                {
+                    int estTaken = EstimateLossDamage(rawTaken, floorMod, ctx, roleOutcome, guardless, enemyAtkValue, includePrimaryNegates: true, out int estShieldAfter);
                     int estBlazeRaw = BlazeBurstAt(currentEnemy, ctx.currentTurn, BlazeStacks(ctx));
-                    int estBlazeNet = estBlazeRaw > 0 && CombatContext.ShieldAbsorbsUnmitigable && ctx.consShield > 0
-                        ? Math.Max(0, estBlazeRaw - ctx.consShield) : estBlazeRaw;
-                    int estTotalLethal = takenDmg + Math.Max(0, ctx.fixedDamageToPlayer) + estBlazeNet;
+                    int estBlazeNet = estBlazeRaw > 0 && CombatContext.ShieldAbsorbsUnmitigable && estShieldAfter > 0
+                        ? Math.Max(0, estBlazeRaw - estShieldAfter) : estBlazeRaw;
+                    int estTotalLethal = estTaken + Math.Max(0, ctx.fixedDamageToPlayer) + estBlazeNet;
                     if (ShouldAttemptLethalParry(estTotalLethal))
                     {
                         var parryRun = GameLoop.GameManager.Instance?.Run;
@@ -1469,13 +1448,52 @@ namespace CombatSystem
                         else parryOk = RollAutoLethalParry(parrySucc);
                         if (ResolveLethalParryOutcome(ctx, parryRun, parrySucc, parryOk, savedShieldPrimary, isSecondary: false))
                         {
-                            takenDmg = 0; takenApplied = 0; diagHitMain = 0; diagBurst = 0;
+                            ctx.daggerArmed = false;
+                            ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);
+                            takenApplied = 0; diagHitMain = 0; diagBurst = 0;
                         }
                     }
                 }
 
                 if (!LethalParry.InvincibleThisTurn)
                 {
+                    int takenDmg = ApplyLossDamageModifiers(rawTaken, floorMod, ctx, Math.Min(enemyAtkValue, blockSum));
+                    parryBlocked += Math.Min(term.parryBlock, Math.Min(enemyAtkValue, blockSum));
+
+                    // 役 (ADR-0010) の被ダメ側。 敵の直接攻撃パケットに置く。
+                    //   fixedDamageToPlayer (毒・出血・反射) は別チャネルなので触らない ──
+                    //   ここを含めると「攻撃していない敵の継続ダメージまで役で消える」ことになる。
+                    takenDmg = ApplyRoleGuard(ctx, takenDmg, roleOutcome);
+
+                    // 仕込み刃 (暗殺者): **使ったターンの被ダメを 0 にし、 その 5 倍を軽減不可で返す** (2026-09-22)。
+                    //   旧仕様は「被弾するまで持ち越し・同値で返す」だった。 **効くのはこのターンだけ** ──
+                    //   被弾しなくても失効させる (持ち越すと「いつか必ず 1 回は無傷」という保険になり、
+                    //   使いどころの判断が消える)。 敵が行動不能のターンは上の分岐で失効させている。
+                    if (ctx.daggerArmed)
+                    {
+                        if (takenDmg > 0)
+                        {
+                            int reflect = takenDmg * DaggerReflectMultiplier;
+                            if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ClassStarter.DaggerId}] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
+                            takenDmg = 0;
+                            EnemyDamage.Apply(ref enemyHP, reflect, DamageChannel.ReflectDagger);
+                        }
+                        ctx.daggerArmed = false;
+                    }
+
+                    // 古い手紙 (2026-10-31): 使ったターンの被ダメを 0 にする (反撃は無い)。 仕込み刃と同じく
+                    //   このターン限りで、 被弾しなくても失効する。 仕込み刃が先に 0 にしていれば何もしない。
+                    if (ctx.GetAccumulated(GameLoop.Consumables.OldLetterGuardKey) > 0f)
+                    {
+                        if (takenDmg > 0) Debug.Log($"[{GameLoop.ItemIds.OldLetter}] 被ダメ {takenDmg} を無効化");
+                        takenDmg = 0;
+                        ctx.accumulatedValues.Remove(GameLoop.Consumables.OldLetterGuardKey);
+                    }
+
+                    // 整備パネル〈装甲〉r10〈不動〉: 1 回の攻撃で受けるダメージは最大 HP の 35% まで (2026-11-10)
+                    takenDmg = ApplyArmorCapAndLamp(ctx, takenDmg);
+                    if (guardless) takenDmg = enemyAtkValue;   // 〈狂暴化〉: 防御・ブロック・シールド・軽減を通さず HP へ
+
                     playerHP = Math.Max(0, playerHP - takenDmg);
                     takenApplied = takenDmg;
                     diagHitMain = takenDmg;   // [計装] 大技の被ダメ: 主攻撃の分 (防御・シールドの後)
@@ -1576,18 +1594,12 @@ namespace CombatSystem
                     int secLossBase = Math.Max(0, secAtkValue - blockSum);
 
                     ctx.playerWonRoll = false; ctx.playerLostRoll = true;
-                    int savedShieldSec = ctx.consShield;
-                    var (secTaken, _, _) =
+                    var (secRawTaken, _, _) =
                         psm.ProcessDamage(secLossBase, 0, 0, attackerIsEnemy: true);
-                    secTaken = ApplyLossDamageModifiers(secTaken, floorMod, ctx, Math.Min(secAtkValue, blockSum));
-                    parryBlocked += Math.Min(term.parryBlock, Math.Min(secAtkValue, blockSum));
+                    int savedShieldSec = ctx.consShield;
 
-                    // 役の被ダメ側は 1 体目と**同じ扱い**にする。 片方にしか効かないと
-                    //   〈守り〉の価値が 2 体戦でだけ半減してしまう。
-                    secTaken = ApplyRoleGuard(ctx, secTaken, roleOutcome);
-                    secTaken = ApplyArmorCapAndLamp(ctx, secTaken);   // 〈装甲〉r10〈不動〉・〈無害灯〉 (1 体目で使っていれば何もしない)
-
-                    if (ShouldAttemptLethalParry(secTaken))
+                    int estSecTaken = EstimateLossDamage(secRawTaken, floorMod, ctx, roleOutcome, guardless: false, secAtkValue, includePrimaryNegates: false, out _);
+                    if (ShouldAttemptLethalParry(estSecTaken))
                     {
                         var parryRun = GameLoop.GameManager.Instance?.Run;
                         int parrySucc = parryRun != null ? parryRun.lethalParrySuccessCount : 0;
@@ -1599,17 +1611,28 @@ namespace CombatSystem
                             parryOk = _pause.parrySucceeded;
                         }
                         else parryOk = RollAutoLethalParry(parrySucc);
-                        if (ResolveLethalParryOutcome(ctx, parryRun, parrySucc, parryOk, savedShieldSec, isSecondary: true))
-                            secTaken = 0;
+                        ResolveLethalParryOutcome(ctx, parryRun, parrySucc, parryOk, savedShieldSec, isSecondary: true);
                     }
 
-                    if (secTaken > 0 && !LethalParry.InvincibleThisTurn)
+                    int secTaken = 0;
+                    if (!LethalParry.InvincibleThisTurn)
                     {
-                        playerHP = Math.Max(0, playerHP - secTaken);
-                        takenApplied += secTaken;
-                        ctx.playerCurrentHP = playerHP;
-                        ctx.playerDamageThisTurn += secTaken;
-                        ctx.AddPlayerDamageSource(ctx.lastDamageCause, secTaken);
+                        secTaken = ApplyLossDamageModifiers(secRawTaken, floorMod, ctx, Math.Min(secAtkValue, blockSum));
+                        parryBlocked += Math.Min(term.parryBlock, Math.Min(secAtkValue, blockSum));
+
+                        // 役の被ダメ側は 1 体目と**同じ扱い**にする。 片方にしか効かないと
+                        //   〈守り〉の価値が 2 体戦でだけ半減してしまう。
+                        secTaken = ApplyRoleGuard(ctx, secTaken, roleOutcome);
+                        secTaken = ApplyArmorCapAndLamp(ctx, secTaken);   // 〈装甲〉r10〈不動〉・〈無害灯〉 (1 体目で使っていれば何もしない)
+
+                        if (secTaken > 0)
+                        {
+                            playerHP = Math.Max(0, playerHP - secTaken);
+                            takenApplied += secTaken;
+                            ctx.playerCurrentHP = playerHP;
+                            ctx.playerDamageThisTurn += secTaken;
+                            ctx.AddPlayerDamageSource(ctx.lastDamageCause, secTaken);
+                        }
                     }
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[{(twinOnly ? "連撃" : "2体戦")}] {(twinOnly ? currentEnemy.displayName : secondaryEnemy.displayName)} 攻撃 {secAtkValue} − ブロック {blockSum} "
                             + $"→ 被ダメ {secTaken} (HP {playerHP})");
@@ -1811,7 +1834,7 @@ namespace CombatSystem
             {
                 if (parryRun != null) parryRun.lethalParrySuccessCount = parrySucc + 1;
                 LethalParry.OnParrySucceeded(parrySucc + 1);
-                ctx.consShield = savedShield;
+                ctx?.RestoreShieldRaw(savedShield);
                 if (Debug.unityLogger.logEnabled)
                 {
                     string prefix = isSecondary ? $"2撃目・{parrySucc + 1}回目" : $"{parrySucc + 1}回目・猶予{LethalParry.WindowFramesFor(parrySucc)}f";

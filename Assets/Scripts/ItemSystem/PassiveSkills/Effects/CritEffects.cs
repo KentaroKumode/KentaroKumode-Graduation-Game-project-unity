@@ -461,8 +461,8 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.CritSuntetsu;
         public const int CapAdd = 6, IgnoreRenki = 4;
-        public PassiveSkillTrigger[] Triggers => System.Array.Empty<PassiveSkillTrigger>();
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.critExcessDouble = true;
     }
 
     /// <summary>千里眼の水晶 (2026-11-26 安定機関化): 会心を 1 ターンに 2 回以上出したか、 【練気】4 以上で会心したとき (1 ターン 1 回)、 次のターンの手札 +1 枚・会心率 +35%・ブロック +8。</summary>

@@ -756,6 +756,12 @@ namespace ItemSystem.PassiveSkills
             }
         }
         private int _consShield;
+
+        /// <summary>setter の獲得倍率・傲慢カット・計装・<c>OnShieldGain</c> を通さずにシールド値を直接復元する（致死パリィ成功時のロールバック等）。</summary>
+        public void RestoreShieldRaw(int value)
+        {
+            _consShield = System.Math.Max(0, value);
+        }
         /// <summary>[perTurn] (BeginNewTurn の Phase B で 0) このターンに<b>敵の主攻撃</b>をシールドが肩代わりした量 (2026-11-14)。
         /// 書くのは CombatManager.ApplyLossDamageModifiers のシールド吸収 (1 回目・〈連撃〉/2 体戦の 2 回目の両方) だけ。
         /// 軽減無視 (〈業火〉の烈炎の分・審判の炎・〈蝕み〉など EnemyDealUnmitigable) の肩代わりは数えない。

@@ -201,10 +201,25 @@ namespace CombatSystem
         /// <summary>戦闘中にプレイヤーへ直接ダメージ（中毒等の時限デバフから呼ばれる）。</summary>
         public void DamagePlayerDirect(int amount)
         {
-            if (amount <= 0 || !isCombatActive) return;
+            if (amount <= 0 || !isCombatActive || LethalParry.InvincibleThisTurn) return;
             playerHP = Math.Max(0, playerHP - amount);
             var ctx = PassiveSkillManager.Instance?.Context;
             if (ctx != null) ctx.playerCurrentHP = playerHP;
+        }
+
+        /// <summary>非タイル特殊戦（追跡者・使い魔・強盗）中は現在マスの種別（EliteBattle / Boss 等）を継承しない。</summary>
+        private static bool IsNonTileCombat()
+        {
+            var gm = GameLoop.GameManager.Instance;
+            if (gm == null) return false;
+            return gm.InMapEncounterCombat || (gm.Run != null && gm.Run.shopRobberyInProgress);
+        }
+
+        private static EnemyKind ResolveCurrentEnemyKind()
+        {
+            if (IsNonTileCombat()) return EnemyKind.Normal;
+            var node = MapSystem.MapManager.Instance?.CurrentNode;
+            return node != null ? node.EffectiveType.ToEnemyKind() : EnemyKind.Normal;
         }
 
         /// <summary>前ターンの配線 (今ターンの起点)。 〈不器用〉の変更本数制限を
@@ -580,7 +595,7 @@ namespace CombatSystem
             _diagStartHp = playerHP;
             _diagStartMaxHp = this.playerMaxHP;
             _diagKind = GameLoop.BossIds.IsBoss(enemy?.id) ? SkillDiag.Boss
-                      : MapSystem.MapManager.Instance?.CurrentNode?.EffectiveType.ToEnemyKind() == EnemyKind.Elite
+                      : ResolveCurrentEnemyKind() == EnemyKind.Elite
                         ? SkillDiag.Elite : SkillDiag.Normal;
             ShieldDiag.CurrentKind = _diagKind;
             HpLossDiag.Begin(_diagKind, GameLoop.GameManager.Instance?.Run?.Depth ?? 1, enemy != null ? enemy.maxHP : 0);   // [計装 2026-11-05]
@@ -753,10 +768,7 @@ namespace CombatSystem
             var combatCtx = psm.Context;
             if (combatCtx != null)
             {
-                var node = MapSystem.MapManager.Instance?.CurrentNode;
-                combatCtx.currentEnemyKind = node != null
-                    ? node.EffectiveType.ToEnemyKind()
-                    : EnemyKind.Normal;
+                combatCtx.currentEnemyKind = ResolveCurrentEnemyKind();
                 // 〈門〉②起動 (堅牢): シールド獲得量 +%・自然減衰の維持率 +% (OnBattleStart より前に立てる)
                 int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
                 if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindShield)
@@ -807,7 +819,7 @@ namespace CombatSystem
             // コルヴェンの憤怒 (挑戦カード IV・2026-11-22): ボス戦の戦闘開始時、 現在 HP −N% (1 は残る)。 そのターンの敵の攻撃 +N% は Escalation.GetMultiplier
             var runForWrath = GameLoop.GameManager.Instance?.Run;
             var nodeForWrath = MapSystem.MapManager.Instance?.CurrentNode;
-            if (runForWrath != null && nodeForWrath != null && nodeForWrath.type == MapSystem.TileType.Boss)
+            if (runForWrath != null && !IsNonTileCombat() && nodeForWrath != null && nodeForWrath.type == MapSystem.TileType.Boss)
                 if (ApplyWrathHpCut("戦闘開始") && ctx != null) ctx.playerCurrentHP = playerHP;
 
             if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] ===== COMBAT START: {enemy.displayName} =====");
@@ -937,6 +949,7 @@ namespace CombatSystem
                 if (CombatSystem.BossParams.IsBoss(newEnemy.id) && ApplyWrathHpCut("形態の交代")) ctx.playerCurrentHP = playerHP;
                 ctx.bossId = CombatSystem.BossParams.IsBoss(newEnemy.id) ? newEnemy.id : "";
                 ctx.lastDamageCause = ItemSystem.PassiveSkills.DeathCause.Normal; // 形態swapで死因タグをリセット (前形態の残留防止)
+                ctx.enemyPassivesDisabledTurns = 0; // 前形態の〈封じ〉が新形態の OnBattleStart（〈回帰性真理〉等）を潰さないようにリセット
                 // (ADR-0011: 役は毎ターン自動で効き、 使用済みの管理を持たないので、 形態交代で戻すものは無い。)
             }
 

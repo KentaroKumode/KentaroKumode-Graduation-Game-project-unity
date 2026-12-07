@@ -441,7 +441,8 @@ namespace CombatSystem
                 Debug.Log("[賽] 墓標の賽が砕けた: HP 1 で踏みとどまり、 角の取れた賽に戻った");
                 return;
             }
-            bool isBoss = MapSystem.MapManager.Instance?.CurrentNode != null
+            bool isBoss = !IsNonTileCombat()
+                && MapSystem.MapManager.Instance?.CurrentNode != null
                 && MapSystem.MapManager.Instance.CurrentNode.type == MapSystem.TileType.Boss;
             if (!GameLoop.LastStand.TryConsumeLastStandInCombat(run, isBoss)) return;
 

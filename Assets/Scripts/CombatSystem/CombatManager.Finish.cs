@@ -271,7 +271,7 @@ namespace CombatSystem
                            : ItemSystem.PassiveSkills.DeathCause.Normal,
                 playerDamageBySource = BuildDamageBreakdown(ctx),
                 playerHPAtStart = _hpAtCombatStart,
-                enemyElite = (currentEnemy != null && currentEnemy.elite) || (ctx != null && ctx.currentEnemyKind == EnemyKind.Elite),
+                enemyElite = !IsNonTileCombat() && ((currentEnemy != null && currentEnemy.elite) || (ctx != null && ctx.currentEnemyKind == EnemyKind.Elite)),
             };
         }
 

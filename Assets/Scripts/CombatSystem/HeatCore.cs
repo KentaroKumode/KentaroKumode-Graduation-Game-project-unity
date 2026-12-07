@@ -123,7 +123,6 @@ namespace CombatSystem
             int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
             bool gateHeat = GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindHeat;
             int gateTier = gateHeat ? GameLoop.GateBoons.RelicTier(gBoon) : 0;
-            if (gateHeat) s.meter += GameLoop.GateBoons.HeatRefund(gateTier);
             s.burstsTurn++; s.burstsTotal++;
             b.damage = Damage(in s, in b);
             if (gateHeat) b.damage = (int)((long)b.damage * (100 + GameLoop.GateBoons.HeatBurstPct(gateTier)) / 100);
@@ -136,6 +135,20 @@ namespace CombatSystem
             }
             if (!chain && s.meter >= s.threshold) s.meter = s.threshold - 1;
             return true;
+        }
+
+        /// <summary>爆発連鎖ループの終了後に〈門〉②起動 (炉温) のリファンドを 1 回だけ加算する。
+        /// リファンド加算分がそのまま次連鎖の閾値判定を起こさないよう、リファンドで閾値以上になった場合は <c>threshold - 1</c> に抑える。</summary>
+        public static void ApplyGateHeatRefund(ref State s)
+        {
+            if (s.threshold <= 0) return;
+            int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
+            if (GameLoop.GateBoons.RelicKind(gBoon) != GameLoop.GateBoons.KindHeat) return;
+            int refund = GameLoop.GateBoons.HeatRefund(GameLoop.GateBoons.RelicTier(gBoon));
+            if (refund <= 0) return;
+            int before = s.meter;
+            s.meter += refund;
+            if (s.meter >= s.threshold) s.meter = System.Math.Max(before, s.threshold - 1);
         }
 
         /// <summary>爆発 1 回の敵の防御の前のダメージ (<see cref="TryBurst"/> が回数を進めた後に呼ぶ)。
@@ -224,6 +237,7 @@ namespace CombatSystem
             if (GainWired(ref s, o) > 0)
             {
                 while (TryBurst(ref s, out var b)) { r.burstsWired++; r.landed += b.landed; }
+                if (r.burstsWired > 0) ApplyGateHeatRefund(ref s);
             }
             r.meterAfter = s.meter;
             return r;
@@ -235,6 +249,7 @@ namespace CombatSystem
             if (Gain(ref s, n) <= 0) return 0;
             int k = 0;
             while (TryBurst(ref s, out var b)) { k++; landed += b.landed; }
+            if (k > 0) ApplyGateHeatRefund(ref s);
             return k;
         }
     }

@@ -742,6 +742,14 @@ namespace ItemSystem.Shop
         //  購入
         // ============================================================
 
+        /// <summary>消耗品を 1 つ追加できるか（〈穴の空いた鞄〉の所持上限チェック）。</summary>
+        public static bool CanAddConsumable(RunState run)
+        {
+            if (run == null) return false;
+            int cap = MetaProgression.MetaDebuffApplicator.GetConsumableCarryCap();
+            return cap <= 0 || run.ownedConsumables == null || run.ownedConsumables.Count < cap;
+        }
+
         /// <summary>スロット index の商品を購入。</summary>
         public bool TryBuy(int slotIndex, RunState run)
         {
@@ -767,6 +775,18 @@ namespace ItemSystem.Shop
 
             if (slot.sold) { Log("売り切れ"); return false; }
             if (string.IsNullOrEmpty(slot.itemId)) { Log("空スロット"); return false; }
+            if (slot.kind == ShopSlotKind.Consumable && !CanAddConsumable(run))
+            {
+                Log("消耗品所持上限");
+                return false;
+            }
+            if (slot.kind == ShopSlotKind.Passive
+                && (run.OwnsPassive(slot.itemId)
+                    || (run.seenPassiveItemIds != null && run.seenPassiveItemIds.Contains(slot.itemId))))
+            {
+                Log("既所持パッシブ");
+                return false;
+            }
             // 〈合札〉: 同じショップで 2 品目以降を買うとき 10G 安い (下限 1G)。
             int pay = slot.price;
             bool tally = Current.purchaseCount >= 1 && run.OwnsPassive(ItemIds.TrialTossToken);

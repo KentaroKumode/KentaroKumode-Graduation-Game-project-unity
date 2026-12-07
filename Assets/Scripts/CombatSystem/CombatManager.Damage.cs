@@ -87,11 +87,8 @@ namespace CombatSystem
                 int slayer = MetaProgression.MetaBuffApplicator.GetEliteSlayerPct();
                 if (slayer > 0)
                 {
-                    var kindNode = MapSystem.MapManager.Instance?.CurrentNode;
-                    var kind = kindNode != null
-                        ? kindNode.EffectiveType.ToEnemyKind() : EnemyKind.Normal;
                     DmgSourceDiag.Held("整備パネル〈剛胆r10〉");
-                    if (kind == EnemyKind.Elite)
+                    if (ctx.currentEnemyKind == EnemyKind.Elite)
                     {
                         metaPct += slayer;
                         DmgSourceDiag.Note("整備パネル〈剛胆r10〉", DmgSourceDiag.Out, slayer * 0.01f);
@@ -422,6 +419,89 @@ namespace CombatSystem
                 totalDmg = clamp;
             }
 
+            return totalDmg;
+        }
+
+        /// <summary>
+        /// 致死パリィ判定用の副作用なしドライラン試算。
+        /// <see cref="ApplyLossDamageModifiers"/>（痛覚遮断剤クランプを除く）→ <see cref="ApplyRoleGuard"/> →
+        /// 仕込み刃・古い手紙（1 撃目のみ）→ <see cref="ApplyArmorCapAndLamp"/> → 〈狂暴化〉上書き（1 撃目のみ）の
+        /// 結果被ダメとシールド残量見込みを、コンテキスト・シールド・イベント・敵 HP を一切変更せずに算出する。
+        /// </summary>
+        private int EstimateLossDamage(int totalDmg, MapSystem.FloorModifier floorMod, CombatContext ctx,
+                                       RoleOutcome roleOutcome, bool guardless, int enemyAtkValue,
+                                       bool includePrimaryNegates, out int simShieldAfter)
+        {
+            simShieldAfter = ctx != null ? ctx.consShield : 0;
+            if (ctx == null) return guardless ? enemyAtkValue : totalDmg;
+
+            if (ctx.playerFlatDamageReduction > 0 && totalDmg > 0)
+                totalDmg = Mathf.Max(1, totalDmg - ctx.playerFlatDamageReduction);
+
+            if (ctx.oathArmed && !ctx.oathBroken && playerMaxHP > 0
+                && playerHP * 5 >= playerMaxHP * 4 && totalDmg > 0)
+            {
+                int reduced = Mathf.CeilToInt(totalDmg * 0.4f);
+                totalDmg = Mathf.Max(0, totalDmg - reduced);
+            }
+
+            if (floorMod != null && floorMod.defeatDamageReduction > 0 && totalDmg > 0)
+                totalDmg -= Mathf.Min(totalDmg, floorMod.defeatDamageReduction);
+
+            if (ctx.receivedDamageBonus > 0f && totalDmg > 0)
+                totalDmg += Mathf.CeilToInt(totalDmg * ctx.receivedDamageBonus);
+
+            if ((int)ctx.GetAccumulated(CritCore.FocusMissVulnTurnKey) == ctx.currentTurn && totalDmg > 0)
+                totalDmg += Mathf.CeilToInt(totalDmg * CritCore.FocusMissTakenBonus);
+
+            if (ctx.halveFirstEnemyAttack && ctx.currentTurn == 1)
+                totalDmg = totalDmg / 2;
+
+            {
+                bool heavyNow = currentEnemy != null && Escalation.IsHeavyTurn(currentEnemy, ctx.currentTurn) && !BossDown.ActiveNow;
+                float maskCut = ItemSystem.PassiveSkills.Effects.DeathMaskVisor.CutNow(ctx, heavyNow);
+                if (maskCut > 0f && totalDmg > 0)
+                    totalDmg -= (int)(totalDmg * maskCut);
+            }
+
+            if (ctx.playerDamageNegateCharges > 0 && totalDmg > 0)
+                totalDmg = 0;
+
+            if (simShieldAfter > 0 && totalDmg > 0)
+            {
+                int absorbed = Math.Min(simShieldAfter, totalDmg);
+                totalDmg -= absorbed;
+                simShieldAfter -= absorbed;
+            }
+
+            // 痛覚遮断剤クランプは致死パリィ判定より後なのでここでは適用しない。
+
+            if (roleOutcome.damageTakenCutPct > 0 && totalDmg > 0)
+            {
+                int before = totalDmg;
+                totalDmg = Mathf.Max(0, Mathf.RoundToInt(totalDmg * (1f - roleOutcome.damageTakenCutPct / 100f)));
+                int saved = before - totalDmg;
+                if (roleOutcome.guardToShield && saved / 2 > 0)
+                {
+                    int add = saved / 2;
+                    if (ctx.shieldGainPct > 0) add += add * ctx.shieldGainPct / 100;
+                    float prideCut = MetaProgression.MetaDebuffApplicator.GetSinShieldCutPct();
+                    if (prideCut > 0f) add = Mathf.RoundToInt(add * (1f - prideCut / 100f));
+                    if (add > 0) simShieldAfter += add;
+                }
+            }
+
+            if (includePrimaryNegates)
+            {
+                if (ctx.daggerArmed && totalDmg > 0) totalDmg = 0;
+                if (ctx.GetAccumulated(GameLoop.Consumables.OldLetterGuardKey) > 0f && totalDmg > 0) totalDmg = 0;
+            }
+
+            int cap = MetaProgression.MetaBuffApplicator.GetArmorHitCap(playerMaxHP);
+            if (cap > 0 && totalDmg > cap) totalDmg = cap;
+            if (totalDmg > 0 && ItemSystem.PassiveSkills.Effects.HarmlessLamp.Ready(ctx)) totalDmg = 0;
+
+            if (guardless) totalDmg = enemyAtkValue;
             return totalDmg;
         }
     }
