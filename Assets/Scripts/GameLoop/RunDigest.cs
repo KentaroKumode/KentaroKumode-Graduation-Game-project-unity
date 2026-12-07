@@ -289,7 +289,14 @@ namespace GameLoop
                 var e = CombatSystem.EnemyDatabase.Get(id);
                 if (e != null && !string.IsNullOrEmpty(e.displayName)) return e.displayName;
             }
-            catch { }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameHooks.BotDriving) UnityEngine.Debug.LogWarning($"[RunDigest] EnemyName({id}) 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+            }
             return id;
         }
 
@@ -301,7 +308,14 @@ namespace GameLoop
                 var it = ItemSystem.ItemDatabase.Instance?.GetItem(id);
                 if (it != null && !string.IsNullOrEmpty(it.displayName)) return it.displayName;
             }
-            catch { }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameHooks.BotDriving) UnityEngine.Debug.LogWarning($"[RunDigest] ItemName({id}) 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+            }
             return id;
         }
 
@@ -318,7 +332,14 @@ namespace GameLoop
                     if (!string.IsNullOrEmpty(d)) return d;
                 }
             }
-            catch { }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameHooks.BotDriving) UnityEngine.Debug.LogWarning($"[RunDigest] EventDigest({evId}, {choice}, {branch}) 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+            }
             return null;
         }
 

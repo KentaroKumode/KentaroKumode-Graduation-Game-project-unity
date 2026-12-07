@@ -1,11 +1,13 @@
 # ヴェスカの大技の一連の流れ (2 本): 1〜3 段目 = 時が止まり、 凍った画面が砕ける / 4 段目 = 時が壊れ、 画面が乱れて信号が切れる。
 # チャージと待機は共通。 480×270 の舞台・1 秒 8 コマ・2 倍・紫の色の組。 出力は Captures/fxlib/_vesca/flow.html (git 管理外)。
 import io, json, os, subprocess
+from pathlib import Path
 import numpy as np
 import random
 from PIL import Image, ImageChops, ImageDraw, ImageFont
-PFX = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_vesca"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_vesca"); os.makedirs(OUT, exist_ok=True)
 W, H, EX, FLOOR, SC = 480, 270, 240, 196, 2
 FONT = ImageFont.truetype(r"C:/Windows/Fonts/meiryo.ttc", 18)
 DARK, LEAD = 0.55, 1.0

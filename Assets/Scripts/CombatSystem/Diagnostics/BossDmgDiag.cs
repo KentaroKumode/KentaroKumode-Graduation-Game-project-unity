@@ -29,7 +29,7 @@ namespace CombatSystem
         private static readonly System.Collections.Generic.Dictionary<string,int> _relic
             = new System.Collections.Generic.Dictionary<string,int>();
 
-        public static void P4Entry(double hpPct) { p4Fights++; p4EntryHpPct += hpPct; }
+        public static void P4Entry(double hpPct) { if (!CombatDiag.DiagnosticsEnabled) return; p4Fights++; p4EntryHpPct += hpPct; }
 
         // ---- 7層 各段の突入時 残HP ----
         private static readonly System.Collections.Generic.Dictionary<string,int> _phaseN
@@ -41,7 +41,7 @@ namespace CombatSystem
 
         public static void PhaseEntry(string id, double hpPct)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(id)) return;
             _phaseN.TryGetValue(id, out var n); _phaseN[id] = n + 1;
             _phaseHp.TryGetValue(id, out var h); _phaseHp[id] = h + hpPct;
             if (!_phaseHpMin.TryGetValue(id, out var mn) || hpPct < mn) _phaseHpMin[id] = hpPct;
@@ -70,6 +70,7 @@ namespace CombatSystem
         /// <summary>7層のターンごとに、 そのターン引かれていた遺物を数える。</summary>
         public static void V7Turn(System.Collections.Generic.List<string> relics)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             v7Turns++;
             if (relics == null) return;
             foreach (var r in relics) { _relicSeen.TryGetValue(r, out var c); _relicSeen[r] = c + 1; }
@@ -78,6 +79,7 @@ namespace CombatSystem
         /// <summary>そのターンにプレイヤーが死んだ場合、 出ていた遺物を致死側にも数える。</summary>
         public static void V7Death(System.Collections.Generic.List<string> relics)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             v7Deaths++;
             if (relics == null) return;
             foreach (var r in relics) { _relicFatal.TryGetValue(r, out var c); _relicFatal[r] = c + 1; }
@@ -86,6 +88,7 @@ namespace CombatSystem
         public static void P4Turn(bool blocked, bool execArmed, int bite,
                                   System.Collections.Generic.List<string> relics)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             p4Turns++;
             if (blocked) p4Blocked++;
             if (execArmed) p4Execute++;
@@ -100,14 +103,14 @@ namespace CombatSystem
         /// 「1 攻撃あたりの威力」と「1 ターンあたりの威力」を取り違える。 分母を分けて持つ。</summary>
         public static void RecordTurn(string bossId, string displayName)
         {
-            if (string.IsNullOrEmpty(bossId)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(bossId)) return;
             if (!_rows.TryGetValue(bossId, out var r)) { r = new Row(); _rows[bossId] = r; _names[bossId] = displayName; }
             r.allTurns++;
         }
 
         public static void Record(string bossId, string displayName, int mainDmg, int fixedDmg)
         {
-            if (string.IsNullOrEmpty(bossId)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(bossId)) return;
             if (!_rows.TryGetValue(bossId, out var r)) { r = new Row(); _rows[bossId] = r; _names[bossId] = displayName; }
             r.turns++;
             r.mainSum  += mainDmg;
@@ -121,8 +124,8 @@ namespace CombatSystem
         private static readonly System.Collections.Generic.List<string> _spikes
             = new System.Collections.Generic.List<string>();
 
-        public static bool WantSpike(int dmg) => dmg >= SpikeThreshold && _spikes.Count < MaxSpikes;
-        public static void AddSpike(string line) { if (_spikes.Count < MaxSpikes) _spikes.Add(line); }
+        public static bool WantSpike(int dmg) => CombatDiag.DiagnosticsEnabled && dmg >= SpikeThreshold && _spikes.Count < MaxSpikes;
+        public static void AddSpike(string line) { if (CombatDiag.DiagnosticsEnabled && _spikes.Count < MaxSpikes) _spikes.Add(line); }
 
         public static string Dump()
         {

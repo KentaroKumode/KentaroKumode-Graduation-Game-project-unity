@@ -1,10 +1,12 @@
 # 戦闘の画面の案「尺」: HP の棒そのものを盤にする。 480×270 の実寸・ゲームのドット字で描いた、 動く見本。 出力は Captures/ui_layout/tape/ (git 管理外)。
 #   敵の HP = 上の尺 (敵の足もと)。 自分の HP = 下の尺 (画面の下の縁)。 出目を上へ運ぶと攻め (敵の尺に「削れる分」が付く)、 下へ運ぶと守り (自分の尺の「食われる分」を板が覆う)。
 import os, math
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-OUT = r"C:/Users/kumod/My project/Captures/ui_layout/tape"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+OUT = str(REPO_ROOT / "Captures" / "ui_layout" / "tape"); os.makedirs(OUT, exist_ok=True)
 W, H, S = 480, 270, 3
-FONT = r"C:/Users/kumod/My project/Assets/Fonts/x8y12pxDenkiChip.ttf"
+FONT = str(REPO_ROOT / "Assets" / "Fonts" / "x8y12pxDenkiChip.ttf")
 F12 = ImageFont.truetype(FONT, 12); F24 = ImageFont.truetype(FONT, 24)
 BG, FLOOR, LINE = (22, 19, 20), (30, 26, 25), (44, 38, 34)
 BONE, GOLD, GOLD2, RED, RED2, BLUE, BLUE2, DIM, DARK, CHG = (242, 236, 216), (244, 200, 92), (255, 232, 160), (220, 84, 62), (116, 38, 34), (96, 156, 224), (40, 72, 124), (120, 112, 104), (14, 12, 13), (214, 176, 70)

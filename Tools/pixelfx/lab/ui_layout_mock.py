@@ -1,12 +1,14 @@
 # 戦闘の画面の再構成: 配置の案を 480×270 の図にする (3 倍で描く)。 出力は Captures/ui_layout/ (git 管理外)。
 import os
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-OUT = r"C:/Users/kumod/My project/Captures/ui_layout"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+OUT = str(REPO_ROOT / "Captures" / "ui_layout"); os.makedirs(OUT, exist_ok=True)
 W, H, S = 480, 270, 3
 F10 = ImageFont.truetype(r"C:/Windows/Fonts/meiryob.ttc", 27)   # 液晶の 10 ドットの字に当たる大きさ
 F8 = ImageFont.truetype(r"C:/Windows/Fonts/meiryob.ttc", 21)    # 8 ドット (数字と短い語)
 F14 = ImageFont.truetype(r"C:/Windows/Fonts/meiryob.ttc", 39)   # 14 ドット (大きな数字)
-TEN = r"C:/Users/kumod/My project/Captures/fxlib/_tenyo/sword.gif"
+TEN = str(REPO_ROOT / "Captures" / "fxlib" / "_tenyo" / "sword.gif")
 
 def lcd(frame):
     im = Image.open(TEN); im.seek(frame)

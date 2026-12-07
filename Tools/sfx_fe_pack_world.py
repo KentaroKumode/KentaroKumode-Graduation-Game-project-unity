@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import Dict, List
 
 import numpy as np
 
-sys.path.insert(0, r"c:\Users\kumod\My project\Tools")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sfx_fe_seima_dsp import (
     SR,
@@ -63,9 +65,9 @@ CLIP_NAMES: List[str] = [
     "wx_snow",
 ]
 
-DEFAULT_TAKE_DIR = r"c:\Users\kumod\My project\Captures\sfx_fe_seima_retakes\take_2\world"
-DEFAULT_REEL_WAV = r"c:\Users\kumod\My project\Captures\sfx_fe_seima_retakes\take_2\world_reel.wav"
-DEFAULT_REEL_TXT = r"c:\Users\kumod\My project\Captures\sfx_fe_seima_retakes\take_2\world_reel.txt"
+DEFAULT_TAKE_DIR = str(REPO_ROOT / "Captures" / "sfx_fe_seima_retakes" / "take_2" / "world")
+DEFAULT_REEL_WAV = str(REPO_ROOT / "Captures" / "sfx_fe_seima_retakes" / "take_2" / "world_reel.wav")
+DEFAULT_REEL_TXT = str(REPO_ROOT / "Captures" / "sfx_fe_seima_retakes" / "take_2" / "world_reel.txt")
 
 
 def _buf(dur: float) -> np.ndarray:

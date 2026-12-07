@@ -44,14 +44,14 @@ namespace CombatSystem
 
         public static void Note(string id, int col)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(id)) return;
             if (!Rows.TryGetValue(id, out var r)) Rows[id] = r = new long[Width];
             r[col]++;
         }
 
         private static void Add(string id, int col, long n)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(id)) return;
             if (!Rows.TryGetValue(id, out var r)) Rows[id] = r = new long[Width];
             r[col] += n;
         }
@@ -59,7 +59,7 @@ namespace CombatSystem
         /// <summary>戦闘の始め: 山札にある端子を 1 種につき 1 回数える。</summary>
         public static void NoteBattle(List<string> runDeck)
         {
-            if (runDeck == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || runDeck == null) return;
             var seen = new HashSet<string>();
             foreach (var id in runDeck) if (seen.Add(id)) Note(id, InDeck);
         }
@@ -67,7 +67,7 @@ namespace CombatSystem
         /// <summary>[#106] ターンの始めに山から新しく引いた端子。</summary>
         public static void NoteDrawn(List<string> drawn)
         {
-            if (drawn == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || drawn == null) return;
             foreach (var id in drawn) Note(id, Drawn);
         }
 
@@ -75,7 +75,7 @@ namespace CombatSystem
         /// [#106] <paramref name="wanted"/> = 方策 / 画面が返した挿し方 (Resolve が直す前)。 null なら内訳は数えない。</summary>
         public static void NoteTurn(List<string> board, TerminalOutcome o, int[] wanted = null)
         {
-            if (board == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || board == null) return;
             foreach (var id in board) Note(id, OnBoard);
             if (o == null) return;
             foreach (int s in o.fired) if (s >= 0 && s < board.Count) Note(board[s], Fired);
@@ -114,6 +114,7 @@ namespace CombatSystem
         /// <summary>戦闘後の報酬を提示した (場面 = <see cref="SceneNormal"/> など)。</summary>
         public static void NoteOffer(int scene, List<string> offer)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             FlushShop();
             if (offer == null || offer.Count == 0 || scene < 0 || scene >= SceneCount) { _pendingScene = -1; return; }
             _pendingScene = scene;
@@ -124,6 +125,7 @@ namespace CombatSystem
         /// <summary>提示した報酬から <paramref name="index"/> 番目を取った (負 = 見送り)。 NoteOffer の後に 1 回。</summary>
         public static void NoteResolve(List<string> offer, int index)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             int scene = _pendingScene; _pendingScene = -1;
             if (scene < 0 || offer == null) return;
             if (index >= 0 && index < offer.Count)
@@ -143,6 +145,7 @@ namespace CombatSystem
         /// <summary>店の端子の棚を作った (来店 1 回)。</summary>
         public static void NoteShopShelf(List<string> shelf)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             FlushShop();
             if (shelf == null || shelf.Count == 0) return;
             _shopOpen = true;
@@ -154,6 +157,7 @@ namespace CombatSystem
         /// <summary>店で端子を買った。</summary>
         public static void NoteShopBuy(string id)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             Note(id, TakenBase + SceneShop);
             if (_shopOpen) _shopBought.Add(id);
         }
@@ -161,7 +165,7 @@ namespace CombatSystem
         /// <summary>開いている来店を閉じる (買わなかった端子 × 買った端子の組・1 枚も買わなかった来店)。</summary>
         public static void FlushShop()
         {
-            if (!_shopOpen) return;
+            if (!CombatDiag.DiagnosticsEnabled || !_shopOpen) return;
             _shopOpen = false;
             if (_shopBought.Count == 0)
             {
@@ -191,6 +195,7 @@ namespace CombatSystem
         /// <summary>ランの終わり (RunState.EndRun): 山札の中身。</summary>
         public static void NoteRunEnd(List<string> deck)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             FlushShop();
             _pendingScene = -1;
             Scenes[SceneCount * 2]++;

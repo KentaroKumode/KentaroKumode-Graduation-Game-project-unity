@@ -804,7 +804,7 @@ namespace AutoTest
                 float om = crit ? outMul : outMul + ironOut;   // 〈銑鉄棍〉: 会心しなかった撃だけ池へ足す
                 if (om > 0f && System.Math.Abs(om - 1f) > 0.001f) d = Mathf.CeilToInt(d * om);
                 if (termMul != 1f && d > 0) d = System.Math.Max(1, Mathf.RoundToInt(d * termMul));   // 〈激昂〉〈共鳴〉: 本体と同じ位置 (与ダメ倍率の池の後・物差しの前)
-                d = CombatSystem.EnemyHpLedger.ProbeMain(d);   // [測定用の物差し 2026-11-10] 本体と同じ位置 (与ダメ倍率の池の後・防御の前)
+                d = CombatSystem.EnemyDamage.ProbeMain(d);   // [測定用の物差し 2026-11-10] 本体と同じ位置 (与ダメ倍率の池の後・防御の前)
                 d = ApplyFinalPct(d, fpct + (crit && fz ? critFpct : 0));     // 最終与ダメージ倍率: 本体と同じ位置 (物差しの直後・徒労の前・〈渾身の鉄兜〉は集中会心の撃だけ)
                 d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);   // 〈徒労〉: 本体と同じ位置 (物差しの直後・防御の前・CombatManager.Damage.cs)
                 d = CombatSystem.BossDown.ApplyTaken(d, down);               // ボスのダウン ×1.5: 本体と同じ位置 (徒労の直後)
@@ -1173,7 +1173,7 @@ namespace AutoTest
                 else if (ws.critMultAdd > 0f && s.critP > 0f) dmg += (int)(dmg * s.critP * ws.critMultAdd);
                 if (ws.damageMul != 1f) dmg = System.Math.Max(1, Mathf.RoundToInt(dmg * ws.damageMul));
             }
-            if (aCount > 0) dmg = CombatSystem.EnemyHpLedger.ProbeMain(dmg);   // [測定用の物差し 2026-11-10] 旧の式にも同じ位置で (防御の前)
+            if (aCount > 0) dmg = CombatSystem.EnemyDamage.ProbeMain(dmg);   // [測定用の物差し 2026-11-10] 旧の式にも同じ位置で (防御の前)
             if (aCount > 0) dmg = ApplyFinalPct(dmg, s.finalPct + rung.FinalPct(s.solo, aCount, bCount, s.execBoost, s.shattered, s.undyingStreak + 1));   // 最終与ダメージ倍率 (武器の撃ごとの +% 込み): 本体と同じ位置 (物差しの直後・徒労の前)
             if (aCount > 0) dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);   // 〈徒労〉: 本体と同じ位置 (物差しの直後・防御の前)
             if (aCount > 0) dmg = CombatSystem.BossDown.ApplyTaken(dmg, DownTakesMul(s.enemyDown, s.enemyDownWeak));   // ボスのダウン ×1.5: 本体と同じ位置 (徒労の直後・よろめきは無し・強めたダウンの上乗せは ApplyTaken が読む)

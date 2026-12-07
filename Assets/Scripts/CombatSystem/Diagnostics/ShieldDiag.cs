@@ -21,7 +21,7 @@ namespace CombatSystem
 
         public static void Note(string source, int amount)
         {
-            if (amount <= 0 || string.IsNullOrEmpty(source)) return;
+            if (!CombatDiag.DiagnosticsEnabled || amount <= 0 || string.IsNullOrEmpty(source)) return;
             int k = CurrentKind < 0 || CurrentKind > 2 ? 0 : CurrentKind;
             if (!_amt.TryGetValue(source, out var a)) { a = new long[3]; _amt[source] = a; _cnt[source] = new long[3]; }
             a[k] += amount;

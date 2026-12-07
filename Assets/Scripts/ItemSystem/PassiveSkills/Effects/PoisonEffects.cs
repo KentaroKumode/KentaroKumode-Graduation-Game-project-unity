@@ -48,8 +48,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     {
                         int left = ctx.enemyCurrentHP;
                         ctx.enemyCurrentHP = 0;
-                        CombatSystem.HpLossDiag.Add("経路:処刑(遅効の毒刃)", left);
-                        CombatSystem.EnemyHpLedger.Land("処刑(遅効の毒刃)", left, left);
+                        CombatSystem.EnemyDamage.RecordExecution(CombatSystem.DamageChannel.ExecuteSlowBlade, left);
                         Rw.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {line} (毒 {ctx.EnemyPoison}) → 倒す");
                     }
                 }

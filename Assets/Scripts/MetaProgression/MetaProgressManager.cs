@@ -11,6 +11,10 @@ namespace MetaProgression
     public class MetaProgressManager : MonoBehaviour
     {
         private const string PrefsKey = "MetaProgressState_v1";
+#if UNITY_EDITOR
+        /// <summary>エディタ起動時にメタ進行を毎回初期化＋トークン 3000 付与するオプトイン鍵 (既定 false = 本番と同じロード経路)。</summary>
+        public const string EditorResetMetaPrefsKey = "DiceBound_EditorResetMeta";
+#endif
 
         private static MetaProgressManager _instance;
         private static bool _shuttingDown;
@@ -69,7 +73,15 @@ namespace MetaProgression
         private static bool IsValidStateJson(string json)
         {
             try { return JsonUtility.FromJson<MetaProgressState>(json) != null; }
-            catch { return false; }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameLoop.GameHooks.BotDriving) Debug.LogWarning($"[MetaProgress] IsValidStateJson 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+                return false;
+            }
         }
 
         /// <summary>直近の読み込みがどの経路を通ったか (G-25)。 画面への知らせは未実装 ── 出すならここを読む (Backup / CorruptReset の時)。</summary>
@@ -83,8 +95,10 @@ namespace MetaProgression
             if (GameLoop.SaveGuard.Suppressed) return;      // 実機の確認中は書かない (手元の State はそのまま)
             var json = JsonUtility.ToJson(State);
 #if UNITY_EDITOR
-            // エディタは起動のたびに空で始めて読み込まない (Load) ので、 控えは作らない (エディタの測定の動きを旧いまま保つ)。
-            PlayerPrefs.SetString(PrefsKey, json);
+            if (UnityEditor.EditorPrefs.GetBool(EditorResetMetaPrefsKey, false))
+                PlayerPrefs.SetString(PrefsKey, json);
+            else
+                BackedPrefs.Save(PlayerPrefsStore.I, PrefsKey, json, IsValidStateJson);
 #else
             // 1 つ前の値を控え (鍵.bak) に残してから書く (G-25・BackedPrefs)。
             BackedPrefs.Save(PlayerPrefsStore.I, PrefsKey, json, IsValidStateJson);
@@ -94,21 +108,24 @@ namespace MetaProgression
 
         public void Load()
         {
-#if UNITY_EDITOR
-            // エディタ起動時はメタ進行を毎回初期状態へリセット (UI 開発中の便宜)。
-            GameLoop.SaveGuard.DeleteKey(PrefsKey);
-            State = new MetaProgressState();
-            State.tokens = 3000;
-            State.EnsurePanelInitialized();
-            return;
-#else
-            // 並列ワーカーは PlayerPrefs を読まず、 まっさらな状態から始める (エディタ実行と同じ・GameHooks.MetaPersistenceDisabled)
+            // 並列ワーカーは PlayerPrefs を読まず、 まっさらな状態から始める (GameHooks.MetaPersistenceDisabled)
             if (GameLoop.GameHooks.MetaPersistenceDisabled)
             {
                 State = new MetaProgressState();
                 State.EnsurePanelInitialized();
                 return;
             }
+#if UNITY_EDITOR
+            // オプトイン時のみエディタ起動ごとにメタ進行を初期化＋デバッグトークン 3000 付与 (既定 false = 本番と同じロード経路)。
+            if (UnityEditor.EditorPrefs.GetBool(EditorResetMetaPrefsKey, false))
+            {
+                GameLoop.SaveGuard.DeleteKey(PrefsKey);
+                State = new MetaProgressState();
+                State.tokens = 3000;
+                State.EnsurePanelInitialized();
+                return;
+            }
+#endif
             // 鍵が無い = 初回 (空で始める・控えは見ない)。 鍵があるのに読めない = 壊れた値を退避して控えから・控えも駄目なら空で (G-25)。
             var src = BackedPrefs.Load(PlayerPrefsStore.I, PrefsKey, IsValidStateJson, out var json, out var note);
             LastLoadSource = src;
@@ -126,7 +143,6 @@ namespace MetaProgression
             State.MigrateFromPointPanelIfNeeded();   // 旧い 24 点の整備パネルの分を全額返す (2026-11-20)
             State.MigrateToBoardIfNeeded();          // 旧い基礎整備・作戦の枠を全額返し、 遺物 10・素材 5 トークンに換える (2026-11-23)
             State.EnsurePanelInitialized();
-#endif
         }
 
         public void ResetAll()

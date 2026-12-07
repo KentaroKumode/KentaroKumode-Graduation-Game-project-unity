@@ -27,7 +27,7 @@ namespace CombatSystem
         public static void BeginFight(string id, bool hasNotches)
         {
             _cur = null;
-            if (!GameLoop.BossIds.IsBoss(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || !GameLoop.BossIds.IsBoss(id)) return;
             if (!ByBoss.TryGetValue(id, out _cur)) { _cur = new long[Slot.Length]; ByBoss[id] = _cur; }
             _cur[0]++;
             if (hasNotches) _cur[1]++;
@@ -56,6 +56,7 @@ namespace CombatSystem
         /// <summary>ダウンのターン。 <paramref name="turnsToHeavy"/> = 起点を動かす前の周期で数えた「大技まで何ターンか」(0 = 大技・1 = チャージ・2 以上 = 小技・−1 = 大技なし)。</summary>
         public static void NoteDown(bool hasHeavy, bool canceled, int turnsToHeavy = -1, bool weak = false)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             TotalDowns++;
             if (_cur == null) return;
             if (hasHeavy && canceled) _cur[weak ? Slot.CrackDownCanceled : Slot.MainDownCanceled]++;
@@ -67,13 +68,13 @@ namespace CombatSystem
         }
 
         /// <summary>[計装 2026-11-26] 溜めで無効になったダウン (チャージのターンに来た・山場に来たひびの分)。 目盛りは消える。</summary>
-        public static void NoteResisted() { if (_cur != null) _cur[Slot.Resisted]++; }
+        public static void NoteResisted() { if (CombatDiag.DiagnosticsEnabled && _cur != null) _cur[Slot.Resisted]++; }
 
         /// <summary>[診断 2026-11-14] 大技を持つボスの、 ダウンでないターンの敵の行動と、 そのターンに受けた HP の減り (防御・シールドの後・業火の烈炎の分も含む)。
         /// <paramref name="kind"/> = 0 大技 / 1 チャージ (攻撃しない) / 2 小技 / それ以外は数えない。</summary>
         public static void NoteEnemyTurn(int kind, int taken)
         {
-            if (_cur == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _cur == null) return;
             if (kind == 0) { _cur[Slot.HeavyTurns]++; _cur[Slot.HeavyTaken] += System.Math.Max(0, taken); }
             else if (kind == 2) { _cur[Slot.LightTurns]++; _cur[Slot.LightTaken] += System.Math.Max(0, taken); }
             else if (kind == 1) _cur[Slot.ChargeTurns]++;
@@ -82,31 +83,31 @@ namespace CombatSystem
         /// <summary>通常攻撃で <paramref name="d"/> 個割った (うち <paramref name="crackedBroken"/> 個はひびが入っていた・ひびから割るまでのターン数の合計 <paramref name="waitSum"/>)。</summary>
         public static void NoteMainBreak(int d, int crackedBroken, int waitSum)
         {
-            if (_cur == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _cur == null) return;
             _cur[Slot.MainBroken] += d; _cur[Slot.CrackThenMain] += crackedBroken; _cur[Slot.CrackWaitSum] += waitSum;
         }
 
         /// <summary>ターンの終わり: 新しく入ったひび / ひびの猶予が切れて割れた数。</summary>
         public static void NoteCracks(int made, int crackBroken)
         {
-            if (_cur == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _cur == null) return;
             _cur[Slot.CracksMade] += made; _cur[Slot.CrackBroken] += crackBroken;
         }
 
         /// <summary>旧い判定 (AnyDamage): ターンの終わりに <paramref name="d"/> 個割れ、 そのうち主攻撃の直後の HP で割れていたのは <paramref name="byMain"/> 個。</summary>
         public static void NoteAnyDamageBreak(int d, int byMain)
         {
-            if (_cur == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _cur == null) return;
             _cur[Slot.AnyBreaks] += d; _cur[Slot.AnyNonMainBreaks] += System.Math.Max(0, d - byMain);
         }
 
-        public static void NoteHeavyTaken() { if (_cur != null) _cur[6]++; }
+        public static void NoteHeavyTaken() { if (CombatDiag.DiagnosticsEnabled && _cur != null) _cur[6]++; }
 
-        public static void NoteCarry(int carried) { CarryTurns++; CarryCards += carried; }
+        public static void NoteCarry(int carried) { if (!CombatDiag.DiagnosticsEnabled) return; CarryTurns++; CarryCards += carried; }
 
         /// <summary>手札の規則 Pick: 残す印で残した端子の数 / そのうち、 残した次のターンに挿した (使った) 数。</summary>
         public static long KeptCards, KeptUsed;
-        public static void NoteKeptUse(int kept, int used) { KeptCards += kept; KeptUsed += used; }
+        public static void NoteKeptUse(int kept, int used) { if (!CombatDiag.DiagnosticsEnabled) return; KeptCards += kept; KeptUsed += used; }
 
         /// <summary>サマリーの行 (何も数えていなければ空)。</summary>
         public static string Line()
@@ -205,17 +206,22 @@ namespace CombatSystem
         /// 敵の主攻撃をシールドが肩代わりした量の通算 (CombatContext.dbgShieldToNormal)。</summary>
         public static void NoteBlazeFight(int gained, int shieldAbsorbed)
         {
-            if (_id == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _id == null) return;
             if (!Blaze.TryGetValue(_id, out var b)) { b = new long[3]; Blaze[_id] = b; }
             b[0]++; b[1] += Math.Max(0, gained); b[2] += Math.Max(0, shieldAbsorbed);
         }
 
         /// <summary>戦闘の始め・形態の交代 (ヴェスカの段)。 前の段が開いたままなら、 倒して移った段として負けなしで閉じる。</summary>
-        public static void BeginFight(string id) { if (_id != null) EndFight(false); _id = GameLoop.BossIds.IsBoss(id) ? id : null; }
+        public static void BeginFight(string id)
+        {
+            if (!CombatDiag.DiagnosticsEnabled) { _id = null; return; }
+            if (_id != null) EndFight(false);
+            _id = GameLoop.BossIds.IsBoss(id) ? id : null;
+        }
 
         public static void EndFight(bool playerDied)
         {
-            if (_id == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || _id == null) return;
             if (!Fights.TryGetValue(_id, out var f)) { f = new long[2]; Fights[_id] = f; }
             f[0]++; if (playerDied) f[1]++;
             _id = null;
@@ -315,6 +321,7 @@ namespace CombatSystem
         /// <summary>戦闘の始め・段の交代 (CombatManager.ResetBossDown)。</summary>
         public static void Begin()
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             LastKind = -1; HeadEnemyPermille = 1000; HeadPlayerHp = 0; HeadTurn = 0;
             Attacks = Landed = LandedHeavy = AttackTaken = LowHpTurns = 0;
         }
@@ -322,6 +329,7 @@ namespace CombatSystem
         /// <summary>ターンの頭 (ダウンの処理の頭・敵が振る前)。</summary>
         public static void NoteTurnHead(int turn, int playerHp, float enemyRatio)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             HeadTurn = turn; HeadPlayerHp = playerHp;
             HeadEnemyPermille = (int)Math.Round(Math.Max(0f, enemyRatio) * 1000f);
             if (enemyRatio <= 0.5f) LowHpTurns++;
@@ -330,6 +338,7 @@ namespace CombatSystem
         /// <summary>敵の攻撃の枝の後。 <paramref name="kind"/> は HeavyHitDiag と同じ (大技 0 / チャージ 1 / 小技 2 / −1)。</summary>
         public static void NoteEnemyTurn(int kind, bool attacked, int taken)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             LastKind = kind;
             if (attacked) { Attacks++; if (taken > 0) { Landed++; if (kind == 0) LandedHeavy++; } }
             AttackTaken += Math.Max(0, taken);

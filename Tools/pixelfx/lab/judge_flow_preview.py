@@ -1,9 +1,11 @@
 # 審判官の大技の一連の流れ: チャージ → 待機 (プレイヤーの手番) → 光の帯が増えて日輪が縮み、 白く飛ぶ → 画面の大半に祝福の光。
 # 480×270 の舞台・1 秒 8 コマ・2 倍・金の色の組。 背景と敵と下の枠は仮。 出力は Captures/fxlib/_judge/flow.html (git 管理外)。
 import io, json, os, subprocess
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-PFX = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_judge"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_judge"); os.makedirs(OUT, exist_ok=True)
 W, H, EX, FLOOR, SC = 480, 270, 240, 196, 2
 FONT = ImageFont.truetype(r"C:/Windows/Fonts/meiryo.ttc", 18)
 SCALE, LEAD = 1.4, 1.4

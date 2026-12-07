@@ -1,9 +1,11 @@
 # 審判官: 待機のループの途中 (0 / 8 / 16 / 24 コマ目) から大技へ入っても、 絵が飛ばないことを確かめる見本。
 # 版ごとに「待機の直前 8 コマ → 発光 (その位相の版) → 降りる光」の GIF と、 つなぎ目の前後 4 コマの抜き出し。 出力は Captures/fxlib/_judge/phase.html (git 管理外)。
 import io, json, os, subprocess
+from pathlib import Path
 from PIL import Image, ImageDraw
-PFX = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_judge"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_judge"); os.makedirs(OUT, exist_ok=True)
 W, H, EX, FLOOR, SC, SCALE, LEAD = 480, 270, 240, 196, 2, 1.4, 1.4
 src = io.open(os.path.join(PFX, "lab", "judge_flow_preview.py"), encoding="utf-8").read()
 exec(src[src.index("def stage():"):src.index("def framed(")])      # stage / frames / dark / sm を借りる

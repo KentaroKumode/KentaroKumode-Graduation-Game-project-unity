@@ -46,11 +46,15 @@ namespace CombatSystem
             // 以降の 業物/メタ/遺物 の増分と分けて記録する。
             double _ovPassive = ctx.outgoingDamageMultiplier <= 0f ? 1f : ctx.outgoingDamageMultiplier;
             double _ovPrev = _ovPassive;
-            CombatStats.DamageBreakdown[11] += _ovPassive;
-            // 黄金卿の剣 (+0.01 × 消費GOLD) は **上限が無い**ので、 消費GOLDも記録して
-            // パッシブ由来 outgoing のうちどれだけがこれ由来かを切り分けられるようにする。
-            CombatStats.DamageBreakdown[17] += GameLoop.GameManager.Instance?.Run?.coinsSpent ?? 0;
-            if (_ovPassive > CombatStats.DamageBreakdown[18]) CombatStats.DamageBreakdown[18] = _ovPassive;
+            bool diagOn = CombatDiag.DiagnosticsEnabled;
+            if (diagOn)
+            {
+                CombatStats.DamageBreakdown[11] += _ovPassive;
+                // 黄金卿の剣 (+0.01 × 消費GOLD) は **上限が無い**ので、 消費GOLDも記録して
+                // パッシブ由来 outgoing のうちどれだけがこれ由来かを切り分けられるようにする。
+                CombatStats.DamageBreakdown[17] += GameLoop.GameManager.Instance?.Run?.coinsSpent ?? 0;
+                if (_ovPassive > CombatStats.DamageBreakdown[18]) CombatStats.DamageBreakdown[18] = _ovPassive;
+            }
 
             // 業物: 与ダメ倍率 +20%/lv（outgoingDamageMultiplier に加算）
             // **2026-08-10 廃止。** 旧: 与ダメ倍率 +20%/lv。
@@ -60,7 +64,7 @@ namespace CombatSystem
             //   (実測: 価格 ×1.15 と ×1.35 で業物が 3.62 / 3.63 と動かない)。
             //   代償は後半層の敵HP −10% (SpawnEnemy 側の LateFloorEnemyHpMultiplier)。
             //   lbStage は常に 0 (RunState.limitBreakStage は互換のため残置)。
-            CombatStats.DamageBreakdown[12] += ctx.outgoingDamageMultiplier - _ovPrev; _ovPrev = ctx.outgoingDamageMultiplier;
+            if (diagOn) { CombatStats.DamageBreakdown[12] += ctx.outgoingDamageMultiplier - _ovPrev; _ovPrev = ctx.outgoingDamageMultiplier; }
 
             // メタバフ: 与ダメ +5%×N (cap 50%)。 他の outgoing% と同じ pool に加算合成
             // ＝最終に純倍率を掛けるとインフレするので、 ここでは additive。
@@ -99,14 +103,15 @@ namespace CombatSystem
                 if (ctx.outgoingDamageMultiplier <= 0f) ctx.outgoingDamageMultiplier = 1f;
                 ctx.outgoingDamageMultiplier += metaPct * 0.01f;
             }
-            CombatStats.DamageBreakdown[13] += ctx.outgoingDamageMultiplier - _ovPrev; _ovPrev = ctx.outgoingDamageMultiplier;
-
-            // [14] は旧「アイテム副次ステータスの与ダメ%」。 2026-09-15 に副次を全廃したので
-            //      書き手が居なくなった。 添字は他段の意味を保つため詰めない (常に 0)。
-
-            // (遺物 (§15-5) の与ダメージ +N% は 2026-11-23 に遺物ごと撤去・[15] は常に 0)
-            CombatStats.DamageBreakdown[15] += ctx.outgoingDamageMultiplier - _ovPrev;
-            CombatStats.DamageBreakdown[16] += ctx.outgoingDamageMultiplier;
+            if (diagOn)
+            {
+                CombatStats.DamageBreakdown[13] += ctx.outgoingDamageMultiplier - _ovPrev; _ovPrev = ctx.outgoingDamageMultiplier;
+                // [14] は旧「アイテム副次ステータスの与ダメ%」。 2026-09-15 に副次を全廃したので
+                //      書き手が居なくなった。 添字は他段の意味を保つため詰めない (常に 0)。
+                // (遺物 (§15-5) の与ダメージ +N% は 2026-11-23 に遺物ごと撤去・[15] は常に 0)
+                CombatStats.DamageBreakdown[15] += ctx.outgoingDamageMultiplier - _ovPrev;
+                CombatStats.DamageBreakdown[16] += ctx.outgoingDamageMultiplier;
+            }
 
             // 瞬間研磨剤 (剣士スターター・2026-07-27 リワーク): 次の 1 撃だけ 与ダメージ+150%。
             // 旧「ダイス合計+[本数×2]」は相互攻撃モデルで無効だったため倍率へ移設。
@@ -163,15 +168,15 @@ namespace CombatSystem
             // [測定用の物差し 2026-11-10] 主攻撃の倍率 (既定 1 = 素通し・製品では使わない)。 この関数の呼び手はプレイヤーの主攻撃だけ (Turn.cs)。
             // 端子の山札 (ADR-0014): 別枠の与ダメージの掛け算 (〈激昂〉〈共鳴〉)。 他の与ダメ% と足さずに掛ける。
             if (_termDamageMul != 1f && totalDmg > 0) totalDmg = Mathf.Max(1, Mathf.RoundToInt(totalDmg * _termDamageMul));
-            totalDmg = EnemyHpLedger.ProbeMain(totalDmg);
+            totalDmg = EnemyDamage.ProbeMain(totalDmg);
             // 最終与ダメージ倍率 (2026-11-20・GAME.md §23-32・〈防人の軍標〉): すべての倍率の後・敵の軽減パッシブと防御の前 (怠惰の直前)。
-            //   主攻撃以外は敵の HP を減らす口 (HpLossDiag.Lose) で掛ける
+            //   主攻撃以外は敵の HP を減らす口 (EnemyDamage.Apply) で掛ける
             totalDmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamage(ctx, totalDmg, ctx.hitFinalDamagePct);   // この 1 撃だけの上乗せ (〈血桜〉〈血の楔〉・オーバークロック) も足す
             // 〈徒労〉の戦闘のデバフ (旧 大罪:怠惰の枠・怠惰の与ダメ −30% は 2026-11-22 に撤去) (2026-11-14・GameHooks.ToilDamageDownPct・既定 50): 主攻撃の最終ダメージ −N%
             //   (すべての倍率の後・敵の防御の前)。 2 つが重なったら厳しい方 1 つ (BattleBoonRule.OutgoingCutPct)
-            totalDmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(totalDmg);   // 主攻撃以外は敵の HP を減らす口 (HpLossDiag.Lose) で掛ける
+            totalDmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(totalDmg);   // 主攻撃以外は敵の HP を減らす口 (EnemyDamage.Apply) で掛ける
             // ボスのダウン (2026-11-13): 受けるダメージ ×1.5 (別枠の掛け算・与ダメ% の池に足さない)。 怠惰の直後 = すべての倍率の後・敵の軽減パッシブと防御の前。
-            //   主攻撃以外 (毒・爆発・品の預けた分 = 固定ダメの枠・出血・反射・役〈極〉・仕込み刃・反撃固定・品の直接) は HpLossDiag.Lose で同じく掛ける
+            //   主攻撃以外 (毒・爆発・品の預けた分 = 固定ダメの枠・出血・反射・役〈極〉・仕込み刃・反撃固定・品の直接) は EnemyDamage.Apply で同じく掛ける
             totalDmg = BossDown.ApplyTakenNow(totalDmg);
             totalDmg = LethalParry.ApplyDesperateNow(totalDmg);
 
@@ -402,7 +407,7 @@ namespace CombatSystem
                 int reflect = 2 * (Math.Max(0, blocked) + shieldAbsorbed);
                 if (reflect > 0)
                 {
-                    HpLossDiag.Lose(ref enemyHP, reflect, "反射(コントラタック)");
+                    EnemyDamage.Apply(ref enemyHP, reflect, DamageChannel.ReflectContre);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[コントラタック] ブロック {blocked}・シールド {shieldAbsorbed} で防いだ → ×2 = {reflect} を返す → 敵HP{enemyHP}");
                 }
             }
@@ -418,6 +423,98 @@ namespace CombatSystem
             }
 
             return totalDmg;
+        }
+    }
+
+    /// <summary>敵の HP を減らすダメージ経路（型付き）。
+    /// 主攻撃 (<see cref="MainAttack"/>) は <see cref="CombatManager.ApplyWinDamageModifiers"/> で
+    /// 最終与ダメ倍率・徒労・ボスダウン倍率を適用済みのため、それ以外の経路のみ <see cref="EnemyDamage.Apply"/> が適用する。</summary>
+    public enum DamageChannel
+    {
+        MainAttack,
+        FixedPool,
+        Bleed,
+        MistPoison,
+        HeatBurst,
+        YachtChunk,
+        ReflectContre,
+        ReflectDagger,
+        CounterFixed,
+        JustCounter,
+        PostAttackDirect,
+        TacticChisel,
+        ExecuteHeavenEye,
+        ExecuteCleaver,
+        ExecuteDagger,
+        ExecuteSlowBlade,
+        DuelVictory,
+    }
+
+    /// <summary>敵 HP 減算・最終倍率適用・測定プローブ倍率の戦闘コアヘルパ。
+    /// 診断クラス (<see cref="HpLossDiag"/> / <see cref="EnemyHpLedger"/>) には純粋な読み取り通知のみを渡す。</summary>
+    public static class EnemyDamage
+    {
+        // ── [測定用の物差し 2026-11-10] 既定 1 (今の挙動と完全に同じ)。 製品では使わない (書くのは AutoRunner だけ・ラン終了で 1 に戻す) ──
+        public static float ProbeMainMult = 1f;
+        public static float ProbePassiveMult = 1f;
+
+        /// <summary><see cref="ProbeMainMult"/> を掛けた量 (既定 1 なら素通し)。</summary>
+        public static int ProbeMain(int dmg)
+            => ProbeMainMult == 1f || dmg <= 0 ? dmg : Math.Max(0, (int)Math.Round(dmg * (double)ProbeMainMult, MidpointRounding.AwayFromZero));
+
+        /// <summary><see cref="ProbePassiveMult"/> を掛けた量 (既定 1 なら素通し)。</summary>
+        public static int ProbePassive(int dmg)
+            => ProbePassiveMult == 1f || dmg <= 0 ? dmg : Math.Max(0, (int)Math.Round(dmg * (double)ProbePassiveMult, MidpointRounding.AwayFromZero));
+
+        /// <summary>診断出力キー用の表示ラベル（既存のマスター出力フォーマット互換）。</summary>
+        public static string LabelOf(DamageChannel channel)
+        {
+            switch (channel)
+            {
+                case DamageChannel.MainAttack:       return "通常攻撃";
+                case DamageChannel.FixedPool:        return "固定ダメ";
+                case DamageChannel.Bleed:            return "出血";
+                case DamageChannel.MistPoison:       return "毒(廃庭の霧吹き)";
+                case DamageChannel.HeatBurst:        return "臨界の爆発";
+                case DamageChannel.YachtChunk:       return "役〈極〉";
+                case DamageChannel.ReflectContre:    return "反射(コントラタック)";
+                case DamageChannel.ReflectDagger:    return GameLoop.ClassStarter.DaggerId;
+                case DamageChannel.CounterFixed:     return "反撃固定";
+                case DamageChannel.JustCounter:      return "見切り";
+                case DamageChannel.PostAttackDirect: return "品の直接(攻撃後)";
+                case DamageChannel.TacticChisel:     return GameLoop.ItemIds.TacticChisel;
+                case DamageChannel.ExecuteHeavenEye: return "処刑(白濁の義眼)";
+                case DamageChannel.ExecuteCleaver:   return "処刑(百人切りの鉈)";
+                case DamageChannel.ExecuteDagger:    return "処刑(短剣)";
+                case DamageChannel.ExecuteSlowBlade: return "処刑(遅効の毒刃)";
+                case DamageChannel.DuelVictory:      return "決闘勝利(三本先取)";
+                default:                             return channel.ToString();
+            }
+        }
+
+        /// <summary>敵 HP を減算し、主攻撃以外の経路へ最終与ダメージ倍率・徒労・ボスダウン倍率を適用する。
+        /// 減算後に読み取り専用オブザーバ (<see cref="HpLossDiag"/> / <see cref="EnemyHpLedger"/>) へ通知する。</summary>
+        public static int Apply(ref int hp, int dmg, DamageChannel channel, int floor = 0)
+        {
+            if (channel != DamageChannel.MainAttack)
+            {
+                dmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamageNow(dmg);
+                dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);
+                dmg = BossDown.ApplyTakenNow(dmg);
+            }
+            int before = hp;
+            hp = Math.Max(floor, hp - dmg);
+            int landed = before - hp;
+            HpLossDiag.RecordLoss(channel, landed);
+            EnemyHpLedger.Land(channel, dmg, landed);
+            return landed;
+        }
+
+        /// <summary>即死・処刑・決闘勝利で敵の残 HP を 0 にした量を診断オブザーバへ通知する。</summary>
+        public static void RecordExecution(DamageChannel channel, int amount)
+        {
+            HpLossDiag.RecordLoss(channel, amount);
+            EnemyHpLedger.Land(channel, amount, amount);
         }
     }
 }

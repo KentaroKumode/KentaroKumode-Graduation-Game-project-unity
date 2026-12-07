@@ -54,7 +54,7 @@ namespace CombatSystem
 
         public static void NoteBoss(string id, int turns, bool died)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(id)) return;
             if (!ByBoss.TryGetValue(id, out var a)) { a = new long[4]; ByBoss[id] = a; }
             a[0]++; a[1] += turns;
             if (turns < ShortFightTurns) a[2]++;
@@ -88,6 +88,7 @@ namespace CombatSystem
 
         public static void Note(int kind, bool died, int turns, int startHp, int endHp, int maxHp, int floor)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             Note(kind, died, turns, startHp, endHp, maxHp);
             if (kind < 0 || kind >= Kinds) return;
             if (kind == Elite && PendingEliteReason >= 0)
@@ -112,7 +113,7 @@ namespace CombatSystem
 
         public static void Note(int kind, bool died, int turns, int startHp, int endHp, int maxHp)
         {
-            if (kind < 0 || kind >= Kinds) return;
+            if (!CombatDiag.DiagnosticsEnabled || kind < 0 || kind >= Kinds) return;
             Fights[kind]++;
             if (died) Deaths[kind]++;
             Turns[kind] += turns;

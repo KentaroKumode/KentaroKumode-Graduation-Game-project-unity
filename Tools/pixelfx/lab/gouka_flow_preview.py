@@ -1,8 +1,10 @@
 # 業火の一連の流れ: チャージ → 待機 (プレイヤーの手番) → 放つ直前の発光 → 着弾 + 画面の火。 480×270 の舞台・1 秒 8 コマ・2 倍。
 import io, json, os, subprocess
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-PFX = r"C:/Users/kumod/wt/hb/Tools/pixelfx"
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_gouka"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_gouka")
 W, H, EX, FLOOR, SC = 480, 270, 240, 196, 2
 FONT = ImageFont.truetype(r"C:/Windows/Fonts/meiryo.ttc", 18)
 LEAD = 1.4; O = dict(lead=LEAD, rush=1.2, hold=1.0, cool=1.6); SLOW = 6

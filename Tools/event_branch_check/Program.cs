@@ -627,9 +627,9 @@ static class Program
             if (File.ReadAllText(f).Contains("ApplySlothCut(")) stale++;
         Check(stale == 0 && meta.Contains("BattleBoonRule.ApplyOutgoingCut(dmg, GetOutgoingCutPct())") && meta.Contains("BattleBoonRule.OutgoingCutPct(GetSlothDamageCutPct(), GetToilDamageCutPct())"),
               "徒労 (戦闘): 枠は MetaDebuffApplicator.ApplyOutgoingCut の 1 つ (怠惰と〈徒労〉の厳しい方・旧 ApplySlothCut の呼び出しは残っていない)");
-        Check(dmg.Contains("ApplyOutgoingCut(totalDmg)") && diag.Contains("if (channel != \"通常攻撃\") dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);")
+        Check(dmg.Contains("ApplyOutgoingCut(totalDmg)") && dmg.Contains("if (channel != DamageChannel.MainAttack)") && dmg.Contains("dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);")
               && kw.Contains("ApplyOutgoingCut(dmg)") && Regex.Matches(arc, @"ApplyOutgoingCut\(").Count == 2,
-              "徒労 (戦闘): 主攻撃 (ApplyWinDamageModifiers)・主攻撃以外 (HpLossDiag.Lose)・品の直接 (Kw.DamageEnemy)・BOT の主攻撃の見積もり 2 か所が同じ枠を通る");
+              "徒労 (戦闘): 主攻撃 (ApplyWinDamageModifiers)・主攻撃以外 (EnemyDamage.Apply)・品の直接 (Kw.DamageEnemy)・BOT の主攻撃の見積もり 2 か所が同じ枠を通る");
         Check(hooks.Contains("public static int ToilDamageDownPct = EventSystem.TimedEffects.BattleBoonRule.DefaultToilDamageDownPct;")
               && ar.Contains("public int toilDamageDownPct = EventSystem.TimedEffects.BattleBoonRule.DefaultToilDamageDownPct;")
               && st.Contains("GameLoop.GameHooks.ToilDamageDownPct = System.Math.Max(0, toilDamageDownPct);")

@@ -303,8 +303,11 @@ namespace ItemSystem.PassiveSkills
                     skills[i].Execute(trigger, context);
                     CombatContext.CurrentSkillId = "";
                     triggeredEnemySkills.Add(sid);
-                    string fk = EnemyFireKey(sid, trigger);   // [計装 2026-11-27] 敵のパッシブが鳴った回数
-                    EnemySkillFires[fk] = EnemySkillFires.TryGetValue(fk, out long fc) ? fc + 1 : 1;
+                    if (CombatSystem.CombatDiag.DiagnosticsEnabled)
+                    {
+                        string fk = EnemyFireKey(sid, trigger);   // [計装 2026-11-27] 敵のパッシブが鳴った回数
+                        EnemySkillFires[fk] = EnemySkillFires.TryGetValue(fk, out long fc) ? fc + 1 : 1;
+                    }
                 }
                 catch (System.Exception e)
                 {
@@ -363,17 +366,21 @@ namespace ItemSystem.PassiveSkills
                 try
                 {
                     CombatContext.CurrentSkillId = skills[i].SkillId;
-                    var dsBefore = CombatSystem.DmgSourceDiag.Take(context);
-                    int hlFixed = context.fixedDamageToEnemy;                                              // [計装 2026-11-05]
-                    int hlPend = (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey);
-                    int ledHp = context.enemyCurrentHP;   // [計装 2026-11-10] ctx を通した削りの品別
+                    bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+                    var dsBefore = diagOn ? CombatSystem.DmgSourceDiag.Take(context) : default;
+                    int hlFixed = diagOn ? context.fixedDamageToEnemy : 0;                                              // [計装 2026-11-05]
+                    int hlPend = diagOn ? (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) : 0;
+                    int ledHp = diagOn ? context.enemyCurrentHP : 0;   // [計装 2026-11-10] ctx を通した削りの品別
                     bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(skills[i]); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320・画面が見ている時だけ・見え方を持つ品は見張らない)
                     skills[i].Execute(trigger, context);
                     if (probe) RelicFireProbe.After(skills[i].SkillId, fp, context);
-                    CombatSystem.EnemyHpLedger.NoteCtxSource(skills[i].SkillId, ledHp, context.enemyCurrentHP);
-                    CombatSystem.DmgSourceDiag.Attribute(skills[i].SkillId, dsBefore, context);
-                    CombatSystem.HpLossDiag.NoteSource(skills[i].SkillId, context.fixedDamageToEnemy - hlFixed,
-                        (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) - hlPend);
+                    if (diagOn)
+                    {
+                        CombatSystem.EnemyHpLedger.NoteCtxSource(skills[i].SkillId, ledHp, context.enemyCurrentHP);
+                        CombatSystem.DmgSourceDiag.Attribute(skills[i].SkillId, dsBefore, context);
+                        CombatSystem.HpLossDiag.NoteSource(skills[i].SkillId, context.fixedDamageToEnemy - hlFixed,
+                            (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) - hlPend);
+                    }
                     CombatContext.CurrentSkillId = "";
                     triggeredPlayerSkills.Add(skills[i].SkillId);
                 }
@@ -419,15 +426,16 @@ namespace ItemSystem.PassiveSkills
         {
             if (context == null || amount <= 0) return;
             if (!activeSkillsByTrigger.TryGetValue(trigger, out var skills) || skills.Count == 0) return;
-            if (_kwDepth == 0) _kwFired.Clear();
+            bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+            if (diagOn && _kwDepth == 0) _kwFired.Clear();
             if (_kwDepth >= ChainGuardDepth)
             {
-                ChainGuardHits++;
+                if (diagOn) ChainGuardHits++;
                 Debug.LogError($"[PassiveSkillManager] 連鎖が {ChainGuardDepth} 段に達した ({trigger})。 止まらない輪を作る品の組み合わせがある (不具合)");
                 return;
             }
             _kwDepth++;
-            if (_kwDepth > ChainMaxDepth) { ChainMaxDepth = _kwDepth; ChainDeepestPath = FormatChainPath(trigger, amount); }
+            if (diagOn && _kwDepth > ChainMaxDepth) { ChainMaxDepth = _kwDepth; ChainDeepestPath = FormatChainPath(trigger, amount); }
             float prevAmount = context.GetAccumulated(Keywords.Kw.AmountKey);
             try
             {
@@ -435,12 +443,12 @@ namespace ItemSystem.PassiveSkills
                 {
                     var s = skills[i];
                     string sid = s.SkillId;
-                    if (!_kwFired.Add(sid)) ChainRepeats++;   // 計装だけ (止めない)
+                    if (diagOn && !_kwFired.Add(sid)) ChainRepeats++;   // 計装だけ (止めない)
                     context.accumulatedValues[Keywords.Kw.AmountKey] = amount;
                     try
                     {
                         CombatContext.CurrentSkillId = sid;
-                        _kwPath.Add((trigger, amount, sid));
+                        if (diagOn) _kwPath.Add((trigger, amount, sid));
                         bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(s); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320)
                         s.Execute(trigger, context);
                         if (probe) RelicFireProbe.After(sid, fp, context);
@@ -451,7 +459,7 @@ namespace ItemSystem.PassiveSkills
                     {
                         Debug.LogError($"[PassiveSkillManager] Error in skill '{sid}' ({trigger}): {e.Message}");
                     }
-                    finally { if (_kwPath.Count > 0) _kwPath.RemoveAt(_kwPath.Count - 1); }
+                    finally { if (diagOn && _kwPath.Count > 0) _kwPath.RemoveAt(_kwPath.Count - 1); }
                 }
             }
             finally

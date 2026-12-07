@@ -209,7 +209,7 @@ namespace CombatSystem
         }
 
         /// <summary>
-        /// IDから敵データを取得
+        /// IDから敵データを取得（読み取り専用の共有インスタンスを返す。フィールドを書き換える場合は必ず <see cref="EnemyData.Clone"/> すること）
         /// </summary>
         public static EnemyData Get(string enemyId)
         {

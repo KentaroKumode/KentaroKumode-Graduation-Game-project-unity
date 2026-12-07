@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 from math import gcd
+from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence, Union
 
 import numpy as np
@@ -25,8 +26,9 @@ import soundfile as sf
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import butter, resample_poly, sosfilt
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 SR: int = 22050
-ORIG_DIR: str = r"c:\Users\kumod\My project\Captures\sfx_backup_20261204\Game2DSfx"
+ORIG_DIR: str = str(REPO_ROOT / "Captures" / "sfx_backup_20261204" / "Game2DSfx")
 
 
 # ---------------------------------------------------------------------------

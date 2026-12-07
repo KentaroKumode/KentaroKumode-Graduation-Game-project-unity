@@ -1,9 +1,11 @@
 # ボスの必殺以外の技の、 絵コンテ (案出し用)。 元の効果を未加工のまま、 そのボスの色の組で、 戦闘画面 480×270 の上に置く。
 # 大きさも動きも元のまま ── どの素材を土台にするか・どこに出すかを決めるための下書き。 出力は Captures/fxlib/_moves/index.html (git 管理外)。
 import io, json, os, subprocess
+from pathlib import Path
 from PIL import Image, ImageDraw
-PFX = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_moves"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_moves"); os.makedirs(OUT, exist_ok=True)
 W, H, EX, FLOOR, SC = 480, 270, 240, 196, 2
 FOOT, CHEST, HEAD, BOARD = (240, 196), (240, 130), (240, 60), (240, 250)      # 敵の足もと・胸・頭上・こちらの盤
 

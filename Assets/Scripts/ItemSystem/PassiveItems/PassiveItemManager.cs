@@ -52,17 +52,21 @@ namespace ItemSystem.PassiveItems
                 string id = items[i];
                 var effect = PassiveItemRegistry.Get(id);
                 if (effect == null || effect.Trigger != trigger) continue;
-                var dsBefore = CombatSystem.DmgSourceDiag.Take(ctx);
+                bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+                var dsBefore = diagOn ? CombatSystem.DmgSourceDiag.Take(ctx) : default;
                 // [計装 2026-11-05] ctx は戦闘の外 (層に入る時など) では null
-                int hlFixed = ctx != null ? ctx.fixedDamageToEnemy : 0;
-                int hlPend = ctx != null ? (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.PendingEnemyDamageKey) : 0;
-                int ledHp = ctx != null ? ctx.enemyCurrentHP : 0;   // [計装 2026-11-10]
+                int hlFixed = diagOn && ctx != null ? ctx.fixedDamageToEnemy : 0;
+                int hlPend = diagOn && ctx != null ? (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.PendingEnemyDamageKey) : 0;
+                int ledHp = diagOn && ctx != null ? ctx.enemyCurrentHP : 0;   // [計装 2026-11-10]
                 effect.Apply(ctx, run, combat);
-                if (ctx != null) CombatSystem.EnemyHpLedger.NoteCtxSource("品:" + id, ledHp, ctx.enemyCurrentHP);
-                CombatSystem.DmgSourceDiag.Attribute(id, dsBefore, ctx);
-                if (ctx != null)
-                    CombatSystem.HpLossDiag.NoteSource(id, ctx.fixedDamageToEnemy - hlFixed,
-                        (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.PendingEnemyDamageKey) - hlPend);
+                if (diagOn)
+                {
+                    if (ctx != null) CombatSystem.EnemyHpLedger.NoteCtxSource("品:" + id, ledHp, ctx.enemyCurrentHP);
+                    CombatSystem.DmgSourceDiag.Attribute(id, dsBefore, ctx);
+                    if (ctx != null)
+                        CombatSystem.HpLossDiag.NoteSource(id, ctx.fixedDamageToEnemy - hlFixed,
+                            (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.PendingEnemyDamageKey) - hlPend);
+                }
             }
         }
     }

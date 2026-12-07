@@ -198,7 +198,7 @@ namespace GameLoop
 
             CurrentEnemy = node != null && !string.IsNullOrEmpty(node.encounterEnemyA)
                 ? EnemyDatabase.Get(node.encounterEnemyA)?.Clone()
-                : FloorManager.PickEnemy(floor);
+                : FloorManager.PickEnemy(floor)?.Clone();
             if (CurrentEnemy == null)
             {
                 Debug.LogError("[GameManager] 敵の選出に失敗");
@@ -286,7 +286,17 @@ namespace GameLoop
                     ? Mathf.RoundToInt(Run.playerHP * 100f / Run.playerMaxHP) : 0;
                 RunStats.BossEntryPassives[fi] += Run.ownedPassiveItems?.Count ?? 0;
                 if (GameHooks.MeasureRunPower != null)
-                    try { RunStats.BossEntryPower[fi] += GameHooks.MeasureRunPower(Run); } catch { }
+                {
+                    try { RunStats.BossEntryPower[fi] += GameHooks.MeasureRunPower(Run); }
+                    catch (System.Exception ex)
+                    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                        if (!GameHooks.BotDriving) Debug.LogWarning($"[GameManager] MeasureRunPower 例外: {ex.Message}");
+#else
+                        _ = ex;
+#endif
+                    }
+                }
                 CombatSystem.BossCombatTrace.BeginFight(Run.Depth,
                     GameLoop.GameRng.RunIndex, "boss", Run.playerHP, Run.playerMaxHP,
                     0, Run.provision, Run.ownedPassiveItems?.Count ?? 0);
@@ -312,11 +322,11 @@ namespace GameLoop
                 Log("挑戦資格を満たす者の前にのみ現れる剣聖の影が形を成す ―");
             }
 
-            CurrentEnemy = CombatSystem.EnemyDatabase.Get(bossId);
+            CurrentEnemy = CombatSystem.EnemyDatabase.Get(bossId)?.Clone();
             if (CurrentEnemy == null)
             {
                 Debug.LogWarning($"[GameManager] ボス '{bossId}' 未定義 — フロア{Run.Depth}のプールから抽選");
-                CurrentEnemy = FloorManager.PickEnemy(Run.Depth);
+                CurrentEnemy = FloorManager.PickEnemy(Run.Depth)?.Clone();
             }
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             Log($"ボス戦: {CurrentEnemy.displayName}");
@@ -357,7 +367,7 @@ namespace GameLoop
         public bool QaStartCombat(string enemyId)
         {
             if (Run == null || CombatManager.Instance == null) return false;
-            var enemy = CombatSystem.EnemyDatabase.Get(enemyId);
+            var enemy = CombatSystem.EnemyDatabase.Get(enemyId)?.Clone();
             if (enemy == null) { Debug.LogWarning($"[QaBattle] 敵 '{enemyId}' が無い"); return false; }
             CurrentEnemy = enemy; CurrentEnemySecondary = null;
             OnEnemyEncountered?.Invoke(CurrentEnemy);
@@ -371,7 +381,7 @@ namespace GameLoop
         /// CombatManager を直接駆動する（GameManager の集計イベントを発火しない）。</summary>
         public CombatResult SimulateBossFight(int floor)
         {
-            var enemy = CombatSystem.EnemyDatabase.Get(BossIds.LayerPrefix + floor);
+            var enemy = CombatSystem.EnemyDatabase.Get(BossIds.LayerPrefix + floor)?.Clone();
             if (enemy == null || Run == null) return default;
             CurrentEnemy = enemy;
             StartCombatWithPlayerStats(enemy, enterCombatPhase: false);

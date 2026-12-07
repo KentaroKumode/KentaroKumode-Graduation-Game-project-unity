@@ -85,7 +85,7 @@ namespace CombatSystem
             SkillDiag.Note(_diagKind, playerHP <= 0, PassiveSkillManager.Instance?.Context?.currentTurn ?? 0,
                            _diagStartHp, playerHP, _diagStartMaxHp,
                            FloorStatIndex());
-            if (_diagKind == SkillDiag.Boss)
+            if (CombatDiag.DiagnosticsEnabled && _diagKind == SkillDiag.Boss)
             {
                 SkillDiag.NoteBoss(currentEnemy?.id, PassiveSkillManager.Instance?.Context?.currentTurn ?? 0, playerHP <= 0);
                 if (currentEnemy != null)
@@ -186,9 +186,12 @@ namespace CombatSystem
                     // 7層の内訳を締める。 **[18] は最大値なので差分ではなく max を採る。**
                     if (_bd7F)
                     {
-                        for (int i = 0; i < CombatStats.DamageBreakdown.Length; i++)
-                            CombatStats.DamageBreakdown7F[i] += CombatStats.DamageBreakdown[i] - _bdAtCombatStart[i];
-                        CombatStats.DamageBreakdown7F[18] = Math.Max(CombatStats.DamageBreakdown7F[18], CombatStats.DamageBreakdown[18]);
+                        if (CombatDiag.DiagnosticsEnabled)
+                        {
+                            for (int i = 0; i < CombatStats.DamageBreakdown.Length; i++)
+                                CombatStats.DamageBreakdown7F[i] += CombatStats.DamageBreakdown[i] - _bdAtCombatStart[i];
+                            CombatStats.DamageBreakdown7F[18] = Math.Max(CombatStats.DamageBreakdown7F[18], CombatStats.DamageBreakdown[18]);
+                        }
                         _bd7F = false;
                     }
                     YachtRoleEffects.FlushByDice(chRun.equippedDiceId);

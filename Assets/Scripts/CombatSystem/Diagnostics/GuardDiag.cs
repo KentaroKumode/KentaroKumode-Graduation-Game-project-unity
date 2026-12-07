@@ -40,7 +40,7 @@ namespace CombatSystem
         public static readonly double[] Stag7F = new double[32];
         public static void NoteStag7F(string bossId, int drawn, int stopped, int stoppedMains, int held)
         {
-            if (bossId == null || !bossId.StartsWith(GameLoop.BossIds.Layer7Prefix)) return;
+            if (!CombatDiag.DiagnosticsEnabled || bossId == null || !bossId.StartsWith(GameLoop.BossIds.Layer7Prefix)) return;
             int st = System.Math.Max(1, GameLoop.BossIds.VescaStageOf(bossId)) - 1, o = st * 8;
             Stag7F[o]++; Stag7F[o + 1] += drawn; Stag7F[o + 2] += stopped; Stag7F[o + 3] += stoppedMains; Stag7F[o + 4] += held;
             if (stopped >= 1) Stag7F[o + 5]++;
@@ -48,6 +48,7 @@ namespace CombatSystem
         }
         public static bool InVesca()
         {
+            if (!CombatDiag.DiagnosticsEnabled) return false;
             var c = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
             return c != null && c.bossId != null && c.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix);
         }
@@ -66,6 +67,7 @@ namespace CombatSystem
 
         public static void Note(int atkBefore, int atkAfter, int blockSum, int lossBase)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             Attacks++;
             AtkBefore += atkBefore;
             AtkAfter += atkAfter;

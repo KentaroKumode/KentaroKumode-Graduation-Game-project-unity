@@ -32,6 +32,7 @@ namespace CombatSystem
         /// <summary>戦闘の頭: 種類と層を覚え、 総 HP と戦闘数を積む。</summary>
         public static void Begin(int kind, int depth, int enemyMaxHp)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             _kind = Math.Max(0, Math.Min(SkillDiag.Kinds - 1, kind));
             int ord = MapSystem.FreeMove.FloorPlan.OrdinalOf(depth);
             _skip = ord < 1;
@@ -44,37 +45,30 @@ namespace CombatSystem
         /// <summary>戦闘の終わり: 残った HP とターン数を積む (総 HP − 終了 HP が実際に削られた量)。</summary>
         public static void End(int enemyHpLeft, int turns)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             Add("終了HP", Math.Max(0, enemyHpLeft));
             Add("ターン", turns);
         }
 
         public static void Add(string key, double v)
         {
-            if (_skip || string.IsNullOrEmpty(key) || v == 0) return;
+            if (!CombatDiag.DiagnosticsEnabled || _skip || string.IsNullOrEmpty(key) || v == 0) return;
             if (!Stats.TryGetValue(key, out var a)) { a = new double[Cells]; Stats[key] = a; }
             a[_kind * Layers + _layer] += v;
         }
 
-        /// <summary>敵 HP を減らし、 実際に減った量を経路に積む。 <paramref name="floor"/> は踏みとどまる HP。</summary>
-        public static void Lose(ref int hp, int dmg, string channel, int floor = 0)
+        /// <summary>純粋な読み取り専用オブザーバ: <see cref="EnemyDamage.Apply"/> / <see cref="EnemyDamage.RecordExecution"/> で
+        /// 実際に減った量を経路へ記録する（HP 減算や倍率計算は一切行わない）。</summary>
+        public static void RecordLoss(DamageChannel channel, int landed)
         {
-            // 〈徒労〉の戦闘のデバフ (2026-11-14・旧 大罪:怠惰の枠): プレイヤーが敵に与えるダメージを全部 −N% (重なったら厳しい方)。 ここは CombatManager が敵の HP を減らす唯一の口。
-            //   主攻撃 ("通常攻撃") は倍率の後・敵の防御の前に掛け済み (ApplyWinDamageModifiers) なので二重に掛けない。
-            // 最終与ダメージ倍率 (2026-11-20・§23-32) も同じ扱い (主攻撃は ApplyWinDamageModifiers で掛け済み)
-            if (channel != "通常攻撃") dmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamageNow(dmg);
-            if (channel != "通常攻撃") dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);
-            // ボスのダウン (2026-11-13): 受けるダメージ ×1.5。 主攻撃は ApplyWinDamageModifiers で掛け済み (怠惰と同じ扱い)
-            if (channel != "通常攻撃") dmg = BossDown.ApplyTakenNow(dmg);
-            int before = hp;
-            hp = Math.Max(floor, hp - dmg);
-            Add("経路:" + channel, before - hp);
-            EnemyHpLedger.Land(channel, dmg, before - hp);   // [計装 2026-11-10] 経路別の入った量 (ファーム層も数える)
+            if (!CombatDiag.DiagnosticsEnabled || _skip || landed == 0) return;
+            Add("経路:" + EnemyDamage.LabelOf(channel), landed);
         }
 
         /// <summary>品が要求した固定ダメと預けたダメージ (実際に通る量ではなく、 倍率・頭打ちの前の量)。</summary>
         public static void NoteSource(string id, int fixedDelta, int pendingDelta)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (!CombatDiag.DiagnosticsEnabled || string.IsNullOrEmpty(id)) return;
             if (fixedDelta > 0) Add("品:固定:" + id, fixedDelta);
             if (pendingDelta > 0) Add("品:直接:" + id, pendingDelta);
         }

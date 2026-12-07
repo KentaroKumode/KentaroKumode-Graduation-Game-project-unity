@@ -18,19 +18,28 @@ namespace GameLoop
         private const string MeetingsKey = "Observatory.Meetings";
         private const string CopyKey     = "Observatory.CopyHeld";
 
+        // BOT 実行 / 並列ワーカー (MetaPersistenceDisabled || BotDriving) では PlayerPrefs へ読み書きせずプロセス内メモリに留める
+        private static int  _memMeetings;
+        private static bool _memCopyHeld;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { _memMeetings = 0; _memCopyHeld = false; }
+
+        private static bool UseMemoryOnly => GameHooks.MetaPersistenceDisabled || GameHooks.BotDriving;
+
         /// <summary>博士に会った回数。0 = 初対面。</summary>
         public static int Meetings
         {
-            get => SaveGuard.GetInt(MeetingsKey, 0);
-            private set => SaveGuard.SetInt(MeetingsKey, value);      // SaveGuard: 止めている間は手元だけ
+            get => UseMemoryOnly ? _memMeetings : SaveGuard.GetInt(MeetingsKey, 0);
+            private set { if (UseMemoryOnly) _memMeetings = value; else SaveGuard.SetInt(MeetingsKey, value); }      // SaveGuard: 止めている間は手元だけ
         }
 
         /// <summary>〈観測所の写し〉を持ち帰ったか。
         /// **次の再訪 1 回でだけ**追加報酬になり、そこで消費される。</summary>
         public static bool CopyHeld
         {
-            get => SaveGuard.GetInt(CopyKey, 0) != 0;
-            private set => SaveGuard.SetInt(CopyKey, value ? 1 : 0);
+            get => UseMemoryOnly ? _memCopyHeld : SaveGuard.GetInt(CopyKey, 0) != 0;
+            private set { if (UseMemoryOnly) _memCopyHeld = value; else SaveGuard.SetInt(CopyKey, value ? 1 : 0); }
         }
 
         public static bool IsRevisit => Meetings > 0;
@@ -54,8 +63,13 @@ namespace GameLoop
         /// <summary>計測用: 全部戻す。</summary>
         public static void ResetAll()
         {
-            SaveGuard.DeleteKey(MeetingsKey);
-            SaveGuard.DeleteKey(CopyKey);
+            _memMeetings = 0;
+            _memCopyHeld = false;
+            if (!UseMemoryOnly)
+            {
+                SaveGuard.DeleteKey(MeetingsKey);
+                SaveGuard.DeleteKey(CopyKey);
+            }
         }
     }
 }

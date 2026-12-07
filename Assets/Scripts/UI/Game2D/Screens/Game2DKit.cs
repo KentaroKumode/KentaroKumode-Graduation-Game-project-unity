@@ -41,24 +41,24 @@ namespace UI.Game2D
             _atlas = KitSrc.From(a.iconAtlas); _iconNames = string.IsNullOrEmpty(a.iconNames) ? new string[0] : a.iconNames.Split(',');
             for (int i = 0; i < 6; i++) _dice[i] = a.diceTex != null && i < a.diceTex.Length ? KitSrc.From(a.diceTex[i]) : null;
         }
-        public static KitSrc Frame { get { Init(); return _frame; } }
-        public static KitSrc Btn { get { Init(); return _btn; } }
-        public static KitSrc Go { get { Init(); return _go; } }
-        public static KitSrc Die { get { Init(); return _die; } }
-        public static KitSrc Row { get { Init(); return _row; } }
-        public static KitSrc Tab { get { Init(); return _tab; } }
-        public static KitSrc Chip { get { Init(); return _chip; } }
-        public static KitSrc Banner { get { Init(); return _banner; } }
-        public static KitSrc Slot { get { Init(); return _slot; } }
-        public static KitSrc LampOn { get { Init(); return _lampOn; } }
-        public static KitSrc LampOff { get { Init(); return _lampOff; } }
-        public static KitSrc Round { get { Init(); return _round; } }
-        public static KitSrc Dial { get { Init(); return _dial; } }
-        public static KitSrc Gauge { get { Init(); return _gauge; } }
-        public static KitSrc DieFace(int v) { Init(); return v >= 1 && v <= 6 ? _dice[v - 1] : null; }
+        public static KitSrc Frame { get { if (Plain) return null; Init(); return _frame; } }
+        public static KitSrc Btn { get { if (Plain) return null; Init(); return _btn; } }
+        public static KitSrc Go { get { if (Plain) return null; Init(); return _go; } }
+        public static KitSrc Die { get { if (Plain) return null; Init(); return _die; } }
+        public static KitSrc Row { get { if (Plain) return null; Init(); return _row; } }
+        public static KitSrc Tab { get { if (Plain) return null; Init(); return _tab; } }
+        public static KitSrc Chip { get { if (Plain) return null; Init(); return _chip; } }
+        public static KitSrc Banner { get { if (Plain) return null; Init(); return _banner; } }
+        public static KitSrc Slot { get { if (Plain) return null; Init(); return _slot; } }
+        public static KitSrc LampOn { get { if (Plain) return null; Init(); return _lampOn; } }
+        public static KitSrc LampOff { get { if (Plain) return null; Init(); return _lampOff; } }
+        public static KitSrc Round { get { if (Plain) return null; Init(); return _round; } }
+        public static KitSrc Dial { get { if (Plain) return null; Init(); return _dial; } }
+        public static KitSrc Gauge { get { if (Plain) return null; Init(); return _gauge; } }
+        public static KitSrc DieFace(int v) { if (Plain) return null; Init(); return v >= 1 && v <= 6 ? _dice[v - 1] : null; }
         /// <summary>アイコンのアトラスの中の位置 (見つからなければ -1)。</summary>
-        public static int IconIndex(string name) { Init(); if (_atlas == null || name == null) return -1; return System.Array.IndexOf(_iconNames, name); }
-        public static KitSrc Atlas { get { Init(); return _atlas; } }
+        public static int IconIndex(string name) { if (Plain) return -1; Init(); if (_atlas == null || name == null) return -1; return System.Array.IndexOf(_iconNames, name); }
+        public static KitSrc Atlas { get { if (Plain) return null; Init(); return _atlas; } }
 
         private static readonly Dictionary<string, KitSrc> _itemIcons = new Dictionary<string, KitSrc>();
         /// <summary>品のアイコン (Resources/Game2D/Icons/Items/&lt;id&gt;.png・16×16)。 無ければ null。 読み出しは 1 品 1 回。</summary>
@@ -164,6 +164,7 @@ namespace UI.Game2D
     {
         public readonly int w, h; public readonly Color32[] px;
         public KitPix(int w, int h) { this.w = w; this.h = h; px = new Color32[w * h]; }
+        public void Clear() => System.Array.Clear(px, 0, px.Length);
 
         public void Set(int x, int y, Color32 c) { if (x >= 0 && y >= 0 && x < w && y < h) px[(h - 1 - y) * w + x] = c; }
         public void Rect(int x, int y, int rw, int rh, Color32 c) { for (int j = 0; j < rh; j++) for (int i = 0; i < rw; i++) Set(x + i, y + j, c); }

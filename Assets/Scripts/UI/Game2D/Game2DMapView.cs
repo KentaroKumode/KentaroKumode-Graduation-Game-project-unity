@@ -120,6 +120,7 @@ namespace UI.Game2D
             _hopUnit = n > 0 ? sum / n : 1f;
             _meInit = false;
             _bg = null;
+            _worldFloor = -1;
         }
 
         /// <summary>配置の座標 → dot。 HTML の <c>sp()</c> (整数 dot の中心 +0.5)。</summary>

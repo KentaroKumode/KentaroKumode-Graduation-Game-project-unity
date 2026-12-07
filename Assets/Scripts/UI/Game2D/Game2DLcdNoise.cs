@@ -52,6 +52,7 @@ namespace UI.Game2D
         private MaterialPropertyBlock _mpb;
         private float _i = Levels[3];
         private float _last;
+        private bool _blank;
         private static readonly int NoiseId = Shader.PropertyToID("_NoiseTex");
 
         private void OnDestroy() { if (_tex != null) Destroy(_tex); }
@@ -118,8 +119,19 @@ namespace UI.Game2D
             _i += (target - _i) * Mathf.Min(1, dtS * Ease);
             float frac = _i / Levels[3], aMul = Mathf.Clamp(0.75f + 0.25f * _i, 0.75f, 1.15f);
 
-            System.Array.Clear(_px, 0, _px.Length);
-            if (Game2DBoot.Waiting) { _tex.SetPixelData(_px, 0); _tex.Apply(false); return; }     // 起動前 (まだ点いていない) は横線を出さない
+            if (Game2DBoot.Waiting)
+            {
+                if (!_blank)
+                {
+                    System.Array.Clear(_px, 0, _px.Length);
+                    _tex.SetPixelData(_px, 0);
+                    _tex.Apply(false);
+                    _blank = true;
+                }
+                return;     // 起動前 (まだ点いていない) は横線を出さない
+            }
+            if (!_blank) System.Array.Clear(_px, 0, _px.Length);
+            bool drew = false;
             float ph = (now * 1000f) % CycleMs;
             foreach (var l in _lines)
             {
@@ -139,10 +151,20 @@ namespace UI.Game2D
                 var segs = l.segs[Mathf.FloorToInt(age / TexMs) % l.segs.Length];       // 33ms ごとに断片の並びが入れ替わる
                 int row = (TH - 1 - y) * TW;
                 foreach (var (sx, w) in segs)
-                    for (int x = sx; x < sx + w && x < TW; x++) if (_px[row + x] < v) _px[row + x] = v;
+                    for (int x = sx; x < sx + w && x < TW; x++) if (_px[row + x] < v) { _px[row + x] = v; drew = true; }
             }
-            _tex.SetPixelData(_px, 0);
-            _tex.Apply(false);
+            if (drew)
+            {
+                _tex.SetPixelData(_px, 0);
+                _tex.Apply(false);
+                _blank = false;
+            }
+            else if (!_blank)
+            {
+                _tex.SetPixelData(_px, 0);
+                _tex.Apply(false);
+                _blank = true;
+            }
 
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             surface.GetPropertyBlock(_mpb);

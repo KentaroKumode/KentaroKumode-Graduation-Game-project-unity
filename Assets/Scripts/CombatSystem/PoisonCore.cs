@@ -78,7 +78,7 @@ namespace CombatSystem
             if ((f & PoisonItems.Oil) != 0 && down) d *= OilDownMul;
             int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
             if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
-                d = d * (100 + GameLoop.GateBoons.PoisonDmgBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100;
+                d = d * (100 + GameLoop.GateBoons.PoisonDmgPct(GameLoop.GateBoons.RelicTier(gBoon))) / 100;
             return (int)System.Math.Min(int.MaxValue, d * powerPct / 100);
         }
 

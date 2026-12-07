@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using MapSystem;
 using MapSystem.FreeMove;
 using UnityEngine;
@@ -5,215 +6,605 @@ using UnityEngine;
 namespace UI.Game2D
 {
     /// <summary>
-    /// 地図の作図 (map-prototype.html の <c>PLOT</c> と <c>drawLCD</c> の中身)。
-    /// 地: 暗い色に、 中央ほど明るい点 (ディザ)。 陸 (山) は網点の面 + 明るい輪郭。 航路は影つきの細線。 点は 9×9 の絵。
-    /// 自分は中心 1 dot ＋ 十字の腕。 追跡者・使い魔は赤、 囮罠は + の印。 液晶の端に読み出し (EXIT / SCALE / OWN / T+) と天候の名前。
-    /// 色は層ごとの地の色 (<see cref="Pals"/>) と共通のインクだけで、 半透明は淡い塗り (ボスの点の赤い霞) だけ。
+    /// 航行モードのダークファンタジー古地図作図。
+    /// 地: 層ごとの紙面・石版・灰褐の 4 段等高線 + 涸れ川脈 + 方位線 (5層) + 二重罫線。
+    /// 山: 1 dot の手描きインク山脈。 縄張り: 斜線ハッチングと赤黒い染みによる 1 つの危険領域。
+    /// 道: 全層統一の 1 dot S字インク点線 (ホバー時のみ元の点線を光で直接上書き + 上昇パーティクル)。
+    /// 点: 黒丸・フチ・影なしの完全フラット刻印 (通常・エリートは統一色、ボスのみ暗い乾血色)。
+    /// 自分: 松明を掲げた旅人コマ (最前面)。 読み出し: 8 方位コンパスローズ + 計器文字。
     /// </summary>
     public partial class Game2DMapView
     {
         private Color32[] _bg;
         private int _bgFloor = -1;
+        private float _bgLox = float.NaN, _bgLoy = float.NaN, _bgLs = float.NaN;
 
-        // ── 地 ──
+        // ── 世界座標に固定された古地図テクスチャ (パン・ズーム時にノードや山と完全 1:1 で動く) ──
+        private const int WorldW = 768, WorldH = 448;
+        private Color32[] _worldBg;
+        private int _worldFloor = -1;
+        private float _wMinX, _wMinY, _wScaleX, _wScaleY;
+        private static byte[] _vigLut;
+
+        private readonly List<Vector2> _terrPts = new List<Vector2>(64);
+
+        private static void EnsureVigLut()
+        {
+            if (_vigLut != null) return;
+            _vigLut = new byte[W * H];
+            for (int y = 0; y < H; y++)
+            {
+                float ry = (y - H * 0.5f) / (H * 0.56f);
+                float ry2 = ry * ry * 1.15f;
+                int row = y * W;
+                for (int x = 0; x < W; x++)
+                {
+                    float rx = (x - W * 0.5f) / (W * 0.62f);
+                    float vig = Mathf.Clamp01(Mathf.Pow(rx * rx * 0.7f + ry2, 0.85f));
+                    // 画面外周だけ穏やかに落とす (中央 = 255、四隅付近 = 175)
+                    float k = 1f - vig * 0.31f;
+                    _vigLut[row + x] = (byte)Mathf.Clamp(Mathf.RoundToInt(k * 255f), 140, 255);
+                }
+            }
+        }
+
+        private void EnsureWorldBg()
+        {
+            if (_worldBg != null && _worldFloor == _viewFloor) return;
+            if (_worldBg == null) _worldBg = new Color32[WorldW * WorldH];
+            _worldFloor = _viewFloor;
+
+            float mapW = (float)FreeMapParams.Width, mapH = (float)FreeMapParams.Height;
+            float padX = mapW * 0.55f, padY = mapH * 0.55f;
+            _wMinX = -padX; _wMinY = -padY;
+            _wScaleX = (WorldW - 1) / (mapW + padX * 2f);
+            _wScaleY = (WorldH - 1) / (mapH + padY * 2f);
+
+            BakeWorldGround(_worldBg, WorldW, WorldH, _lc);
+            _bgFloor = -1; // 画面キャッシュも更新させる
+        }
+
+        private static void BakeWorldGround(Color32[] dst, int bw, int bh, Lc lc)
+        {
+            float sx = (float)W / bw, sy = (float)H / bh;
+            for (int y = 0; y < bh; y++)
+            {
+                float ny = y * sy;
+                float ry = (y - bh * 0.5f) / (bh * 0.56f);
+                float ry2 = ry * ry * 0.9f;
+                int row = y * bw;
+                for (int x = 0; x < bw; x++)
+                {
+                    float nx = x * sx;
+                    float n = FbmSmooth(nx * 1.35f, ny * 1.35f, lc.seed);
+                    float rx = (x - bw * 0.5f) / (bw * 0.62f);
+                    float edge = Mathf.Clamp01(Mathf.Pow(rx * rx * 0.55f + ry2, 0.80f));
+                    float hv = n * 0.78f + (1f - edge) * 0.34f + (H2d(x, y, lc.seed + 3) - 0.5f) * 0.035f;
+                    Color32 c = hv < 0.40f ? lc.bg : hv < 0.58f ? lc.fill2 : hv < 0.74f ? lc.band2 : lc.band3;
+                    if ((y % 3 == 0) && H2d(x >> 3, y, lc.seed + 55) < 0.25f) c = Mix(c, lc.bg, 0.08f);
+                    dst[row + x] = c;
+                }
+            }
+
+            // 古紙・石面の微細な斑点 (世界座標に固定)
+            for (int k = 0; k < 240; k++)
+            {
+                int fx = Mathf.FloorToInt(H2d(k, 1, lc.seed) * (bw - 24)) + 12;
+                int fy = Mathf.FloorToInt(H2d(k, 2, lc.seed) * (bh - 24)) + 12;
+                PutWorldBufA(dst, bw, bh, fx, fy, (k % 3 == 0) ? lc.landE : lc.inkDark, 0.44f);
+            }
+
+            // 第 5 層: 世界中心から伸びる古海図の放射方位線 (ラムライン)
+            if (lc.rhumb)
+            {
+                float fx = bw * 0.48f, fy = bh * 0.50f;
+                for (int k = 0; k < 16; k++)
+                {
+                    float a = k / 16f * Mathf.PI * 2f;
+                    float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                    for (int r = 36; r < 520; r += 4)
+                    {
+                        int px = Mathf.FloorToInt(fx + ca * r), py = Mathf.FloorToInt(fy + sa * r);
+                        if (px > 4 && px < bw - 4 && py > 4 && py < bh - 4) PutWorldBufA(dst, bw, bh, px, py, lc.inkMid, 0.36f);
+                    }
+                }
+            }
+
+            // 涸れ川・地脈の淡い筋 (世界座標に固定)
+            TraceWorldRiver(dst, bw, bh, lc, bw * 0.44f, bh * 0.06f, 0.22f, 1.00f, 380, lc.seed + 101);
+            TraceWorldRiver(dst, bw, bh, lc, bw * 0.50f, bh * 0.46f, -0.35f, 0.85f, 190, lc.seed + 202);
+            TraceWorldRiver(dst, bw, bh, lc, bw * 0.51f, bh * 0.30f, 0.45f, 0.72f, 175, lc.seed + 303);
+            TraceWorldRiver(dst, bw, bh, lc, bw * 0.24f, bh * 0.14f, 0.30f, 0.90f, 260, lc.seed + 404);
+            TraceWorldRiver(dst, bw, bh, lc, bw * 0.74f, bh * 0.18f, -0.28f, 0.92f, 250, lc.seed + 505);
+        }
+
+        private static void PutWorldBufA(Color32[] dst, int bw, int bh, int x, int y, Color32 c, float a)
+        {
+            if (x < 0 || y < 0 || x >= bw || y >= bh || a <= 0f) return;
+            int i = y * bw + x; var d = dst[i];
+            dst[i] = new Color32((byte)(d.r + (c.r - d.r) * a), (byte)(d.g + (c.g - d.g) * a), (byte)(d.b + (c.b - d.b) * a), 255);
+        }
+
+        private static void TraceWorldRiver(Color32[] dst, int bw, int bh, Lc lc, float x, float y, float dxBias, float dyBias, int length, int seed)
+        {
+            float fx = x, fy = y;
+            for (int k = 0; k < length; k++)
+            {
+                float ang = (VNoise(fx, fy, 32f, seed) - 0.5f) * 2.2f;
+                fx += dxBias + Mathf.Sin(ang) * 0.9f;
+                fy += dyBias + Mathf.Cos(ang) * 0.4f;
+                int ix = Mathf.RoundToInt(fx), iy = Mathf.RoundToInt(fy);
+                if (ix > 4 && ix < bw - 4 && iy > 4 && iy < bh - 4)
+                {
+                    PutWorldBufA(dst, bw, bh, ix, iy, lc.river, 0.48f);
+                    if (k % 3 == 0) PutWorldBufA(dst, bw, bh, ix + 1, iy, lc.river, 0.25f);
+                }
+            }
+        }
+
+        // ── 地 (カメラ視点に応じて世界地図を切り出し・静止時はキャッシュ再利用) ──
         private void Background()
         {
-            if (_bg != null && _bgFloor == _viewFloor) { System.Array.Copy(_bg, _buf, _buf.Length); return; }
-            _bg = new Color32[W * H]; _bgFloor = _viewFloor;
-            Ground(_bg, _lc);
+            EnsureVigLut();
+            EnsureWorldBg();
+            if (_bg != null && _bgFloor == _viewFloor && _bgLox == _lox && _bgLoy == _loy && _bgLs == _ls)
+            {
+                System.Array.Copy(_bg, _buf, _buf.Length);
+                return;
+            }
+            if (_bg == null) _bg = new Color32[W * H];
+            _bgFloor = _viewFloor; _bgLox = _lox; _bgLoy = _loy; _bgLs = _ls;
+
+            float invLs = 1f / Mathf.Max(0.01f, _ls);
+            float dtx = invLs * _wScaleX;
+            float dty = invLs * _wScaleY;
+            float txStart = ((0.5f - _lox) * invLs - _wMinX) * _wScaleX;
+            float ty = ((0.5f - _loy) * invLs - _wMinY) * _wScaleY;
+
+            int maxX = WorldW - 1, maxY = WorldH - 1;
+            for (int y = 0; y < H; y++)
+            {
+                int iy = Mathf.Clamp((int)ty, 0, maxY);
+                int srcRow = iy * WorldW;
+                int dstRow = (H - 1 - y) * W;
+                int vigRow = y * W;
+                float tx = txStart;
+                for (int x = 0; x < W; x++)
+                {
+                    int ix = (int)tx;
+                    if (ix < 0) ix = 0; else if (ix > maxX) ix = maxX;
+                    var c = _worldBg[srcRow + ix];
+                    int v = _vigLut[vigRow + x];
+                    _bg[dstRow + x] = new Color32((byte)((c.r * v) >> 8), (byte)((c.g * v) >> 8), (byte)((c.b * v) >> 8), 255);
+                    tx += dtx;
+                }
+                ty += dty;
+            }
+
+            // 古地図の二重外罫 (ビューポート枠として固定)
+            BoxOutlineBuf(_bg, 5, 5, W - 10, H - 10, _lc.border);
+            BoxOutlineBuf(_bg, 8, 8, W - 16, H - 16, _lc.grid);
             System.Array.Copy(_bg, _buf, _buf.Length);
         }
 
-        /// <summary>層の地 (暗い色に、 中央ほど明るい 4×4 の網点) を W×H の画素へ描く。 ロード画面も同じ地を敷く。</summary>
+        /// <summary>層の古地図地 (等高線帯 + 紙目・石目 + 涸れ川 + 5層方位線 + 罫線) を W×H の画素へ描く。 ロード画面も同じ地を敷く。</summary>
         internal static void Ground(Color32[] dst, int floor) => Ground(dst, Pals[Mathf.Clamp(floor, 1, 7)]);
 
         private static void Ground(Color32[] dst, Lc lc)
         {
-            const float rx = 300f, ry = 190f, pow = 1.5f;
             for (int y = 0; y < H; y++)
+            {
+                float ry = (y - H * 0.5f) / (H * 0.56f);
+                float ry2 = ry * ry * 1.15f;
                 for (int x = 0; x < W; x++)
                 {
-                    float r = Mathf.Sqrt(Mathf.Pow((x - W / 2f) / rx, 2) + Mathf.Pow((y - H / 2f) / ry, 2));
-                    float lv = Mathf.Pow(Mathf.Max(0, 1 - r), pow) * 16;
-                    dst[(H - 1 - y) * W + x] = lv > Bayer[(y & 3) * 4 + (x & 3)] ? lc.lite : lc.bg;
+                    float n = FbmSmooth(x, y, lc.seed);
+                    float rx = (x - W * 0.5f) / (W * 0.62f);
+                    float vig = Mathf.Clamp01(Mathf.Pow(rx * rx * 0.7f + ry2, 0.75f));
+                    float hv = n * 0.72f + (1f - vig) * 0.42f + (H2d(x, y, lc.seed + 3) - 0.5f) * 0.035f;
+                    Color32 c = hv < 0.40f ? lc.bg : hv < 0.58f ? lc.fill2 : hv < 0.74f ? lc.band2 : lc.band3;
+                    if ((y % 3 == 0) && H2d(x >> 3, y, lc.seed + 55) < 0.25f) c = Mix(c, lc.bg, 0.08f);
+                    dst[(H - 1 - y) * W + x] = c;
                 }
+            }
+
+            // 古紙・石面の微細な斑点
+            for (int k = 0; k < 95; k++)
+            {
+                int fx = Mathf.FloorToInt(H2d(k, 1, lc.seed) * (W - 24)) + 12;
+                int fy = Mathf.FloorToInt(H2d(k, 2, lc.seed) * (H - 24)) + 12;
+                PutBufA(dst, fx, fy, (k % 3 == 0) ? lc.landE : lc.inkDark, 0.42f);
+            }
+
+            // 第 5 層: 古海図の放射方位線 (ラムライン)
+            if (lc.rhumb)
+            {
+                const float fx = 224f, fy = 136f;
+                for (int k = 0; k < 16; k++)
+                {
+                    float a = k / 16f * Mathf.PI * 2f;
+                    float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                    for (int r = 28; r < 320; r += 4)
+                    {
+                        int px = Mathf.FloorToInt(fx + ca * r), py = Mathf.FloorToInt(fy + sa * r);
+                        if (px > 10 && px < W - 10 && py > 10 && py < H - 10) PutBufA(dst, px, py, lc.inkMid, 0.34f);
+                    }
+                }
+            }
+
+            // 涸れ川・地脈の淡い筋
+            TraceRiverBuf(dst, lc, 205f, 18f, 0.22f, 1.00f, 235, lc.seed + 101);
+            TraceRiverBuf(dst, lc, 238f, 128f, -0.35f, 0.85f, 110, lc.seed + 202);
+            TraceRiverBuf(dst, lc, 242f, 84f, 0.45f, 0.72f, 95, lc.seed + 303);
+
+            // 古地図の二重外罫
+            BoxOutlineBuf(dst, 5, 5, W - 10, H - 10, lc.border);
+            BoxOutlineBuf(dst, 8, 8, W - 16, H - 16, lc.grid);
+        }
+
+        private static void TraceRiverBuf(Color32[] dst, Lc lc, float x, float y, float dxBias, float dyBias, int length, int seed)
+        {
+            float fx = x, fy = y;
+            for (int k = 0; k < length; k++)
+            {
+                float ang = (VNoise(fx, fy, 26f, seed) - 0.5f) * 2.2f;
+                fx += dxBias + Mathf.Sin(ang) * 0.9f;
+                fy += dyBias + Mathf.Cos(ang) * 0.4f;
+                int ix = Mathf.RoundToInt(fx), iy = Mathf.RoundToInt(fy);
+                if (ix > 10 && ix < W - 10 && iy > 10 && iy < H - 10)
+                {
+                    PutBufA(dst, ix, iy, lc.river, 0.48f);
+                    if (k % 3 == 0) PutBufA(dst, ix + 1, iy, lc.river, 0.25f);
+                }
+            }
+        }
+
+        // ── 手描き山脈・環境インク記号 ──
+
+        private void DrawInkMountain(Vector2 q, float ra, float rb, int seed)
+        {
+            float scale = Mathf.Clamp(Mathf.Max(ra, rb) / 28f, 0.55f, 1.45f);
+            DrawPeak(q.x - ra * 0.35f, q.y + 1f, Mathf.RoundToInt(9 * scale), Mathf.RoundToInt(10 * scale), Mathf.RoundToInt(9 * scale), seed);
+            DrawPeak(q.x + 2f * scale, q.y - 6f * scale, Mathf.RoundToInt(12 * scale), Mathf.RoundToInt(14 * scale), Mathf.RoundToInt(14 * scale), seed + 1);
+            DrawPeak(q.x + ra * 0.38f, q.y + 2f, Mathf.RoundToInt(8 * scale), Mathf.RoundToInt(10 * scale), Mathf.RoundToInt(8 * scale), seed + 2);
+        }
+
+        private void DrawPeak(float pxF, float pyF, int wl, int wr, int ph, int seed)
+        {
+            if (ph < 3) return;
+            int px = Mathf.RoundToInt(pxF), py = Mathf.RoundToInt(pyF);
+            if (px + wr < 8 || px - wl > W - 8 || py + ph < 8 || py > H - 8) return;
+            float inv = 1f / Mathf.Max(1, ph - 1);
+            for (int dy = 0; dy < ph; dy++)
+            {
+                float t = dy * inv;
+                float fl = Mathf.Pow(t, 1.15f);
+                int xl = px - Mathf.RoundToInt(wl * fl);
+                int xr = px + Mathf.RoundToInt(wr * fl);
+                int xs = px + Mathf.RoundToInt(Mathf.Sin(dy * 0.5f + seed) * 1.1f + t * 1.2f);
+                int rowY = py + dy;
+                if (rowY < 9 || rowY >= H - 9) continue;
+                for (int x = xs + 1; x < xr; x++)
+                    if (x > 8 && x < W - 8 && ((x - dy) % 3 == 0)) PutA(x, rowY, _lc.inkMid, 0.42f);
+                if (xl > 8 && xl < W - 8) PutA(xl, rowY, _lc.inkDark, 0.88f);
+                if (xr > 8 && xr < W - 8) PutA(xr, rowY, _lc.inkDark, 0.82f);
+                if (xs > 8 && xs < W - 8) PutA(xs, rowY, _lc.inkDark, 0.65f);
+            }
+            int by = py + ph + 1;
+            if (by > 8 && by < H - 8)
+            {
+                for (int dx = -wl - 3; dx <= wr + 3; dx += 3)
+                    if (px + dx > 8 && px + dx < W - 8 && H2d(px + dx, py + ph, seed) > 0.35f)
+                        PutA(px + dx, by, _lc.inkDark, 0.55f);
+            }
+        }
+
+        /// <summary>世界座標に固定された小さな環境インク記号 (墓標・枯れ枝・小針葉樹)。 ノードを避けて控えめに置く。</summary>
+        private void DrawMapDoodles(FreeMapSim sim)
+        {
+            var lay = sim.Layout;
+            float mapW = (float)FreeMapParams.Width, mapH = (float)FreeMapParams.Height;
+            for (int k = 0; k < 18; k++)
+            {
+                float wx = (0.06f + H2d(k, 11, _lc.seed + 401) * 0.88f) * mapW;
+                float wy = (0.08f + H2d(k, 23, _lc.seed + 401) * 0.84f) * mapH;
+                var q = Sp(wx, wy);
+                if (q.x < 14 || q.x > W - 14 || q.y < 14 || q.y > H - 14) continue;
+                bool near = false;
+                for (int i = 0; i < lay.Count; i++)
+                {
+                    if (sim.IsSunk(i)) continue;
+                    var np = Sp(lay.pos[i]);
+                    float dx = q.x - np.x, dy = q.y - np.y;
+                    if (dx * dx + dy * dy < 18f * 18f) { near = true; break; }
+                }
+                if (near) continue;
+                string dgName = (k % 5 == 0) ? "doodle_pine" : (k % 3 == 0) ? "doodle_branch" : "doodle_cross";
+                FlatGlyph(IconRows(dgName), q.x, q.y, _lc.inkDark, 0.78f);
+            }
+        }
+
+        // ── 縄張り領域 (斜線ハッチング + 赤黒い染み + 有機的境界線) ──
+
+        private void DrawTerritoryZone(FreeMapSim sim)
+        {
+            var lay = sim.Layout;
+            _terrPts.Clear();
+            float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+            foreach (int i in sim.Territory)
+            {
+                if (sim.IsSunk(i)) continue;
+                var p = Sp(lay.pos[i]);
+                _terrPts.Add(p);
+                if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+                if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+            }
+            if (_terrPts.Count == 0) return;
+
+            foreach (var (a, b) in sim.Roads())
+            {
+                if (sim.IsSunk(a) || sim.IsSunk(b) || !sim.InTerritory(a) || !sim.InTerritory(b)) continue;
+                var pa = Sp(lay.pos[a]); var pb = Sp(lay.pos[b]);
+                _terrPts.Add(Vector2.Lerp(pa, pb, 0.25f));
+                _terrPts.Add(Vector2.Lerp(pa, pb, 0.50f));
+                _terrPts.Add(Vector2.Lerp(pa, pb, 0.75f));
+            }
+
+            float rad = Mathf.Clamp(0.68f * _hopUnit * _ls, 26f, 42f);
+            float rad2 = rad * rad, invRad = 1f / rad;
+            int tx0 = Mathf.Max(9, Mathf.FloorToInt(minX - rad - 4f));
+            int tx1 = Mathf.Min(W - 9, Mathf.CeilToInt(maxX + rad + 4f));
+            int ty0 = Mathf.Max(9, Mathf.FloorToInt(minY - rad - 4f));
+            int ty1 = Mathf.Min(H - 9, Mathf.CeilToInt(maxY + rad + 4f));
+            if (tx0 > tx1 || ty0 > ty1) return;
+
+            float invLs = 1f / Mathf.Max(0.01f, _ls);
+            int ptCount = _terrPts.Count;
+            int seedWarp = _lc.seed + 61, seedHatch = _lc.seed + 91;
+            int ox = Mathf.RoundToInt(_lox), oy = Mathf.RoundToInt(_loy);
+
+            for (int y = ty0; y <= ty1; y++)
+            {
+                float wy = (y - _loy) * invLs;
+                int my = y - oy;
+                for (int x = tx0; x <= tx1; x++)
+                {
+                    float field = 0f;
+                    for (int k = 0; k < ptCount; k++)
+                    {
+                        var tp = _terrPts[k];
+                        float dx = x - tp.x, dy = y - tp.y;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 < rad2)
+                        {
+                            float t = 1f - Mathf.Sqrt(d2) * invRad;
+                            field += t * t;
+                        }
+                    }
+                    if (field <= 0.12f) continue;
+                    float wx = (x - _lox) * invLs;
+                    float nw = (VNoise(wx * 22f, wy * 22f, 12f, seedWarp) - 0.5f) * 0.20f;
+                    float f = field + nw;
+                    if (f > 0.24f)
+                    {
+                        int mx = x - ox;
+                        float stainA = Mathf.Min(0.42f, 0.14f + (f - 0.24f) * 0.36f);
+                        PutA(x, y, ColTerrWash, stainA);
+                        int hmod = (mx + my) % 5; if (hmod < 0) hmod += 5;
+                        if (hmod == 0 && f > 0.28f && H2d(mx >> 1, my >> 1, seedHatch) > 0.22f)
+                            PutA(x, y, ColTerrHatch, Mathf.Min(0.46f, 0.18f + (f - 0.28f) * 0.45f));
+                        int bmod = (mx + my * 2) % 3; if (bmod < 0) bmod += 3;
+                        if (f < 0.295f && bmod != 0)
+                            PutA(x, y, ColTerrEdge, 0.72f);
+                    }
+                }
+            }
         }
 
         // ── 点の絵・色 ──
 
-        // 点の色 (2026-11-02): 青白い。 線・文字の生成りのインクとは別にした。 液晶の仕上げの寒色の乗算 (赤を落とす) が掛かった後で青白く見える値。
-        //   未到達 (疑問符) も到達済みの点と同じ色。 使い切った点は暗転 (暗い青灰)。
-        private static readonly Color32 NodeInk = Hex("#e6f2fa"), NodeHot = Hex("#f0f8ff"), NodeDone = Hex("#364255");
-
-        // 縄張りの点の色 (2026-11-12・仮の印): 青白い点の色と同じくらいの明るさで、 赤みに振った (彩度で区別する)。 使い切った点は暗い赤灰。
-        private static readonly Color32 TerrInk = Hex("#f0a08c"), TerrDone = Hex("#553636");
-
-        /// <summary>縄張りの点の絵の色: 青白い点 (未到達・種別) は赤みのインクへ、 使い切った点は暗い赤灰へ。 もともと赤い絵 (エリート) はそのまま。</summary>
-        private static Color32 TerritoryTint(Color32 col)
-        {
-            if (Same(col, NodeInk) || Same(col, NodeHot)) return TerrInk;
-            if (Same(col, NodeDone)) return TerrDone;
-            return col;
-        }
-
         private static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 
-        /// <summary>嵐の中の点の絵の色 (2026-11-13・仮置き): 明度を落とす (大きさは変えない)。</summary>
-        private static Color32 StormDim(Color32 c) => new Color32((byte)(c.r * 9 / 20), (byte)(c.g * 9 / 20), (byte)(c.b * 9 / 20), c.a);
-
-        private string[] IconFor(FreeMapSim sim, int i, out Color32 col)
+        private string IconNameFor(FreeMapSim sim, int i, out Color32 col)
         {
             var lay = sim.Layout; var t = lay.types[i];
             bool isStart = i == lay.start, isGoal = i == lay.goal;
-            // 嵐の層 (2026-11-13) の終点は、 測量・隣・嵐のフェーズ 3 で種別が分かるまで、 ほかの未確認の点と同じ「?」で描く
+            // 嵐の層の終点は、種別が分かるまでほかの未確認の点と同じ「?」で描く
             bool known = sim.Known[i] || isStart || (isGoal && !lay.storm);
-            col = NodeInk;
-            if (!known) return IcoUnknown;                                   // 種別が分からない点 = 疑問符 (色は到達済みと同じ)
-            // 種別の絵 (使い切った点も同じ絵で、 暗転させるだけ)
-            string[] icon; col = NodeInk;
-            if (isStart) { col = NodeHot; icon = IcoStart; }
-            else if (isGoal) { col = _lc.red; icon = IcoExit; }
+            col = _lc.nodeInk;
+            if (!known) return "unknown";
+
+            // 通常ノード (エリート含む) は統一インク色。 ボス (出口) のみ暗い乾血色。
+            string icon;
+            if (isStart) icon = "start";
+            else if (isGoal) { col = ColBoss; icon = "exit"; }
             else switch (t)
             {
-                case TileType.Battle: icon = IcoBattle; break;
-                case TileType.EliteBattle: col = _lc.red; icon = IcoElite; break;
-                case TileType.Event: icon = IcoEvent; break;
-                case TileType.Shop: icon = IcoShop; break;
-                case TileType.Rest: icon = IcoRest; break;
-                case TileType.Treasure: icon = IcoTreasure; break;
-                case TileType.Boss: case TileType.Gate: col = _lc.red; icon = IcoExit; break;
-                case TileType.Outpost: col = NodeHot; icon = IcoStart; break;
-                case TileType.SupplyDepot: icon = IcoDepot; break;
-                default: icon = IcoDone; break;
+                case TileType.Battle: icon = "battle"; break;
+                case TileType.EliteBattle: icon = "elite"; break;
+                case TileType.Event: icon = "event"; break;
+                case TileType.Shop: icon = "shop"; break;
+                case TileType.Rest: icon = "rest"; break;
+                case TileType.Treasure: icon = "treasure"; break;
+                case TileType.Boss: case TileType.Gate: col = ColBoss; icon = "exit"; break;
+                case TileType.Outpost: icon = "start"; break;
+                case TileType.SupplyDepot: icon = "depot"; break;
+                default: icon = "done"; break;
             }
-            if (sim.Done[i] && t != TileType.Shop && !isStart && !isGoal) col = NodeDone;      // 使い切った点 = 暗転
+            if (sim.Done[i] && t != TileType.Shop && !isStart && !isGoal) col = _lc.nodeDone;
             return icon;
         }
 
-        /// <summary>ボス (出口) の脈動: 心臓の 2 拍 (ドクン・ドクン) で絵が明るい赤へ光り、 背後の赤い霞が膨らみ、 輪が外へ広がって消える。 絵の色を返す。</summary>
-        private Color32 BossPulse(Vector2 q)
+        /// <summary>ボス (出口) の静かな暗紅脈動: グロー無しで刻印色のみ控えめに拍動する。</summary>
+        private Color32 BossPulse()
         {
-            const float Period = 1.5f;
+            const float Period = 1.6f;
             float ph = (_now % Period) / Period;
             float b1 = ph < 0.14f ? 1f - ph / 0.14f : 0f;
             float b2 = ph >= 0.24f && ph < 0.42f ? 0.65f * (1f - (ph - 0.24f) / 0.18f) : 0f;
             float beat = Mathf.Max(b1, b2);
-            Disc(q.x, q.y, 15f + 3f * beat, _lc.red, 0.10f + 0.14f * beat);                  // 赤い霞
-            float rp = Mathf.Clamp01(ph / 0.8f);                                              // 広がる輪
-            if (rp < 1f)
-            {
-                float r = 12f + 14f * rp;
-                Ellipse(q, r, r, 0, Color32.Lerp(_lc.red, _lc.bg, rp));
-            }
-            return Color32.Lerp(new Color32(176, 48, 42, 255), new Color32(255, 120, 96, 255), beat);
+            return Mix(ColBoss, ColBossHi, beat * 0.72f);
         }
 
         /// <summary>点の絵の半分の大きさ + 1 dot (道は、 絵の外側 1 dot より内側には引かない)。</summary>
         private int NodeMargin(FreeMapSim sim, int i)
         {
-            var rows = IconFor(sim, i, out _);
+            var rows = IconRows(IconNameFor(sim, i, out _));
+            if (rows == null || rows.Length == 0) return 9;
             return Mathf.CeilToInt(Mathf.Max(rows.Length, rows[0].Length) / 2f) + 1;
         }
+
+        private static int RoadSeed(int a, int b) => (Mathf.Min(a, b) * 73 + Mathf.Max(a, b) * 31) & 1023;
 
         private void Plot(FreeMapSim sim)
         {
             var lay = sim.Layout;
             Background();
 
-            // 陸 (山 = 危険区域): 網点の面 + 明るい輪郭
-            foreach (var m in lay.mountains)
+            // 1. 手描き山脈 & 環境インク記号 (世界座標)
+            for (int mi = 0; mi < lay.mountains.Count; mi++)
             {
-                var q = Sp(m.x, m.y);
-                float R = (float)System.Math.Max(m.a, m.b) * _ls + 1, co = (float)m.cos, si = (float)m.sin;
-                int x0 = Mathf.Max(0, Mathf.FloorToInt(q.x - R)), x1 = Mathf.Min(W - 1, Mathf.CeilToInt(q.x + R));
-                int y0 = Mathf.Max(0, Mathf.FloorToInt(q.y - R)), y1 = Mathf.Min(H - 1, Mathf.CeilToInt(q.y + R));
-                for (int y = y0; y <= y1; y++)
-                    for (int x = x0; x <= x1; x++)
-                    {
-                        float dx = x + 0.5f - q.x, dy = y + 0.5f - q.y;
-                        float u = (dx * co + dy * si) / ((float)m.a * _ls), v = (-dx * si + dy * co) / ((float)m.b * _ls);
-                        if (u * u + v * v <= 1 && ((x + y) & 1) == 0) Put(x, y, _lc.fill2);
-                    }
-                Ellipse(q, (float)m.a * _ls, (float)m.b * _ls, Mathf.Atan2((float)m.sin, (float)m.cos), _lc.landE);
+                var m = lay.mountains[mi];
+                DrawInkMountain(Sp(m.x, m.y), (float)m.a * _ls, (float)m.b * _ls, mi * 17 + _lc.seed);
             }
+            DrawMapDoodles(sim);
 
-            // 縄張り (2026-11-12・仮の印): 追跡者が生きている間、 縄張りの点の絵そのものを赤みのインク (TerrInk) で描き、
-            //   縄張りの点どうしの道を赤で引き、 縄張りの点に赤の破線の輪を付ける。 点の絵が白いままだと、 道と輪を暗い赤にしても
-            //   白い道と「?」の光に負けて見分けにくかった (画面確認 2026-11-12)。 強調は彩度で (明度は上げない・原色は使わない)。
-            //   追跡者は縄張りの外へ出ないので、 遊ぶ人が「どこから先が危ないか」を読めるように。 本番の絵は未定 (仮置き)
+            // 2. 嵐の侵食 (暗いインクの霞 + 燻り火の粉の境界)
+            StormRingFx(sim);
+
+            // 3. 縄張り領域 (斜線ハッチング + 赤黒い染み + 有機的境界線)
             bool showTerr = sim.HasFoe && sim.FoeAlive;
+            if (showTerr) DrawTerritoryZone(sim);
 
-            // 航路: 影つきの細線。 点の絵の外側 1 dot より内側には引かない
+            // ホバー状態の事前判定
+            bool hasHover = _hover >= 0 && _hover != sim.Me && _hover < lay.Count && !sim.IsSunk(_hover);
+            bool hoverCanStep = hasHover && sim.CanMoveTo(_hover);
+            bool hoverCanRelay = hasHover && !hoverCanStep && GameLoop.GameManager.SupplyLineUnlocked && sim.CanRelayTo(_hover);
+            bool hoverReachable = hoverCanStep || hoverCanRelay;
+            bool hasHoverEdge = false;
+            Vector2 hoverA2 = default, hoverB2 = default;
+            int hoverEdgeSeed = 0;
+
+            // 4. 航路: 全層統一の 1 dot S字インク点線 (ホバー中の移動先エッジだけ後で光で直接上書き)
             foreach (var (a, b) in sim.Roads())
             {
+                if (sim.IsSunk(a) || sim.IsSunk(b)) continue;
                 var A = Sp(lay.pos[a]); var B = Sp(lay.pos[b]);
                 float L = Vector2.Distance(A, B); int ma = NodeMargin(sim, a), mb = NodeMargin(sim, b);
                 if (L <= ma + mb) continue;
                 Vector2 u = (B - A) / L, A2 = A + u * ma, B2 = B - u * mb;
-                Line(A2 + Vector2.one, B2 + Vector2.one, _lc.shadow);
-                Line(A2, B2, showTerr && sim.InTerritory(a) && sim.InTerritory(b) ? _lc.red : _lc.frameHi);
-            }
-            if (showTerr)
-                foreach (int i in sim.Territory)   // いま効いている縄張り (避ける道のために削った後・2026-11-13)。 形の縄張り (lay.territory) は描かない
-                    if (!sim.IsSunk(i)) { var q = Sp(lay.pos[i]); float r = NodeMargin(sim, i) + 1; Ellipse(q, r, r, 0, _lc.red, new[] { 1, 2 }); }
-
-            // 嵐の輪 (2026-11-13・仮の印): 今の安全な円を破線で描く (静か・フェーズ 4 は描かない)。 次の輪は描かない。
-            //   二版 (2026-11-13): 崩れ始めた後は、 輪の線と嵐の中の領域を絶えずうごめかせ、 輪が縮む時は 0.5 秒かけて縮む (Game2DMapView.Storm.cs・見た目だけ)
-            StormRingFx(sim);
-
-            // 自艦中心の距離環 (4 と 8)
-            for (int r = 4; r <= 8; r += 4) Ellipse(_me, r * _ls, r * _ls, 0, _lc.grid);
-
-            bool blink = Mathf.FloorToInt(_now / 0.4f) % 2 == 0;
-
-            // 行き先の見込み (カーソルを乗せた点)
-            if (_hover >= 0 && _hover != sim.Me && _hover < lay.Count && !sim.IsSunk(_hover))
-            {
-                var q = Sp(lay.pos[_hover]); bool ok = sim.CanMoveTo(_hover);
-                // 〈補給線〉で跳べる点は、 線を引かずに括弧だけ強調する (道を通らない)
-                if (!ok && GameLoop.GameManager.SupplyLineUnlocked && sim.CanRelayTo(_hover)) ok = true;
-                else if (ok) Line(_me, q, _lc.hot);
-                Bracket(q, 6, ok ? _lc.hot : _lc.dim);
-                // 嵐の中の点への移動の見積もり (2026-11-13): 払う HP を点の下に出す
-                int stormHp = ok ? sim.StormHpFor(_hover) : 0;
-                float ly = q.y + 8 * Pxs;
-                if (stormHp > 0) { Text("HP-" + stormHp, q.x, ly, _lc.red); ly += Game2DJpFont.LineH; }
-                // 不安定化の見積もり (2026-11-13 二版): その点を踏む / 開けると何ポイント溜まるか。 境目を越えるなら「崩れ始める」「フェーズ k へ」
-                if (ok && sim.InstabilityMode)
+                int rseed = RoadSeed(a, b);
+                bool isHoverEdge = hoverCanStep && ((a == sim.Me && b == _hover) || (b == sim.Me && a == _hover));
+                if (isHoverEdge)
                 {
-                    string est = InstabilityEstimate(sim, _hover, out string cross);
-                    if (est != null) { Text(est, q.x, ly, _lc.warn); ly += Game2DJpFont.LineH; }
-                    if (cross != null) Text(cross, q.x, ly, StormHot);
+                    hasHoverEdge = true;
+                    hoverA2 = a == sim.Me ? A2 : B2;
+                    hoverB2 = a == sim.Me ? B2 : A2;
+                    hoverEdgeSeed = rseed;
+                    continue;
                 }
+                bool isTerrRoad = showTerr && sim.InTerritory(a) && sim.InTerritory(b);
+                InkTrail(A2, B2, isTerrRoad ? ColRoadTerr : _lc.road, rseed, 2.2f, isTerrRoad ? 0.92f : 0.80f);
             }
 
-            // 点
+            // 5. 点 (黒丸・黒フチ・影なしの完全フラット刻印)
             for (int i = 0; i < lay.Count; i++)
             {
                 if (sim.IsSunk(i)) continue;
                 var q = Sp(lay.pos[i]);
-                var ic = IconFor(sim, i, out var col);
-                if (ic == IcoExit && !sim.Done[i]) col = BossPulse(q);
-                else if (showTerr && sim.InTerritory(i)) col = TerritoryTint(col);
-                if (sim.InStorm(i)) col = StormDim(col);   // 嵐の中の点は暗く (2026-11-13)
-                Glyph(ic, q.x, q.y, col);
+
+                // 到達可能なホバー先ノードは、後段で光の上書き発光を行う
+                if (hoverReachable && i == _hover) continue;
+
+                // 現在地ノード: 旅人コマの足元に控えめな野営点線輪を敷く
+                if (i == sim.Me && Vector2.Distance(q, _me) < 5f)
+                {
+                    for (int k = 0; k < 20; k += 2)
+                    {
+                        float a = k / 20f * Mathf.PI * 2f;
+                        PutA(Mathf.RoundToInt(q.x + Mathf.Cos(a) * 9f), Mathf.RoundToInt(q.y + Mathf.Sin(a) * 5.2f + 4f), _lc.inkDark, 0.45f);
+                    }
+                    // 店・補給拠点などに立っている時は薄く印を残す
+                    string curName = IconNameFor(sim, i, out var curCol);
+                    if (curName != "start") FlatGlyph(IconRows(curName), q.x, q.y, curCol, 0.28f);
+                    continue;
+                }
+
+                string icName = IconNameFor(sim, i, out var col);
+                var ic = IconRows(icName);
+                if (icName == "exit" && !sim.Done[i])
+                {
+                    col = BossPulse();
+                    if (sim.InStorm(i)) col = Mix(col, _lc.bg, 0.42f);
+                    FlatGlyph(ic, q.x, q.y, col, 0.94f);
+                    continue;
+                }
+
+                // 足元の極小インク目印 (地形へ馴染ませる)
+                int qx = Mathf.RoundToInt(q.x), qy = Mathf.RoundToInt(q.y);
+                if (H2d(qx - 8, qy, i + 7) > 0.28f) PutA(qx - 8, qy + 8, _lc.inkDark, 0.55f);
+                if (H2d(qx - 6, qy, i + 7) > 0.28f) PutA(qx - 6, qy + 8, _lc.inkDark, 0.55f);
+                if (H2d(qx + 6, qy, i + 7) > 0.28f) PutA(qx + 6, qy + 8, _lc.inkDark, 0.55f);
+                if (H2d(qx + 8, qy, i + 7) > 0.28f) PutA(qx + 8, qy + 8, _lc.inkDark, 0.55f);
+
+                if (showTerr && sim.InTerritory(i))
+                    col = Same(col, _lc.nodeDone) ? Mix(ColTerrInk, _lc.bg, 0.45f) : ColTerrInk;
+                if (sim.InStorm(i))
+                    col = Mix(col, _lc.bg, 0.42f);
+
+                FlatGlyph(ic, q.x, q.y, col, 0.92f);
             }
 
-            // 縄張りの宝 (2026-11-12・仮の印): 層に入った時から、 点の種類が見えていなくても「宝」の字だけを点の上に出す。 取ったら消す
+            // 6. ホバー先の光の演出 (元の点線＆ノード刻印を直接発光上書き + 上昇 1px パーティクル)
+            float sparkTime = StormStatic ? 0.35f : _now;
+            if (hasHoverEdge)
+                DrawLuminousTrail(hoverA2, hoverB2, hoverEdgeSeed, 2.2f, sparkTime);
+
+            if (hasHover)
+            {
+                var q = Sp(lay.pos[_hover]);
+                if (hoverReachable)
+                {
+                    var hic = IconRows(IconNameFor(sim, _hover, out _));
+                    LitGlyph(hic, q.x, q.y);
+                    DrawRisingNodeSparks(q.x, q.y, _hover * 37 + _lc.seed, sparkTime);
+                }
+                else
+                {
+                    // 到達不可ノードを調べている時は控えめな 2 dot 角目印のみ
+                    int qx = Mathf.RoundToInt(q.x), qy = Mathf.RoundToInt(q.y);
+                    PutA(qx - 10, qy - 10, _lc.dim, 0.70f); PutA(qx - 9, qy - 10, _lc.dim, 0.70f); PutA(qx - 10, qy - 9, _lc.dim, 0.70f);
+                    PutA(qx + 10, qy - 10, _lc.dim, 0.70f); PutA(qx + 9, qy - 10, _lc.dim, 0.70f); PutA(qx + 10, qy - 9, _lc.dim, 0.70f);
+                    PutA(qx - 10, qy + 10, _lc.dim, 0.70f); PutA(qx - 9, qy + 10, _lc.dim, 0.70f); PutA(qx - 10, qy + 9, _lc.dim, 0.70f);
+                    PutA(qx + 10, qy + 10, _lc.dim, 0.70f); PutA(qx + 9, qy + 10, _lc.dim, 0.70f); PutA(qx + 10, qy + 9, _lc.dim, 0.70f);
+                }
+
+                // 嵐の HP 減少 / 不安定化の見積もり
+                int stormHp = hoverReachable ? sim.StormHpFor(_hover) : 0;
+                float ly = q.y + 8 * Pxs;
+                if (stormHp > 0) { Text("HP-" + stormHp, q.x, ly, ColStormEmber); ly += Game2DJpFont.LineH; }
+                if (hoverReachable && sim.InstabilityMode)
+                {
+                    string est = InstabilityEstimate(sim, _hover, out string cross);
+                    if (est != null) { Text(est, q.x, ly, ColWarn); ly += Game2DJpFont.LineH; }
+                    if (cross != null) Text(cross, q.x, ly, StormHot);
+                }
+            }
+
+            // 7. 縄張りの宝・囮罠・前哨の旗・追跡者・使い魔
+            bool blink = Mathf.FloorToInt(_now / 0.4f) % 2 == 0;
             if (sim.TreasureAvailable && !sim.IsSunk(sim.TreasureNode))
             {
                 var q = Sp(lay.pos[sim.TreasureNode]);
-                Text("宝", q.x, q.y - 6 * Pxs, _lc.warn);
+                Text("宝", q.x, q.y - 6 * Pxs, ColWarn);
             }
 
-            // 囮罠
             foreach (var lure in sim.Lures)
             {
                 var q = Sp(lay.pos[lure.node]);
-                if (blink || lure.turnsLeft > 2) Glyph(GlyphPlus, q.x, q.y, blink ? _lc.hot : _lc.mid, Pxs);
+                if (blink || lure.turnsLeft > 2) Glyph(IconRows("lure"), q.x, q.y, blink ? ColLanternCore : _lc.mid, Pxs);
             }
 
-            // 〈前哨の旗〉の拠点 (2026-11-11): 見張っている範囲の破線の輪と、 点の上の「旗」の字
             if (sim.Beacon >= 0 && sim.Beacon < lay.Count)
             {
                 var q = Sp(lay.pos[sim.Beacon]); float br = sim.Perks.beaconRange * _hopUnit * _ls;
@@ -221,25 +612,21 @@ namespace UI.Game2D
                 Text("旗", q.x, q.y - 6 * Pxs, _lc.hi);
             }
 
-            // 追跡者
             if (sim.HasFoe && sim.FoeAlive && sim.FoeVisible)
             {
                 var q = Sp(lay.pos[sim.FoeNode]);
-                Glyph(IcoFoe, q.x, q.y, _lc.red);
+                FlatGlyph(IconRows("foe"), q.x, q.y, ColBossHi, 0.96f);
                 string st = sim.FoeFreezeTurns > 0 ? "停止" : sim.FoeMode == FoeMode.Chase ? "追跡" : "巡回";
-                Text(st, q.x, q.y - 6 * Pxs, _lc.red);
+                Text(st, q.x, q.y - 6 * Pxs, ColBossHi);
             }
-            // 使い魔
+
             foreach (var f in sim.VisibleFamiliars())
             {
                 var q = Sp(lay.pos[f.pos]);
-                Rect(Mathf.FloorToInt(q.x) - (Pxs - 1), Mathf.FloorToInt(q.y) - (Pxs - 1), 2 * Pxs - 1, 2 * Pxs - 1, _lc.red);
+                Rect(Mathf.FloorToInt(q.x) - (Pxs - 1), Mathf.FloorToInt(q.y) - (Pxs - 1), 2 * Pxs - 1, 2 * Pxs - 1, ColBossHi);
             }
 
-            // 戦闘名 (2026-11-05): 種別が見えていて (視界・測量で発見済み) 戦闘名も開示済みの点は、
-            //   カーソルを乗せると戦闘名を出す。 敵の名前は出さない ── 何が待っているかの「当たり」だけを渡す。
-            //   名前は 2 体戦のプリセット → 単体戦・ボスの対応表 (EncounterPresets.SoloTitles) の順。 どちらにも無ければ出さない
-            //   (FloorManager.EncounterTitle は敵の表示名へ落ちるが、 ここでは敵の名前を出さないので使わない)。
+            // 8. 戦闘名ツールチップ (ホバー時)
             if (_hover >= 0 && _hover < lay.Count && !sim.IsSunk(_hover))
             {
                 string title = EncounterTitleAt(sim, _hover);
@@ -247,9 +634,9 @@ namespace UI.Game2D
                 {
                     var q = Sp(lay.pos[_hover]);
                     int tw = Game2DJpFont.Width(title), th = Game2DJpFont.Cell;
-                    int bx = Mathf.Clamp(Mathf.RoundToInt(q.x - tw / 2f) - 2, 0, W - tw - 4);
-                    int by = Mathf.RoundToInt(q.y) - 8 - th - 3;
-                    if (by < 0) by = Mathf.RoundToInt(q.y) + 8;   // 上に入らなければ下へ
+                    int bx = Mathf.Clamp(Mathf.RoundToInt(q.x - tw / 2f) - 2, 10, W - tw - 14);
+                    int by = Mathf.RoundToInt(q.y) - 10 - th - 3;
+                    if (by < 10) by = Mathf.RoundToInt(q.y) + 10;
                     Rect(bx, by, tw + 4, th + 3, _lc.bg);
                     JpText(title, bx + 2, by + 1, _lc.hi);
                 }
@@ -288,19 +675,13 @@ namespace UI.Game2D
             return GameLoop.EncounterPresets.SoloTitle(node.encounterEnemyA);
         }
 
-        /// <summary>自分: 青い十字 (中心 1 dot ＋ 腕)。 ノード (生成り) と見分けがつくよう青にし、 天候・測量の演出よりも<b>手前</b> (一番上) に描く。</summary>
-        private static readonly Color32 SelfBlue = new Color32(84, 170, 255, 255), SelfBlueHi = new Color32(150, 208, 255, 255);
-
+        /// <summary>自キャラ: 旅人コマ (PNG アセット描画・グロー無し)。 天候・測量の演出よりも手前 (最前面) に描く。</summary>
         private void DrawSelf()
         {
-            int cxp = Mathf.FloorToInt(_me.x), cyp = Mathf.FloorToInt(_me.y), u = Pxs;
-            // 下に黒の縁 (1 dot) を敷いて、 明るいノード・線の上でも埋もれないようにする
-            var edge = new Color32(4, 10, 24, 255);
-            for (int dx = -4 * u - 1; dx <= 4 * u + 1; dx++) for (int dy = -1; dy <= 1; dy++) if (Mathf.Abs(dx) > u - 1 || dy != 0) Put(cxp + dx, cyp + dy, edge);
-            for (int dy = -4 * u - 1; dy <= 4 * u + 1; dy++) for (int dx = -1; dx <= 1; dx++) if (Mathf.Abs(dy) > u - 1 || dx != 0) Put(cxp + dx, cyp + dy, edge);
-            Rect(cxp - (u - 1), cyp - (u - 1), 2 * u - 1, 2 * u - 1, SelfBlueHi);
-            Rect(cxp - 4 * u, cyp, 2 * u, 1, SelfBlue); Rect(cxp + 2 * u + 1, cyp, 2 * u, 1, SelfBlue);
-            Rect(cxp, cyp - 4 * u, 1, 2 * u, SelfBlue); Rect(cxp, cyp + 2 * u + 1, 1, 2 * u, SelfBlue);
+            float cx = _me.x, cy = _me.y;
+            Disc(cx, cy + 5f, 5.2f, _lc.inkDark, 0.55f);
+            var pawn = MapSprite(_lc.redCloak ? "pawn_crimson" : "pawn");
+            if (pawn != null) BlitSprite(pawn, Mathf.FloorToInt(cx) - (pawn.w >> 1), Mathf.FloorToInt(cy) - pawn.h + 6);
         }
 
         /// <summary>(i, frame) で決まる 0..1 の値 (嵐の輪のうごめき・Game2DMapView.Storm が使う)。</summary>
@@ -314,43 +695,68 @@ namespace UI.Game2D
             }
         }
 
-        // ── 読み出し (下の帯の右: 出口の方角・縮尺・自艦の格子位置 / 上の帯の下: 出現の枠・宝の知らせ) ──
-        //   経過ターン・天候・嵐の時計は航行の計器の上の帯 (Game2DNavExtras) が出すので、 ここでは描かない (2026-11-24・二重に出していた)
+        // ── 読み出し (8 方位コンパスローズ + 出口・縮尺・現在位置 + 宝の知らせ) ──
         private static readonly string[] Compass = { "北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西" };
 
-        /// <summary>縄張りの宝の知らせの左上 (dot)。 上の帯 (y 9〜46・Game2DNavExtras.TopR・2 段目は知らせの板) の下 4 dot・左の列 (所持品・x 16〜55) の右。</summary>
         private const int TreasureNoteX = 64, TreasureNoteTop = 50;
-        /// <summary>出口の方角・縮尺・現在の格子位置の左端 (dot)。 航行の計器の下の帯 (HP・物資・x 15〜198) の右。</summary>
         private const int ReadoutX = 212;
+
+        private void DrawCompassRose(int cx, int cy, float exitAngleRad, bool showExit)
+        {
+            // 外周リング
+            for (int k = 0; k < 56; k++)
+            {
+                float a = k / 56f * Mathf.PI * 2f;
+                PutA(Mathf.RoundToInt(cx + Mathf.Cos(a) * 12f), Mathf.RoundToInt(cy + Mathf.Sin(a) * 12f), _lc.landE, 0.78f);
+            }
+            // 斜め 4 方位の細針
+            for (int s = 1; s <= 7; s++)
+            {
+                PutA(cx + s, cy + s, _lc.inkMid, 0.75f);
+                PutA(cx - s, cy + s, _lc.inkMid, 0.75f);
+                PutA(cx + s, cy - s, _lc.inkMid, 0.75f);
+                PutA(cx - s, cy - s, _lc.inkMid, 0.75f);
+            }
+            // 東西南北の主軸
+            for (int s = -10; s <= 10; s++)
+            {
+                PutA(cx + s, cy, _lc.mid, 0.85f);
+                PutA(cx, cy + s, _lc.mid, 0.85f);
+            }
+            // 中央の菱形
+            for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2 + Mathf.Abs(dy); dx <= 2 - Mathf.Abs(dy); dx++)
+                    Put(cx + dx, cy + dy, _lc.mid);
+
+            // 北の「N」極小マーク
+            Rect(cx, cy - 14, 1, 2, _lc.hi);
+
+            // 出口の方角針 (嵐の層で未発見の間は描かない)
+            if (showExit)
+            {
+                float ca = Mathf.Cos(exitAngleRad), sa = Mathf.Sin(exitAngleRad);
+                for (int r = 3; r <= 11; r++)
+                    Put(Mathf.RoundToInt(cx + ca * r), Mathf.RoundToInt(cy + sa * r), ColBossHi);
+                Rect(Mathf.RoundToInt(cx + ca * 12f) - 1, Mathf.RoundToInt(cy + sa * 12f) - 1, 3, 3, ColLanternCore);
+            }
+        }
 
         private void Readout(FreeMapSim sim)
         {
             var lay = sim.Layout; var me = lay.pos[sim.Me]; var ex = lay.pos[lay.goal];
-            // 出口のコンパス (16 方向): 出口の点が隠れていても、 方角だけ分かる。 距離は出さない
-            //   嵐の層 (2026-11-13) は、 ボスの点の種別が見えるまで方角も出さない (針を描かず「出口 ？」)
             bool exitHidden = lay.storm && !sim.Known[lay.goal];
-            float b = (Mathf.Atan2((float)(ex.x - me.x), -(float)(ex.y - me.y)) + Mathf.PI * 2) % (Mathf.PI * 2);
-            int sec = Mathf.RoundToInt(b / (Mathf.PI * 2 / 16)) % 16;
-            float ang = sec * Mathf.PI * 2 / 16 - Mathf.PI / 2;
-            float cx0 = ReadoutX + 118, cy0 = H - 17, Rr = 9;
-            for (int k = 0; k < 16; k++) { float ak = k * Mathf.PI * 2 / 16 - Mathf.PI / 2; Put(Mathf.RoundToInt(cx0 + Mathf.Cos(ak) * Rr), Mathf.RoundToInt(cy0 + Mathf.Sin(ak) * Rr), _lc.dim); }
-            Rect((int)cx0, (int)(cy0 - Rr - 1), 1, 2, _lc.hi);                                     // 北の目印
-            if (!exitHidden)
-            {
-                Rect(Mathf.RoundToInt(cx0 + Mathf.Cos(ang) * Rr) - 1, Mathf.RoundToInt(cy0 + Mathf.Sin(ang) * Rr) - 1, 3, 3, _lc.hot);
-                for (int r = 1; r < Rr - 1; r++) Put(Mathf.RoundToInt(cx0 + Mathf.Cos(ang) * r), Mathf.RoundToInt(cy0 + Mathf.Sin(ang) * r), _lc.dim);   // 針
-            }
-            Text("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 35, _lc.mid, Align.Left);
+            float b = (Mathf.Atan2((float)(ex.x - me.x), -(float)(ex.y - me.y)) + Mathf.PI * 2f) % (Mathf.PI * 2f);
+            int sec = Mathf.RoundToInt(b / (Mathf.PI * 2f / 16f)) % 16;
+            float ang = sec * Mathf.PI * 2f / 16f - Mathf.PI / 2f;
+
+            DrawCompassRose(ReadoutX + 122, H - 19, ang, !exitHidden);
+
+            Text("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 35, _lc.hi, Align.Left);
             Text("縮尺 " + _zoom + "倍", ReadoutX, H - 22, _lc.dim, Align.Left);
             char col = (char)('A' + Mathf.Clamp(Mathf.FloorToInt((float)me.x / 2f), 0, 25));
             int row = Mathf.FloorToInt((float)me.y / 2f) + 1;
             Text("現在 " + col + row, ReadoutX, H - 9, _lc.dim, Align.Left);
 
-            // 読み出しの左の括り (地図の線の色): 3 行が 1 つの計器だと分かるように。 出現の枠は上の帯の板 (Game2DNavExtras) が出す
-            Rect(ReadoutX - 6, H - 41, 1, 38, _lc.dim); Rect(ReadoutX - 6, H - 41, 3, 1, _lc.dim); Rect(ReadoutX - 6, H - 4, 3, 1, _lc.dim);
-            // 縄張りの宝を取った後 (2026-11-12・仮置き): 何を得たかを左上に出す (航行のまま渡すので、 専用の画面は挟まない)
-            //   液晶の上端 (y 9〜36) は上の帯 (Game2DNavExtras の TopR) に覆われるので、 その真下に、
-            //   地図の点や道と重なっても読めるよう地の色の下敷きを敷いて出す (y = 8 だと上の帯の裏で見えなかった)。
             if (sim.TreasureTaken)
             {
                 string note = GameLoop.GameManager.Instance?.TerritoryTreasureNote;
@@ -358,13 +764,12 @@ namespace UI.Game2D
                 {
                     int tw = Game2DJpFont.Width(note), th = Game2DJpFont.Cell;
                     Rect(TreasureNoteX - 2, TreasureNoteTop - 1, tw + 4, th + 2, _lc.bg);
-                    Text(note, TreasureNoteX, TreasureNoteTop + th / 2f, _lc.warn, Align.Left);
+                    Text(note, TreasureNoteX, TreasureNoteTop + th / 2f, ColWarn, Align.Left);
                 }
             }
         }
 
-        /// <summary>嵐の帯の文 (2026-11-13): 「霧 嵐まで 12」/「嵐 フェーズ 2・次まで 4 霧」/「嵐 フェーズ 4 霧」。 種類なしは「嵐」だけ。
-        /// 二版 (不安定化の時計): 静かな間は「不安定 7/15」(境目は FreeMapParams.InstabilityPhase1At・あと 8 で崩れ始める)、 崩れ始めたら「嵐 フェーズ k・次まで N」(N は不安定化ポイント)。</summary>
+        /// <summary>嵐の帯の文。</summary>
         internal static string StormLabel(FreeMapSim sim)
         {
             int ph = sim.StormPhase, n = sim.StormTurnsToNext;

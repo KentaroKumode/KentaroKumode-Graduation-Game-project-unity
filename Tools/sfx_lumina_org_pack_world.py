@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import Callable, Dict, List
 
 import numpy as np
 from scipy.signal import butter, sosfilt
 
-sys.path.insert(0, r"c:\Users\kumod\My project\Tools")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sfx_lumina_organic import (
     SR,
@@ -55,10 +57,10 @@ CLIP_NAMES: List[str] = [
     "wx_snow",
 ]
 
-DEFAULT_TAKE_DIR = r"c:\Users\kumod\My project\Captures\sfx_lumina_organic_retakes\take_3\world"
-DEFAULT_REEL_WAV = r"c:\Users\kumod\My project\Captures\sfx_lumina_organic_retakes\take_3\world_reel.wav"
-DEFAULT_REEL_TXT = r"c:\Users\kumod\My project\Captures\sfx_lumina_organic_retakes\take_3\world_reel.txt"
-TMP_DIR = r"c:\Users\kumod\My project\Captures\sfx_lumina_organic_retakes\tmp_world"
+DEFAULT_TAKE_DIR = str(REPO_ROOT / "Captures" / "sfx_lumina_organic_retakes" / "take_3" / "world")
+DEFAULT_REEL_WAV = str(REPO_ROOT / "Captures" / "sfx_lumina_organic_retakes" / "take_3" / "world_reel.wav")
+DEFAULT_REEL_TXT = str(REPO_ROOT / "Captures" / "sfx_lumina_organic_retakes" / "take_3" / "world_reel.txt")
+TMP_DIR = str(REPO_ROOT / "Captures" / "sfx_lumina_organic_retakes" / "tmp_world")
 
 
 def _norm(x: np.ndarray, gain: float = 1.0) -> np.ndarray:

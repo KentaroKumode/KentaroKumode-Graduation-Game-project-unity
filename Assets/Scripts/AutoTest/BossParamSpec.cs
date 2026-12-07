@@ -42,7 +42,6 @@ namespace AutoTest
         public bool TryGetParam(string id, BossParam p, out float value) => _v.TryGetValue((id ?? "", p), out value);
         public int MaxHp(string id) => 0;                  // 最大 HP は enemyHpSpec の口
         public float DiceExpected(string id) => 0f;
-        public int[] SignatureFaces(string id) => null;
 
         /// <summary>id のボスの param の効く値 (差し替えがあれば範囲へ詰めた値・無ければ基準)。 <see cref="BossParams.Param"/> と同じ規則を、
         /// 口を本体へ入れていない時 (ラン終了後のサマリー) にも読めるように写したもの。</summary>

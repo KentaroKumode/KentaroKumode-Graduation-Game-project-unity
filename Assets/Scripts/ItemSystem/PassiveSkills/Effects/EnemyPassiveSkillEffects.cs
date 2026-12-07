@@ -1499,8 +1499,7 @@ namespace ItemSystem.PassiveSkills.Effects
                         {
                             int left = ctx.enemyCurrentHP;
                             ctx.enemyCurrentHP = 0;
-                            CombatSystem.HpLossDiag.Add("経路:決闘勝利(三本先取)", left);
-                            CombatSystem.EnemyHpLedger.Land("決闘勝利(三本先取)", left, left);
+                            CombatSystem.EnemyDamage.RecordExecution(CombatSystem.DamageChannel.DuelVictory, left);
                             if (UnityEngine.Debug.unityLogger.logEnabled)
                                 UnityEngine.Debug.Log($"[サン=ジョリオラ] 三本先取! 剣聖が一礼して剣を納めた (残HP {left} → 0)");
                             break;

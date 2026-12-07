@@ -90,7 +90,15 @@ namespace MetaProgression
             // 途中で切れた JSON を弾く安い確かめ (JsonUtility は途中で切れた文を例外にするが、 それに頼り切らない)
             if (t.Length < 2 || t[0] != '{' || t[t.Length - 1] != '}') return false;
             try { return isValid == null || isValid(s); }
-            catch { return false; }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameLoop.GameHooks.BotDriving) UnityEngine.Debug.LogWarning($"[BackedPrefs] IsUsable 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+                return false;
+            }
         }
     }
 }

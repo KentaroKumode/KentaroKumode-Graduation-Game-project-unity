@@ -157,6 +157,7 @@ namespace UI.Game2D
         /// <summary>GUI の RT のアルファから、 画素ごとの強さ (液晶に接した画素 1.0 → <see cref="HalfDots"/> で半分) を作る。 非同期で読む (呼ぶのは大技の区間の始まり)。</summary>
         public static void RequestWeightMap()
         {
+            if (InLcd) return;
             var g = Current; if (g == null || g._rt == null || g._weightPending) return;
             if (!SystemInfo.supportsAsyncGPUReadback) return;
             if (g._small == null) { g._small = new RenderTexture(MapW, MapH, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Point, name = "Game2DGuiRtSmall" }; g._small.Create(); }

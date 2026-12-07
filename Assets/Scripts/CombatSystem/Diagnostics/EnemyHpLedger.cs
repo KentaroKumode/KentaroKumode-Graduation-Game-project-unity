@@ -53,22 +53,6 @@ namespace CombatSystem
         /// <summary>累計 (戦闘をまたいで増えるだけ)。 読み手が差分で切る。</summary>
         public static readonly double[] Cum = new double[Length];
 
-        // ── [測定用の物差し 2026-11-10] 既定 1 (今の挙動と完全に同じ)。 製品では使わない (書くのは AutoRunner だけ・ラン終了で 1 に戻す) ──
-        /// <summary>測定用の物差し・既定 1・製品では使わない。 プレイヤーの主攻撃の最終ダメージ (与ダメ倍率・攻撃バーストの後、
-        /// 敵の軽減パッシブ・防御値・ヴェスカの回避・シールドの前) に掛ける。 <c>CombatManager.ApplyWinDamageModifiers</c> (呼び手はプレイヤーの主攻撃 1 か所だけ) で掛ける。
-        /// 敵の攻撃には掛からない。</summary>
-        public static float ProbeMainMult = 1f;
-        /// <summary>測定用の物差し・既定 1・製品では使わない。 敵の HP に入る 毒の tick (ターン頭・〈廃庭の霧吹き〉)・出血の tick (出血・出血端子)・
-        /// 臨界の爆発 1 回の量 (爆発の会心の上乗せを含む)・〈逆締めの止血帯〉の量に掛ける。 スタックの溜まり方・減衰・出来事 (OnPoisonTick 等) に渡す量は変えない。
-        /// 〈黎明〉・反射・その他の固定ダメ・敵の自傷・プレイヤーが受ける毒/出血には掛けない。</summary>
-        public static float ProbePassiveMult = 1f;
-        /// <summary><see cref="ProbeMainMult"/> を掛けた量 (既定 1 なら素通し)。</summary>
-        public static int ProbeMain(int dmg)
-            => ProbeMainMult == 1f || dmg <= 0 ? dmg : Math.Max(0, (int)Math.Round(dmg * (double)ProbeMainMult, MidpointRounding.AwayFromZero));
-        /// <summary><see cref="ProbePassiveMult"/> を掛けた量 (既定 1 なら素通し)。</summary>
-        public static int ProbePassive(int dmg)
-            => ProbePassiveMult == 1f || dmg <= 0 ? dmg : Math.Max(0, (int)Math.Round(dmg * (double)ProbePassiveMult, MidpointRounding.AwayFromZero));
-
         // 固定ダメ枠へこのターンに入った毒・爆発 (ターンの頭の毒の tick と爆発の予約で積み、 枠を取り出した時に使って 0 に戻す)
         private static double _pendPoison, _pendBurst, _fixedPreDefense = -1;
         // 主攻撃の防御・敵の軽減で削った量 (攻撃しないターンは捨てる)
@@ -81,6 +65,7 @@ namespace CombatSystem
         /// <summary>戦闘の開始・連戦の差し替え: 持ち越してはいけない予約を捨てる。</summary>
         public static void BeginForm()
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             _pendPoison = _pendBurst = 0; _fixedPreDefense = -1;
             _pendDef = _pendRed = 0; _pendSelf = _pendHeal = 0;
             _recent.Clear();
@@ -89,67 +74,72 @@ namespace CombatSystem
         /// <summary>ターンの頭 (固定ダメ枠が 0 に戻る時): 前のターンの予約を捨てる。</summary>
         public static void BeginTurn()
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             _pendPoison = _pendBurst = 0; _fixedPreDefense = -1;
             _pendDef = _pendRed = 0;
             _recent.Clear();
         }
 
-        public static void NotePoisonIntoFixed(int dmg) { if (dmg > 0) _pendPoison += dmg; }
-        public static void NoteBurstIntoFixed(int dmg) { if (dmg > 0) _pendBurst += dmg; }
+        public static void NotePoisonIntoFixed(int dmg) { if (CombatDiag.DiagnosticsEnabled && dmg > 0) _pendPoison += dmg; }
+        public static void NoteBurstIntoFixed(int dmg) { if (CombatDiag.DiagnosticsEnabled && dmg > 0) _pendBurst += dmg; }
         /// <summary>主攻撃の防御値・敵の軽減パッシブで削った量 (ApplyWinDamageModifiers)。</summary>
-        public static void NoteMainDefense(int before, int after) { if (before > after) _pendDef += before - after; }
-        public static void NoteMainEnemyReduction(int before, int after) { if (before > after) _pendRed += before - after; }
+        public static void NoteMainDefense(int before, int after) { if (CombatDiag.DiagnosticsEnabled && before > after) _pendDef += before - after; }
+        public static void NoteMainEnemyReduction(int before, int after) { if (CombatDiag.DiagnosticsEnabled && before > after) _pendRed += before - after; }
         /// <summary>攻撃したターンだけ、 主攻撃の防御・軽減の削りを帳簿に載せる。</summary>
         public static void CommitMainMitigation(bool attacked)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             if (attacked) { Cum[MainDefense] += _pendDef; Cum[MainEnemyRed] += _pendRed; }
             _pendDef = _pendRed = 0;
         }
         /// <summary>ヴェスカの防御 (回避・半減・シールド) の前の固定ダメ枠。</summary>
-        public static void NoteFixedPreDefense(int fixedDmg) { _fixedPreDefense = Math.Max(0, fixedDmg); }
+        public static void NoteFixedPreDefense(int fixedDmg) { if (CombatDiag.DiagnosticsEnabled) _fixedPreDefense = Math.Max(0, fixedDmg); }
         /// <summary>ヴェスカの防御で主攻撃 / 固定ダメ枠から消えた量。 kind: 0 回避 / 1 半減 / 2 シールド。</summary>
         public static void NoteVescaDefense(int kind, int mainLost, int fixedLost)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             if (mainLost > 0) Cum[kind == 0 ? MainDodge : kind == 1 ? MainHalve : MainShield] += mainLost;
             if (fixedLost > 0) Cum[kind == 0 ? FixedDodge : kind == 1 ? FixedHalve : FixedShield] += fixedLost;
         }
 
-        /// <summary><see cref="HpLossDiag.Lose"/> から: 経路 <paramref name="channel"/> に要求 <paramref name="requested"/>、 実際に減った <paramref name="landed"/>。</summary>
-        public static void Land(string channel, int requested, int landed)
+        /// <summary><see cref="EnemyDamage.Apply"/> / <see cref="EnemyDamage.RecordExecution"/> から: 経路 <paramref name="channel"/> に要求 <paramref name="requested"/>、 実際に減った <paramref name="landed"/>。</summary>
+        public static void Land(DamageChannel channel, int requested, int landed)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             requested = Math.Max(0, requested); landed = Math.Max(0, landed);
             switch (channel)
             {
-                case "通常攻撃":
+                case DamageChannel.MainAttack:
                     Cum[MainRequested] += requested;
                     Push(Main, landed);
                     Cum[MainOver] += requested - landed;
                     return;
-                case "固定ダメ":
+                case DamageChannel.FixedPool:
                     LandFixed(requested, landed);
                     return;
-                case "出血":
-                case "出血端子":
+                case DamageChannel.Bleed:
                     Cum[BleedRequested] += requested;
                     Push(Bleed, landed);
                     Cum[BleedLost] += requested - landed;
                     return;
-                case "毒(廃庭の霧吹き)":
+                case DamageChannel.MistPoison:
                     Cum[PoisonRequested] += requested;
                     Push(Poison, landed);
                     Cum[MistPoison] += landed;
                     Cum[PoisonLost] += requested - landed;
                     return;
+                case DamageChannel.ReflectContre:
+                case DamageChannel.ReflectDagger:
+                case DamageChannel.CounterFixed:
+                    Push(Reflect, landed);
+                    return;
+                default:
+                    // 役〈極〉・品の直接 (攻撃後)・臨界の爆発・見切り・戦術消耗品・処刑・決闘勝利
+                    Cum[OtherFixedRequested] += requested;
+                    Push(OtherFixed, landed);
+                    Cum[OtherFixedLost] += requested - landed;
+                    return;
             }
-            if (channel != null && (channel.StartsWith("反射") || channel == GameLoop.ClassStarter.DaggerId || channel == "反攻" || channel == "反撃固定"))
-            {
-                Push(Reflect, landed);
-                return;
-            }
-            // 役〈極〉・品の直接 (攻撃後)・奇襲 と、 名前を知らない経路
-            Cum[OtherFixedRequested] += requested;
-            Push(OtherFixed, landed);
-            Cum[OtherFixedLost] += requested - landed;
         }
 
         /// <summary>固定ダメ枠: 要求 (ヴェスカの防御の前) を毒・爆発・その他に分け、 入った量を同じ比で按分する。</summary>
@@ -185,7 +175,7 @@ namespace CombatSystem
         /// <summary>踏みとどまりで敵の HP を <paramref name="amount"/> 戻した: 直近に入れた経路から順に差し戻す。</summary>
         public static void Restore(int amount)
         {
-            if (amount <= 0) return;
+            if (!CombatDiag.DiagnosticsEnabled || amount <= 0) return;
             Cum[Restored] += amount;
             double left = amount;
             for (int i = _recent.Count - 1; i >= 0 && left > 0; i--)
@@ -216,21 +206,23 @@ namespace CombatSystem
         }
 
         /// <summary>敵の回復 (CombatManager が敵の HP を直接増やした)。</summary>
-        public static void NoteHeal(int amount) { if (amount > 0) Cum[Heal] += amount; }
+        public static void NoteHeal(int amount) { if (CombatDiag.DiagnosticsEnabled && amount > 0) Cum[Heal] += amount; }
 
         /// <summary>敵のトリガー (視点反転中) の前後で、 プレイヤー視点の ctx の敵 HP が <paramref name="delta"/> 動いた。</summary>
         public static void NoteEnemyTriggerDelta(int delta)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             if (delta < 0) _pendSelf += -delta;
             else if (delta > 0) _pendHeal += delta;
         }
 
         /// <summary>CombatManager が ctx の敵 HP を手元の値で上書きした: それまでの ctx の変化は捨てられたので、 敵の効果の予約も捨てる。</summary>
-        public static void CtxOverwritten() { _pendSelf = _pendHeal = 0; }
+        public static void CtxOverwritten() { if (!CombatDiag.DiagnosticsEnabled) return; _pendSelf = _pendHeal = 0; }
 
         /// <summary>SyncHPFromContext: 手元の敵 HP <paramref name="before"/> を ctx の値 <paramref name="after"/> で置き換える。</summary>
         public static void CtxSync(int before, int after)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             double d = before - after;            // 正 = HP が減った
             double s = _pendSelf, h = _pendHeal;
             _pendSelf = _pendHeal = 0;
@@ -252,6 +244,7 @@ namespace CombatSystem
         public static string SourceScope = "他";
         public static void NoteCtxSource(string id, int hpBefore, int hpAfter)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             int d = hpBefore - hpAfter;
             if (d <= 0) return;
             string k = SourceScope + "|" + (string.IsNullOrEmpty(id) ? "?" : id);
@@ -262,6 +255,7 @@ namespace CombatSystem
         /// <summary>配線の集計 (1 ターン)。</summary>
         public static void NoteWiring(int atkDice, int blkDice, int chgDice)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             Cum[AtkDice] += atkDice; Cum[BlkDice] += blkDice; Cum[ChgDice] += chgDice; Cum[Turns] += 1;
         }
     }

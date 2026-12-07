@@ -150,11 +150,14 @@ public static class Game2DBuilder
 
         // --- 仮置きの画面 (ショップ・イベント・報酬・休憩・秘宝・整備パネル ほか) と、 航行の計器の足りない分 ---
         var kit = cgo.AddComponent<Game2DKitAssets>();
-        kit.frameTex = BattleUiTex("frame_gray"); kit.btnTex = BattleUiTex("btn"); kit.goTex = BattleUiTex("btn_go"); kit.dieTex = BattleUiTex("die");
-        kit.rowTex = BattleUiTex("row"); kit.tabTex = BattleUiTex("tab"); kit.chipTex = BattleUiTex("chip"); kit.bannerTex = BattleUiTex("banner"); kit.slotTex = BattleUiTex("slot");
-        kit.lampOnTex = BattleUiTex("lamp_on"); kit.lampOffTex = BattleUiTex("lamp_off"); kit.roundTex = BattleUiTex("round_btn"); kit.dialTex = BattleUiTex("dial"); kit.gaugeTex = BattleUiTex("gauge");
-        kit.diceTex = new Texture2D[6]; for (int i = 0; i < 6; i++) kit.diceTex[i] = BattleUiTex("die_" + (i + 1));
-        kit.iconAtlas = BattleUiTex("icons"); kit.iconNames = System.IO.File.ReadAllText(Dir + "battle_ui/icons.txt");
+        if (!Game2DKit.Plain)
+        {
+            kit.frameTex = BattleUiTex("frame_gray"); kit.btnTex = BattleUiTex("btn"); kit.goTex = BattleUiTex("btn_go"); kit.dieTex = BattleUiTex("die");
+            kit.rowTex = BattleUiTex("row"); kit.tabTex = BattleUiTex("tab"); kit.chipTex = BattleUiTex("chip"); kit.bannerTex = BattleUiTex("banner"); kit.slotTex = BattleUiTex("slot");
+            kit.lampOnTex = BattleUiTex("lamp_on"); kit.lampOffTex = BattleUiTex("lamp_off"); kit.roundTex = BattleUiTex("round_btn"); kit.dialTex = BattleUiTex("dial"); kit.gaugeTex = BattleUiTex("gauge");
+            kit.diceTex = new Texture2D[6]; for (int i = 0; i < 6; i++) kit.diceTex[i] = BattleUiTex("die_" + (i + 1));
+            kit.iconAtlas = BattleUiTex("icons"); kit.iconNames = System.IO.File.ReadAllText(Dir + "battle_ui/icons.txt");
+        }
         var modalRt = Node("Modal", gridRt, 0, 0, Game2DLayout.Width, Game2DLayout.Height);
         modalRt.anchorMin = Vector2.zero; modalRt.anchorMax = Vector2.one; modalRt.offsetMin = modalRt.offsetMax = Vector2.zero;
         var modal = modalRt.gameObject.AddComponent<Game2DModal>(); modal.Build();

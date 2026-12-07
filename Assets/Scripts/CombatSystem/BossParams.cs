@@ -129,8 +129,6 @@ namespace CombatSystem
             int MaxHp(string id);
             /// <summary>素ダイスの目標期待値。 0 = 差し替え無し。</summary>
             float DiceExpected(string id);
-            /// <summary>固有面ダイスの面。 null = 既定面。</summary>
-            int[] SignatureFaces(string id);
         }
 
         /// <summary>null = 基準値 (本番)。</summary>
@@ -196,48 +194,6 @@ namespace CombatSystem
             return (bestC, bestF);
         }
 
-        // ===== 固有面ダイス(署名ダイス) =====
-        //  対象4ボスは均一ダイス(diceExpected/BestDiceConfig)を使わず、 ボス固有の面構成で振る。
-        //  グラフィック制約により 1面の値は [SignatureFaceMin, SignatureFaceMax] にクランプ。
-        //  **2026-11-11 時点: 4 ボスとも enemies.json が攻撃ロール方式 (attackRollMax > 0) なので、
-        //  CombatManager.RollEnemyAttack は攻撃ロールを引き、 ここで載せた diceFaces は振られない** (旧ダイス方式の互換パスだけが読む)。
-        //  下の面の平均・「灰塵の威圧 +3」(6層はもう持っていない) は当時の記録。
-
-        public const int SignatureDiceCount = 5;   // 署名ダイスは5個振り
-        public const int SignatureFaceCount = 6;   // 面は6つ
-        public const int SignatureFaceMin = 1;
-        public const int SignatureFaceMax = 9;     // 11等はダイスのグラフィック表現不可 → 上限9
-
-        /// <summary>固有面ダイスの面 (正本)。</summary>
-        private static readonly Dictionary<string, int[]> _signatureDefaults = new Dictionary<string, int[]>
-        {
-            // 5層 審判官「裁火のダイス」: 二極(赦免/断罪) 平均4.83 ×5 = E24.2
-            { GameLoop.BossIds.Layer5Judgment, new[] { 2, 3, 3, 6, 7, 8 } },
-            // 5層裏 シュヴァリエ「決闘のダイス」: 低分散・規律 平均5.5 ×5 = E27.5
-            { GameLoop.BossIds.Layer5Hidden,   new[] { 4, 5, 5, 6, 6, 7 } },
-            // 6層 灰燼の王「薄火のダイス」: 上寄り 平均6.67 ×5 = E33.3 (+灰塵の威圧+3で実効E36)
-            { GameLoop.BossIds.Layer6Ash,      new[] { 4, 6, 7, 7, 8, 8 } },
-            // 7層 ヴェスカ「往生呪のダイス」: 高い床 平均8.5 ×5 = E42.5 (プレイヤー1T目天井に匹敵)
-            { GameLoop.BossIds.VescaP1,        new[] { 7, 8, 8, 9, 9, 9 } },
-        };
-
-        public static bool IsSignatureDiceBoss(string id)
-            => !string.IsNullOrEmpty(id) && _signatureDefaults.ContainsKey(id);
-
-        /// <summary>このボスの固有面のコピー (差し替えがあればそれ、 無ければ既定)。 非対象ボスは null。</summary>
-        public static int[] SignatureFaces(string id)
-        {
-            if (string.IsNullOrEmpty(id)) return null;
-            var ov = Overrides?.SignatureFaces(id);
-            if (IsValidSignature(ov)) return (int[])ov.Clone();
-            if (_signatureDefaults.TryGetValue(id, out var def))
-                return (int[])def.Clone();
-            return null;
-        }
-
-        public static bool IsValidSignature(int[] faces)
-            => faces != null && faces.Length == SignatureFaceCount;
-
         // ===== 混乱ゲージ (2026-11-26・作者の決定・GAME.md §6-15・規則は BossDown.cs) =====
         //  旧: HP の目盛り (2026-11-13〜11-26・§24)。 目盛りは 1 回の攻撃が粗く (平均 241 越え) 割る時を合わせられなかった (docs/portfolio_metrics_20261126.md ⑭)。
         //  攻撃の端子に挿したダイスの止まった面の数字で溜まり、 満ちた瞬間に Instant と同じ効き方。 満ちたら 0 に戻り、 最大値が ×(1 + 増え方)。
@@ -302,23 +258,6 @@ namespace CombatSystem
                 e.heavyPeriod = 0; e.heavyMul = 0f; e.heavyLightMul = 0f; e.heavyCycle = null;
             }
             int hpOv = Overrides?.MaxHp(e.id) ?? 0;
-
-            // 固有面ダイス対象ボス: 均一ダイス(diceExpected/BestDiceConfig)を使わず署名面で振る。
-            if (IsSignatureDiceBoss(e.id))
-            {
-                var c = e.Clone();
-                if (hpOv > 0) c.maxHP = Mathf.Max(1, hpOv);
-                var sig = SignatureFaces(e.id);
-                if (IsValidSignature(sig))
-                {
-                    c.diceFaces = sig;
-                    c.diceCount = SignatureDiceCount;
-                    int mx = SignatureFaceMin;
-                    foreach (var v in sig) if (v > mx) mx = v;
-                    c.diceMaxValue = mx; // 弱ロール面縮小/勝率推定など均一前提コードの整合用
-                }
-                return c;
-            }
 
             float diceOv = Overrides?.DiceExpected(e.id) ?? 0f;
             bool changeHp = hpOv > 0 && hpOv != e.maxHP;

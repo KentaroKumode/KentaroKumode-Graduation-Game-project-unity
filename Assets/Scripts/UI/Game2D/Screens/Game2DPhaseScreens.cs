@@ -19,7 +19,8 @@ namespace UI.Game2D
 
         private GameManager.GamePhase _shown = GameManager.GamePhase.Title;
         private bool _open, _dirty;
-        private int _lastCoinsGained, _lastCoins = -1, _lastHp = -1, _lastPending = -1;
+        private int _lastCoinsGained, _lastCoins = -1, _lastHp = -1;
+        private (int start, int evPassive, int evDice, int evTermRem, int chal, int weapon, int termOffer) _lastPending = (-1, -1, -1, -1, -1, -1, -1);
         private string _eventResult;
         private Game2DRunEndView _endView; private RunState _endRun;
         private readonly bool[] _gateOffer = new bool[3];
@@ -85,7 +86,15 @@ namespace UI.Game2D
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
             if (coins != _lastCoins || hp != _lastHp) { _lastCoins = coins; _lastHp = hp; if (_open || Game2DEventScreen.Showing) _dirty = true; }
-            int pend = gm.PendingStartingPassiveChoices.Count + gm.PendingEventPassiveOffers.Count * 100000000 + gm.PendingEventDiceOffers.Count * 10000000 + gm.PendingEventTerminalRemovals * 1000 + gm.PendingChallengeTiers.Count * 100 + (gm.Run != null ? gm.Run.pendingWeaponIds.Count * 10000 + gm.Run.pendingTerminalOffer.Count * 1000000 : 0);
+            var pend = (
+                gm.PendingStartingPassiveChoices.Count,
+                gm.PendingEventPassiveOffers.Count,
+                gm.PendingEventDiceOffers.Count,
+                gm.PendingEventTerminalRemovals,
+                gm.PendingChallengeTiers.Count,
+                gm.Run != null ? gm.Run.pendingWeaponIds.Count : 0,
+                gm.Run != null ? gm.Run.pendingTerminalOffer.Count : 0
+            );
             if (pend != _lastPending) { _lastPending = pend; _dirty = true; }
             // イベントが替わった (同じフェーズのまま・QA の口 QaBattle.ShowEvent で続けて出した時など) も描き直す
             var evNow = ph == GameManager.GamePhase.EventEncounter && EventEncounter.Instance != null ? EventEncounter.Instance.Current : null;
@@ -635,16 +644,23 @@ namespace UI.Game2D
             return string.IsNullOrEmpty(marks) ? t.description : marks + "\n" + t.description;
         }
 
-        /// <summary>端子の絵 (<see cref="Game2DTerminalIcons"/>・17×17) を、 升目の絵 (<see cref="ModalItem.art18"/>・18×18) にする。 地は暗い灰、 後ろの飾りは種類の色を半分の明るさ、 主役は白っぽい色 (戦闘の手札と同じ配色)。
-        /// 売り切れは全体を沈める。 絵の無い端子は null (升目は空の枠を描く)。</summary>
+        /// <summary>カード絵 (<see cref="Game2DBattleLcd.CardArt"/>・62×36) の中央 36×36 を 18×18 サムネに縮小して升目の絵にする。</summary>
         private static Color32[] TerminalArt(string id, Color32 kind, bool dim)
         {
-            var icon = Game2DTerminalIcons.Get(id); const int n = Game2DTerminalIcons.Size;
-            if (icon == null || icon.Length < n * n) return null;
-            var a = new Color32[18 * 18]; for (int k = 0; k < a.Length; k++) a[k] = Game2DKit.Off;
-            Color32 front = dim ? Game2DKit.Faint : new Color32(200, 194, 180, 255);
-            Color32 back = new Color32((byte)(kind.r / (dim ? 4 : 2)), (byte)(kind.g / (dim ? 4 : 2)), (byte)(kind.b / (dim ? 4 : 2)), 255);
-            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { byte v = icon[j * n + i]; if (v != 0) a[j * 18 + i] = v == Game2DTerminalIcons.Back ? back : front; }
+            var art = Game2DBattleLcd.CardArt(id);
+            if (art == null) return null;
+            const int aw = BattleLcdLayout.ArtW, ah = BattleLcdLayout.ArtH;
+            int xOff = (aw - ah) / 2;
+            var a = new Color32[18 * 18];
+            for (int j = 0; j < 18; j++)
+            {
+                int sy = ah - 1 - (j * 2 + 1);
+                for (int i = 0; i < 18; i++)
+                {
+                    var p = art[sy * aw + xOff + i * 2];
+                    a[j * 18 + i] = dim ? new Color32((byte)(p.r >> 1), (byte)(p.g >> 1), (byte)(p.b >> 1), 255) : p;
+                }
+            }
             return a;
         }
 

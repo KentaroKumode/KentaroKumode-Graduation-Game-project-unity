@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import Sequence, Union
 
 import numpy as np
 
-TOOLS_DIR = r"c:\Users\kumod\My project\Tools"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TOOLS_DIR = str(Path(__file__).resolve().parent)
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
@@ -63,9 +65,9 @@ CLIPS: list[str] = [
     "flare_launch",
 ]
 
-DEFAULT_OUT_DIR = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\combat"
-DEFAULT_REEL_WAV = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\combat_reel.wav"
-DEFAULT_REEL_TXT = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\combat_reel.txt"
+DEFAULT_OUT_DIR = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "combat")
+DEFAULT_REEL_WAV = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "combat_reel.wav")
+DEFAULT_REEL_TXT = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "combat_reel.txt")
 
 
 def _buf(dur: float) -> np.ndarray:

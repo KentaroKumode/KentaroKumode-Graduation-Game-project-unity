@@ -123,10 +123,10 @@ namespace CombatSystem
             int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
             bool gateHeat = GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindHeat;
             int gateTier = gateHeat ? GameLoop.GateBoons.RelicTier(gBoon) : 0;
-            if (gateHeat) s.meter += GameLoop.GateBoons.HeatBurstRefund[gateTier];
+            if (gateHeat) s.meter += GameLoop.GateBoons.HeatRefund(gateTier);
             s.burstsTurn++; s.burstsTotal++;
             b.damage = Damage(in s, in b);
-            if (gateHeat) b.damage = (int)((long)b.damage * (100 + GameLoop.GateBoons.HeatBurstBonusPct[gateTier]) / 100);
+            if (gateHeat) b.damage = (int)((long)b.damage * (100 + GameLoop.GateBoons.HeatBurstPct(gateTier)) / 100);
             b.landed = VsDefense(b.damage, s.enemyDefense, s.items);
             if (Has(s.items, HeatItems.Primer)) s.stack = System.Math.Min(PrimerMax, s.stack + PrimerAdd);
             if (b.super && Has(s.items, HeatItems.Kiln) && s.kilnCut < KilnMax)

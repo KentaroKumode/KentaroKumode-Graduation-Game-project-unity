@@ -812,8 +812,7 @@ namespace UI.Game2D
 
         private static readonly Dictionary<string, Color32[]> _art = new Dictionary<string, Color32[]>();
         private static readonly HashSet<string> _noArt = new HashSet<string>();
-        /// <summary>カードの絵を札の名前で引く口 (仮・2026-11-16)。 Resources/Game2D/CardArt/&lt;札の名前&gt; の絵 (窓の大きさ 62×36 で描いた物) を読む。
-        /// まだ絵は 1 枚も取り込んでいない (見本の「諸刃の剣」は Captures の中だけ)。 無ければ null = 端子のマークを窓の中央に置く。</summary>
+        /// <summary>カードの絵を札の名前で引く。 Resources/Game2D/CardArt/&lt;表示名&gt;.png (62×36) を読み、キャッシュする。</summary>
         public static Color32[] CardArt(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
@@ -823,9 +822,19 @@ namespace UI.Game2D
             string disp = TerminalCards.BaseDisplayNameOf(id);
             var t = Resources.Load<Texture2D>("Game2D/CardArt/" + disp);
             if (t == null && disp != id) t = Resources.Load<Texture2D>("Game2D/CardArt/" + id);
-            var src = t != null ? KitSrc.From(t.isReadable ? t : null) : null;
-            if (src == null || src.w != BattleLcdLayout.ArtW || src.h != BattleLcdLayout.ArtH) { _noArt.Add(id); return null; }
-            return _art[id] = src.px;
+            if (t == null || t.width != BattleLcdLayout.ArtW || t.height != BattleLcdLayout.ArtH) { _noArt.Add(id); return null; }
+            Color32[] px;
+            if (t.isReadable) px = t.GetPixels32();
+            else
+            {
+                var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                var prev = RenderTexture.active; Graphics.Blit(t, rt); RenderTexture.active = rt;
+                var tmp = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false);
+                tmp.ReadPixels(new UnityEngine.Rect(0, 0, t.width, t.height), 0, 0); tmp.Apply(false);
+                RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+                px = tmp.GetPixels32(); Object.Destroy(tmp);
+            }
+            return _art[id] = px;
         }
 
         /// <summary>カードの枠 (<b>仮</b>: 見本の card() と同じ単純な枠)。 枠の絵が決まったらここだけを差し替える (寸法は BattleLcdLayout)。</summary>
@@ -862,21 +871,11 @@ namespace UI.Game2D
             if (dragging && fits && _hoverCard == s) edge = Game2DTerminalLook.Mix(kc, Game2DKit.Ivory, 0.5f);
             else if (!dragging && _dragCard < 0 && _hoverCard == s) edge = Bone;      // 触っている札
             DrawCardFrame(r, edge, band, d.DisplayName, nameCol);
-            // 絵 (無ければ端子のマーク)
+            // 絵 (Resources/Game2D/CardArt/*.png・万一欠落時のみ種別文字フォールバック)
             var art = CardArt(d.id);
             float k = dim ? 0.5f : 1f;
             if (art != null) Stamp(art, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, k);
-            else
-            {
-                var icon = Game2DTerminalIcons.Get(d.id); const int n = Game2DTerminalIcons.Size;
-                int ix = r.x + BattleLcdLayout.ArtX + (BattleLcdLayout.ArtW - n) / 2, iy = r.y + BattleLcdLayout.ArtY + (BattleLcdLayout.ArtH - n) / 2;
-                Color32 front = dim ? DimC : new Color32(200, 194, 180, 255), back = Half(kc);
-                if (icon != null && icon.Length >= n * n)
-                {
-                    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { byte v = icon[j * n + i]; if (v != 0) Px(ix + i, iy + j, v == Game2DTerminalIcons.Back ? back : front); }
-                }
-                else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, iy + 3, front, false);
-            }
+            else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2 - 4, dim ? DimC : Bone, false);
             // 差し口 (2 個挿せる札は 2 つ・仮)。 空なら出目の条件・挿すと出目
             int cap = Mathf.Max(1, d.capacity);
             var dice = _cardDiceBuf; dice.Clear();

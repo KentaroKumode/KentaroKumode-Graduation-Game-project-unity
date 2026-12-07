@@ -13,7 +13,7 @@ namespace CombatSystem
         /// <summary>〈鎧割りの酸瓶〉をこの戦闘で使った数 (ctx.accumulatedValues)。 ヴェスカの形態の交代 (防御を入れ直す) の後にも同じだけ引く。</summary>
         public const string TacticAcidKey = "tactic.acid";
 
-        /// <summary>〈瞬光ランタン〉: 敵に <paramref name="dmg"/> のダメージ。 敵の HP を減らす口 (<see cref="HpLossDiag.Lose"/>) を通すので、 最終与ダメージ倍率・怠惰・ダウンの ×1.5 は
+        /// <summary>〈瞬光ランタン〉: 敵に <paramref name="dmg"/> のダメージ。 敵の HP を減らす口 (<see cref="EnemyDamage.Apply"/>) を通すので、 最終与ダメージ倍率・怠惰・ダウンの ×1.5 は
         /// 主攻撃以外と同じに掛かる (敵の防御は掛からない)。 目盛りは<b>通常攻撃として</b>割る (<see cref="NoteBossDownMainHit"/>・ひびの入った目盛りもダウン)。
         /// 戻り値 = 使えたか (敵が倒れていれば使えない)。</summary>
         /// <summary>〈瞬光ランタン〉の混乱 +N (2026-11-26・仮置き)。</summary>
@@ -22,9 +22,7 @@ namespace CombatSystem
         public bool TacticChisel(CombatContext ctx, int dmg)
         {
             if (!isCombatActive || ctx == null || enemyHP <= 0 || dmg <= 0) return false;
-            int before = enemyHP;
-            HpLossDiag.Lose(ref enemyHP, dmg, GameLoop.ItemIds.TacticChisel);
-            int dealt = before - enemyHP;
+            int dealt = EnemyDamage.Apply(ref enemyHP, dmg, DamageChannel.TacticChisel);
             ctx.enemyCurrentHP = enemyHP;
             EnemyHpLedger.CtxOverwritten();   // [計装]
             if (enemyHP > 0) AddBossGauge(ChiselGauge);   // 2026-11-26: 目盛り → 混乱ゲージ

@@ -1,15 +1,16 @@
 # 戦闘の画面の案「場」: 表示のための領域を取らない。 敵だけが場面に居て、 表示は敵・床・手前に散らす (板も枠も帯も無い・狙いを結ぶ線も無い・自機の絵も無い)。
 # 480×270 の実寸・ゲームのドット字。 出力は Captures/ui_layout/scene/ (git 管理外)。
 import os, random
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-ROOT = r"C:/Users/kumod/My project"
-OUT = ROOT + "/Captures/ui_layout/scene"; os.makedirs(OUT, exist_ok=True)
+ROOT = Path(__file__).resolve().parents[3]
+OUT = str(ROOT / "Captures" / "ui_layout" / "scene"); os.makedirs(OUT, exist_ok=True)
 W, H, S = 480, 270, 3
-FONT = ROOT + "/Assets/Fonts/x8y12pxDenkiChip.ttf"
+FONT = str(ROOT / "Assets" / "Fonts" / "x8y12pxDenkiChip.ttf")
 F12 = ImageFont.truetype(FONT, 12); F24 = ImageFont.truetype(FONT, 24)
 BONE, GOLD, GOLD2, RED, RED2, BLUE, BLUE2, DIM, DARK, CHG, GRN = (242, 236, 216), (244, 200, 92), (255, 232, 160), (228, 88, 64), (116, 38, 34), (110, 170, 236), (40, 72, 124), (150, 140, 128), (10, 8, 10), (232, 190, 80), (104, 170, 108)
-BACK = Image.open(ROOT + "/docs/design/battle-assets/backdrop.png").convert("RGB")
-FOE = Image.open(ROOT + "/docs/design/battle-assets/enemy_orc.png").convert("RGBA")
+BACK = Image.open(ROOT / "docs" / "design" / "battle-assets" / "backdrop.png").convert("RGB")
+FOE = Image.open(ROOT / "docs" / "design" / "battle-assets" / "enemy_orc.png").convert("RGBA")
 FX, FY = 240 - 64, 84            # 敵の左上 (足もとは y=204 あたり)
 
 def text(d, x, y, s, c, f=F12, anchor="la"):

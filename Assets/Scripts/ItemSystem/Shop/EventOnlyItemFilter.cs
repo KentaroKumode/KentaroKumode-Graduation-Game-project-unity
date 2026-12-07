@@ -9,7 +9,7 @@ namespace ItemSystem.Shop
     ///
     /// 登録済み:
     /// - 名前付きパッシブ: ちいさな灯火 / 決意 / 幸運の硬貨 / 相棒の魂 / 止まらない時計
-    /// - フラグアイテム連鎖: 苦難の予言 / 苦難の確信 / 迷い犬の首輪 / 忠犬ノクト
+    /// - フラグアイテム連鎖: 苦難の予言 / 苦難の確信
     ///
     /// 注意: items.json に登録される時点で確定する ID と一致させること。
     /// 現状はイベントテキストの []内表記＝ID 想定。
@@ -37,8 +37,6 @@ namespace ItemSystem.Shop
             // フラグアイテム連鎖（システム的に内部状態で扱うべき）
             GameLoop.ItemIds.HardshipProphecy,
             GameLoop.ItemIds.HardshipConviction,
-            "迷い犬の首輪",
-            "忠犬ノクト",
 
             // [剣の舞] 4枚集約の変化先。通常入手・ショップ・ランダム配布の対象外（変化でのみ獲得）。
             GameLoop.SwordDanceSet.Finale,

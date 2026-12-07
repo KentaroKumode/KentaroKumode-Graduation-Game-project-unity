@@ -101,9 +101,21 @@ namespace EventSystem
 
         private static string MakeId(string name)
         {
-            // 日本語名を小文字英数字IDに変換できないので、ハッシュ化
+            // 日本語名を小文字英数字IDに変換できないので、プロセス/環境非依存の FNV-1a (32bit) で決定論的にハッシュ化
             if (string.IsNullOrEmpty(name)) return "";
-            return $"ev_{Math.Abs(name.GetHashCode()):X8}";
+            unchecked
+            {
+                uint h = 2166136261u;
+                for (int i = 0; i < name.Length; i++)
+                {
+                    char c = name[i];
+                    h ^= (byte)(c & 0xFF);
+                    h *= 16777619u;
+                    h ^= (byte)(c >> 8);
+                    h *= 16777619u;
+                }
+                return $"ev_{h:X8}";
+            }
         }
 
         // ============================================================

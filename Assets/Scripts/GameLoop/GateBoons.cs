@@ -87,29 +87,6 @@ namespace GameLoop
         public static int NeutralAtkOf(int t)       => t == 0 ? 2 : t == 1 ? 4 : t == 2 ? 6 : 9;
         public static int NeutralDefOf(int t)       => t == 0 ? 1 : t == 1 ? 2 : t == 2 ? 3 : 5;
 
-        // C# 配列互換 (UI 等が添字で読む場合)
-        public static readonly float[] CritRatePerRenki01   = { 0.015f, 0.025f, 0.04f, 0.06f };
-        public static readonly float[] CritMultPerRenki     = { 0.03f, 0.05f, 0.08f, 0.12f };
-        public static readonly int[]   BleedDotBonusPct     = { 35, 65, 100, 150 };
-        public static readonly int[]   BleedAddWhenBleeding = { 1, 2, 3, 5 };
-        public static readonly int[]   PoisonStageKeepPct   = { 30, 50, 75, 100 };
-        public static readonly int[]   PoisonDmgBonusPct    = { 20, 35, 55, 85 };
-        public static readonly int[]   HeatBurstBonusPct    = { 30, 55, 90, 140 };
-        public static readonly int[]   HeatBurstRefund      = { 4, 7, 10, 15 };
-        public static readonly int[]   ChargeOutPerStepPct  = { 3, 5, 8, 12 };
-        public static readonly int[]   ChargeTurnShieldPct  = { 20, 30, 40, 50 };
-        public static readonly int[]   ShieldGainBonusPct   = { 20, 35, 55, 80 };
-        public static readonly int[]   ShieldKeepBonusPct   = { 8, 14, 22, 30 };
-        public static readonly int[]   ShieldAtkPerStep     = { 1, 2, 3, 5 };
-        public static readonly int[]   DeckPermAtkBlk       = { 1, 2, 3, 5 };
-        public static readonly int[]   DeckCycleTrueDmg     = { 6, 11, 18, 28 };
-        public static readonly int[]   RoleOutPerCountPct   = { 3, 5, 8, 12 };
-        public static readonly int[]   RoleStreakFreeReroll = { 1, 1, 2, 2 };
-        public static readonly int[]   GoldOutPerRelicPct   = { 4, 7, 11, 16 };
-        public static readonly int[]   GoldDefPerRelic      = { 1, 1, 2, 3 };
-        public static readonly int[]   NeutralAtk           = { 2, 4, 6, 9 };
-        public static readonly int[]   NeutralDef           = { 1, 2, 3, 5 };
-
         // ── パック・展開 (CPU / GPU 共通のビット演算) ──
         public static int Pack(int bloodAtk, int relicKind, int relicTier, int stageShield, int stageCharge)
         {

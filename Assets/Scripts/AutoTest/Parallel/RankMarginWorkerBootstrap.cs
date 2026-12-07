@@ -23,6 +23,7 @@ namespace AutoTest.ParallelSweep
         /// <summary>このプロセスが並列ワーカーか (2026-09-22)。 起動引数に <see cref="JobArgument"/> があれば true。
         /// <b>ワーカーは測定専用</b> ── 共有ファイル (BALANCE_CHANGELOG など) へ書いてはいけない。
         /// 22 プロセスが同じファイルへ追記して共有違反を起こし、 ビルド直下に 18MB 溜まっていた。</summary>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || HEADLESS
         public static bool IsWorkerProcess
             => !string.IsNullOrEmpty(FindArgument(Environment.GetCommandLineArgs(), JobArgument));
 
@@ -590,5 +591,8 @@ namespace AutoTest.ParallelSweep
             if (File.Exists(full)) File.Delete(full);
             File.Move(temp, full);
         }
+#else
+        public static bool IsWorkerProcess => false;
+#endif
     }
 }

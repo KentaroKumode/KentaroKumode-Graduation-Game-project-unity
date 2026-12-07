@@ -762,8 +762,8 @@ namespace CombatSystem
                 if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindShield)
                 {
                     int rt = GameLoop.GateBoons.RelicTier(gBoon);
-                    combatCtx.shieldGainPct += GameLoop.GateBoons.ShieldGainBonusPct[rt];
-                    combatCtx.shieldKeepBonusPct += GameLoop.GateBoons.ShieldKeepBonusPct[rt];
+                    combatCtx.shieldGainPct += GameLoop.GateBoons.ShieldGainPct(rt);
+                    combatCtx.shieldKeepBonusPct += GameLoop.GateBoons.ShieldKeepPct(rt);
                 }
             }
 
@@ -849,14 +849,14 @@ namespace CombatSystem
             if (newEnemy == null) { Debug.LogError($"[CombatManager.SwapEnemy] enemy not found: {newEnemyId}"); return false; }
             // ヴェスカ連戦の各形態にも BossParams.Apply を掛ける
             newEnemy = CombatSystem.BossParams.Apply(newEnemy);
+            // StartCombatInternal と同じく入口で必ず複製し、currentEnemy が EnemyDatabase の共有インスタンスを直接参照しない不変条件を保つ。
+            newEnemy = newEnemy.Clone();
             // 挑戦 (敵の最大 HP・〈鋼の皮膚〉のボス HP) を連戦の全段に掛ける (2026-11-09)。 旧は 1 段目にしか掛かっていなかった。
-            //   共有のインスタンスを書き換えると値が積み上がるので、 先に複製する。
             {
                 float hpMul = MetaProgression.MetaDebuffApplicator.GetEnemyHpMultiplier()
                             * (GameLoop.BossIds.IsBoss(newEnemy.id) ? MetaProgression.MetaDebuffApplicator.GetBossHpMultiplier() : 1f);
                 if (hpMul > 1.001f)
                 {
-                    newEnemy = newEnemy.Clone();
                     newEnemy.maxHP = Mathf.Max(1, Mathf.RoundToInt(newEnemy.maxHP * hpMul));
                 }
             }
@@ -913,7 +913,7 @@ namespace CombatSystem
                     int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
                     int keepPct = ctx.poisonCrown ? 50 : 0;
                     if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
-                        keepPct = Math.Max(keepPct, GameLoop.GateBoons.PoisonStageKeepPct[GameLoop.GateBoons.RelicTier(gBoon)]);
+                        keepPct = Math.Max(keepPct, GameLoop.GateBoons.PoisonKeepPct(GameLoop.GateBoons.RelicTier(gBoon)));
                     ctx.enemyStatusStacks["poison"] = poisonLeft * keepPct / 100;
                 }
                 ctx.enemyThreat = newEnemy.threat;
@@ -975,12 +975,12 @@ namespace CombatSystem
 
             if (rk == GameLoop.GateBoons.KindCharge)
             {
-                int sh = ctx.GetCharge() * GameLoop.GateBoons.ChargeTurnShieldPct[rt] / 100;
+                int sh = ctx.GetCharge() * GameLoop.GateBoons.ChargeShieldPct(rt) / 100;
                 if (sh > 0) ctx.consShield += sh;
             }
             else if (rk == GameLoop.GateBoons.KindShield)
             {
-                int atk = (ctx.consShield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkPerStep[rt];
+                int atk = (ctx.consShield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkStep(rt);
                 if (atk > 0) ctx.mutualAttackBonus += atk;
             }
         }

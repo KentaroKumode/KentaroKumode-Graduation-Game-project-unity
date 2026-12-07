@@ -2,8 +2,9 @@
 #   使い方: python Tools/terminal_values_review.py <変更前のコミット> <出力する .html>
 #   ページは合否と直しの指示を Artifact の db (collection "values1") に保存する。
 import io, re, sys, json, subprocess
+from pathlib import Path
 
-ROOT = "C:/Users/kumod/My project/"
+ROOT = Path(__file__).resolve().parents[1]
 TC = "Assets/Scripts/CombatSystem/TerminalCards.cs"
 
 
@@ -65,15 +66,15 @@ def parse(tcs):
 
 
 def icons_of():
-    ics = io.open(ROOT + "Assets/Scripts/UI/Game2D/Game2DTerminalIcons.cs", encoding="utf-8").read()
+    ics = io.open(ROOT / "Assets/Scripts/UI/Game2D/Game2DTerminalIcons.cs", encoding="utf-8").read()
     r = {}
     for mm in re.finditer(r"TerminalIds\.(\w+)\s*,\s*new\[\]\s*\{(.*?)\}\s*\}", ics, re.S): r[mm.group(1)] = re.findall(r"\"([^\"]*)\"", mm.group(2))
     return r
 
 
 old_rev, out = sys.argv[1], sys.argv[2]
-new_src = io.open(ROOT + TC, encoding="utf-8").read()
-old_src = subprocess.run(["git", "-C", ROOT, "show", old_rev + ":" + TC], capture_output=True).stdout.decode("utf-8")
+new_src = io.open(ROOT / TC, encoding="utf-8").read()
+old_src = subprocess.run(["git", "-C", str(ROOT), "show", old_rev + ":" + TC], capture_output=True).stdout.decode("utf-8")
 new, order = parse(new_src); old, _ = parse(old_src)
 icons = icons_of()
 data = []

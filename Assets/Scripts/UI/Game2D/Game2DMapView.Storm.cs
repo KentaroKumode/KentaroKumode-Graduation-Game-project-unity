@@ -21,10 +21,8 @@ namespace UI.Game2D
         /// <summary>見た目のコマ送り (コマ/秒)。</summary>
         private const float StormFps = 8f;
 
-        /// <summary>輪の線の明滅の色: 警告の橙 (<c>_lc.warn</c> #d9a24a) と同じくらいの明るさで、 彩度を上げた橙 (明度は上げない・原色ではない)。</summary>
-        private static readonly Color32 StormHot = Hex("#e8902c");
-        /// <summary>嵐の側の粒の色 (加算で重ねる・暗い橙)。</summary>
-        private static readonly Color32 StormGrain = Hex("#3a2410");
+        /// <summary>輪の線の明滅の色: 燻る残り火の橙 (原色ではない)。</summary>
+        private static readonly Color32 StormHot = Hex("#d47c32");
 
         // ── 縮む動き (見た目の輪) ──
         private FreeMapSim _ringSim;
@@ -44,7 +42,7 @@ namespace UI.Game2D
             if (StormStatic)
             {
                 _ringSim = null;
-                if (has) { float rr = toR * _ls; Ellipse(Sp(c), rr, rr, 0, _lc.warn, new[] { 3, 2 }); }
+                if (has) { float rr = toR * _ls; Ellipse(Sp(c), rr, rr, 0, ColStormEdge, new[] { 3, 2 }); }
                 return;
             }
             // 行き先が変わったら、 今見えている輪から新しい輪へ縮む動きを始める (層が変わった・初めて崩れた時は、 全部を含む輪から)
@@ -72,7 +70,7 @@ namespace UI.Game2D
             bool tweening = _now - _ringT0 < ShrinkSec;
             ShownRing(out var sc, out float sr);
             bool drawRing = has || tweening;
-            // 嵐の側の粒 (加算): 見えている輪の外だけ。 フェーズ 4 は (ボスの点の周りを除く) 全面
+            // 嵐の側の暗いインク霞と燻り火の粉: 見えている輪の外だけ。 フェーズ 4 は (ボスの点の周りを除く) 全面
             StormGrainFx(sim, phase, frame, drawRing ? Sp(sc.x, sc.y) : new Vector2(-1e4f, -1e4f), drawRing ? sr * _ls : 0f);
             if (drawRing && sr > 0.01f) WobbleRing(Sp(sc.x, sc.y), sr * _ls, phase, frame);
         }
@@ -85,7 +83,7 @@ namespace UI.Game2D
             c = Vector2.Lerp(_ringFromC, _ringToC, u); r = Mathf.Lerp(_ringFromR, _ringToR, u);
         }
 
-        /// <summary>揺らぐ輪の線: 半径に 2 本の正弦と粒のゆらぎを足した折れ線。 破線はコマごとに流れ、 一部の区間が彩度の高い橙に明滅する。</summary>
+        /// <summary>揺らぐ輪の線: 半径に 2 本の正弦と粒のゆらぎを足した有機的な境界線。 燻り橙の破線がコマごとに流れる。</summary>
         private void WobbleRing(Vector2 q, float R, int phase, int frame)
         {
             float amp = phase >= 3 ? 2.6f : phase == 2 ? 1.6f : 0.9f;          // 揺らぎの大きさ (dot)
@@ -101,35 +99,45 @@ namespace UI.Game2D
                 if (x == lx && y == ly) continue;
                 lx = x; ly = y; dash++;
                 if (dash % 5 >= 3) continue;                                    // 破線 (3 描いて 2 空ける) がコマごとに流れる
-                bool hot = Hash01(k / 6, frame + 17) < (phase >= 3 ? 0.45f : 0.25f);
-                Put(x, y, hot ? StormHot : _lc.warn);
+                bool hot = Hash01(k / 6, frame + 17) < (phase >= 3 ? 0.40f : 0.20f);
+                PutA(x, y, hot ? ColStormEmber : ColStormEdge, 0.76f);
             }
         }
 
-        /// <summary>嵐の側の粒 (加算合成)。 見えている輪 (中心 q・半径 R dot) の外にだけ置く。 フェーズが進むほど多い。</summary>
+        /// <summary>嵐の側の暗いインク霞 (Bayer ディザ) ＋ 境界際の僅かな燻り火の粉。 輪の外側にだけ置く。</summary>
         private void StormGrainFx(FreeMapSim sim, int phase, int frame, Vector2 q, float R)
         {
-            int count = phase >= 4 ? 420 : phase == 3 ? 320 : phase == 2 ? 220 : 130;
             var boss = Sp(sim.Layout.pos[sim.Layout.goal]);
-            float r2 = R * R, keep2 = 14f * 14f;
-            for (int k = 0; k < count; k++)
-            {
-                int x = Mathf.FloorToInt(Hash01(k, frame) * W), y = Mathf.FloorToInt(Hash01(k + 7919, frame) * H);
-                float dx = x - q.x, dy = y - q.y;
-                if (dx * dx + dy * dy <= r2) continue;                          // 輪の中には置かない
-                float bx = x - boss.x, by = y - boss.y;
-                if (bx * bx + by * by <= keep2) continue;                        // ボスの点は常に嵐の外
-                PutAdd(x, y, StormGrain);
-                if (phase >= 3 && Hash01(k, frame + 3) < 0.3f) PutAdd(x + 1, y, StormGrain);
-            }
-        }
+            float keep2 = 14f * 14f;
+            float baseDark = phase >= 4 ? 0.58f : phase == 3 ? 0.48f : phase == 2 ? 0.38f : 0.28f;
+            float rMin = Mathf.Max(0f, R - 4f);
+            float rMin2 = rMin * rMin;
+            int sh = frame & 3;
 
-        /// <summary>下の色に足して置く (発光は加算・飽和は 255 で止める)。</summary>
-        private void PutAdd(int x, int y, Color32 c)
-        {
-            if (x < 0 || y < 0 || x >= W || y >= H) return;
-            int i = (H - 1 - y) * W + x; var d = _buf[i];
-            _buf[i] = new Color32((byte)Mathf.Min(255, d.r + c.r), (byte)Mathf.Min(255, d.g + c.g), (byte)Mathf.Min(255, d.b + c.b), 255);
+            for (int y = 9; y < H - 9; y++)
+            {
+                float dy = y - q.y, dy2 = dy * dy;
+                float bdy = y - boss.y, bdy2 = bdy * bdy;
+                int brow = ((y + sh) & 3) * 4;
+                for (int x = 9; x < W - 9; x++)
+                {
+                    float dx = x - q.x;
+                    float d2 = dx * dx + dy2;
+                    if (R > 0.01f && d2 <= rMin2) continue;
+                    float bdx = x - boss.x;
+                    if (bdx * bdx + bdy2 <= keep2) continue;
+
+                    float d = R > 0.01f ? Mathf.Sqrt(d2) - R : 24f;
+                    if (d <= 0f) continue;
+
+                    float a = Mathf.Min(0.72f, baseDark + d * 0.012f);
+                    float bayer = Bayer[brow + ((x + sh) & 3)] * (1f / 16f);
+                    if (a > bayer * 0.62f) PutA(x, y, _lc.inkDark, Mathf.Min(0.70f, a));
+
+                    if (d < 16f && Hash01(x * 31 + y, frame + 77) < (phase >= 3 ? 0.008f : 0.0045f))
+                        PutA(x, y, ColStormEmber, 0.70f);
+                }
+            }
         }
 
         /// <summary>見た目専用のハッシュ (0..1)。 GameRng を引かない。</summary>

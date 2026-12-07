@@ -22,6 +22,9 @@ namespace UI.Game2D.Battle
         private bool _resultOk;
         private float _feedbackLeft;
         private Texture2D _whiteTex;
+        private GUIStyle _labelStyle;
+        private string _promptText;
+        private string _resultText;
 
         private const float FeedbackSeconds = 0.35f;
 
@@ -67,6 +70,7 @@ namespace UI.Game2D.Battle
                     _windowFrames = Mathf.Max(1, p.parryWindowFrames);
                     _windowSec = Mathf.Max(1f / 60f, p.parryWindowSeconds);
                     _succSoFar = p.parrySuccessCountSoFar;
+                    _promptText = $"PARRY! ({_windowFrames}f)";
                     // 配線確定のクリック / Space と同一フレームで誤爆して即 MISS にならないよう、開始フレームは入力を読まない
                     return;
                 }
@@ -97,6 +101,7 @@ namespace UI.Game2D.Battle
         {
             _resolved = true;
             _resultOk = ok;
+            _resultText = ok ? $"PARRY!!  〈決死〉+{LethalParry.DesperateBonusPct(_succSoFar + 1)}%" : "MISS...";
             _feedbackLeft = FeedbackSeconds;
             Game2DSfx.Play(ok ? "decide" : "ui_cancel");
         }
@@ -123,6 +128,11 @@ namespace UI.Game2D.Battle
             GUI.color = new Color(0f, 0f, 0f, 0.52f);
             GUI.DrawTexture(new Rect(0, 0, sw, sh), _whiteTex);
 
+            if (_labelStyle == null)
+            {
+                _labelStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            }
+
             if (!_resolved)
             {
                 float tNorm = Mathf.Clamp01(_elapsed / LethalParry.CueDurationSeconds);
@@ -135,19 +145,18 @@ namespace UI.Game2D.Battle
                 // 縮むリング
                 DrawRing(cx, cy, curR, 5f, inZone ? new Color(1f, 1f, 0.65f, 1f) : new Color(1f, 0.85f, 0.55f, 0.95f));
 
-                var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.Max(18, (int)(sh * 0.032f)), fontStyle = FontStyle.Bold };
+                _labelStyle.fontSize = Mathf.Max(18, (int)(sh * 0.032f));
                 GUI.color = Color.white;
-                GUI.Label(new Rect(cx - 220, cy - targetR - 56, 440, 40), $"PARRY! ({_windowFrames}f)", style);
-                style.fontSize = Mathf.Max(13, (int)(sh * 0.020f));
+                GUI.Label(new Rect(cx - 220, cy - targetR - 56, 440, 40), _promptText, _labelStyle);
+                _labelStyle.fontSize = Mathf.Max(13, (int)(sh * 0.020f));
                 GUI.color = new Color(0.9f, 0.9f, 0.9f, 0.85f);
-                GUI.Label(new Rect(cx - 220, cy + targetR + 18, 440, 32), "クリック / Space / Enter（1回のみ）", style);
+                GUI.Label(new Rect(cx - 220, cy + targetR + 18, 440, 32), "クリック / Space / Enter（1回のみ）", _labelStyle);
             }
             else
             {
-                var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.Max(26, (int)(sh * 0.052f)), fontStyle = FontStyle.Bold };
+                _labelStyle.fontSize = Mathf.Max(26, (int)(sh * 0.052f));
                 GUI.color = _resultOk ? new Color(1f, 0.92f, 0.35f, 1f) : new Color(0.95f, 0.30f, 0.30f, 1f);
-                string msg = _resultOk ? $"PARRY!!  〈決死〉+{LethalParry.DesperateBonusPct(_succSoFar + 1)}%" : "MISS...";
-                GUI.Label(new Rect(cx - 280, cy - 30, 560, 60), msg, style);
+                GUI.Label(new Rect(cx - 280, cy - 30, 560, 60), _resultText, _labelStyle);
             }
             GUI.color = Color.white;
         }

@@ -9,16 +9,17 @@ from __future__ import annotations
 import os
 import sys
 from math import gcd
+from pathlib import Path
 import numpy as np
 import soundfile as sf
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import butter, resample_poly, sosfilt
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sfx_fe_seima_dsp import build_audition_reel, save_wav
 
 SR = 22050
-ROOT = r"c:\Users\kumod\My project"
+ROOT = str(Path(__file__).resolve().parents[1])
 ORIG_DIR = os.path.join(ROOT, r"Captures\sfx_backup_20261204\Game2DSfx")
 REAL_DIR = os.path.join(ROOT, r"Captures\sfx_backup_realistic_v2_20261204\Game2DSfx")
 OUT_BASE = os.path.join(ROOT, r"Captures\sfx_fe_seima_retakes\take_4")

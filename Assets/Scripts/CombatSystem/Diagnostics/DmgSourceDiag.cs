@@ -46,11 +46,11 @@ namespace CombatSystem
             _pending.Clear(); _heldNow.Clear();
         }
 
-        public static void BeginTurn() { _pending.Clear(); _heldNow.Clear(); }
+        public static void BeginTurn() { if (!CombatDiag.DiagnosticsEnabled) return; _pending.Clear(); _heldNow.Clear(); }
 
         public struct Snap { public float o, cm, nc, cr, pen; public bool fc; }
 
-        public static Snap Take(CombatContext c) => c == null ? default : new Snap
+        public static Snap Take(CombatContext c) => !CombatDiag.DiagnosticsEnabled || c == null ? default : new Snap
         {
             o = c.outgoingDamageMultiplier <= 0f ? 1f : c.outgoingDamageMultiplier,
             cm = c.criticalMultiplier, nc = c.nonCritOutgoingMultiplier,
@@ -60,7 +60,7 @@ namespace CombatSystem
         /// <summary>前後の差分を出どころへ積む。 変化が無ければ何もしない。</summary>
         public static void Attribute(string src, Snap before, CombatContext c)
         {
-            if (c == null || string.IsNullOrEmpty(src)) return;
+            if (!CombatDiag.DiagnosticsEnabled || c == null || string.IsNullOrEmpty(src)) return;
             var a = Take(c);
             Add(src, Out, a.o - before.o);
             Add(src, CritMul, a.cm - before.cm);
@@ -71,10 +71,10 @@ namespace CombatSystem
         }
 
         /// <summary>パッシブ以外の出どころを直接記録する。 所持扱いにもする。</summary>
-        public static void Note(string src, int field, float v) { _heldNow.Add(src); Add(src, field, v); }
+        public static void Note(string src, int field, float v) { if (!CombatDiag.DiagnosticsEnabled) return; _heldNow.Add(src); Add(src, field, v); }
 
         /// <summary>このターン所持していたことだけを記録する (効いたかどうかは別)。</summary>
-        public static void Held(string src) { if (!string.IsNullOrEmpty(src)) _heldNow.Add(src); }
+        public static void Held(string src) { if (CombatDiag.DiagnosticsEnabled && !string.IsNullOrEmpty(src)) _heldNow.Add(src); }
 
         static void Add(string src, int field, float v)
         {
@@ -90,7 +90,7 @@ namespace CombatSystem
                                   IEnumerable<string> heldSkills, IEnumerable<string> heldItems,
                                   string extraFlag = null)
         {
-            if (c == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || c == null) return;
             _heldNow.Add(WeaponCritKey);
             Add(WeaponCritKey, CritRate, critRateBase);
             if (heldSkills != null)

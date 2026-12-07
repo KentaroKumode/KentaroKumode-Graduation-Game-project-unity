@@ -85,8 +85,8 @@ namespace GameLoop
             if (CurrentPhase != GamePhase.ShopVisit) return;
             if (!ShopManager.Instance.TryRobbery(Run)) return;
 
-            // 戦闘準備: 怪しい商人を取得
-            var data = CombatSystem.EnemyDatabase.Get(BossIds.ShadyMerchant);
+            // 戦闘準備: 怪しい商人を取得（共有インスタンス汚染を防ぐため複製）
+            var data = CombatSystem.EnemyDatabase.Get(BossIds.ShadyMerchant)?.Clone();
             if (data == null)
             {
                 Debug.LogError("[GameManager] shady_merchant が enemies.json に見つかりません");

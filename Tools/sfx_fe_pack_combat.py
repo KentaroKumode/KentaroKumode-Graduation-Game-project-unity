@@ -9,10 +9,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"c:\Users\kumod\My project\Tools")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sfx_fe_seima_dsp import (
     SR,
@@ -569,7 +571,7 @@ GENERATORS = {
 
 
 def generate_pack(take: int = 2) -> dict:
-    base_dir = rf"c:\Users\kumod\My project\Captures\sfx_fe_seima_retakes\take_{take}"
+    base_dir = str(REPO_ROOT / "Captures" / "sfx_fe_seima_retakes" / f"take_{take}")
     clip_dir = os.path.join(base_dir, "combat")
     os.makedirs(clip_dir, exist_ok=True)
 

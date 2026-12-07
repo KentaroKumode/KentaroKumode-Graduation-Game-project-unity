@@ -650,7 +650,7 @@ namespace AutoTest
             GameLoop.GameHooks.TerminalKillBonusNeedsAttack = false;            // [測定 2026-11-13・#117]
             GameLoop.GameHooks.HandCarry = CombatSystem.HandCarryMode.Pick;     // [測定 2026-11-13] 手札の規則を既定 (Pick) へ
             GameLoop.GameHooks.BossDownDisabled = false;                        // [測定 2026-11-13] ボスのダウンを既定 (あり) へ
-            GameLoop.GameHooks.DownCancel = CombatSystem.DownCancelRule.ChargeOrHeavy;   // [測定 2026-11-14] ダウンの取り消しの規則を既定へ
+            GameLoop.GameHooks.DownCancel = CombatSystem.DownCancelRule.Instant;         // [測定 2026-11-26] ダウンの取り消しの規則を既定 (Instant) へ
             GameLoop.GameHooks.DownBreak = CombatSystem.DownBreakRule.MainAttackOnly;     // [測定 2026-11-14] 目盛りの割れ方を既定 (通常攻撃だけ) へ
             GameLoop.GameHooks.DownCrackGrace = CombatSystem.BossDown.CrackGraceTurns;    // [測定 2026-11-14] ひびの猶予を既定 (1) へ
             GameLoop.GameHooks.DownCrackWeak = true;                                     // [測定 2026-11-14] よろめきは弱い (既定) へ
@@ -662,8 +662,8 @@ namespace AutoTest
             GameLoop.GameHooks.VescaClockHeldAtStart = false;                   // [測定 2026-11-13] 博士の時計を既定 (預からない) へ
             CombatSystem.BossParams.Overrides = null;                           // [測定 2026-11-14] ボスの機構の値を既定 (基準値) へ
             GameLoop.GameHooks.VescaDiceForce = 0;               // [測定 2026-11-11] 武器の段の上限を外す
-            CombatSystem.EnemyHpLedger.ProbeMainMult = 1f;      // [測定用の物差し 2026-11-10] ラン終了で既定 (1) へ戻す
-            CombatSystem.EnemyHpLedger.ProbePassiveMult = 1f;
+            CombatSystem.EnemyDamage.ProbeMainMult = 1f;      // [測定用の物差し 2026-11-10] ラン終了で既定 (1) へ戻す
+            CombatSystem.EnemyDamage.ProbePassiveMult = 1f;
         }
 
         /// <summary>ラン 1 本の決定的な指紋 (同じシードの突き合わせ・Tools/digest_cmp.py)。

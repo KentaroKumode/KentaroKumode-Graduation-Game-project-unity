@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"c:\Users\kumod\My project\Tools")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sfx_gba_hw import (
     SR,
@@ -33,9 +35,9 @@ from sfx_gba_hw import (
     wave4,
 )
 
-TAKE_DIR = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\ui"
-REEL_WAV = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\ui_reel.wav"
-REEL_TXT = r"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_2\ui_reel.txt"
+TAKE_DIR = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "ui")
+REEL_WAV = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "ui_reel.wav")
+REEL_TXT = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / "take_2" / "ui_reel.txt")
 
 CLIP_NAMES = [
     "coin_few_1",

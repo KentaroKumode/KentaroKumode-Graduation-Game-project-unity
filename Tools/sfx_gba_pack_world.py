@@ -11,10 +11,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"c:\Users\kumod\My project\Tools")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sfx_gba_hw import (
     SR,
@@ -710,7 +712,7 @@ def main() -> None:
     parser.add_argument("--take", type=int, default=2, help="Retake number (default: 2)")
     args = parser.parse_args()
 
-    base_dir = rf"c:\Users\kumod\My project\Captures\sfx_gba_retakes\take_{args.take}"
+    base_dir = str(REPO_ROOT / "Captures" / "sfx_gba_retakes" / f"take_{args.take}")
     clip_dir = os.path.join(base_dir, "world")
     reel_wav = os.path.join(base_dir, "world_reel.wav")
     reel_txt = os.path.join(base_dir, "world_reel.txt")

@@ -853,7 +853,7 @@ namespace ItemSystem.PassiveSkills
             if (poisonCrown && enemyPoison) max = int.MaxValue;   // 〈腐蝕の王冠〉
             int next = System.Math.Max(0, System.Math.Min(max, cur + stacks));
             dict[id] = next;
-            if (enemyPoison && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled && enemyPoison && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
             {
                 string hlSrc = string.IsNullOrEmpty(CurrentSkillId) ? "(戦闘開始・品以外)" : CurrentSkillId;
                 CombatSystem.HpLossDiag.Add("毒付与:" + hlSrc, stacks);
@@ -878,7 +878,7 @@ namespace ItemSystem.PassiveSkills
             int stacks = EnemyPoison;
             if (stacks <= 0) return 0;
             int dmg = System.Math.Max(1, DotDamage(def, stacks) * powerPct / 100);
-            CombatSystem.CombatStats.DamageBreakdown[20] += dmg;   // [計装] 毒のダメージ
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled) CombatSystem.CombatStats.DamageBreakdown[20] += dmg;   // [計装] 毒のダメージ
             Keywords.Kw.Raise(this, PassiveSkillTrigger.OnPoisonTick, dmg);
             CombatSystem.CombatManager.RaiseDotDamage(CombatSystem.CombatManager.DotKind.Poison, dmg);
             return dmg;
@@ -893,7 +893,7 @@ namespace ItemSystem.PassiveSkills
             if (stacks <= 0) return;
             int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
             if (enemyBleedStacks > 0 && GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindBleed)
-                stacks += GameLoop.GateBoons.BleedAddWhenBleeding[GameLoop.GateBoons.RelicTier(gBoon)];
+                stacks += GameLoop.GateBoons.BleedAdd(GameLoop.GateBoons.RelicTier(gBoon));
             stacks = CombatSystem.BleedCore.CrystalGain(stacks, enemyBleedStacks, bleedDouble);   // 〈涸れぬ血晶〉
             enemyBleedStacks += stacks;
             if (enemyBleedStacks > GetAccumulated(Keywords.Kw.BleedMaxKey))
@@ -944,7 +944,7 @@ namespace ItemSystem.PassiveSkills
             {
                 int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
                 if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindPoison)
-                    d = (int)((long)d * (100 + GameLoop.GateBoons.PoisonDmgBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100);
+                    d = (int)((long)d * (100 + GameLoop.GateBoons.PoisonDmgPct(GameLoop.GateBoons.RelicTier(gBoon))) / 100);
             }
             return d;
         }
@@ -962,8 +962,11 @@ namespace ItemSystem.PassiveSkills
                 bool isPoison = def.target == StatusTarget.Enemy && def.id == StatusRegistry.PoisonId;
                 if (isPoison)     // [計装 2026-11-05] ターン開始時の毒スタック
                 {
-                    CombatSystem.HpLossDiag.Add("毒段:T" + System.Math.Min(currentTurn, 8), stacks);
-                    CombatSystem.HpLossDiag.Add("毒段n:T" + System.Math.Min(currentTurn, 8), 1);
+                    if (CombatSystem.CombatDiag.DiagnosticsEnabled)
+                    {
+                        CombatSystem.HpLossDiag.Add("毒段:T" + System.Math.Min(currentTurn, 8), stacks);
+                        CombatSystem.HpLossDiag.Add("毒段n:T" + System.Math.Min(currentTurn, 8), 1);
+                    }
                     // 〈骨溶かしの黒油〉: このターンがダウン (待っているダウンがある = ターンの頭でダウンになる) なら ×2
                     if (poisonDownDouble && (CombatSystem.CombatManager.Instance?.PendingDownLandsAt(currentTurn) ?? false)) dmg *= CombatSystem.PoisonCore.OilDownMul;   // 溜めで無効になるダウンは数えない (2026-11-26)
                 }
@@ -975,14 +978,18 @@ namespace ItemSystem.PassiveSkills
                     if (def.target == StatusTarget.Enemy)
                     {
                         // [測定用の物差し 2026-11-10] 毒の tick が敵の HP に入る量だけ (出来事 OnPoisonTick へ渡す量・半減は素の量のまま)
-                        int landed = def.id == StatusRegistry.PoisonId ? CombatSystem.EnemyHpLedger.ProbePassive(dmg) : dmg;
-                        fixedDamageToEnemy += landed; CombatSystem.HpLossDiag.NoteSource("状態:" + def.id, landed, 0);
-                        if (def.id == StatusRegistry.PoisonId) CombatSystem.EnemyHpLedger.NotePoisonIntoFixed(landed);   // [計装 2026-11-10] 固定ダメ枠の毒
+                        int landed = def.id == StatusRegistry.PoisonId ? CombatSystem.EnemyDamage.ProbePassive(dmg) : dmg;
+                        fixedDamageToEnemy += landed;
+                        if (CombatSystem.CombatDiag.DiagnosticsEnabled)
+                        {
+                            CombatSystem.HpLossDiag.NoteSource("状態:" + def.id, landed, 0);
+                            if (def.id == StatusRegistry.PoisonId) CombatSystem.EnemyHpLedger.NotePoisonIntoFixed(landed);   // [計装 2026-11-10] 固定ダメ枠の毒
+                        }
                     }
                     else fixedDamageToPlayer += dmg;
                     if (isPoison)
                     {
-                        CombatSystem.CombatStats.DamageBreakdown[20] += dmg;   // [計装] 毒のダメージ
+                        if (CombatSystem.CombatDiag.DiagnosticsEnabled) CombatSystem.CombatStats.DamageBreakdown[20] += dmg;   // [計装] 毒のダメージ
                         accumulatedValues[CombatSystem.PoisonCore.DecayTickKey] = tk == 0 ? 1f : 0f;
                         Keywords.Kw.Raise(this, PassiveSkillTrigger.OnPoisonTick, dmg);
                         accumulatedValues[CombatSystem.PoisonCore.DecayTickKey] = 0f;
@@ -1139,28 +1146,28 @@ namespace ItemSystem.PassiveSkills
                         int renki = (int)GetAccumulated(Effects.Crit.RenkiKey);
                         if (renki > 0)
                         {
-                            critRatePctAdd += renki * GameLoop.GateBoons.CritRatePerRenki01[rt];
-                            criticalMultiplier += renki * GameLoop.GateBoons.CritMultPerRenki[rt];
+                            critRatePctAdd += renki * GameLoop.GateBoons.CritRatePerRenki(rt);
+                            criticalMultiplier += renki * GameLoop.GateBoons.CritMultPerRenkiOf(rt);
                         }
                     }
                     else if (rk == GameLoop.GateBoons.KindCharge)
                     {
                         int steps = System.Math.Min(GameLoop.GateBoons.ChargeMaxSteps, GetCharge() / GameLoop.GateBoons.ChargeStepSize);
-                        if (steps > 0) outgoingDamageMultiplier += (steps * GameLoop.GateBoons.ChargeOutPerStepPct[rt]) * 0.01f;
+                        if (steps > 0) outgoingDamageMultiplier += (steps * GameLoop.GateBoons.ChargeOutPct(rt)) * 0.01f;
                     }
                     else if (rk == GameLoop.GateBoons.KindGold)
                     {
                         int gCnt = System.Math.Min(GameLoop.GateBoons.GoldMaxRelics, AxisRules.Count(gRun, AxisRules.Gold));
                         if (gCnt > 0)
                         {
-                            outgoingDamageMultiplier += (gCnt * GameLoop.GateBoons.GoldOutPerRelicPct[rt]) * 0.01f;
-                            playerDefense += gCnt * GameLoop.GateBoons.GoldDefPerRelic[rt];
+                            outgoingDamageMultiplier += (gCnt * GameLoop.GateBoons.GoldOutPct(rt)) * 0.01f;
+                            playerDefense += gCnt * GameLoop.GateBoons.GoldDef(rt);
                         }
                     }
                     else if (rk == GameLoop.GateBoons.KindNeutral)
                     {
-                        mutualAttackBonus += GameLoop.GateBoons.NeutralAtk[rt];
-                        playerDefense += GameLoop.GateBoons.NeutralDef[rt];
+                        mutualAttackBonus += GameLoop.GateBoons.NeutralAtkOf(rt);
+                        playerDefense += GameLoop.GateBoons.NeutralDefOf(rt);
                     }
                 }
             }
@@ -1289,7 +1296,7 @@ namespace ItemSystem.PassiveSkills
         {
             if (FlatAttackMul < 0.999f && n > 0)
                 n = UnityEngine.Mathf.Max(1, UnityEngine.Mathf.RoundToInt(n * FlatAttackMul));
-            if (n != 0)
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled && n != 0)
             {
                 string key = string.IsNullOrEmpty(CurrentSkillId) ? "(不明)" : CurrentSkillId;
                 AddStat(AttackBonusBySkill, key, n);
@@ -1302,6 +1309,12 @@ namespace ItemSystem.PassiveSkills
             }
             mutualAttackBonus += n;
         }
+
+        /// <summary>UI パルス通知用の軽量シーケンス番号（<see cref="RelicFireProbe"/> が反射なしで明示発火を検知するため）。</summary>
+        public int relicNotifySeq;
+
+        /// <summary>秘宝効果が明示的に発動を UI へ通知する（反射ハッシュ不要・戦闘計算と RNG に影響なし）。</summary>
+        public void NotifyRelicFired() => relicNotifySeq++;
 
         // ============================================================
         //  ADR-0009 柱5: 充電経済のパッシブ helper

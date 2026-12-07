@@ -2,10 +2,11 @@
 #   使い方: python Tools/terminal_icons_review.py <出力する .html>
 #   ページは合否と直しの指示を Artifact の db (collection "reviews4" (第 5 稿・17×17・2 色・合否を受けた描き直し)) に保存する。
 import io, re, sys, json
+from pathlib import Path
 
-ROOT = "C:/Users/kumod/My project/"
-ics = io.open(ROOT + "Assets/Scripts/UI/Game2D/Game2DTerminalIcons.cs", encoding="utf-8").read()
-tcs = io.open(ROOT + "Assets/Scripts/CombatSystem/TerminalCards.cs", encoding="utf-8").read()
+ROOT = Path(__file__).resolve().parents[1]
+ics = io.open(ROOT / "Assets/Scripts/UI/Game2D/Game2DTerminalIcons.cs", encoding="utf-8").read()
+tcs = io.open(ROOT / "Assets/Scripts/CombatSystem/TerminalCards.cs", encoding="utf-8").read()
 
 m = re.search(r"public static class TerminalIds\s*\{(.*?)\n    \}", tcs, re.S)
 names = dict(re.findall(r"(\w+)\s*=\s*\"([^\"]+)\"", m.group(1)))

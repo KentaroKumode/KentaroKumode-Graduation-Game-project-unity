@@ -606,42 +606,48 @@ namespace UI.Game2D.Battle
             Resources.UnloadAsset(a);
         }
 
+        private int[] _polyX = new int[16], _polyY = new int[16];
+        private int[] _edgeX0 = new int[16], _edgeY0 = new int[16], _edgeYMin = new int[16], _edgeYMax = new int[16];
+        private double[] _edgeDx = new double[16];
+        private double[] _scanX = new double[32];
+
         /// <summary>凍った画面の写しを、 破片の形に貼る (奥から順・破片ごとに 1 つのアフィン変換 = 今の位置 → 元の位置を最小二乗で解く)。
         /// 写しの外を引いた所は、 写しの (2, 2) の色。 ほぼ真横を向いた破片 (面積の 2 倍 &lt; 6) は描かない。</summary>
         private void Shattered(BattleCanvas c, List<Shard> geom)
         {
             uint edge = _frozen[2 * W + 2];
-            foreach (var s in geom)
+            var fb = c.FB;
+            var frozen = _frozen;
+            for (int idx = 0; idx < geom.Count; idx++)
             {
+                var s = geom[idx];
                 int n = s.dx.Length;
                 double area2 = 0; for (int k = 0; k < n; k++) { int p = (k + n - 1) % n; area2 += s.dx[k] * s.dy[p] - s.dy[k] * s.dx[p]; }
                 if (Math.Abs(area2) < 6) continue;
                 if (!SolveAffine(s.dx, s.dy, s.sx, out double a0, out double a1, out double a2) || !SolveAffine(s.dx, s.dy, s.sy, out double b0, out double b1, out double b2)) continue;
-                FillPolygon(s.dx, s.dy, (x, y) =>
-                {
-                    // Pillow の AFFINE (最近傍): 出力の画素の中心 (x + 0.5, y + 0.5) を写して切り捨て
-                    double u = a0 * (x + 0.5) + a1 * (y + 0.5) + a2, v = b0 * (x + 0.5) + b1 * (y + 0.5) + b2;
-                    int ix = u < 0 ? -1 : (int)u, iy = v < 0 ? -1 : (int)v;
-                    c.FB[y * W + x] = ix >= 0 && iy >= 0 && ix < W && iy < H ? _frozen[iy * W + ix] : edge;
-                });
+                FillShard(fb, frozen, edge, s.dx, s.dy, a0, a1, a2, b0, b1, b2);
             }
         }
+
+        private static double Det3(
+            double a00, double a01, double a02,
+            double a10, double a11, double a12,
+            double a20, double a21, double a22)
+            => a00 * (a11 * a22 - a12 * a21)
+             - a01 * (a10 * a22 - a12 * a20)
+             + a02 * (a10 * a21 - a11 * a20);
 
         /// <summary>z ≈ c0·x + c1·y + c2 を最小二乗で解く (numpy.linalg.lstsq と同じ答え・正規方程式)。</summary>
         private static bool SolveAffine(double[] x, double[] y, double[] z, out double c0, out double c1, out double c2)
         {
             double sxx = 0, sxy = 0, sx = 0, syy = 0, sy = 0, n = x.Length, sxz = 0, syz = 0, sz = 0;
             for (int k = 0; k < x.Length; k++) { sxx += x[k] * x[k]; sxy += x[k] * y[k]; sx += x[k]; syy += y[k] * y[k]; sy += y[k]; sxz += x[k] * z[k]; syz += y[k] * z[k]; sz += z[k]; }
-            double[,] m = { { sxx, sxy, sx }, { sxy, syy, sy }, { sx, sy, n } }; double[] r = { sxz, syz, sz };
-            double det = m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0]) + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);
+            double det = Det3(sxx, sxy, sx, sxy, syy, sy, sx, sy, n);
             c0 = c1 = c2 = 0;
             if (Math.Abs(det) < 1e-9) return false;
-            Func<int, double> col = q =>
-            {
-                double[,] k = (double[,])m.Clone(); for (int row = 0; row < 3; row++) k[row, q] = r[row];
-                return (k[0, 0] * (k[1, 1] * k[2, 2] - k[1, 2] * k[2, 1]) - k[0, 1] * (k[1, 0] * k[2, 2] - k[1, 2] * k[2, 0]) + k[0, 2] * (k[1, 0] * k[2, 1] - k[1, 1] * k[2, 0])) / det;
-            };
-            c0 = col(0); c1 = col(1); c2 = col(2);
+            c0 = Det3(sxz, sxy, sx, syz, syy, sy, sz, sy, n) / det;
+            c1 = Det3(sxx, sxz, sx, sxy, syz, sy, sx, sz, n) / det;
+            c2 = Det3(sxx, sxy, sxz, sxy, syy, syz, sx, sy, sz) / det;
             return true;
         }
 
@@ -650,40 +656,69 @@ namespace UI.Game2D.Battle
 
         /// <summary>多角形の塗り (見本の ImageDraw.polygon(fill) = Pillow の polygon_generic に寄せた: 頂点を整数へ切り捨て、 整数の行ごとに辺との交点を出し、
         /// 辺の下端の行は交点を 2 度数え、 [切り上げ, 切り下げ] を塗る)。 Pillow の「角をつなぐ」補正は移していない (縁の数ドットが違うことがある)。</summary>
-        private static void FillPolygon(double[] fx, double[] fy, Action<int, int> put)
+        private void FillShard(uint[] fb, uint[] frozen, uint edge, double[] fx, double[] fy, double a0, double a1, double a2, double b0, double b1, double b2)
         {
-            int n = fx.Length; var x = new int[n]; var y = new int[n];
+            int n = fx.Length;
+            if (_polyX.Length < n)
+            {
+                _polyX = new int[n]; _polyY = new int[n];
+                _edgeX0 = new int[n]; _edgeY0 = new int[n]; _edgeYMin = new int[n]; _edgeYMax = new int[n]; _edgeDx = new double[n];
+            }
+            var x = _polyX; var y = _polyY;
             for (int k = 0; k < n; k++) { x[k] = (int)fx[k]; y[k] = (int)fy[k]; }      // Pillow は頂点を (int) で切り捨てる (0 へ向けて)
             // 辺 (水平は除く)
-            var ex0 = new List<int>(); var ey0 = new List<int>(); var eymin = new List<int>(); var eymax = new List<int>(); var edx = new List<double>();
+            int edgeCount = 0;
             int ymin = int.MaxValue, ymax = int.MinValue;
             for (int k = 0; k < n; k++)
             {
                 int p = (k + 1) % n; if (p == 0 && x[k] == x[0] && y[k] == y[0]) continue;
                 int x0 = x[k], y0 = y[k], x1 = x[p], y1 = y[p];
                 if (y0 == y1) continue;
-                ex0.Add(x0); ey0.Add(y0); eymin.Add(Math.Min(y0, y1)); eymax.Add(Math.Max(y0, y1)); edx.Add((double)(x1 - x0) / (y1 - y0));
-                ymin = Math.Min(ymin, Math.Min(y0, y1)); ymax = Math.Max(ymax, Math.Max(y0, y1));
+                _edgeX0[edgeCount] = x0; _edgeY0[edgeCount] = y0;
+                int mn = Math.Min(y0, y1), mx = Math.Max(y0, y1);
+                _edgeYMin[edgeCount] = mn; _edgeYMax[edgeCount] = mx;
+                _edgeDx[edgeCount] = (double)(x1 - x0) / (y1 - y0);
+                edgeCount++;
+                if (mn < ymin) ymin = mn;
+                if (mx > ymax) ymax = mx;
             }
+            if (edgeCount == 0) return;
             if (ymin < 0) ymin = 0;
             if (ymax > H) ymax = H;
-            var xx = new List<double>();
-            for (int yy = ymin; yy <= ymax; yy++)
+            int maxCrossings = edgeCount * 2;
+            if (_scanX.Length < maxCrossings) _scanX = new double[maxCrossings];
+            var xx = _scanX;
+            int yEnd = Math.Min(ymax, H - 1);
+            for (int yy = ymin; yy <= yEnd; yy++)
             {
-                xx.Clear();
-                for (int e = 0; e < ex0.Count; e++)
+                int xCount = 0;
+                for (int e = 0; e < edgeCount; e++)
                 {
-                    if (yy < eymin[e] || yy > eymax[e]) continue;
-                    double v = (yy - ey0[e]) * edx[e] + ex0[e];
-                    xx.Add(v);
-                    if (yy == eymax[e] && yy < ymax) xx.Add(v);
+                    if (yy < _edgeYMin[e] || yy > _edgeYMax[e]) continue;
+                    double v = (yy - _edgeY0[e]) * _edgeDx[e] + _edgeX0[e];
+                    xx[xCount++] = v;
+                    if (yy == _edgeYMax[e] && yy < ymax) xx[xCount++] = v;
                 }
-                xx.Sort();
-                if (yy >= H) continue;
-                for (int q = 1; q < xx.Count; q += 2)
+                for (int i = 1; i < xCount; i++)
+                {
+                    double key = xx[i]; int j = i - 1;
+                    while (j >= 0 && xx[j] > key) { xx[j + 1] = xx[j]; j--; }
+                    xx[j + 1] = key;
+                }
+                int rowOff = yy * W;
+                double py = yy + 0.5;
+                double a1y = a1 * py, b1y = b1 * py;
+                for (int q = 1; q < xCount; q += 2)
                 {
                     int xs = RoundUp(xx[q - 1]), xe = RoundDown(xx[q]);
-                    for (int px = Math.Max(0, xs); px <= Math.Min(W - 1, xe); px++) put(px, yy);
+                    int px0 = Math.Max(0, xs), px1 = Math.Min(W - 1, xe);
+                    for (int px = px0; px <= px1; px++)
+                    {
+                        // Pillow の AFFINE (最近傍): 出力の画素の中心 (x + 0.5, y + 0.5) を写して切り捨て
+                        double u = a0 * (px + 0.5) + a1y + a2, v = b0 * (px + 0.5) + b1y + b2;
+                        int ix = u < 0 ? -1 : (int)u, iy = v < 0 ? -1 : (int)v;
+                        fb[rowOff + px] = ix >= 0 && iy >= 0 && ix < W && iy < H ? frozen[iy * W + ix] : edge;
+                    }
                 }
             }
         }

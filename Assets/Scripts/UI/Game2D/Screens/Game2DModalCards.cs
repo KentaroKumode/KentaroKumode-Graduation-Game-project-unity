@@ -79,7 +79,11 @@ namespace UI.Game2D
             {
                 int tier = LookOf(d.Items[0]).tier; var vr = new System.Random(); double dr = vr.NextDouble();      // 見せ方のくじは画面だけのもの (ゲームの乱数は使わない)
                 // タメの見せ方: 伝説だけ: 50% は初めから紫の長いタメ (3)。 残りが偽装で、 25% が金から化ける (2)・12.5% が金のまま (1)・12.5% がタメなし (0)。 化けない偽装は、 開いた時に本当のレアリティが出る
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 int ht = _chestHold = QaChestHold >= 0 && tier == 2 ? QaChestHold : tier == 2 ? (dr < 0.5 ? 3 : dr < 0.75 ? 2 : dr < 0.875 ? 1 : 0) : tier;
+#else
+                int ht = _chestHold = tier == 2 ? (dr < 0.5 ? 3 : dr < 0.75 ? 2 : dr < 0.875 ? 1 : 0) : tier;
+#endif
                 int holdC = ht == 3 ? 34 : ht == 2 ? ChestFake + 2 + 26 : ht == 1 ? ChestFake : 8;
                 // タメなしの箱の薄い光の色: 銅か銀。 偽装の時はどちらかをくじで選ぶ
                 _chestGlow = ht < tier ? (vr.Next(2) == 0 ? HaloBronze : SilverEdge) : d.Items[0].rarity == ItemSystem.ItemRarity.BRONZE ? HaloBronze : LookOf(d.Items[0]).edge; _cardLead = CardDrop.Length + holdC + 2;
@@ -158,8 +162,10 @@ namespace UI.Game2D
 
         private Color32 _chestGlow;
         private int _cardLead, _chestHold;      // _chestHold = タメの見せ方 (0 = なし / 1 = 金 / 2 = 金から伝説へ化ける / 3 = 初めから紫)。 本当のレアリティより低いことがある
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         /// <summary>目視の確認用: タメの見せ方を決め打ちする (-1 = くじ)。</summary>
         public static int QaChestHold = -1;
+#endif
         private const int ChestCx = 240, ChestBottom = 225, ChestScale = 3, ChestIcon = 48, ChestPx = ChestScale * K;      // ChestPx = 箱・品の絵の 1 画素 (3 dot)。 粒・後光・柱もこの粒の大きさで描く
         /// <summary>閉じた箱の位置 (画素)。</summary>
         private static RectInt ChestRect(ScreenDef d)
@@ -353,6 +359,7 @@ namespace UI.Game2D
             bool press = Input.GetMouseButtonDown(0) || Input.anyKeyDown;
             int tk = Mathf.FloorToInt((Time.unscaledTime - _cardT0) / CardTick);
             if (press || tk >= _cardEnd) { _cardAnim = false; _dirty = true; return press; }
+            if (tk < 0) tk = -1;
             if (tk != _cardTick) { _cardTick = tk; _dirty = true; }
             return false;
         }
@@ -375,13 +382,13 @@ namespace UI.Game2D
             DrawCardsHi(_hi, d, _cardAnim ? _cardTick : int.MaxValue);
             if (!_cardAnim && !string.IsNullOrEmpty(d.adviceLabel) && d.advice >= 0)      // デバッグ: BOT の選ぶ札の枠 (札は高精細の層なので、 その上に重ねる)
             {
-                var av = new KitPix(p.w, p.h); DrawAdvice(av, d);
+                var av = Reuse(ref _ovBuf, p.w, p.h); DrawAdvice(av, d);
                 for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = av.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
             }
             bool chestTip = d.chest && !_cardAnim && _hoverRow == 0 && _rowR.Count > 0 && d.Items.Count > 0;
             if (_termHover != null || chestTip)
             {
-                var ov = new KitPix(p.w, p.h); if (chestTip) ItemTip(ov, d.Items[0], _rowR[0]); else TermText.Tip(ov, _termHover, _termHoverAt);
+                var ov = Reuse(ref _ovBuf, p.w, p.h); if (chestTip) ItemTip(ov, d.Items[0], _rowR[0]); else TermText.Tip(ov, _termHover, _termHoverAt);
                 for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = ov.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
             }
             if (_tex == null || _tex.width != W || _tex.height != H) { _tex = Resize(_tex, W, H); if (_img != null) _img.texture = _tex; }
@@ -629,7 +636,7 @@ namespace UI.Game2D
             f.Sprite(fr, ax, ay, S, S);
             if (it.rarity.Value == ItemSystem.ItemRarity.LEGENDARY && !it.disabled && fr.w > 0 && S % fr.w == 0)
             {
-                var g = new KitPix(fr.w, fr.h); Game2DKit.FrameGlint(g, fr, 0, 0, _glintTick); int u = S / fr.w;
+                var g = Reuse(ref _glintBuf, fr.w, fr.h); Game2DKit.FrameGlint(g, fr, 0, 0, _glintTick); int u = S / fr.w;
                 for (int y = 0; y < fr.h; y++) for (int x = 0; x < fr.w; x++) { var c = g.px[(fr.h - 1 - y) * fr.w + x]; if (c.a >= 128) f.Rect(ax + x * u, ay + y * u, u, u, c); }
                 _glintOn = true;
             }

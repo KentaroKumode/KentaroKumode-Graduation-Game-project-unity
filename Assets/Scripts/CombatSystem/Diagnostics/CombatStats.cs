@@ -3,6 +3,22 @@ using UnityEngine;
 
 namespace CombatSystem
 {
+    /// <summary>BOT 専用診断ホットパスの有効化ゲート。
+    /// HEADLESS ビルド・バッチモード・BOT 駆動中・または明示有効化時のみ true とし、
+    /// 通常プレイヤー実行時は無制限蓄積する診断辞書書き込み・文字列整形をスキップする。</summary>
+    public static class CombatDiag
+    {
+        /// <summary>テスト・デバッグから明示的に診断を有効化するフラグ。</summary>
+        public static bool ForceEnabled;
+
+        public static bool DiagnosticsEnabled =>
+#if HEADLESS
+            true;
+#else
+            ForceEnabled || GameLoop.GameHooks.BotDriving || Application.isBatchMode;
+#endif
+    }
+
     /// <summary>[計測] 戦闘の集計 (与ダメの内訳・段別倍率・層別の与ダメと収支・初回ロール・リロール)。 BOT のレポートだけが読む。 ゲームの結果は変えない。 2026-10-29 に CombatManager から分離。</summary>
     public static class CombatStats
     {
@@ -59,6 +75,7 @@ namespace CombatSystem
         /// <summary>段の記録 (全体とヴェスカ連戦の両方)。</summary>
         public static void Stage(int i, double v)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             DamageStages[i] += v;
             var c = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
             if (c != null && c.bossId != null && c.bossId.StartsWith(GameLoop.BossIds.Layer7Prefix)) DamageStages7F[i] += v;
@@ -127,6 +144,7 @@ namespace CombatSystem
 
         public static void NoteFirstRoll(int count, ItemSystem.PassiveSkills.CombatContext ctx, int[] dice)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             FirstRollCount++;
             FirstRollDiceCountSum += count;
             if (count >= 0 && count < FirstRollByDiceCount.Length) FirstRollByDiceCount[count]++;
@@ -173,7 +191,7 @@ namespace CombatSystem
         public static void RecordTurn(ItemSystem.PassiveSkills.CombatContext ctx, int atkDice, int blkDice, int chgDice,
                                       int blockSum, int enemyAtkValue)
         {
-            if (ctx == null) return;
+            if (!CombatDiag.DiagnosticsEnabled || ctx == null) return;
             int f = StatFloorIndex();
             int k = KindIndex(ctx);
             TurnStats[f, k, 0]++;
@@ -192,6 +210,7 @@ namespace CombatSystem
         /// <summary>層×種別の与ダメを 1 攻撃ぶん記録する。</summary>
         public static void RecordFloorDamage(ItemSystem.PassiveSkills.CombatContext ctx, int dealt, int fixedDmg, int enemyMaxHp)
         {
+            if (!CombatDiag.DiagnosticsEnabled) return;
             int f = StatFloorIndex();
             int k = KindIndex(ctx);
             double v = dealt + fixedDmg;

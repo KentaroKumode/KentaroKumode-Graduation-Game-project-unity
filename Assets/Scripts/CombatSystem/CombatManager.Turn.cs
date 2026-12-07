@@ -254,10 +254,9 @@ namespace CombatSystem
             int hp = resolving ? enemyHP : ctx.enemyCurrentHP;
             if (hp <= 0) return false;
             // [測定用の物差し 2026-11-10] 入る量だけに掛ける
-            int dmg = EnemyHpLedger.ProbePassive(landed);
-            int before = hp;
-            HpLossDiag.Lose(ref hp, dmg, "臨界の爆発");
-            CombatStats.DamageBreakdown[22] += before - hp;   // [計装] 臨界の爆発
+            int dmg = EnemyDamage.ProbePassive(landed);
+            int dealt = EnemyDamage.Apply(ref hp, dmg, DamageChannel.HeatBurst);
+            if (CombatDiag.DiagnosticsEnabled) CombatStats.DamageBreakdown[22] += dealt;   // [計装] 臨界の爆発
             if (resolving) enemyHP = hp; else ctx.enemyCurrentHP = hp;
             if (Debug.unityLogger.logEnabled) Debug.Log($"[臨界爆発] {landed} → 敵HP {hp}");
             return hp <= 0;
@@ -414,7 +413,7 @@ namespace CombatSystem
                 int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
                 if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindDeck && _deck.permanent.Count > 0)
                 {
-                    int add = _deck.permanent.Count * GameLoop.GateBoons.DeckPermAtkBlk[GameLoop.GateBoons.RelicTier(gBoon)];
+                    int add = _deck.permanent.Count * GameLoop.GateBoons.DeckPermAdd(GameLoop.GateBoons.RelicTier(gBoon));
                     ctx.mutualAttackBonus += add;
                     ctx.itemBlockBonus += add;
                 }
@@ -966,7 +965,7 @@ namespace CombatSystem
             // 品がここまでに預けた敵へのダメージは、 この攻撃の固定ダメ枠で通す (Kw.DamageEnemy)。
             ctx.fixedDamageToEnemy += ItemSystem.PassiveSkills.Keywords.Kw.TakePendingEnemyDamage(ctx);
             // [診断] この呼び出しだけが「プレイヤー勝利の主攻撃」。 段別計測はここでのみ積む。
-            CombatStats.DiagWinAttack = true;
+            CombatStats.DiagWinAttack = CombatDiag.DiagnosticsEnabled;
             // ADR-0016: 攻撃の端子 1 枚につき 1 撃。 会心の判定・OnPreDealDamage / OnPostDealDamage (「攻撃が通るたび」)・敵の防御・
             //   ApplyWinDamageModifiers は 1 撃ごとに起きる。 攻撃しないターンも 1 回だけ通す (固定ダメの枠を取り出すため・主攻撃は下で 0)。
             //   2 撃目以降は 1 撃目の前の値から通す (2026-11-19 監査で見つけた漏れ: ProcessDamage の OnPreDealDamage と ApplyWinDamageModifiers は
@@ -1063,26 +1062,29 @@ namespace CombatSystem
             ctx.fixedDamageToEnemy = 0;
             CombatStats.DiagWinAttack = false;
             // [計装] 与ダメ出どころ別の発動率。 攻撃した回だけ数える。
-            if (atkBase > 0)
-                DmgSourceDiag.Commit(ctx, isCrit, _diagKind == SkillDiag.Boss, playerCritBaseRate,
-                                     psm.ActivePlayerSkillIds,
-                                     GameLoop.GameManager.Instance?.Run?.ownedPassiveItems,
-                                     DsWeaponAlsoOwnedFlag());
+            if (CombatDiag.DiagnosticsEnabled)
+            {
+                if (atkBase > 0)
+                    DmgSourceDiag.Commit(ctx, isCrit, _diagKind == SkillDiag.Boss, playerCritBaseRate,
+                                         psm.ActivePlayerSkillIds,
+                                         GameLoop.GameManager.Instance?.Run?.ownedPassiveItems,
+                                         DsWeaponAlsoOwnedFlag());
 
-            // 与ダメージの内訳を記録する (診断用・§15-5 の単位較正を実機基準へ直すため)
-            CombatStats.DamageBreakdown[0]++;
-            CombatStats.DamageBreakdown[1] += playerAttackPower;
-            CombatStats.DamageBreakdown[2] += attackSum;
-            CombatStats.DamageBreakdown[3] += ctx.mutualAttackBonus;
-            CombatStats.DamageBreakdown[4] += consAtk;
-            CombatStats.DamageBreakdown[5] += relicAtk;
-            CombatStats.DamageBreakdown[6] += atkBase;
-            CombatStats.DamageBreakdown[7] += dealtDmg;
-            if (isCrit) CombatStats.DamageBreakdown[8]++;
-            CombatStats.DamageBreakdown[9] += dealtFixed;
-            CombatStats.DamageBreakdown[10] += ctx.pursuitDamage;
-            CombatStats.DamageBreakdown[19] += ctx.diceDerivedAttack;
-            CombatStats.RecordFloorDamage(ctx, dealtDmg, dealtFixed, currentEnemy != null ? currentEnemy.maxHP : 0);
+                // 与ダメージの内訳を記録する (診断用・§15-5 の単位較正を実機基準へ直すため)
+                CombatStats.DamageBreakdown[0]++;
+                CombatStats.DamageBreakdown[1] += playerAttackPower;
+                CombatStats.DamageBreakdown[2] += attackSum;
+                CombatStats.DamageBreakdown[3] += ctx.mutualAttackBonus;
+                CombatStats.DamageBreakdown[4] += consAtk;
+                CombatStats.DamageBreakdown[5] += relicAtk;
+                CombatStats.DamageBreakdown[6] += atkBase;
+                CombatStats.DamageBreakdown[7] += dealtDmg;
+                if (isCrit) CombatStats.DamageBreakdown[8]++;
+                CombatStats.DamageBreakdown[9] += dealtFixed;
+                CombatStats.DamageBreakdown[10] += ctx.pursuitDamage;
+                CombatStats.DamageBreakdown[19] += ctx.diceDerivedAttack;
+                CombatStats.RecordFloorDamage(ctx, dealtDmg, dealtFixed, currentEnemy != null ? currentEnemy.maxHP : 0);
+            }
 
             // (物資の段のデバフ〈疲労〉は 2026-11-09 に撤去)
 
@@ -1149,7 +1151,7 @@ namespace CombatSystem
                 hitLeft -= hitDmg;
                 LastHits.Add((hitDmg, hitCrit[h]));
                 LastHitReboots.Add(h < hitReboot.Count && hitReboot[h]);
-                HpLossDiag.Lose(ref enemyHP, hitDmg, "通常攻撃");
+                EnemyDamage.Apply(ref enemyHP, hitDmg, DamageChannel.MainAttack);
                 // 〈白濁の義眼〉(2026-11-23): 集中会心の一撃のあと、 敵の HP が「(会心倍率 × 5 ＋ 使った【練気】× 3)%」(ボスはその半分・上限なし) 以下なら倒す。 〈百人切りの鉈〉と同じく CanExecuteEnemy で止まる
                 if (hitCrit[h] && hitFocus[h] && hitDmg > 0 && enemyHP > 0)
                 {
@@ -1157,7 +1159,7 @@ namespace CombatSystem
                     if (line >= 0 && enemyHP <= line && ctx.CanExecuteEnemy())
                     {
                         CritExecuteFired++;
-                        int left = ExecuteEnemy("経路:処刑(白濁の義眼)", "処刑(白濁の義眼)");
+                        int left = ExecuteEnemy(DamageChannel.ExecuteHeavenEye);
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[白濁の義眼] 集中会心のあと敵 HP {left} ≤ {line} → 倒す");
                     }
                 }
@@ -1168,7 +1170,7 @@ namespace CombatSystem
                     if (line >= 0 && enemyHP <= line && ctx.CanExecuteEnemy())
                     {
                         BleedExecuteFired++;
-                        int left = ExecuteEnemy("経路:処刑(百人切りの鉈)", "処刑(百人切りの鉈)");
+                        int left = ExecuteEnemy(DamageChannel.ExecuteCleaver);
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[百人切りの鉈] 出血 {ctx.enemyBleedStacks} の敵 HP {left} ≤ {line} → 倒す");
                     }
                 }
@@ -1177,7 +1179,7 @@ namespace CombatSystem
                     && ItemSystem.PassiveSkills.Effects.Execution.Kills(ctx, enemyHP, ctx.enemyMaxHP, GameLoop.BossIds.IsBoss(currentEnemy.id)))
                 {
                     WeaponExecuteFired++;
-                    int left = ExecuteEnemy("経路:処刑(短剣)", "処刑(短剣)");
+                    int left = ExecuteEnemy(DamageChannel.ExecuteDagger);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[処刑] 敵 HP {left}/{ctx.enemyMaxHP} → 倒す");
                 }
                 NoteBossDownMainHit(hitDmg, ctx.currentTurn);   // 旧: 目盛り (2026-11-26 に混乱ゲージへ・目盛りが無いので何もしない)
@@ -1192,8 +1194,8 @@ namespace CombatSystem
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[崩し斬り] 目盛りを割った → 軽減不可 {extra} (最大 HP の {pct}%)");
                 }
             }
-            HpLossDiag.Lose(ref enemyHP, dealtFixed, "固定ダメ");
-            if (_diagKind == SkillDiag.Boss && currentEnemy != null)
+            EnemyDamage.Apply(ref enemyHP, dealtFixed, DamageChannel.FixedPool);
+            if (CombatDiag.DiagnosticsEnabled && _diagKind == SkillDiag.Boss && currentEnemy != null)
             {
                 var bd = SkillDiag.BossDmgOf(currentEnemy.id);
                 bd[2] += dealtDmg; bd[3] += dealtFixed;
@@ -1259,9 +1261,9 @@ namespace CombatSystem
                 // ADR-0011: 〈極〉(1・1・1) は敵の最大HP の (面数 × 30%) を軽減無視で削る。
                 //   ボス・ヴェスカの各形態は面数 × 15%。 即勝利は持たない ── 面が多いほど出にくく、 出れば強い。
                 int chunk = Mathf.CeilToInt(ctx.enemyMaxHP * (roleOutcome.yachtChunkPct / 100f));
-                if (_diagKind == SkillDiag.Boss && currentEnemy != null)
+                if (CombatDiag.DiagnosticsEnabled && _diagKind == SkillDiag.Boss && currentEnemy != null)
                     SkillDiag.BossDmgOf(currentEnemy.id)[4] += Math.Min(chunk, enemyHP);
-                HpLossDiag.Lose(ref enemyHP, chunk, "役〈極〉");
+                EnemyDamage.Apply(ref enemyHP, chunk, DamageChannel.YachtChunk);
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[役] 極: 最大HP {ctx.enemyMaxHP} の {roleOutcome.yachtChunkPct:F1}% "
                         + $"= {chunk} を軽減無視で削る → 残 {enemyHP}");
             }
@@ -1272,12 +1274,12 @@ namespace CombatSystem
                 int bleedDmg = BattleModifierManager.ApplyBleedModifiers(ctx, ctx.enemyBleedStacks);
                 int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
                 if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindBleed)
-                    bleedDmg = (int)((long)bleedDmg * (100 + GameLoop.GateBoons.BleedDotBonusPct[GameLoop.GateBoons.RelicTier(gBoon)]) / 100);
-                if (_diagKind == SkillDiag.Boss && currentEnemy != null)
+                    bleedDmg = (int)((long)bleedDmg * (100 + GameLoop.GateBoons.BleedDotPct(GameLoop.GateBoons.RelicTier(gBoon))) / 100);
+                if (CombatDiag.DiagnosticsEnabled && _diagKind == SkillDiag.Boss && currentEnemy != null)
                     SkillDiag.BossDmgOf(currentEnemy.id)[5] += Math.Min(bleedDmg, enemyHP);
                 RaiseDotDamage(DotKind.Bleed, Math.Min(bleedDmg, enemyHP));      // 入った分だけ (攻撃で倒れていれば 0 = 鳴らない)
-                CombatStats.DamageBreakdown[21] += Math.Max(0, Math.Min(bleedDmg, enemyHP));   // [計装] 出血
-                HpLossDiag.Lose(ref enemyHP, EnemyHpLedger.ProbePassive(bleedDmg), "出血");   // [測定用の物差し] 入る量だけ
+                if (CombatDiag.DiagnosticsEnabled) CombatStats.DamageBreakdown[21] += Math.Max(0, Math.Min(bleedDmg, enemyHP));   // [計装] 出血
+                EnemyDamage.Apply(ref enemyHP, EnemyDamage.ProbePassive(bleedDmg), DamageChannel.Bleed);   // [測定用の物差し] 入る量だけ
             }
 
             // --- 〈天与の才〉踏みとどまり (2026-08-16) ---
@@ -1363,7 +1365,7 @@ namespace CombatSystem
                     int pd = ctx.TickPoisonOnce(ItemSystem.PassiveSkills.Effects.RuinedGardenSprayer.PowerPct);
                     if (pd > 0)
                     {
-                        HpLossDiag.Lose(ref enemyHP, EnemyHpLedger.ProbePassive(pd), "毒(廃庭の霧吹き)");   // [測定用の物差し] 入る量だけ
+                        EnemyDamage.Apply(ref enemyHP, EnemyDamage.ProbePassive(pd), DamageChannel.MistPoison);   // [測定用の物差し] 入る量だけ
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[廃庭の霧吹き] 敵の攻撃に合わせて毒 {pd} → 敵HP {enemyHP}");
                     }
                 }
@@ -1429,7 +1431,7 @@ namespace CombatSystem
                         int reflect = takenDmg * DaggerReflectMultiplier;
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ClassStarter.DaggerId}] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
                         takenDmg = 0;
-                        HpLossDiag.Lose(ref enemyHP, reflect, GameLoop.ClassStarter.DaggerId);
+                        EnemyDamage.Apply(ref enemyHP, reflect, DamageChannel.ReflectDagger);
                     }
                     ctx.daggerArmed = false;
                 }
@@ -1519,7 +1521,7 @@ namespace CombatSystem
 
                     // 反撃固定ダメ (Counter/Riposte 等)
                     if (counterFixed > 0)
-                        HpLossDiag.Lose(ref enemyHP, counterFixed, "反撃固定");
+                        EnemyDamage.Apply(ref enemyHP, counterFixed, DamageChannel.CounterFixed);
 
                     SyncHPToContext(ctx);
                     ctx.finalDamage = takenDmg;
@@ -1626,7 +1628,7 @@ namespace CombatSystem
                 // 挑戦カード〈見切り〉: ジャスト防御の時、 敵へ防御無視の反撃 N (固定ダメージ・最終与ダメ倍率とダウンの倍率は HP を減らす口が掛ける)
                 if (CardRules.JustCounter > 0 && enemyHP > 0)
                 {
-                    HpLossDiag.Lose(ref enemyHP, CardRules.JustCounter, "見切り");
+                    EnemyDamage.Apply(ref enemyHP, CardRules.JustCounter, DamageChannel.JustCounter);
                     ctx.enemyCurrentHP = enemyHP;
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[見切り] ジャスト防御 → 反撃 {CardRules.JustCounter} (敵 HP {enemyHP})");
                 }
@@ -1647,13 +1649,13 @@ namespace CombatSystem
             // 攻撃の後に品が預けた敵へのダメージ (Kw.DamageEnemy) をここで通す。 踏みとどまりの clamp より前。
             {
                 int pendingKw = ItemSystem.PassiveSkills.Keywords.Kw.TakePendingEnemyDamage(ctx);
-                if (pendingKw > 0) HpLossDiag.Lose(ref enemyHP, pendingKw, "品の直接(攻撃後)");
+                if (pendingKw > 0) EnemyDamage.Apply(ref enemyHP, pendingKw, DamageChannel.PostAttackDirect);
                 if (enemyHP > 0 && (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.Psn.SlowBladeExecTurnKey) == ctx.currentTurn && ctx.CanExecuteEnemy())
                 {
                     int sbLine = PoisonCore.SlowBladeKillLine(ctx.EnemyPoison, currentEnemy != null && GameLoop.BossIds.IsBoss(currentEnemy.id));
                     if (sbLine >= 0 && enemyHP <= sbLine)
                     {
-                        int left = ExecuteEnemy("経路:処刑(遅効の毒刃)", "処刑(遅効の毒刃)");
+                        int left = ExecuteEnemy(DamageChannel.ExecuteSlowBlade);
                         if (Debug.unityLogger.logEnabled) Debug.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {sbLine} (毒 {ctx.EnemyPoison}) → 倒す");
                     }
                 }
@@ -1771,12 +1773,11 @@ namespace CombatSystem
             return sum;
         }
 
-        private int ExecuteEnemy(string diagPath, string ledgerChannel)
+        private int ExecuteEnemy(DamageChannel channel)
         {
             int left = enemyHP;
             enemyHP = 0;
-            HpLossDiag.Add(diagPath, left);
-            EnemyHpLedger.Land(ledgerChannel, left, left);
+            EnemyDamage.RecordExecution(channel, left);
             return left;
         }
 

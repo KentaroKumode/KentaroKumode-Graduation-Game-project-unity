@@ -543,10 +543,10 @@ namespace CombatSystem
                 {
                     int rt = GameLoop.GateBoons.RelicTier(gBoon);
                     int rCnt = Math.Min(GameLoop.GateBoons.RoleMaxStacks, Math.Max(1, _deck != null ? _deck.state.roleCount : 1));
-                    ctx.AddOutgoingPct((rCnt * GameLoop.GateBoons.RoleOutPerCountPct[rt]) * 0.01f);
+                    ctx.AddOutgoingPct((rCnt * GameLoop.GateBoons.RoleOutPct(rt)) * 0.01f);
                     var lastRole = ctx.firedRolesThisTurn[ctx.firedRolesThisTurn.Count - 1];
                     if (YachtRoles.IsBig(lastRole) || (_deck != null && _deck.state.roleStreak >= 2))
-                        YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.FreeRerollKey, GameLoop.GateBoons.RoleStreakFreeReroll[rt]);
+                        YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.FreeRerollKey, GameLoop.GateBoons.RoleFreeReroll(rt));
                 }
                 if (Debug.unityLogger.logEnabled)
                 {

@@ -48,11 +48,6 @@ namespace ItemSystem.PassiveItems
 
             // その他高レア
 
-            // 佯狂者シリーズ（発狂連動）。鈴は店フックのため非登録（商人の符牒と同型）。
-            Register(new Effects.YokyoStaffEffect());
-            Register(new Effects.YokyoGarbEffect());
-            Register(new Effects.YokyoCrownEffect());
-
             // 2026-06-03 新規追加アイテム
             // 四歩返しの杖飾り (旧 巡礼の杖飾り) は 2026-09-22 削除 ── 弱すぎた (GAME.md §24)
             Register(new Effects.RoadMoneyBandEffect()); // 道銭の帯封（層突入でゴールド+6）

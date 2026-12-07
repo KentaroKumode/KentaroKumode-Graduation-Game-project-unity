@@ -420,7 +420,7 @@ namespace ItemSystem.Shop
         {
             int n = MetaProgression.MetaBuffApplicator.GetSaleItemCount();
             if (n <= 0 || inv?.slots == null) return;
-            SaleShops++; SaleWanted += n;
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled) { SaleShops++; SaleWanted += n; }
             // 特売対象になり得るスロットを抽出 (商品枠かつ未売却かつ itemId あり)
             var candidates = new System.Collections.Generic.List<int>();
             for (int i = 0; i < inv.slots.Count; i++)
@@ -437,7 +437,7 @@ namespace ItemSystem.Shop
             // [計装 2026-09-17] 商才の枠が**実際に何個乗ったか**。
             //   候補は「未売却 かつ 商品枠 かつ 既に割引されていない」スロットに限られるので、
             //   段を積んでも棚の空きが上限になる (＝飽和) 疑いを数字で見る。
-            SaleCandidates += candidates.Count; SaleApplied += pick;
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled) { SaleCandidates += candidates.Count; SaleApplied += pick; }
             for (int i = 0; i < pick; i++)
             {
                 int j = GameLoop.GameRng.Range(i, candidates.Count, "shop.shuffle", saltBase + i);
@@ -450,7 +450,7 @@ namespace ItemSystem.Shop
                 s.originalPrice = s.price;
                 s.discountPct = discount;
                 s.price = Mathf.Max(1, Mathf.CeilToInt(s.price * (1f - discount / 100f)));
-                SaleDiscountSum += s.originalPrice - s.price;   // 実際に浮いたゴールド
+                if (CombatSystem.CombatDiag.DiagnosticsEnabled) SaleDiscountSum += s.originalPrice - s.price;   // 実際に浮いたゴールド
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 特売 slot={candidates[i]} {s.itemId} -{discount}% ({s.originalPrice}G→{s.price}G)");
             }
         }
@@ -613,16 +613,6 @@ namespace ItemSystem.Shop
                 var dd = pool.FindAll(it => !owned.Contains(it.internalName));
                 if (dd.Count > 0) pool = dd;
 
-                // 佯狂者の鈴(ADR-0002): 払底中 (物資 0)、他の[佯狂者]アイテムがショップに出やすい (2026-11-09: 段の撤去で「絶望帯」→「払底」)。
-                // 2026-06-23c: 60% 短絡で全レア無差別ピックではなく、 60% でプール自体を佯狂者に絞る (Tier 重みは下流の RollTier に委譲)。
-                // これにより [佯狂者] セット組み立てを後押ししつつ LEG 出現率は 0.05 のまま維持される。
-                if (owned.Contains(GameLoop.YokyoSet.Bell)
-                    && GameLoop.ProvisionSystem.IsExhausted(run))
-                {
-                    var yokyo = pool.FindAll(it => System.Array.IndexOf(GameLoop.YokyoSet.All, it.internalName) >= 0);
-                    if (yokyo.Count > 0 && GameLoop.GameRng.Chance(0.6f, "shop.yokyo")) pool = yokyo;
-                }
-
                 // [撤去 2026-09-14] サーベル・ワルツの「プール全体を剣の舞へ絞る」。
                 //   **帯をまたぐ差し替えだったのが自己加速の正体。** 剣の舞は当時
                 //   BRONZE 2 / SILVER 1 / LEGENDARY 1 で、 プールを絞ると RollTier が
@@ -682,7 +672,7 @@ namespace ItemSystem.Shop
             //
             //   **Chance は確率 0 でも必ず引く** ── 引く回数を条件で変えると
             //   同一シードのペア比較が壊れる。
-            if (kind == ShopSlotKind.Passive)
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled && kind == ShopSlotKind.Passive)
             {
                 PassiveSlotsRolled++;
                 if (targetRarity == ItemRarity.LEGENDARY) PassiveSlotsLegendary++;
@@ -698,7 +688,7 @@ namespace ItemSystem.Shop
                     var dance = byTier.FindAll(it => GameLoop.SwordDanceSet.IsDance(it.internalName));
                     if (dance.Count > 0
                         && GameLoop.GameRng.Chance(SaberWaltzShopBias, "shop.dance"))
-                    { byTier = dance; DanceSwaps++; }
+                    { byTier = dance; if (CombatSystem.CombatDiag.DiagnosticsEnabled) DanceSwaps++; }
                 }
             }
 
@@ -709,11 +699,14 @@ namespace ItemSystem.Shop
             }
             var picked = PickOne(byTier);
             // [計装] 剣の舞が「棚に並んだ」回数。 取得 (SwordDanceSet.Acquired) と分けて数える。
-            if (picked != null && GameLoop.SwordDanceSet.IsDance(picked.internalName)) DanceOffered++;
-            if (picked != null && kind == ShopSlotKind.Passive)
+            if (CombatSystem.CombatDiag.DiagnosticsEnabled && picked != null)
             {
-                int ri = (int)picked.rarity;
-                if (ri >= 0 && ri < OfferedByRarity.Length) OfferedByRarity[ri]++;
+                if (GameLoop.SwordDanceSet.IsDance(picked.internalName)) DanceOffered++;
+                if (kind == ShopSlotKind.Passive)
+                {
+                    int ri = (int)picked.rarity;
+                    if (ri >= 0 && ri < OfferedByRarity.Length) OfferedByRarity[ri]++;
+                }
             }
             return picked;
         }

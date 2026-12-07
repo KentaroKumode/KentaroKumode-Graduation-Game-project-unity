@@ -138,7 +138,8 @@ namespace UI.Game2D
     {
         public Game2DScreen screen;
         [SerializeField] private RectTransform _rt;
-        private RawImage _img; private Texture2D _tex; private ScreenDef _def; private KitPix _lastPix;
+        private RawImage _img; private Texture2D _tex; private ScreenDef _def; private KitPix _lastPix, _ovBuf, _glintBuf;
+        private static KitPix Reuse(ref KitPix buf, int w, int h) { if (buf == null || buf.w != w || buf.h != h) buf = new KitPix(w, h); else buf.Clear(); return buf; }
         private Game2DSpring _sp; private bool _open; private int _sel, _hoverRow = -1, _hoverTab = -1, _hoverBtn = -1; private string _toast = ""; private float _toastT;
         private readonly List<RectInt> _rowR = new List<RectInt>(), _tabR = new List<RectInt>(), _btnR = new List<RectInt>(), _barR = new List<RectInt>();
         private readonly List<TermText.Hit> _termR = new List<TermText.Hit>();   // 詳細の説明文の中の用語 (2026-11-27)
@@ -299,7 +300,7 @@ namespace UI.Game2D
         {
             if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
             int hr = -1, ht = -1, hb = -1;
-            for (int i = 0; i < _rowR.Count; i++) if (Hit(d, _rowR[i])) { hr = i; break; }
+            if (!_cardAnim) for (int i = 0; i < _rowR.Count; i++) if (Hit(d, _rowR[i])) { hr = i; break; }
             for (int i = 0; i < _tabR.Count; i++) if (Hit(d, _tabR[i])) { ht = i; break; }
             for (int i = 0; i < _btnR.Count; i++) if (Hit(d, _btnR[i])) { hb = i; break; }
             SetHover(hr, ht, hb);
@@ -326,7 +327,7 @@ namespace UI.Game2D
             if (!Input.GetMouseButtonDown(0)) return;
             if (hb >= 0) { if (_def.buttons[hb].action != "close") Game2DSfx.Play(_def.buttons[hb].primary ? "ui_confirm" : "ui_click"); Press(_def.buttons[hb]); }
             else if (ht >= 0 && ht != _def.tab) { _def.tab = ht; _sel = 0; _dirty = true; Game2DSfx.Play("ui_tab"); }
-            else if (hr >= 0) { _sel = hr; _dirty = true; Game2DSfx.Play("ui_click"); }
+            else if (hr >= 0) { if (_sel != hr) { _sel = hr; _dirty = true; } Game2DSfx.Play("ui_click"); }
         }
 
         /// <summary>分離式ボタン: ホバーを追い、 押したら onAction("seg", 行)。 押した時は true。</summary>
@@ -391,7 +392,7 @@ namespace UI.Game2D
         private void Redraw()
         {
             if (_def.jp) { RedrawJp(); return; }
-            var d = _def; var p = new KitPix(d.w, d.h); _lastPix = p;
+            var d = _def; var p = Reuse(ref _lastPix, d.w, d.h);
             _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _iconR.Clear();
             p.NineSlice(Game2DKit.Frame, FrameB, Game2DKit.Well);
             int x0 = Inset, y = Inset, iw = d.w - 2 * Inset;
@@ -771,7 +772,7 @@ namespace UI.Game2D
             bool btip = BtnTip(out var bTip, out var bAt) && !tip;
             if (tip || btip || _termHover != null)
             {
-                var ov = new KitPix(p.w, p.h);
+                var ov = Reuse(ref _ovBuf, p.w, p.h);
                 if (tip) ItemTip(ov, items[_hoverIcon], _iconR[_hoverIcon]);
                 if (btip) ItemTip(ov, bTip, bAt);
                 if (_termHover != null) TermText.Tip(ov, _termHover, _termHoverAt);
@@ -1031,7 +1032,7 @@ namespace UI.Game2D
         private void RedrawJp()
         {
             _glintOn = false;   // 描くたびに数え直す (伝説の枠を描いたら立つ)
-            var d = _def; var p = new KitPix(d.w, d.h); _lastPix = p;
+            var d = _def; var p = Reuse(ref _lastPix, d.w, d.h);
             _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _barR.Clear(); _segR.Clear(); _iconR.Clear(); _topR.Clear(); _stepR[0] = _stepR[1] = default;
             if (d.bare) BareBackdrop(p); else if (d.plate) p.Board(0, 0, d.w, d.h); else p.NineSlice(Game2DKit.Frame, FrameB, Game2DKit.Well);
             if (d.bare && d.canvas != null)      // 全画面を中身が描く (休憩)

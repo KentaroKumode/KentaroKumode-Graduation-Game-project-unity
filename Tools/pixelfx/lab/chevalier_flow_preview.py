@@ -1,9 +1,11 @@
 # シュヴァリエの大技の一連の流れ: チャージ → 完了で画面をかなり暗く落とす → 待機 (鋭いきらめきだけ) → きらめきが伸びて消える → 刃が画面を切り裂く。
 # 黒は、 切り口から左右に割れて離れる。 480×270 の舞台・1 秒 8 コマ・2 倍・鋼の色の組。 出力は Captures/fxlib/_chevalier/flow.html (git 管理外)。
 import io, json, os, subprocess
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-PFX = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = r"C:/Users/kumod/My project/Captures/fxlib/_chevalier"; os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PFX = str(Path(__file__).resolve().parents[1])
+OUT = str(REPO_ROOT / "Captures" / "fxlib" / "_chevalier"); os.makedirs(OUT, exist_ok=True)
 W, H, EX, FLOOR, SC = 480, 270, 240, 196, 2
 FONT = ImageFont.truetype(r"C:/Windows/Fonts/meiryo.ttc", 18)
 DARK = 0.85                      # 待機の暗さ (0 = そのまま・1 = 真っ黒)

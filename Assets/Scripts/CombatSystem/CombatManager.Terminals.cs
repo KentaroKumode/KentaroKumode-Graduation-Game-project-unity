@@ -309,7 +309,7 @@ namespace CombatSystem
             int gBoon = GameLoop.GameManager.Instance?.Run?.gateBoon ?? 0;
             if (GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindDeck && shufCount + dispCount > 0)
             {
-                ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, (shufCount + dispCount) * GameLoop.GateBoons.DeckCycleTrueDmg[GameLoop.GateBoons.RelicTier(gBoon)]);
+                ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, (shufCount + dispCount) * GameLoop.GateBoons.DeckCycleDmg(GameLoop.GateBoons.RelicTier(gBoon)));
             }
         }
 
