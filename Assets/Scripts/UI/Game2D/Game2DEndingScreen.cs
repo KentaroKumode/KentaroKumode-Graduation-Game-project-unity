@@ -148,14 +148,15 @@ namespace UI.Game2D
         // エンディング名: _name = 題 (Endings の title)・_nameNo = 通し番号 (NumberFor・無ければ番号の段なし)
         private string _name, _nameNo;
 
-        private void OnDisable() { Unsubscribe(); if (_active) Stop(); }      // 載っている物ごと止まった時も重ね絵と入力の遮断を残さない
+        private void OnDisable() { Unsubscribe(); if (_active) Stop(); else Game2DModal.UnlockScreenInput(this); }      // 載っている物ごと止まった時も重ね絵と入力の遮断を残さない
 
         private void OnDestroy()
         {
             Unsubscribe();
             if (_tex != null) Destroy(_tex);
             if (_quad != null) { if (_quad.sharedMaterial != null && _quad.sharedMaterial.name == "Game2DEndingBlend") Destroy(_quad.sharedMaterial); Destroy(_quad.gameObject); }
-            if (_active) { _active = false; GameManager.InputBlockedByScreen = false; }
+            if (_active) _active = false;
+            Game2DModal.UnlockScreenInput(this);
         }
 
         /// <summary>液晶の中身のカメラを、 踏破 (RunClear) と裂け目の一択 (RiftChoice) の間も生かす (シーンの PhaseDirector がこの 2 つのフェーズで止めていて、
@@ -279,7 +280,7 @@ namespace UI.Game2D
             var gm = GameManager.Instance;
             _playPhase = gm != null ? gm.CurrentPhase : GameManager.GamePhase.Title;
             _playRun = gm != null ? gm.Run : null;
-            GameManager.InputBlockedByScreen = true;
+            Game2DModal.LockScreenInput(this);
         }
 
         private void EnsureRenderSurface()
@@ -339,8 +340,9 @@ namespace UI.Game2D
         }
 
         /// <summary>Resources/<see cref="ArtDir"/>name.png.bytes を読み、 液晶の大きさ (W×H・下の行から) に写す (見せ方は <see cref="LoadArt"/> の説明)。 無い・読めないなら null。
-        /// 結びの絵と絵の列 (<see cref="ShowSlides"/>) が同じ写し方を使う (480×270 の絵は 1 倍・1 画素 1 dot)。</summary>
-        private static Color32[] LoadLcd(string name)
+        /// 結びの絵と絵の列 (<see cref="ShowSlides"/>) が同じ写し方を使う (480×270 の絵は 1 倍・1 画素 1 dot)。
+        /// keepAlpha = true のときは元画像のアルファ値を保持する（窓枠の透過開口合成用）。</summary>
+        private static Color32[] LoadLcd(string name, bool keepAlpha = false)
         {
             if (string.IsNullOrEmpty(name)) return null;
             var a = Resources.Load<TextAsset>(ArtDir + name + ".png");
@@ -361,7 +363,11 @@ namespace UI.Game2D
                 {
                     int rx = x - ox;
                     Color32 c = black;
-                    if (rx >= 0 && ry >= 0 && rx < sw * s && ry < sh * s) { c = src[(sh - 1 - ry / s) * sw + rx / s]; c.a = 255; }
+                    if (rx >= 0 && ry >= 0 && rx < sw * s && ry < sh * s)
+                    {
+                        c = src[(sh - 1 - ry / s) * sw + rx / s];
+                        if (!keepAlpha) c.a = 255;
+                    }
                     dst[(H - 1 - y) * W + x] = c;                                              // Texture2D は下の行から
                 }
             }
@@ -578,7 +584,7 @@ namespace UI.Game2D
             foreach (var sl in slides) if (sl == null) return false;
             if (_active) Stop();
             _slidePx.Clear();
-            foreach (var sl in slides) { Lcd(sl.art); Lcd(sl.frame); }      // 先に全部読む (流している間に読み込みで止まらないように)
+            foreach (var sl in slides) { Lcd(sl.art); Lcd(sl.frame, true); }      // 先に全部読む (流している間に読み込みで止まらないように。窓枠はアルファを保持)
             _slides = slides; _slidesDone = onDone; _slideT = 0f; _slideShown = -1;
             _pages.Clear(); _closing = false; _inArt = false; _fadeT = FadeSec; _active = true; Track = null;      // 網目の入りは使わない (たたき台は暗転明けから始まる)
             CaptureRunContext();
@@ -589,10 +595,11 @@ namespace UI.Game2D
         }
 
         /// <summary>絵 name の液晶の大きさの写し (無い・読めなければ null)。 列を流す間だけ持つ。</summary>
-        private Color32[] Lcd(string name)
+        private Color32[] Lcd(string name, bool keepAlpha = false)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            if (!_slidePx.TryGetValue(name, out var px)) { px = LoadLcd(name); _slidePx[name] = px; }
+            string key = keepAlpha ? "a:" + name : name;
+            if (!_slidePx.TryGetValue(key, out var px)) { px = LoadLcd(name, keepAlpha); _slidePx[key] = px; }
             return px;
         }
 
@@ -632,7 +639,7 @@ namespace UI.Game2D
             else
             {
                 double lv = SlideClock.Level(i, SlideClock.Show);
-                var frame = Lcd(sl.frame);
+                var frame = Lcd(sl.frame, true);
                 if (frame == null)
                 {
                     for (int j = 0; j < px.Length; j++) px[j] = art != null ? SlideClock.Dim(art[j], lv) : black;
@@ -665,7 +672,7 @@ namespace UI.Game2D
         {
             _active = false; _endFrame = Time.frameCount; _closing = false; _inArt = false; _qaRise = -1f; Track = null; ClosedSerial++;
             _slides = null; _slidesDone = null; _slidePx.Clear();
-            GameManager.InputBlockedByScreen = false;
+            Game2DModal.UnlockScreenInput(this);
             if (_quad != null) _quad.enabled = false;
         }
 

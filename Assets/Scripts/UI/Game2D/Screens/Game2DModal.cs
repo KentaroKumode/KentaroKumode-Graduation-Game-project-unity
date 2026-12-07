@@ -170,6 +170,32 @@ namespace UI.Game2D
         /// ギャラリーの画面 (<see cref="Game2DGalleryScreen"/>・2026-11-17) を出している間と閉じたフレームも true (Esc で入口 → タイトルへ戻った同じ Esc で設定の窓を開かない)。</remarks>
         public static bool Active { get => _active || Game2DTutorial.Blocking || Game2DEventScreen.Showing || Game2DGalleryScreen.Blocking; private set => _active = value; }
         private static bool _active;
+        private static readonly HashSet<object> _screenBlockOwners = new HashSet<object>();
+        private int _closeFrame = -1;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _active = false;
+            _screenBlockOwners.Clear();
+            _haloCache.Clear();
+            GameLoop.GameManager.InputBlockedByScreen = false;
+        }
+
+        /// <summary>GameManager のキー入力 (<see cref="GameLoop.GameManager.InputBlockedByScreen"/>) をオーナー集合でロックする（複数画面の開閉競合を防止）。</summary>
+        internal static void LockScreenInput(object owner)
+        {
+            if (owner != null) _screenBlockOwners.Add(owner);
+            GameLoop.GameManager.InputBlockedByScreen = _screenBlockOwners.Count > 0;
+        }
+
+        /// <summary>指定オーナーのキー入力ロックを解除する。 他オーナーが残っている間は遮断を維持する。</summary>
+        internal static void UnlockScreenInput(object owner)
+        {
+            if (owner != null && _screenBlockOwners.Remove(owner))
+                GameLoop.GameManager.InputBlockedByScreen = _screenBlockOwners.Count > 0;
+        }
+
         /// <summary>窓だけが出ているか (手引きの板を数えない・手引きが「窓が出ていない時」を見分けるのに使う)。</summary>
         public static bool WindowActive => _active;
         private const int Inset = 16, RowH = 22, Gap = 2, FrameB = 12;
@@ -198,13 +224,24 @@ namespace UI.Game2D
             var ri = go.AddComponent<RawImage>(); ri.raycastTarget = false; ri.enabled = false;
         }
 
-        private void OnDestroy() { if (_tex != null) Destroy(_tex); Active = false; }
+        private void OnDisable() { _open = false; Active = false; UnlockScreenInput(this); }
+        private void OnDestroy() { if (_tex != null) Destroy(_tex); _open = false; Active = false; UnlockScreenInput(this); }
+
+        private void ClearHitRects(bool keepSliderDrag)
+        {
+            _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _barR.Clear(); _segR.Clear(); _iconR.Clear(); _topR.Clear(); _termR.Clear();
+            _stepR[0] = _stepR[1] = default;
+            _hoverRow = _hoverTab = _hoverBtn = _hoverIcon = _hoverTop = _hoverSegRow = _hoverSeg = -1;
+            _termHover = null;
+            if (!keepSliderDrag || _def == null || !_def.sliders || _dragRow < 0 || _dragRow >= _def.Items.Count) _dragRow = -1;
+        }
 
         public void Open(ScreenDef def)
         {
             if (def == null || _rt == null) return;
             if (def.h <= 0) def.h = AutoHeight(def);
-            _def = def; _sel = Mathf.Clamp(def.sel0, 0, Mathf.Max(0, def.Items.Count - 1)); _hoverRow = _hoverTab = _hoverBtn = _hoverIcon = -1; _toast = ""; _open = true; Active = true; _dirty = true;
+            _def = def; ClearHitRects(false); _sel = Mathf.Clamp(def.sel0, 0, Mathf.Max(0, def.Items.Count - 1)); _toast = ""; _open = true; _closeFrame = -1; Active = true; _dirty = true;
+            LockScreenInput(this);
             if (_img == null) _img = _rt.GetComponent<RawImage>();
             _tex = Resize(_tex, def.w * TexK(def), def.h * TexK(def)); _img.texture = _tex; _img.enabled = true; _rt.sizeDelta = new Vector2(def.w, def.h);
             CardAnimStart(def, true);
@@ -214,8 +251,8 @@ namespace UI.Game2D
         }
 
         /// <summary>滑らせずに、 その場で消す (全画面の板ごと下がって見えるのを避ける時)。</summary>
-        public void CloseNow() { _open = false; _sp.Set(0f); }
-        public void Close() { if (_open) Game2DSfx.Play("ui_close"); _open = false; if (_def != null && _def.bare) _sp.Set(0f); else _sp.Go(0f, 0f); }      // 全画面の板は入りと同じく滑らせない (背景ごと下がって見える)
+        public void CloseNow() { if (_open) _closeFrame = Time.frameCount; _open = false; _sp.Set(0f); }
+        public void Close() { if (_open) { Game2DSfx.Play("ui_close"); _closeFrame = Time.frameCount; } _open = false; if (_def != null && _def.bare) _sp.Set(0f); else _sp.Go(0f, 0f); }      // 全画面の板は入りと同じく滑らせない (背景ごと下がって見える)
 
         public void Open(string id) => Open(Game2DScreens.Make(id));
 
@@ -225,7 +262,7 @@ namespace UI.Game2D
             if (!_open || _def == null || def == null || def.w != _def.w) { Open(def); return; }
             if (def.h <= 0) def.h = AutoHeight(def);
             int keepSel = _sel; string keepToast = _toast; float keepT = _toastT;
-            _def = def; _tex = Resize(_tex, def.w * TexK(def), def.h * TexK(def)); _img.texture = _tex; _rt.sizeDelta = new Vector2(def.w, def.h);
+            _def = def; ClearHitRects(true); _tex = Resize(_tex, def.w * TexK(def), def.h * TexK(def)); _img.texture = _tex; _rt.sizeDelta = new Vector2(def.w, def.h);
             CardAnimStart(def, false);
             _px = (Game2DLayout.Width - def.w) / 2; _py = (Game2DLayout.Height - def.h) / 2;
             _sel = Mathf.Clamp(keepSel, 0, Mathf.Max(0, def.Items.Count - 1)); _toast = keepToast; _toastT = keepT; _dirty = true;
@@ -257,11 +294,16 @@ namespace UI.Game2D
             {
                 bool visible = _open || !_sp.Settled || _sp.x > 0.002f;
                 _img.enabled = visible;
-                if (!visible) { Active = false; }
+                if (!visible)
+                {
+                    Active = false;
+                    if (Time.frameCount > _closeFrame) UnlockScreenInput(this);
+                }
                 else
                 {
                     BuyFxStep(); SellFxStep();
                     bool animPress = CardAnimStep();      // 提示の動きの間の押下は、 動きの早送りに使う (窓の操作へ回さない)
+                    if (_dirty) { Redraw(); _dirty = false; }      // Open/Replace 後の最新ヒット矩形を確定してからポインタ判定する
                     if (_open && _sp.x > 0.5f && !Game2DTutorial.Blocking && !animPress) HandlePointer();      // 手引きの板が上にある間は押させない
                     var cv = _def?.canvas;
                     if (cv != null && _open && _sp.x > 0.5f && !Game2DTutorial.Blocking && cv.Keys() && _def != null && _def.canvas == cv) _dirty = true;
@@ -269,6 +311,10 @@ namespace UI.Game2D
                     if (_dirty) { Redraw(); _dirty = false; }
                     _rt.anchoredPosition = new Vector2(_px, -(_py + Mathf.Round((1f - _sp.Value(60f)) * 60f)));
                 }
+            }
+            else if (Time.frameCount > _closeFrame)
+            {
+                UnlockScreenInput(this);
             }
         }
 
@@ -319,15 +365,15 @@ namespace UI.Game2D
             if (htop != _hoverTop) { _hoverTop = htop; _dirty = true; }
             if (Input.GetMouseButtonDown(0) && _def.onAction != null)
             {
-                if (htop >= 0) { if (htop != _def.topTab) { Game2DSfx.Play("ui_tab"); _def.onAction(_def.topTabActs[htop], _sel); } return; }
+                if (htop >= 0) { if (htop != _def.topTab && _def.topTabActs != null && htop < _def.topTabActs.Length) { Game2DSfx.Play("ui_tab"); _def.onAction(_def.topTabActs[htop], _sel); } return; }
                 for (int k = 0; k < 2; k++) if (_stepR[k].width > 0 && Hit(d, _stepR[k])) { _def.onAction(k == 0 ? "dec" : "inc", _sel); return; }
             }
             if (Seg(d)) return;
             if (Slide(d)) return;
             if (!Input.GetMouseButtonDown(0)) return;
-            if (hb >= 0) { if (_def.buttons[hb].action != "close") Game2DSfx.Play(_def.buttons[hb].primary ? "ui_confirm" : "ui_click"); Press(_def.buttons[hb]); }
-            else if (ht >= 0 && ht != _def.tab) { _def.tab = ht; _sel = 0; _dirty = true; Game2DSfx.Play("ui_tab"); }
-            else if (hr >= 0) { if (_sel != hr) { _sel = hr; _dirty = true; } Game2DSfx.Play("ui_click"); }
+            if (hb >= 0) { if (_def.buttons != null && hb < _def.buttons.Count) { var btn = _def.buttons[hb]; if (btn.action != "close") Game2DSfx.Play(btn.primary ? "ui_confirm" : "ui_click"); Press(btn); } }
+            else if (ht >= 0 && _def.tabs != null && ht < _def.tabs.Length && ht != _def.tab) { _def.tab = ht; _sel = 0; _dirty = true; Game2DSfx.Play("ui_tab"); }
+            else if (hr >= 0 && hr < _def.Items.Count) { if (_sel != hr) { _sel = hr; _dirty = true; } Game2DSfx.Play("ui_click"); }
         }
 
         /// <summary>分離式ボタン: ホバーを追い、 押したら onAction("seg", 行)。 押した時は true。</summary>
@@ -341,7 +387,7 @@ namespace UI.Game2D
                 for (int k = 0; k < rs.Length; k++) if (rs[k].width > 0 && Hit(d, rs[k])) { hr = i; hs = k; break; }
             }
             if (hr != _hoverSegRow || hs != _hoverSeg) { _hoverSegRow = hr; _hoverSeg = hs; _dirty = true; }
-            if (hr < 0 || !Input.GetMouseButtonDown(0) || _def.onAction == null) return false;
+            if (hr < 0 || hr >= _def.Items.Count || !Input.GetMouseButtonDown(0) || _def.onAction == null) return false;
             _sel = hr; _dirty = true; SegTarget = hs;
             _def.onAction("seg", hr);
             return true;
@@ -393,7 +439,7 @@ namespace UI.Game2D
         {
             if (_def.jp) { RedrawJp(); return; }
             var d = _def; var p = Reuse(ref _lastPix, d.w, d.h);
-            _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _iconR.Clear();
+            _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _barR.Clear(); _segR.Clear(); _iconR.Clear(); _topR.Clear(); _termR.Clear(); _stepR[0] = _stepR[1] = default;
             p.NineSlice(Game2DKit.Frame, FrameB, Game2DKit.Well);
             int x0 = Inset, y = Inset, iw = d.w - 2 * Inset;
             // 題
@@ -681,31 +727,37 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>升目のアイコンを指した時の吹き出し: 名前 (品の色) → 線 → 説明 (説明が無い品は名前だけ)。 アイコンの下 (入らなければ上) に、 窓の中へ収めて出す。
+        /// <summary>升目のアイコンを指した時の吹き出し: 名前 (品の色) → 呪い (赤字・あれば) → 線 → 説明 (説明が無い品は名前だけ)。 アイコンの下 (入らなければ上) に、 窓の中へ収めて出す。
         /// 幅は 220 dot (説明が長くて窓の高さに入らない時は窓の幅いっぱい)。 それでも入らない分は最後の行を「…」にする。</summary>
         private static void ItemTip(KitPix p, ModalItem it, RectInt anchor)
         {
             const int Pad = 4, Margin = 6;
             int LH = Game2DJpFont.LineH, maxW = p.w - 2 * Margin, maxH = p.h - 2 * Margin;
             int w = Mathf.Min(220, maxW);
+            bool hasCurse = !string.IsNullOrEmpty(it.curse);
+            int headRows = hasCurse ? 2 : 1;
             var lines = string.IsNullOrEmpty(it.desc) ? new List<string>() : Game2DJpFont.Lines(it.desc, w - 2 * Pad);
-            if ((lines.Count + 1) * LH + 2 * Pad + 3 > maxH) { w = maxW; lines = Game2DJpFont.Lines(it.desc, w - 2 * Pad); }      // ここへ来るのは説明がある時だけ
+            if ((lines.Count + headRows) * LH + 2 * Pad + 3 > maxH) { w = maxW; lines = string.IsNullOrEmpty(it.desc) ? lines : Game2DJpFont.Lines(it.desc, w - 2 * Pad); }
             string head = Game2DJpFont.Clip(it.name ?? "", w - 2 * Pad);
-            int cw = Game2DJpFont.Width(head); foreach (var l in lines) cw = Mathf.Max(cw, Game2DJpFont.Width(l));
+            string curse = hasCurse ? Game2DJpFont.Clip(it.curse, w - 2 * Pad) : null;
+            int cw = Game2DJpFont.Width(head);
+            if (hasCurse) cw = Mathf.Max(cw, Game2DJpFont.Width(curse));
+            foreach (var l in lines) cw = Mathf.Max(cw, Game2DJpFont.Width(l));
             w = Mathf.Min(w, cw + 2 * Pad);
-            int maxLines = Mathf.Max(1, (maxH - 2 * Pad - 3) / LH - 1), nl = Mathf.Min(lines.Count, maxLines);
-            int h = nl > 0 ? (nl + 1) * LH + 2 * Pad + 3 : LH + 2 * Pad;
+            int maxLines = Mathf.Max(1, (maxH - 2 * Pad - 3) / LH - headRows), nl = Mathf.Min(lines.Count, maxLines);
+            int h = nl > 0 ? (nl + headRows) * LH + 2 * Pad + 3 : headRows * LH + 2 * Pad;
             int x = Mathf.Clamp(anchor.x + anchor.width / 2 - w / 2, Margin, p.w - Margin - w);
             int y = anchor.y + anchor.height + 3;
             if (y + h > p.h - Margin) y = anchor.y - 3 - h;
             y = Mathf.Clamp(y, Margin, Mathf.Max(Margin, p.h - Margin - h));
-            p.Box(x, y, w, h, Game2DKit.Dark, it.tone ?? Game2DKit.Amber);
+            p.Box(x, y, w, h, Game2DKit.Dark, hasCurse ? CurseRed : (it.tone ?? Game2DKit.Amber));
             Game2DJpFont.Draw(p, head, x + Pad, y + Pad, it.tone ?? Game2DKit.Ink);
-            if (nl > 0) p.Rect(x + Pad, y + Pad + LH, w - 2 * Pad, 1, Game2DKit.Faint);
+            if (hasCurse) Game2DJpFont.Draw(p, curse, x + Pad, y + Pad + LH, CurseRed);
+            if (nl > 0) p.Rect(x + Pad, y + Pad + headRows * LH, w - 2 * Pad, 1, Game2DKit.Faint);
             for (int i = 0; i < nl; i++)
             {
                 string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", w - 2 * Pad) : lines[i];
-                Game2DJpFont.Draw(p, s, x + Pad, y + Pad + LH + 3 + i * LH, Game2DKit.Ink);
+                Game2DJpFont.Draw(p, s, x + Pad, y + Pad + headRows * LH + 3 + i * LH, Game2DKit.Ink);
             }
         }
 

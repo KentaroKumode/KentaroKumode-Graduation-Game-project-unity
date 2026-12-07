@@ -279,6 +279,16 @@ namespace UI.Game2D
             if (it.art18 != null) { int u = S / 18, o = (S - u * 18) / 2; for (int n = 0; n < 18 * 18; n++) hp.Rect(x0 + o + (n % 18) * u, y0 + o + (n / 18) * u, u, u, white ? FlashCol : it.art18[n]); }
             else if (ic != null && !white) hp.Sprite(ic, x0, y0, S, S);
             else if (ic != null) { int u = S / ic.w; for (int j = 0; j < ic.h; j++) for (int i = 0; i < ic.w; i++) if (ic.px[j * ic.w + i].a >= 128) hp.Rect(x0 + i * u, y0 + j * u, u, u, FlashCol); }
+            // 〈呪物の賽〉の呪い表示: 宝箱画面ではカード面を描かないため、品の上部に赤字の呪い警告を常時描画する（ホバー時の ItemTip でも併記）
+            if (!white && !string.IsNullOrEmpty(it.curse))
+            {
+                string ctxt = Game2DJpFont.Clip(it.curse, d.w - 32);
+                int tw = Game2DJpFont.Width(ctxt), bw = tw + 12, bh = Game2DJpFont.Cell + 6;
+                int bx = (d.w - bw) / 2, by = Mathf.Max(32, top - HaloR * ChestScale - bh - 4);
+                hp.Rect(bx * K, by * K, bw * K, bh * K, Game2DKit.Dark);
+                Outline(hp, bx * K, by * K, bw * K, bh * K, CurseRed);
+                TextK(hp, ctxt, (bx + 6) * K, (by + 3) * K, K, CurseRed);
+            }
         }
 
         private const int HaloR = 4; private static readonly float[] HaloLv = { 0.92f, 0.64f, 0.36f, 0.16f }, HaloWhite = { 0.5f, 0.2f, 0f, 0f }, HaloItemLv = { 0.55f, 0.2f, 0.06f };
@@ -356,7 +366,9 @@ namespace UI.Game2D
         {
             if (!_cardAnim) return false;
             if (_def == null || !_def.cards) { _cardAnim = false; return false; }
+            bool space = Input.GetKeyDown(KeyCode.Space);
             bool press = Input.GetMouseButtonDown(0) || Input.anyKeyDown;
+            if (space) GameLoop.GameManager.ScreenUsedSpaceFrame = Time.frameCount;      // Space 早送りが背後のマップ行動へ貫通しないように
             int tk = Mathf.FloorToInt((Time.unscaledTime - _cardT0) / CardTick);
             if (press || tk >= _cardEnd) { _cardAnim = false; _dirty = true; return press; }
             if (tk < 0) tk = -1;

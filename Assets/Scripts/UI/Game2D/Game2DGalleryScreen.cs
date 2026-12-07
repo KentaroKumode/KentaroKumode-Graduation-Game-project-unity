@@ -36,10 +36,13 @@ namespace UI.Game2D
         private MeshRenderer _quad; private Texture2D _tex; private KitPix _pix; private MaterialPropertyBlock _mpb;
         private Game2DMapView _mv;
         private bool _dirty; private float _fadeT;
-        private bool _prevLock, _prevBlock;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { _inst = null; _shown = false; _endFrame = -1; }
+        private static void ResetStatics()
+        {
+            if (_inst != null) { SpriteButton.UnlockInput(_inst); Game2DModal.UnlockScreenInput(_inst); }
+            _inst = null; _shown = false; _endFrame = -1;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Attach()
@@ -51,11 +54,12 @@ namespace UI.Game2D
 
         private void Awake() { _inst = this; }
 
-        private void OnDisable() { if (_inst == this && _shown) CloseNow(false); }
+        private void OnDisable() { if (_inst == this && _shown) CloseNow(false); SpriteButton.UnlockInput(this); Game2DModal.UnlockScreenInput(this); }
 
         private void OnDestroy()
         {
             if (_inst == this) { if (_shown) CloseNow(false); _inst = null; _shown = false; }
+            SpriteButton.UnlockInput(this); Game2DModal.UnlockScreenInput(this);
             if (_tex != null) Destroy(_tex);
             if (_quad != null) { if (_quad.sharedMaterial != null && _quad.sharedMaterial.name == "Game2DGalleryBlend") Destroy(_quad.sharedMaterial); Destroy(_quad.gameObject); }
         }
@@ -72,12 +76,12 @@ namespace UI.Game2D
         {
             if (_inst == null) { Attach(); if (_inst == null) _inst = FindObjectOfType<Game2DGalleryScreen>(); }
             var s = _inst;
-            if (s == null || _shown || Game2DModal.Active || Game2DBoot.Waiting || !CanOpen() || !s.EnsureQuad()) return false;      // 起動待ち (TOUCH DISPLAY) の間は開かない
+            if (s == null || _shown || Game2DModal.Active || Game2DBoot.Busy || !CanOpen() || !s.EnsureQuad()) return false;      // 起動演出中は開かない
             s._view.Reset();
             if (s._tex == null) { s._tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DGallery" }; s._pix = new KitPix(W, H); }
             _shown = true; s._fadeT = 0f;
-            s._prevLock = SpriteButton.InputLocked; SpriteButton.InputLocked = true;
-            s._prevBlock = GameManager.InputBlockedByScreen; GameManager.InputBlockedByScreen = true;
+            SpriteButton.LockInput(s);
+            Game2DModal.LockScreenInput(s);
             s.SetBlend(); s.Redraw(); s.ApplyFade();
             s._quad.enabled = true;
             Game2DSfx.Play("ui_open");
@@ -89,8 +93,8 @@ namespace UI.Game2D
             if (!_shown) return;
             _shown = false; _endFrame = Time.frameCount;
             if (_quad != null) _quad.enabled = false;
-            SpriteButton.InputLocked = _prevLock;
-            GameManager.InputBlockedByScreen = _prevBlock;
+            SpriteButton.UnlockInput(this);
+            Game2DModal.UnlockScreenInput(this);
             if (sound) Game2DSfx.Play("ui_close");
         }
 

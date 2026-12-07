@@ -83,8 +83,14 @@ namespace UI.Game2D
             return rt;
         }
 
+        private void OnDisable()
+        {
+            if (_invLocked) { _invLocked = false; Game2DModal.UnlockScreenInput(this); }
+        }
+
         private void OnDestroy()
         {
+            if (_invLocked) { _invLocked = false; Game2DModal.UnlockScreenInput(this); }
             foreach (var t in new[] { _tt, _tl, _tr, _tb }) if (t != null) Destroy(t);
             if (_instance == this) _instance = null;
         }
@@ -170,7 +176,7 @@ namespace UI.Game2D
             var gm = GameManager.Instance; if (gm == null) return;
             var sim = gm.CurrentPhase == GameManager.GamePhase.MapNavigation ? gm.FreeMap : null;
             var run = gm.Run;
-            bool free = sim != null && !Game2DModal.Active && !Game2DLoadingScreen.Blocking;
+            bool free = sim != null && !Game2DModal.Active && !Game2DLoadingScreen.Blocking && !Battle.Game2DParryOverlay.Active;
             _hoverSlot = -1; _hoverBtn = -1; _hoverBag = false;
             if (free && screen != null && Game2DPointer.TryDot(screen, out var hd))
             {
@@ -554,6 +560,7 @@ namespace UI.Game2D
         {
             var me = _instance;
             if (me == null || gm == null || gm.CurrentPhase != GameManager.GamePhase.Combat) return false;
+            if (Battle.Game2DParryOverlay.Active || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
             return me.OpenInventory(gm, battle: true);
         }
 
@@ -572,21 +579,23 @@ namespace UI.Game2D
         private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null && _grid != null
                                        && (modal.Current.canvas == _grid || modal.Current.id == "status_jp");
 
-        /// <summary>出ている間は GameManager のキーを止める (毎フレーム立て直す ── 手引きの板が閉じる時に下ろしても戻す)。 BOT が動き出したら閉じる。</summary>
+        /// <summary>出ている間は GameManager のキーを止める。 BOT が動き出した・致死パリィ開始時は閉じる。</summary>
         private void SyncInventoryInput()
         {
             bool shown = InventoryShown;
-            if (shown && GameHooks.BotDriving) { modal.Close(); shown = false; }
+            bool parry = Battle.Game2DParryOverlay.Active || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry;
+            if (shown && (GameHooks.BotDriving || parry)) { modal.Close(); shown = false; }
             if (shown)
             {
-                GameManager.InputBlockedByScreen = true; _invLocked = true; _invShownFrame = Time.frameCount;
+                if (!_invLocked) { Game2DModal.LockScreenInput(this); _invLocked = true; }
+                _invShownFrame = Time.frameCount;
                 // ステータスの頁の Esc は升目へ戻る (升目の Esc は InventoryGridView が閉じる)
                 if (modal.Current.id == "status_jp" && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape)) { _invTab = 0; _invPage = 0; modal.Replace(Inventory(GameManager.Instance)); }
             }
             else if (_invLocked && Time.frameCount > _invShownFrame + 1)      // 閉じた次のフレームまで止め続ける (閉じた時の Esc・Space が GameManager に届かない)
             {
                 _invLocked = false;
-                if (!Game2DLoadingScreen.Blocking && !Game2DTutorial.Blocking) GameManager.InputBlockedByScreen = false;      // ほかの画面が立てている時は触らない
+                Game2DModal.UnlockScreenInput(this);
             }
         }
 

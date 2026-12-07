@@ -4,5 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/Game2D.unity
+    guid: 4a533a510d838464c9f335c6d3d43ca6
   m_configObjects: {}

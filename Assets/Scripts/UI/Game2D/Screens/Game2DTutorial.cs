@@ -150,7 +150,11 @@ namespace UI.Game2D
         private static Game2DTutorial _inst;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { _queue.Clear(); _cur = null; _closeFrame = -10; _inst = null; }
+        private static void ResetStatics()
+        {
+            if (_inst != null) { SpriteButton.UnlockInput(_inst); Game2DModal.UnlockScreenInput(_inst); }
+            _queue.Clear(); _cur = null; _closeFrame = -10; _inst = null;
+        }
 
         /// <summary>出している (か、 閉じたフレーム) ── この間は後ろの画面の入力を止める。</summary>
         public static bool Blocking => _cur != null || Time.frameCount <= _closeFrame;
@@ -198,7 +202,7 @@ namespace UI.Game2D
         private float _t; private bool _dirty;
         private readonly List<RectInt> _btnR = new List<RectInt>();
         private readonly List<string> _btnA = new List<string>();
-        private bool _locked, _prevLock;
+        private bool _locked;
 
         private const int W = 408, Pad = 12, TopY = 7, TitleH = 14, BtnH = 22, MaxLines = 10, Hang = 10;
         private const float InDur = 0.18f, DimIn = 0.3f;
@@ -224,6 +228,12 @@ namespace UI.Game2D
             foreach (var tp in Table) if (Game2DTutorialText.Find(tp.title) == null)
                 Debug.LogWarning("[Game2DTutorial] 手引きの文に「" + tp.title + "」が無い (handbook の見出しを変えた? python Tools/sync_handbook.py を回して TutorialTopics を合わせる)");
 #endif
+        }
+
+        private void OnDisable()
+        {
+            ReleaseInput();
+            if (_cur != null) Hide();
         }
 
         private void OnDestroy()
@@ -336,7 +346,8 @@ namespace UI.Game2D
 
         private static bool SceneOk(Scene s, GameManager gm, bool showing)
         {
-            if (Game2DLoadingScreen.Blocking || Game2DBoot.Waiting) return false;
+            if (Game2DLoadingScreen.Blocking || Game2DBoot.Busy || Game2DParryOverlay.Active
+                || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
             switch (s)
             {
                 case Scene.Title: return gm.CurrentPhase == GameManager.GamePhase.Title && (showing || !Game2DModal.WindowActive);
@@ -600,8 +611,9 @@ namespace UI.Game2D
             bool block = Blocking;
             if (block && !_locked)
             {
-                _prevLock = SpriteButton.InputLocked; SpriteButton.InputLocked = true;
-                GameManager.InputBlockedByScreen = true; _locked = true;
+                SpriteButton.LockInput(this);
+                Game2DModal.LockScreenInput(this);
+                _locked = true;
             }
             else if (!block && _locked) ReleaseInput();
         }
@@ -609,8 +621,8 @@ namespace UI.Game2D
         private void ReleaseInput()
         {
             if (!_locked) return;
-            SpriteButton.InputLocked = _prevLock;
-            if (!Game2DLoadingScreen.Blocking) GameManager.InputBlockedByScreen = false;      // ロード画面が立てている時は触らない
+            SpriteButton.UnlockInput(this);
+            Game2DModal.UnlockScreenInput(this);
             _locked = false;
         }
 

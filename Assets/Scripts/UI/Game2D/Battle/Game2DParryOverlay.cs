@@ -12,6 +12,22 @@ namespace UI.Game2D.Battle
     /// </summary>
     public class Game2DParryOverlay : MonoBehaviour
     {
+        private static Game2DParryOverlay _inst;
+
+        /// <summary>致死パリィオーバーレイが表示・入力受付中（結果フィードバック中を含む）の間 true。</summary>
+        public static bool Active => _inst != null && _inst._active;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            if (_inst != null)
+            {
+                _inst._active = false;
+                Game2DModal.UnlockScreenInput(_inst);
+            }
+            _inst = null;
+        }
+
         private Game2DBattleSim _sim;
         private bool _active;
         private float _elapsed;
@@ -27,32 +43,66 @@ namespace UI.Game2D.Battle
         private string _resultText;
 
         private const float FeedbackSeconds = 0.35f;
+        private const float MaxDeltaSec = 0.05f;
 
         private void Awake()
         {
+            _inst = this;
             _sim = GetComponent<Game2DBattleSim>();
+        }
+
+        private void OnEnable()
+        {
+            _inst = this;
+        }
+
+        private void OnDisable()
+        {
+            ClearState();
+            if (_inst == this) _inst = null;
         }
 
         private void OnDestroy()
         {
+            ClearState();
+            if (_inst == this) _inst = null;
             if (_whiteTex != null) { Destroy(_whiteTex); _whiteTex = null; }
+        }
+
+        private void ClearState()
+        {
+            _active = false;
+            _resolved = false;
+            _resultOk = false;
+            _elapsed = 0f;
+            _feedbackLeft = 0f;
+            Game2DModal.UnlockScreenInput(this);
         }
 
         private void Update()
         {
-            if (Application.isBatchMode || GameHooks.BotDriving) return;
+            if (Application.isBatchMode || GameHooks.BotDriving)
+            {
+                if (_active) ClearState();
+                return;
+            }
             var cm = CombatManager.Instance;
             var p = cm != null ? cm.PendingDecision : null;
+            float dt = Mathf.Min(Time.unscaledDeltaTime, MaxDeltaSec);
+
+            if (_active && Input.GetKeyDown(KeyCode.Space))
+                GameManager.ScreenUsedSpaceFrame = Time.frameCount;
 
             if (_feedbackLeft > 0f)
             {
-                _feedbackLeft -= Time.unscaledDeltaTime;
+                _feedbackLeft -= dt;
                 if (_feedbackLeft <= 0f)
                 {
-                    _active = false;
+                    bool ok = _resultOk;
+                    ClearState();
                     if (cm != null && cm.PendingDecision?.kind == TurnPauseKind.LethalParry)
                     {
-                        cm.AnswerLethalParry(_resultOk);
+                        cm.AnswerLethalParry(ok);
                         _sim?.OnLethalParryResolved(cm);
                     }
                 }
@@ -71,11 +121,12 @@ namespace UI.Game2D.Battle
                     _windowSec = Mathf.Max(1f / 60f, p.parryWindowSeconds);
                     _succSoFar = p.parrySuccessCountSoFar;
                     _promptText = $"PARRY! ({_windowFrames}f)";
+                    Game2DModal.LockScreenInput(this);
                     // 配線確定のクリック / Space と同一フレームで誤爆して即 MISS にならないよう、開始フレームは入力を読まない
                     return;
                 }
 
-                _elapsed += Time.unscaledDeltaTime;
+                _elapsed += dt;
                 float target = LethalParry.CueDurationSeconds;
                 float halfWin = _windowSec * 0.5f;
 
@@ -91,9 +142,9 @@ namespace UI.Game2D.Battle
                     Finish(false);
                 }
             }
-            else if (_active && !_resolved)
+            else if (_active)
             {
-                _active = false;
+                ClearState();
             }
         }
 

@@ -19,7 +19,8 @@ namespace UI.Game2D.Battle
         /// <summary>持ち物の画面を開く。 消耗品はここの [使う] から使う (<see cref="UseFromBag"/>)。 戦闘の進行・乱数・判断待ちには触らない。</summary>
         public void OpenInventory()
         {
-            if (GameHooks.BotDriving || Game2DModal.Active) return;
+            if (GameHooks.BotDriving || Game2DModal.Active || Game2DParryOverlay.Active
+                || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return;
             if (Game2DNavExtras.OpenInventoryInBattle(GameManager.Instance)) Game2DSfx.Play("ui_click");
         }
 

@@ -20,6 +20,9 @@ namespace UI.Game2D
         private Game2DSpring _spNav;      // 航行用の GUI の引っ込み具合 (0 = 出ている / 1 = 画面の外)
         /// <summary>会心の衝撃で GUI 全体を揺らす量 (dot)。 戦闘演出 (Game2DBattleFx) が毎フレーム入れる。</summary>
         public static Vector2 ShakeDots;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { ShakeDots = Vector2.zero; }
         private int _lastShownPhase = -1;
         private bool _wasLoading;
 

@@ -146,12 +146,17 @@ namespace UI.Game2D
             if (_tex != null) Destroy(_tex);
             if (_snap != null) { _snap.Release(); Destroy(_snap); }
             if (_quad != null) { if (_quad.sharedMaterial != null && _quad.sharedMaterial.name == "Game2DLoadingBlend") Destroy(_quad.sharedMaterial); Destroy(_quad.gameObject); }
-            _instanceActive = false; GameManager.InputBlockedByScreen = false;
+            _active = false; _instanceActive = false; Game2DModal.UnlockScreenInput(this);
         }
 
         private GameManager _subscribed;
 
-        private void OnDisable() { if (_subscribed != null) _subscribed.OnPhaseChanged -= OnPhaseChanged; _subscribed = null; }
+        private void OnDisable()
+        {
+            if (_subscribed != null) _subscribed.OnPhaseChanged -= OnPhaseChanged;
+            _subscribed = null;
+            if (_active) Stop(); else Game2DModal.UnlockScreenInput(this);
+        }
 
         /// <summary>フェーズが変わった<b>その瞬間</b>に始める (次のフレームの Update では遅い)。 受理の処理はフレームの途中で走るので、
         /// 次のフレームまで待つと液晶にはもう地図が描かれていて、 直前の画面 (職業選択) を写し取れない。</summary>
@@ -223,7 +228,7 @@ namespace UI.Game2D
             var tips = Tips; _tip = tips[Random.Range(0, tips.Length)];       // 演出なので GameRng は使わない (ランの乱数を動かさない)
             _title = title; _t = 0f; _drawnStep = -1; _active = true; _instanceActive = true;
             _stage = Stage.Enter; _stageT = 0f;
-            GameManager.InputBlockedByScreen = true;
+            Game2DModal.LockScreenInput(this);
             if (_tex == null)
             {
                 _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DLoading" };
@@ -268,7 +273,7 @@ namespace UI.Game2D
         private void Stop()
         {
             _active = false; _instanceActive = false; _endFrame = Time.frameCount; _stage = Stage.Off;
-            GameManager.InputBlockedByScreen = false;
+            Game2DModal.UnlockScreenInput(this);
             if (_quad != null) _quad.enabled = false;
         }
 

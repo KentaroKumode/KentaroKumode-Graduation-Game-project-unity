@@ -39,19 +39,39 @@ namespace UI.Game2D
         private int _viewFloor = -1;
         private int _viewNodes = -1;
 
+        private GameManager _subscribedGm;
+
+        private void Subscribe()
+        {
+            var gm = GameManager.Instance;
+            if (gm == null || _subscribedGm == gm) return;
+            Unsubscribe();
+            gm.OnNavFx += OnNavFx;
+            _subscribedGm = gm;
+        }
+
+        private void Unsubscribe()
+        {
+            if (_subscribedGm != null)
+            {
+                _subscribedGm.OnNavFx -= OnNavFx;
+                _subscribedGm = null;
+            }
+        }
+
         private void OnEnable()
         {
-            if (GameManager.Instance != null) GameManager.Instance.OnNavFx += OnNavFx;
+            Subscribe();
             EnsureCanvas();
             BindTexture();
         }
 
         private void OnDisable()
         {
-            if (GameManager.Instance != null) GameManager.Instance.OnNavFx -= OnNavFx;
+            Unsubscribe();
         }
 
-        private void OnDestroy() { if (_tex != null) Destroy(_tex); }
+        private void OnDestroy() { Unsubscribe(); if (_tex != null) Destroy(_tex); }
 
         private void BindTexture()
         {
@@ -66,6 +86,7 @@ namespace UI.Game2D
 
         private void LateUpdate()
         {
+            Subscribe();
             GameManager.NavOnly = navOnly;
             EnsureCanvas();
             var gm = GameManager.Instance;

@@ -21,6 +21,10 @@ namespace AutoTest.EditorTools
         private const string TargetDir = "Assets/Resources/Game2D/Icons/Items/";
         /// <summary>レアリティの枠 (18x18・2026-11-08)。 アイコンと同じ設定にする。</summary>
         private const string FrameDir = "Assets/Resources/Game2D/Icons/Frames/";
+        /// <summary>戦闘手札・ショップ端子カード絵 (62x36 NPOT)。 NPOT スケール無効・無圧縮・Read/Write 有効で読込サイズ一致を保証する。</summary>
+        private const string CardArtDir = "Assets/Resources/Game2D/CardArt/";
+        /// <summary>古地図アイコン (NPOT ドット絵)。 NPOT スケール無効・Point・無圧縮・Read/Write 有効。</summary>
+        private const string MapIconDir = "Assets/Resources/Game2D/Icons/Map/";
 
         /// <summary>ピクセル規約 (PPU=32)。 <b>スケール倍率で見た目を作らない</b>ため、
         /// 解像度と PPU の対応をここで固定する。</summary>
@@ -28,21 +32,34 @@ namespace AutoTest.EditorTools
 
         private void OnPreprocessTexture()
         {
-            if (assetPath == null || !(assetPath.StartsWith(TargetDir) || assetPath.StartsWith(FrameDir))) return;
+            if (assetPath == null) return;
+            bool isItemOrFrame = assetPath.StartsWith(TargetDir) || assetPath.StartsWith(FrameDir);
+            bool isCardArt = assetPath.StartsWith(CardArtDir);
+            bool isMapIcon = assetPath.StartsWith(MapIconDir);
+            if (!isItemOrFrame && !isCardArt && !isMapIcon) return;
             if (!assetPath.EndsWith(".png", System.StringComparison.OrdinalIgnoreCase)) return;
 
             var ti = (TextureImporter)assetImporter;
-            ti.textureType         = TextureImporterType.Sprite;
-            ti.spriteImportMode    = SpriteImportMode.Single;
-            ti.spritePixelsPerUnit = PixelsPerUnit;
+            if (isCardArt)
+            {
+                ti.textureType         = TextureImporterType.Default;
+                ti.alphaIsTransparency = true;
+            }
+            else
+            {
+                ti.textureType         = TextureImporterType.Sprite;
+                ti.spriteImportMode    = SpriteImportMode.Single;
+                ti.spritePixelsPerUnit = PixelsPerUnit;
+                ti.alphaIsTransparency = true;
+            }
             ti.filterMode          = FilterMode.Point;   // ドット絵を補間しない
             ti.mipmapEnabled       = false;
-            ti.alphaIsTransparency = true;
+            ti.isReadable          = true;
             ti.wrapMode            = TextureWrapMode.Clamp;
             ti.npotScale           = TextureImporterNPOTScale.None;
+            ti.textureCompression  = TextureImporterCompression.Uncompressed;
 
-            // 圧縮なし。 16x16 が 132 枚でも数十 KB にしかならないので、
-            //   容量のために色を潰す理由が無い。
+            // 圧縮なし。 16x16 や 62x36 でも軽量なので、容量のために色を潰さない。
             var settings = ti.GetDefaultPlatformTextureSettings();
             settings.textureCompression = TextureImporterCompression.Uncompressed;
             settings.maxTextureSize = 128;

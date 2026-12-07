@@ -41,7 +41,8 @@ namespace UI.Game2D
         {
             if (modal == null) return;
             if (_def != null && !IsShown) _def = null;
-            if (Application.isBatchMode || GameHooks.BotDriving) { if (IsShown) Close(); return; }
+            bool parry = Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry;
+            if (Application.isBatchMode || GameHooks.BotDriving || parry) { if (IsShown) Close(); return; }
             if (IsShown)
             {
                 if (!InCombat() || Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }

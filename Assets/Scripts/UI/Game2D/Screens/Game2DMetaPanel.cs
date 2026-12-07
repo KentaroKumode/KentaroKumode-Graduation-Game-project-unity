@@ -72,13 +72,20 @@ namespace UI.Game2D
         private static Game2DModal _modal;
         private static MetaBoardView _view;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _modal = null; _view = null;
+            SpriteButton.UnlockInput(typeof(Game2DMetaPanel));
+        }
+
         /// <summary>窓を開く。 開けなければ false (モーダルが無い・メタ進行が無い)。</summary>
         public static bool Open()
         {
             if (_modal == null) _modal = Object.FindObjectOfType<Game2DModal>();
             if (_modal == null || MetaProgressManager.Instance == null || MetaProgressManager.Instance.State == null) return false;
             _view = new MetaBoardView { onClose = Close, onChallenge = () => Game2DChallengePanel.Show(_modal) };
-            SpriteButton.InputLocked = true;      // 後ろのタイトルのボタンを押さない
+            SpriteButton.LockInput(typeof(Game2DMetaPanel));      // 後ろのタイトルのボタンを押さない
             _modal.Open(Build());
             Game2DTutorial.Request(TutorialTopics.MetaPanel);      // 手引き「整備パネル」: 初めて開いた時 (issue #86)
             return true;
@@ -93,8 +100,8 @@ namespace UI.Game2D
 
         internal static void Close()
         {
-            SpriteButton.InputLocked = false;
-            _modal.Close();
+            SpriteButton.UnlockInput(typeof(Game2DMetaPanel));
+            if (_modal != null) _modal.Close();
         }
 
         /// <summary>[確かめ用] 今の盤の画面の中身 (スクリーンショットの状態を作る)。</summary>

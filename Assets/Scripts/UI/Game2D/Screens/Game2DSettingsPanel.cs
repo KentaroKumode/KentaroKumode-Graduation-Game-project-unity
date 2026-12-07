@@ -22,7 +22,14 @@ namespace UI.Game2D
         private static Game2DSettingsPanel _inst;
         private ScreenDef _def;
         private int _page;
-        private bool _lockedInput, _prevLock;
+        private bool _lockedInput, _lockedScreen;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            if (_inst != null) { SpriteButton.UnlockInput(_inst); Game2DModal.UnlockScreenInput(_inst); }
+            _inst = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Attach()
@@ -32,14 +39,17 @@ namespace UI.Game2D
         }
 
         private void Awake() { _inst = this; GameHooks.ManualParrySetting = GameSettings.ManualParry; }
-        private void OnDestroy() { if (_inst == this) _inst = null; }
+        private void OnDisable() { Unlock(); }
+        private void OnDestroy() { Unlock(); if (_inst == this) _inst = null; }
 
         /// <summary>この画面が窓を使っているか。</summary>
         public bool IsShown => modal != null && _def != null && modal.IsOpen && modal.Current == _def;
 
         private static bool CanOpenNow()
         {
-            if (Application.isBatchMode || GameHooks.BotDriving || Game2DLoadingScreen.Blocking || Game2DBoot.Waiting) return false;
+            if (Application.isBatchMode || GameHooks.BotDriving || Game2DLoadingScreen.Blocking || Game2DBoot.Busy
+                || Battle.Game2DParryOverlay.Active
+                || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
             var gm = GameManager.Instance; if (gm == null) return true;
             var ph = gm.CurrentPhase;
             return ph == GameManager.GamePhase.Title || ph == GameManager.GamePhase.MapNavigation || ph == GameManager.GamePhase.Combat;
@@ -83,7 +93,8 @@ namespace UI.Game2D
         {
             _page = 0;
             var gm = GameManager.Instance;
-            if (gm == null || gm.CurrentPhase == GameManager.GamePhase.Title) { _prevLock = SpriteButton.InputLocked; SpriteButton.InputLocked = true; _lockedInput = true; }      // 後ろのタイトルのボタンを押さない
+            if (gm == null || gm.CurrentPhase == GameManager.GamePhase.Title) { SpriteButton.LockInput(this); _lockedInput = true; }      // 後ろのタイトルのボタンを押さない
+            Game2DModal.LockScreenInput(this); _lockedScreen = true;
             _def = Build(); modal.Open(_def);
         }
 
@@ -93,7 +104,11 @@ namespace UI.Game2D
             _def = null; Unlock(); GameSettings.Save();
         }
 
-        private void Unlock() { if (_lockedInput) { SpriteButton.InputLocked = _prevLock; _lockedInput = false; } }
+        private void Unlock()
+        {
+            if (_lockedInput) { SpriteButton.UnlockInput(this); _lockedInput = false; }
+            if (_lockedScreen) { Game2DModal.UnlockScreenInput(this); _lockedScreen = false; }
+        }
 
         private void Step(int row, int delta)
         {

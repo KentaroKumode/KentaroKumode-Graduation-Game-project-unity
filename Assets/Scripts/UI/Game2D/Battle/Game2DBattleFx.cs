@@ -34,6 +34,7 @@ namespace UI.Game2D.Battle
         private static void ResetStatics()
         {
             Showing = false;
+            Game2DHud.ShakeDots = Vector2.zero;
             _icons.Clear();
             QaMoveLog.Clear();
             QaHeavyMaxFrameMs = QaHeavyMaxFxMs = QaBattleMaxFrameMs = QaBattleMaxAt = 0f;
@@ -530,7 +531,12 @@ namespace UI.Game2D.Battle
         }
 
         /// <summary>戦闘の表示を入り切りする。 入る時は「戦闘への切り替わり」と「敵の出現」の演出から始まる。</summary>
-        public void Show(bool on) { if (on && !Showing) { Init(); ResetEnemy(); StartIntro(true); } Showing = on; }
+        public void Show(bool on)
+        {
+            if (on && !Showing) { Init(); ResetEnemy(); StartIntro(true); }
+            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; }
+            Showing = on;
+        }
 
         /// <summary>次の敵の出現 (切り替わりのブラインドは無し)。</summary>
         public void NextEnemy() { Init(); ResetEnemy(); StartIntro(false); }
@@ -558,7 +564,7 @@ namespace UI.Game2D.Battle
             BuildBase(); _baseDefault = _base;
         }
 
-        private void OnDestroy() { if (_tex != null) Destroy(_tex); Showing = false; }
+        private void OnDestroy() { if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
         private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; }
 
         private void LateUpdate()

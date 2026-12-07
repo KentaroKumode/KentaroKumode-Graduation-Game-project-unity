@@ -54,11 +54,12 @@ namespace UI.Game2D
             if (_mv != null && _mv.plotQuad != null) PhaseDirector.AlsoShowFor(_mv.plotQuad.transform, GameManager.GamePhase.EventEncounter);
         }
 
-        private void OnDisable() { if (_inst == this && _shown) HideNow(); }
+        private void OnDisable() { if (_inst == this && _shown) HideNow(); else Game2DModal.UnlockScreenInput(this); }
 
         private void OnDestroy()
         {
-            if (_inst == this) { _inst = null; _shown = false; }
+            if (_inst == this) { if (_shown) HideNow(); _inst = null; _shown = false; }
+            Game2DModal.UnlockScreenInput(this);
             if (_tex != null) Destroy(_tex);
             if (_quad != null) { if (_quad.sharedMaterial != null && _quad.sharedMaterial.name == "Game2DEventBlend") Destroy(_quad.sharedMaterial); Destroy(_quad.gameObject); }
         }
@@ -71,6 +72,7 @@ namespace UI.Game2D
             if (!_shown)
             {
                 _shown = true; s._fadeT = 0f;
+                Game2DModal.LockScreenInput(s);
                 if (s._tex == null) { s._tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DEvent" }; s._pix = new KitPix(W, H); }
                 s.SetBlend(); s.Redraw(); s.ApplyFade();
                 s._quad.enabled = true;
@@ -82,7 +84,7 @@ namespace UI.Game2D
         /// <summary>閉じる (すぐ消す)。 出ていなければ何もしない。</summary>
         public static void Hide() { if (_shown && _inst != null) { Game2DSfx.Play("ui_close"); _inst.HideNow(); } else _shown = false; }
 
-        private void HideNow() { _shown = false; if (_quad != null) _quad.enabled = false; }
+        private void HideNow() { _shown = false; Game2DModal.UnlockScreenInput(this); if (_quad != null) _quad.enabled = false; }
 
         private bool EnsureQuad()
         {

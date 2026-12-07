@@ -39,6 +39,9 @@ namespace UI.Game2D
         /// <summary>起動待ち (TOUCH DISPLAY) の間は true。 横線ノイズはこの間は出さない (まだ画面が点いていないので)。</summary>
         public static bool Waiting { get; private set; }
 
+        /// <summary>起動待ちまたは点灯演出中（入力ロック中）なら true。 手引き・設定画面などの割り込みを防ぐ。</summary>
+        public static bool Busy => Waiting || (_inst != null && _inst._state == State.Booting);
+
         /// <summary>点灯直後の「ざらつき」の強さ (1 = 最も強い・0 = 通常)。 横線ノイズ (Game2DLcdNoise) が読む。</summary>
         public static float Settle { get; private set; }
 
@@ -55,7 +58,7 @@ namespace UI.Game2D
         private TextMeshPro _prompt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { _inst = null; Booted = false; Settle = 0f; Waiting = false; }
+        private static void ResetStatics() { if (_inst != null) SpriteButton.UnlockInput(_inst); _inst = null; Booted = false; Settle = 0f; Waiting = false; }
 
         private static Game2DBoot _inst;
 
@@ -63,7 +66,7 @@ namespace UI.Game2D
         public static void Replay()
         {
             var b = _inst; if (b == null || !b.enableBoot || !b.isActiveAndEnabled || Application.isBatchMode || b._state == State.Waiting) return;
-            b._state = State.Booting; b._t = 0f; SpriteButton.InputLocked = true; b.SetPower(0f);
+            b._state = State.Booting; b._t = 0f; SpriteButton.LockInput(b); b.SetPower(0f);
         }
 
         private void OnEnable()
@@ -74,15 +77,22 @@ namespace UI.Game2D
             if (skip) { Finish(); return; }
             _state = State.Waiting; _enabledAt = Time.unscaledTime;
             Waiting = true;      // LateUpdate を待たずに立てる (最初のフレームに手引きなどが TOUCH DISPLAY の上へ出ないように・#86)
-            SpriteButton.InputLocked = true;
+            SpriteButton.LockInput(this);
             AudioListener.pause = true;
             BuildCover();
         }
 
         private void OnDisable()
         {
-            if (_state != State.Done) { SpriteButton.InputLocked = false; AudioListener.pause = false; }
+            SpriteButton.UnlockInput(this);
+            if (_state != State.Done) { _state = State.Done; Waiting = false; AudioListener.pause = false; }
             DestroyCover();
+        }
+
+        private void OnDestroy()
+        {
+            SpriteButton.UnlockInput(this);
+            if (_inst == this) _inst = null;
         }
 
         private int ContentLayer()
@@ -130,7 +140,7 @@ namespace UI.Game2D
         private void Finish()
         {
             _state = State.Done; Booted = true; Waiting = false;
-            SpriteButton.InputLocked = false; AudioListener.pause = false;
+            SpriteButton.UnlockInput(this); AudioListener.pause = false;
             DestroyCover();
             SetPower(1f);
         }
@@ -166,7 +176,7 @@ namespace UI.Game2D
                     if (_t >= bootSeconds)
                     {
                         _state = State.Settling; _settleT = 0f; Booted = true;
-                        SpriteButton.InputLocked = false; AudioListener.pause = false;
+                        SpriteButton.UnlockInput(this); AudioListener.pause = false;
                         SetPower(1f);
                     }
                     break;

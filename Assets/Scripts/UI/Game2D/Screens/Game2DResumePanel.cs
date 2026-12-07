@@ -18,9 +18,16 @@ namespace UI.Game2D
 
         private static Game2DResumePanel _inst;
         private ScreenDef _def;
-        private bool _confirmNew, _lockedInput, _prevLock;
+        private bool _confirmNew, _lockedInput;
         private System.Action _startNew;
         private RunSave.Data _data;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            if (_inst != null) SpriteButton.UnlockInput(_inst);
+            _inst = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Attach()
@@ -30,6 +37,7 @@ namespace UI.Game2D
         }
 
         private void Awake() { _inst = this; }
+        private void OnDisable() { Unlock(); }
         private void OnDestroy() { if (_inst == this) _inst = null; Unlock(); }
 
         public bool IsShown => modal != null && _def != null && modal.IsOpen && modal.Current == _def;
@@ -52,7 +60,7 @@ namespace UI.Game2D
         private void Open(RunSave.Data data, System.Action startNew)
         {
             _data = data; _startNew = startNew; _confirmNew = false;
-            if (!_lockedInput) { _prevLock = SpriteButton.InputLocked; SpriteButton.InputLocked = true; _lockedInput = true; }   // 後ろのタイトルのボタンを押さない
+            if (!_lockedInput) { SpriteButton.LockInput(this); _lockedInput = true; }   // 後ろのタイトルのボタンを押さない
             _def = Build(); modal.Open(_def);
         }
 
@@ -69,7 +77,7 @@ namespace UI.Game2D
             _def = null; _data = null; Unlock();
         }
 
-        private void Unlock() { if (_lockedInput) { SpriteButton.InputLocked = _prevLock; _lockedInput = false; } }
+        private void Unlock() { if (_lockedInput) { SpriteButton.UnlockInput(this); _lockedInput = false; } }
 
         private void Rebuild() { _def = Build(); modal.Replace(_def); }
 

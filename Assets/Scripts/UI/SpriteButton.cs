@@ -67,8 +67,34 @@ namespace UI
             if (targetRenderer != null) targetRenderer.color = _baseColor;
         }
 
-        /// <summary>true の間は全ボタンが押せない (起動演出 Game2DBoot が、 最初のクリックでボタンを押してしまわないように立てる)。</summary>
-        public static bool InputLocked;
+        private static readonly System.Collections.Generic.HashSet<object> _inputLockOwners = new System.Collections.Generic.HashSet<object>();
+        private static bool _legacyInputLocked;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _inputLockOwners.Clear();
+            _legacyInputLocked = false;
+        }
+
+        /// <summary>true の間は全ボタンが押せない。 オーナー集合ロックと後方互換フラグの OR 合成。</summary>
+        public static bool InputLocked
+        {
+            get => _legacyInputLocked || _inputLockOwners.Count > 0;
+            set => _legacyInputLocked = value;
+        }
+
+        /// <summary>指定オーナーでボタン入力をロックする（重複呼び出しは冪等）。</summary>
+        public static void LockInput(object owner)
+        {
+            if (owner != null) _inputLockOwners.Add(owner);
+        }
+
+        /// <summary>指定オーナーのボタン入力ロックを解除する。</summary>
+        public static void UnlockInput(object owner)
+        {
+            if (owner != null) _inputLockOwners.Remove(owner);
+        }
 
         private void Update()
         {

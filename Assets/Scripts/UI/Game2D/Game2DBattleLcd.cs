@@ -130,9 +130,10 @@ namespace UI.Game2D
             if (!_sim.CanFlee) _fleeArmed = false;
             RefreshRelics();
 
-            bool ready = !Stowed && !Game2DModal.Active && _screen != null;
+            bool parry = Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry;
+            bool ready = !Stowed && !Game2DModal.Active && !parry && _screen != null;
             _hasMouse = ready && Game2DPointer.TryLcdDot(_screen, out _mouse);      // 湾曲を戻した液晶の dot (2026-11-16〜 変換は TryLcdDot の中・後掛けはしない)
-            // 持ち物の画面 (見るだけ): キー I。 窓が出ている間・つかんでいる間は開かない (旧画面と同じ条件)
+            // 持ち物の画面 (見るだけ): キー I。 窓が出ている間・つかんでいる間・致死パリィ中は開かない (旧画面と同じ条件)
             if (ready && !PointerBusy && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.I)) OpenInventory();
             if (!_hasMouse) { _hoverCard = _hoverRelic = -1; _hoverZone = Zone.None; if (!ready) CancelAll(); return; }
             if ((_pressDie >= 0 || _pressCard >= 0) && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) { CancelAll(); return; }      // 画面の外で離した
@@ -251,6 +252,7 @@ namespace UI.Game2D
 
         private void OpenInventory()
         {
+            if (Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry) return;
             if (_win != null) _win.OpenInventory();
         }
 
@@ -415,15 +417,18 @@ namespace UI.Game2D
         private static Color32 ScaleRgb(Color32 c, float k)
             => k == 1f ? c : new Color32((byte)Mathf.Min(255, c.r * k), (byte)Mathf.Min(255, c.g * k), (byte)Mathf.Min(255, c.b * k), 255);
 
-        /// <summary>上の行から並んだ絵 (Color32[]・w×h) を打つ。 透明 (α &lt; 128) は飛ばす。 k = 明るさ。</summary>
-        private void Stamp(Color32[] img, int w, int h, int x, int y, float k = 1f)
+        /// <summary>絵 (Color32[]・w×h) を打つ。 透明 (α &lt; 128) は飛ばす。 k = 明るさ。 bottomUp = Unity GetPixels32 と同じ下の行から先頭の配列なら true。</summary>
+        private void Stamp(Color32[] img, int w, int h, int x, int y, float k = 1f, bool bottomUp = false)
         {
             for (int j = 0; j < h; j++)
+            {
+                int row = (bottomUp ? h - 1 - j : j) * w;
                 for (int i = 0; i < w; i++)
                 {
-                    var c = img[j * w + i]; if (c.a < 128) continue;
+                    var c = img[row + i]; if (c.a < 128) continue;
                     Px(x + i, y + j, ScaleRgb(c, k));
                 }
+            }
         }
 
         private void DrawDie(int x, int y, int v, float k = 1f) => Stamp(Game2DDiceRoll.FaceImg(v), Game2DDiceRoll.Face, Game2DDiceRoll.Face, x, y, k);
@@ -812,7 +817,7 @@ namespace UI.Game2D
 
         private static readonly Dictionary<string, Color32[]> _art = new Dictionary<string, Color32[]>();
         private static readonly HashSet<string> _noArt = new HashSet<string>();
-        /// <summary>カードの絵を札の名前で引く。 Resources/Game2D/CardArt/&lt;表示名&gt;.png (62×36) を読み、キャッシュする。</summary>
+        /// <summary>カードの絵を札の名前で引く。 Resources/Game2D/CardArt/&lt;表示名&gt;.png (62×36・Unity GetPixels32 と同じ下の行から先頭) を読み、キャッシュする。</summary>
         public static Color32[] CardArt(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
@@ -871,10 +876,10 @@ namespace UI.Game2D
             if (dragging && fits && _hoverCard == s) edge = Game2DTerminalLook.Mix(kc, Game2DKit.Ivory, 0.5f);
             else if (!dragging && _dragCard < 0 && _hoverCard == s) edge = Bone;      // 触っている札
             DrawCardFrame(r, edge, band, d.DisplayName, nameCol);
-            // 絵 (Resources/Game2D/CardArt/*.png・万一欠落時のみ種別文字フォールバック)
+            // 絵 (Resources/Game2D/CardArt/*.png・万一欠落時のみ種別文字フォールバック。CardArt は下の行から並ぶため bottomUp: true)
             var art = CardArt(d.id);
             float k = dim ? 0.5f : 1f;
-            if (art != null) Stamp(art, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, k);
+            if (art != null) Stamp(art, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, k, bottomUp: true);
             else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2 - 4, dim ? DimC : Bone, false);
             // 差し口 (2 個挿せる札は 2 つ・仮)。 空なら出目の条件・挿すと出目
             int cap = Mathf.Max(1, d.capacity);

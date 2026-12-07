@@ -120,19 +120,55 @@ namespace UI.Game2D.Battle
             Touch();
         }
 
-        private void OnEnable()
+        private CombatManager _subscribedCm;
+        private bool _dotSubscribed;
+        private int _lastButtonFrame = -1;
+
+        private void Subscribe()
         {
             var cm = CombatManager.Instance;
-            if (cm != null) cm.OnCombatStart += OnCombatStart;
-            CombatManager.OnDotDamage += OnDot;
+            if (cm != null && _subscribedCm != cm)
+            {
+                if (_subscribedCm != null) _subscribedCm.OnCombatStart -= OnCombatStart;
+                cm.OnCombatStart += OnCombatStart;
+                _subscribedCm = cm;
+            }
+            if (!_dotSubscribed)
+            {
+                CombatManager.OnDotDamage += OnDot;
+                _dotSubscribed = true;
+            }
+        }
+
+        private void Unsubscribe()
+        {
+            if (_subscribedCm != null)
+            {
+                _subscribedCm.OnCombatStart -= OnCombatStart;
+                _subscribedCm = null;
+            }
+            if (_dotSubscribed)
+            {
+                CombatManager.OnDotDamage -= OnDot;
+                _dotSubscribed = false;
+            }
+        }
+
+        private void OnEnable()
+        {
+            Subscribe();
         }
 
         private void OnDisable()
         {
-            var cm = CombatManager.Instance;
-            if (cm != null) cm.OnCombatStart -= OnCombatStart;
-            CombatManager.OnDotDamage -= OnDot;
+            Unsubscribe();
+            _lastButtonFrame = -1;
             Active = false; GameManager.CombatInputByScreen = false;
+        }
+
+        private void OnDestroy()
+        {
+            Unsubscribe();
         }
 
         private void OnCombatStart(string _) { _combatSerial++; }
@@ -153,6 +189,7 @@ namespace UI.Game2D.Battle
 
         private void Update()
         {
+            Subscribe();
             var gm = GameManager.Instance; var cm = CombatManager.Instance;
             bool want = fx != null && cm != null && Wanted(gm);
             GameManager.CombatInputByScreen = want && gm.CurrentPhase == GameManager.GamePhase.Combat;
@@ -349,9 +386,11 @@ namespace UI.Game2D.Battle
             RecomputePreview();
         }
 
+        private static bool IsLethalParryBlocking => Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry;
+
         private void Keys()
         {
-            if (Game2DModal.Active) return;      // 窓 (敵の詳細・設定・道具) が出ている間は戦闘を進めない (2026-11-11)
+            if (Game2DModal.Active || IsLethalParryBlocking) return;      // 窓 (敵の詳細・設定・道具) や致死パリィ中は戦闘を進めない
             // Space は配線の決定だけ。 戦闘結果の確定は GameManager の Space が受ける (両方で受けると次のフェーズまで流れる)
             if (Input.GetKeyDown(KeyCode.Space) && phase == P.Wire) { GameManager.ScreenUsedSpaceFrame = Time.frameCount; Button(); }
             if (Input.GetKeyDown(KeyCode.E)) Reroll();
@@ -359,16 +398,20 @@ namespace UI.Game2D.Battle
             if (Input.GetKeyDown(KeyCode.Q)) AutoWire();
         }
 
-        public bool CanOperate => phase == P.Wire;
-        public bool CanRerollNow => phase == P.Wire && canReroll && charge >= rerollCost;
-        public bool ButtonEnabled => phase == P.Wire || phase == P.Won || phase == P.Lost;
+        public bool CanOperate => phase == P.Wire && !IsLethalParryBlocking;
+        public bool CanRerollNow => CanOperate && canReroll && charge >= rerollCost;
+        public bool ButtonEnabled => (phase == P.Wire && !IsLethalParryBlocking) || phase == P.Won || phase == P.Lost;
         public string ButtonLabel => phase == P.Wire ? "決める" : phase == P.Won ? "次へ" : phase == P.Lost ? "終わる" : "…";
 
         /// <summary>決定ボタン (GO! → NEXT)。</summary>
         public void Button()
         {
+            if (_lastButtonFrame == Time.frameCount) return;      // 同一フレームでの Space + クリック二重発火を防止
             var cm = CombatManager.Instance; var gm = GameManager.Instance;
             if (fx == null || cm == null || gm == null) return;
+            if (phase == P.Wire && IsLethalParryBlocking) return;
+            _lastButtonFrame = Time.frameCount;
+            GameManager.ScreenUsedSpaceFrame = Time.frameCount;
             switch (phase)
             {
                 case P.Wire:
@@ -454,7 +497,7 @@ namespace UI.Game2D.Battle
             get
             {
                 var cm = CombatManager.Instance; var e = GameManager.Instance?.CurrentEnemy;
-                return CanOperate && cm != null && cm.FleeAllowed && !cm.FleeRequested && (e == null || !BossIds.IsBoss(e.id));
+                return CanOperate && !IsLethalParryBlocking && cm != null && cm.PendingDecision?.kind != TurnPauseKind.LethalParry && cm.FleeAllowed && !cm.FleeRequested && (e == null || !BossIds.IsBoss(e.id));
             }
         }
 
@@ -462,7 +505,7 @@ namespace UI.Game2D.Battle
         public bool Flee()
         {
             var cm = CombatManager.Instance;
-            if (!CanFlee || !cm.RequestFlee()) return false;
+            if (_lastButtonFrame == Time.frameCount || !CanFlee || !cm.RequestFlee()) return false;
             Game2DSfx.Play("decide");
             Button();      // 配線を渡してターンを進める (逃げのターンとして解決される)
             return true;
@@ -472,7 +515,11 @@ namespace UI.Game2D.Battle
         /// BOT が戦闘中に消耗品を使う所 (ターンの間・配線の方策の中) と同じく、 敵の攻撃が予告されてから、 そのターンが解決する前。</summary>
         public bool CanUseItems
         {
-            get { var cm = CombatManager.Instance; return CanOperate && cm != null && cm.IsCombatActive && cm.IsAwaitingDecision; }
+            get
+            {
+                var cm = CombatManager.Instance;
+                return CanOperate && !IsLethalParryBlocking && cm != null && cm.IsCombatActive && cm.IsAwaitingDecision && cm.PendingDecision?.kind != TurnPauseKind.LethalParry;
+            }
         }
 
         /// <summary>判断の間に消耗品を使う。 <b>本体の <see cref="Consumables.Use"/> をそのまま呼ぶ</b> (BOT と同じ関数・画面は値を作らない)。
