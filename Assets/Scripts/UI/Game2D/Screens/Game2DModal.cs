@@ -7,6 +7,8 @@ namespace UI.Game2D
     public sealed class ModalItem
     {
         public string icon, name, desc, value, tag; public Color32? tone, tagTone; public bool disabled;
+        /// <summary>升目の窓 (店の棚) で、 売れた品。 絵の代わりに「SOLD OUT」の空き枠を出す。</summary>
+        public bool soldOut;
         /// <summary>品のレアリティ (2026-11-08)。 付いていると、 アイコンの枠をレアリティの絵 (<see cref="Game2DKit.RarityFrame"/>) で描く。
         /// 字では出さない ── 枠の絵だけで見分ける。 伝説は光が枠を回る。 null は従来の灰色の枠。</summary>
         public ItemSystem.ItemRarity? rarity;
@@ -33,7 +35,8 @@ namespace UI.Game2D
     }
 
     /// <summary>板の窓 (<see cref="ScreenDef.plate"/>) の上の帯の右に出す手持ち (「物資 10/10」「300G」)。 coin = 値の左に硬貨の印。</summary>
-    public sealed class HeadSeg { public string label, value; public Color32? tone; public bool coin; }
+    public sealed class HeadSeg { public string label, value; public Color32? tone; public bool coin; /// <summary>描いた場所 (値の左端と行の上・演出の行き先に使う)。</summary>
+        public int px, py; }
 
     public sealed class ModalBtn
     {
@@ -253,6 +256,7 @@ namespace UI.Game2D
                 if (!visible) { Active = false; }
                 else
                 {
+                    BuyFxStep(); SellFxStep();
                     bool animPress = CardAnimStep();      // 提示の動きの間の押下は、 動きの早送りに使う (窓の操作へ回さない)
                     if (_open && _sp.x > 0.5f && !Game2DTutorial.Blocking && !animPress) HandlePointer();      // 手引きの板が上にある間は押させない
                     var cv = _def?.canvas;
@@ -758,7 +762,8 @@ namespace UI.Game2D
                 for (int x = 0; x < p.w; x++) { var c = src[sr + x]; int o = row + x * K; for (int j = 0; j < K; j++) dst[o + j] = c; }
                 for (int j = 1; j < K; j++) System.Array.Copy(dst, row, dst, row + j * W, W);
             }
-            for (int i = 0; i < _iconR.Count && i < items.Count; i++) if (items[i].art18 != null || items[i].icon != null) ArtHi(_hi, items[i], _iconR[i].x * K, _iconR[i].y * K);
+            for (int i = 0; i < _iconR.Count && i < items.Count; i++) if (!items[i].soldOut && (items[i].art18 != null || items[i].icon != null)) ArtHi(_hi, items[i], _iconR[i].x * K, _iconR[i].y * K);
+            DrawBuyFx(_hi);
             bool tip = _hoverIcon >= 0 && _hoverIcon < items.Count && _hoverIcon < _iconR.Count;
             bool btip = BtnTip(out var bTip, out var bAt) && !tip;
             if (tip || btip || _termHover != null)
@@ -771,6 +776,97 @@ namespace UI.Game2D
             }
             if (_tex == null || _tex.width != W || _tex.height != H) { _tex = Resize(_tex, W, H); if (_img != null) _img.texture = _tex; }
             _hi.Apply(_tex);
+        }
+
+        // ── 店で買った時の手応え: 品が白く光って粒が散り (粒は品の絵と同じ 3 dot)、 所持金が赤い字で減っていく。 1 コマ = CardTick ──
+        private int _buyRow = -1, _buyGold, _buySpent, _buyTickSeen; private float _buyT0;
+        private const int BuyFxLen = 12, FlyFrom = 3, FlyLen = 9, FlyGlow = 10;
+        /// <summary>買った物が上の帯の 1 つ目の手持ち (山札の枚数) へ飛ぶ時: 着くまで出しておく前の値と、 飛ばす絵 (18 × 18)。 null = 飛ばさない。</summary>
+        private string _buySegBefore; private Color32[] _buyArt;
+        private int BuyEnd => _buySegBefore != null ? FlyFrom + FlyLen + FlyGlow : BuyFxLen;
+        private int BuyTick => Mathf.FloorToInt((Time.unscaledTime - _buyT0) / CardTick);
+        /// <summary>買った升目 (row) で演出を始める。 goldBefore = 買う前の所持金・spent = 払った額。</summary>
+        public void BuyFx(int row, int goldBefore, int spent, string segBefore = null)
+        {
+            _buyRow = row; _buyGold = goldBefore; _buySpent = spent; _buyT0 = Time.unscaledTime; _buyTickSeen = -1; _dirty = true;
+            _buySegBefore = segBefore; _buyArt = segBefore != null && _def != null && row >= 0 && row < _def.Items.Count ? _def.Items[row].art18 : null;
+        }
+        private void BuyFxStep()
+        {
+            if (_buyRow < 0) return; int t = BuyTick;
+            if (t >= BuyEnd || _def == null || !_def.tiles) _buyRow = -1;
+            if (t != _buyTickSeen) { _buyTickSeen = t; _dirty = true; }
+        }
+        private void DrawBuyFx(KitPix hp)
+        {
+            if (_buyRow < 0 || _buyRow >= _iconR.Count) return; int t = BuyTick; var r = _iconR[_buyRow]; int U = TileScale * K;
+            if (t < 3)      // 白い光 (3 コマで消える)
+            {
+                float a = 0.85f - 0.3f * t;
+                for (int y = r.y * K; y < (r.y + r.height) * K; y++) for (int x = r.x * K; x < (r.x + r.width) * K; x++) { int i = (hp.h - 1 - y) * hp.w + x; hp.px[i] = Color32.Lerp(hp.px[i], FlashCol, a); }
+            }
+            var rng = new System.Random(_buyRow * 31 + 7);
+            for (int k = 0; k < 10; k++)
+            {
+                float vx = ((float)rng.NextDouble() - 0.5f) * 10f, vy = -(float)rng.NextDouble() * 7f + 1f; int life = 5 + rng.Next(6);
+                if (t >= life) continue;
+                int cx = (int)(r.width / 2 + vx * (t + 1)) / TileScale, cy = (int)(r.height / 2 + vy * (t + 1) + 0.175f * (t + 1) * (t + 2)) / TileScale;      // 品の絵のマス目に合わせる
+                hp.Rect(r.x * K + cx * U, r.y * K + cy * U, U, U, t % 2 == 1 ? HaloGold : FlashCol);
+            }
+            if (_buySegBefore == null || _def == null || _def.head.Count == 0) return;
+            var sg = _def.head[0]; int n = t - FlyFrom;
+            if (n >= 0 && n < FlyLen)      // 買った札が小さくなって、 山札の枚数へ弧を描いて飛ぶ (位置は品の絵と同じ 3 dot の刻み)
+            {
+                float u = n / (float)(FlyLen - 1); float fx = Mathf.Lerp(r.x + r.width / 2, sg.px + 6, u), fy = Mathf.Lerp(r.y + r.height / 2, sg.py + 4, u) - 26f * Mathf.Sin(u * Mathf.PI);
+                int x = (int)fx / TileScale * TileScale - 4, y = (int)fy / TileScale * TileScale - 4;
+                hp.Rect((x - 1) * K, (y - 1) * K, 11 * K, 11 * K, Game2DKit.Off);
+                for (int j = 0; j < 9; j++) for (int i = 0; i < 9; i++) hp.Rect((x + i) * K, (y + j) * K, K, K, _buyArt != null ? _buyArt[j * 2 * 18 + i * 2] : Game2DKit.Ink);
+            }
+            int a2 = n - FlyLen;      // 着いた合図: 枚数を囲む枠が 3 コマ広がる
+            if (a2 >= 0 && a2 < 3) { int vw = Game2DJpFont.Width(sg.value ?? ""), lw = Game2DJpFont.Width(sg.label ?? "") + 4; var c = a2 < 2 ? Game2DKit.Green : Game2DKit.Faint; int bx = sg.px - lw - 3 - a2, by = sg.py - 2 - a2, bw = lw + vw + 6 + 2 * a2, bh = Game2DJpFont.Cell + 4 + 2 * a2; hp.Rect(bx * K, by * K, bw * K, K, c); hp.Rect(bx * K, (by + bh - 1) * K, bw * K, K, c); hp.Rect(bx * K, by * K, K, bh * K, c); hp.Rect((bx + bw - 1) * K, by * K, K, bh * K, c); }
+        }
+
+        // ── 店で売った時の手応え: 売った行の場所が金色に光り、 硬貨が所持金へ飛んで、 着くたびに増える。 硬貨は上の帯の印と同じ 1 dot の細かさ ──
+        private float _sellT0 = -1f; private RectInt _sellRect; private int _sellGold, _sellGain, _sellCoins, _sellTickSeen;
+        private const int SellGap = 2, SellFly = 10, SellMaxCoins = 8;
+        private int SellTick => Mathf.FloorToInt((Time.unscaledTime - _sellT0) / CardTick);
+        /// <summary>売った行 (row・今の並びの番号) で演出を始める。 窓を作り直す前に呼ぶ。 goldBefore = 売る前の所持金・gain = 入った額。</summary>
+        public void SellFx(int row, int goldBefore, int gain)
+        {
+            if (row < 0 || row >= _rowR.Count) return;
+            _sellRect = _rowR[row]; _sellGold = goldBefore; _sellGain = gain; _sellCoins = Mathf.Min(gain, SellMaxCoins); _sellT0 = Time.unscaledTime; _sellTickSeen = -1; _dirty = true;
+        }
+        /// <summary>所持金へ着いた硬貨の数。 now = このコマに着いた。</summary>
+        private int SellArrived(out bool now)
+        {
+            int t = SellTick, got = 0; now = false;
+            for (int i = 0; i < _sellCoins; i++) { int n = t - 1 - i * SellGap - SellFly; if (n >= 0) got++; if (n == 0 || n == 1) now = true; }
+            return got;
+        }
+        private void SellFxStep()
+        {
+            if (_sellT0 < 0f) return; int t = SellTick;
+            if (t >= 1 + Mathf.Max(0, _sellCoins - 1) * SellGap + SellFly + 4 || _def == null || !_def.plate || _def.topTabs == null) _sellT0 = -1f;
+            if (t != _sellTickSeen) { _sellTickSeen = t; _dirty = true; }
+        }
+        private void DrawSellFx(KitPix p, ScreenDef d)
+        {
+            if (_sellT0 < 0f) return; int t = SellTick; var r = _sellRect;
+            if (t < 3) for (int y = r.y; y < r.y + r.height; y++) for (int x = r.x; x < r.x + r.width; x++) { int i = (p.h - 1 - y) * p.w + x; p.px[i] = Color32.Lerp(p.px[i], t == 0 ? FlashCol : Game2DKit.Gold, 0.6f - 0.15f * t); }
+            HeadSeg coin = null; foreach (var sg in d.head) if (sg.coin) coin = sg;
+            if (coin == null) return;
+            for (int k = 0; k < _sellCoins; k++)
+            {
+                int n = t - 1 - k * SellGap; if (n < 0 || n >= SellFly) continue;
+                float u = n / (float)(SellFly - 1), lift = 14f + (k * 5) % 12;
+                int cx = (int)Mathf.Lerp(r.x + r.width - 14, coin.px - 7, u), cy = (int)(Mathf.Lerp(r.y + r.height / 2, coin.py + 5, u) - lift * Mathf.Sin(u * Mathf.PI));
+                float c = Mathf.Cos(n * 0.9f + k); float wd = Mathf.Max(0.18f, Mathf.Abs(c));      // 回る: 幅が縮み、 裏は暗い
+                for (int j = 0; j < 7; j++) for (int i = 0; i < 7; i++)
+                {
+                    char ch = CoinGlyph[j][i]; bool body = ch == '#', inner = j > 0 && j < 6 && i > 0 && i < 6; if (!body && !inner) continue;
+                    p.Set(cx + Mathf.RoundToInt((i - 3) * wd), cy + j - 3, body ? (c < 0 ? CoinLo : Game2DKit.Gold) : CoinLo);
+                }
+            }
         }
 
         // ── 板の窓 (2026-12-07・ScreenDef.plate) の部品 ──
@@ -810,7 +906,7 @@ namespace UI.Game2D
             for (int i = d.head.Count - 1; i >= 0; i--)
             {
                 var sg = d.head[i]; int vw = Game2DJpFont.Width(sg.value ?? "");
-                Game2DJpFont.Draw(p, sg.value ?? "", right - vw, y, sg.tone ?? Game2DKit.Ink); right -= vw;
+                Game2DJpFont.Draw(p, sg.value ?? "", right - vw, y, sg.tone ?? Game2DKit.Ink); right -= vw; sg.px = right; sg.py = y;
                 if (sg.coin) { right -= 10; for (int j = 0; j < 7; j++) for (int k = 0; k < 7; k++) { char ch = CoinGlyph[j][k]; if (ch == '#') p.Set(right + k, y + 2 + j, Game2DKit.Gold); else if (j > 0 && j < 6 && k > 0 && k < 6) p.Set(right + k, y + 2 + j, CoinLo); } }
                 if (!string.IsNullOrEmpty(sg.label)) { int lw = Game2DJpFont.Width(sg.label); right -= lw + 4; Game2DJpFont.Draw(p, sg.label, right, y, Game2DKit.Dim); }
                 right -= 12;
@@ -897,6 +993,13 @@ namespace UI.Game2D
                     int px0 = ix - 8, px1 = ix + (last - i) * (tw + TileGap) + art + 8, py = ay + art;
                     p.Rect(px0, py, px1 - px0, 1, Game2DKit.Dim); p.Rect(px0, py + 1, px1 - px0, 2, Game2DKit.Khaki); p.Rect(px0, py + 3, px1 - px0, 1, Game2DKit.PlateEdge);
                 }
+                if (it.soldOut)      // 売れた品: 空き枠と「SOLD OUT」。 値札は出さない
+                {
+                    p.Box(ix + 3, ay + 3, art - 6, art - 6, Game2DKit.Off, Game2DKit.Khaki);
+                    Game2DJpFont.Draw(p, "SOLD", ix + (art - Game2DJpFont.Width("SOLD")) / 2, ay + art / 2 - LH, Game2DKit.Faint); Game2DJpFont.Draw(p, "OUT", ix + (art - Game2DJpFont.Width("OUT")) / 2, ay + art / 2 + 1, Game2DKit.Faint);
+                    if (i == _sel || i == _hoverRow || i == _hoverIcon) p.Ticks(ix - 3, ay - 3, art + 6, art + 6, i == _sel ? Game2DKit.Gold : Game2DKit.Ink);
+                    continue;
+                }
                 if (!DrawBigArt(p, it, ix, ay, TileScale)) p.Box(ix, ay, art, art, Game2DKit.Off, Game2DKit.Faint);
                 bool sel = i == _sel, hv = i == _hoverRow || i == _hoverIcon;
                 if (sel || hv) p.Ticks(ix - 3, ay - 3, art + 6, art + 6, sel ? Game2DKit.Gold : Game2DKit.Ink);
@@ -925,7 +1028,15 @@ namespace UI.Game2D
             if (d.cards) { y = Inset - 2; if (d.bare && !string.IsNullOrEmpty(d.title)) { var tr = new RectInt(16, 9, Game2DJpFont.Width(d.title) + 18, 19); p.PlateB(tr); Game2DJpFont.Draw(p, d.title, tr.x + 9, tr.y + TextDy(19), Game2DKit.Ink); } }
             else if (d.plate && d.topTabs != null)
             {
-                y += 20; p.Rect(x0, y, iw, 1, Game2DKit.Faint); TopTabs(p, d, x0, y); HeadSegs(p, d, x0 + iw, y - 15); y += 4;
+                y += 20; p.Rect(x0, y, iw, 1, Game2DKit.Faint); TopTabs(p, d, x0, y);
+                HeadSeg coinSeg = null; string coinVal = null; Color32? coinTone = null;      // 買った直後: 所持金は一度に変わらず、 赤い字で減っていく
+                HeadSeg flySeg = null; string flyVal = null; Color32? flyTone = null;         // 山札へ飛ぶ間: 枚数は着くまで前の値・着いたら緑
+                if (_buyRow >= 0 && _buySegBefore != null && d.head.Count > 0) { flySeg = d.head[0]; flyVal = flySeg.value; flyTone = flySeg.tone; if (BuyTick < FlyFrom + FlyLen) flySeg.value = _buySegBefore; else flySeg.tone = Game2DKit.Green; }
+                if (_sellT0 >= 0f) foreach (var sg in d.head) if (sg.coin) { coinSeg = sg; coinVal = sg.value; coinTone = sg.tone; int got = SellArrived(out bool now); sg.value = (_sellGold + (_sellCoins > 0 ? _sellGain * got / _sellCoins : _sellGain)) + "G"; if (now) sg.tone = FlashCol; }
+                if (_buyRow >= 0 && BuyTick < BuyFxLen) foreach (var sg in d.head) if (sg.coin) { coinSeg = sg; coinVal = sg.value; coinTone = sg.tone; sg.value = (_buyGold - Mathf.Min(_buySpent, (BuyTick + 1) * Mathf.Max(1, (_buySpent + 7) / 8))) + "G"; sg.tone = Game2DKit.Red; }
+                HeadSegs(p, d, x0 + iw, y - 15); y += 4;
+                if (coinSeg != null) { coinSeg.value = coinVal; coinSeg.tone = coinTone; }
+                if (flySeg != null) { flySeg.value = flyVal; flySeg.tone = flyTone; }
                 if (!string.IsNullOrEmpty(d.body)) { int n = Game2DJpFont.Wrap(p, d.body, x0 + 2, y, ModalJpMetrics.BodyW(d.w), Game2DKit.Ink, d.bodyLines); y += n * LH + 4; }
             }
             else
@@ -1034,6 +1145,7 @@ namespace UI.Game2D
             }
             else if (!string.IsNullOrEmpty(foot)) Game2DJpFont.Draw(p, Game2DJpFont.Clip(foot, iw - 4), x0 + 2, footY, _toast.Length > 0 ? Game2DKit.Amber : Game2DKit.Dim);
             d.canvas?.DrawOverlay(p);
+            DrawSellFx(p, d);
             if (d.tiles) { FinishTiles(p, items); return; }
             if (BtnTip(out var bTip, out var bAt)) ItemTip(p, bTip, bAt);
             if (d.cards) { FinishCards(p, d); return; }

@@ -526,7 +526,7 @@ namespace UI.Game2D
                     value = s.sold ? "売切" : s.price + "G",
                     desc = t != null ? TermTipDesc(t, run) : null,
                     art18 = TerminalArt(s.id, t != null ? Game2DTerminalLook.KindColor(t.kind) : Game2DKit.Dim, s.sold),
-                    disabled = s.sold || s.price > run.coins,
+                    disabled = s.sold || s.price > run.coins, soldOut = s.sold,
                 });
             }
             // 「山札から 1 枚抜く」は升目にせずボタンにする (4 つ目の升目にすると棚の 3 枚が狭くなる・2026-12-06)
@@ -544,7 +544,8 @@ namespace UI.Game2D
                     case "do":
                         if (sel >= 0 && sel < shelf.Count)
                         {
-                            if (gm.ShopBuyTerminal(sel)) Game2DSfx.Play("ui_confirm"); else modal.ShowError("買えない (所持金が足りない・売り切れ)");
+                            int before = run.coins;
+                            if (gm.ShopBuyTerminal(sel)) { Game2DSfx.Play("ui_confirm"); modal.BuyFx(sel, before, before - run.coins, deckN + " 枚"); } else modal.ShowError("買えない (所持金が足りない・売り切れ)");
                         }
                         break;
                     case "remove":
@@ -600,7 +601,7 @@ namespace UI.Game2D
                         name = SlotName(s), desc = tradeIn > 0 ? SlotDesc(s) + "\n※ 武器は 1 本だけ。 装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を " + tradeIn + "G で下取りに出し、 差額で乗り換える" : SlotDesc(s),
                         icon = SlotIcon(s), rarity = SlotRarity(s),
                         art18 = s.kind == ShopSlotKind.Dice && !string.IsNullOrEmpty(s.itemId) ? Game2DDiceSkins.Of(s.itemId).Img(5) : null,      // 賽はアイコンが無いので、 賽を替える画面と同じ面の絵
-                        value = sold ? "売切" : tradeIn > 0 ? "差額 " + price + "G" : price + "G",
+                        value = sold ? "売切" : tradeIn > 0 ? "差額 " + price + "G" : price + "G", soldOut = sold,
                         disabled = sold || price > run.coins, group = SlotGroup(s.kind),
                     });
                 }
@@ -644,7 +645,7 @@ namespace UI.Game2D
                         _weaponArmed = -1;
                         int before = run.coins; gm.ShopBuy(sel);
                         if (run.coins == before && sel >= 0 && inv != null && sel < inv.slots.Count && !inv.slots[sel].sold) modal.ShowError("買えない (所持金が足りない・売り切れ)");
-                        else Game2DSfx.Play("ui_confirm");
+                        else { Game2DSfx.Play("ui_confirm"); if (run.coins < before) modal.BuyFx(sel, before, before - run.coins); }
                         break;
                     }
                     case "supply": _shopSupply = !_shopSupply; break;
@@ -837,7 +838,7 @@ namespace UI.Game2D
                         for (int k = 0; k < 3 && gm.ShopSellSource != e.src; k++) gm.CycleSellSource();      // 種類は 3 つ (パッシブ・消耗品・素材) を回る
                         if (gm.ShopSellSource != e.src) { modal.ShowError("売れない"); break; }
                         gm.ShopSell(e.index);
-                        if (HeldSellableTotal(run) < held) { Game2DSfx.Play("ui_confirm"); modal.ShowToast(e.name + " を売った +" + (run.coins - before) + "G"); }
+                        if (HeldSellableTotal(run) < held) { Game2DSfx.Play("ui_confirm"); modal.ShowToast(e.name + " を売った +" + (run.coins - before) + "G"); modal.SellFx(sel, before, run.coins - before); }
                         else modal.ShowError("売れない");
                         break;
                     }
