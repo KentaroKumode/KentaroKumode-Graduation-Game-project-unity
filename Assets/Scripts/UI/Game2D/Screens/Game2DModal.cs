@@ -117,6 +117,9 @@ namespace UI.Game2D
         public bool plate;
         /// <summary>枠なしの全画面 (480×270・宝箱と休憩)。 窓は下から入らず、 その場に出る。</summary>
         public bool bare;
+        /// <summary>デバッグ: BOT の選ぶ候補の強調 (<see cref="GameLoop.GameHooks.AdviseChoice"/>)。 adviceLabel が空でなければ、 行 advice (0 以上) か、
+        /// ボタン adviceBtn (action の名前・「見送る」など) を枠と札で示す。 選ぶ操作は変えない。</summary>
+        public string adviceLabel, adviceBtn; public int advice = -1;
         /// <summary>板の窓の上の縁に掛かる行き先の札 (題の代わり)。 押すと onAction(topTabActs[i], 選んでいる行)。 topTab = 今いる札。</summary>
         public string[] topTabs, topTabActs; public int topTab;
         public List<HeadSeg> head = new List<HeadSeg>();
@@ -1010,6 +1013,21 @@ namespace UI.Game2D
             }
         }
 
+        private static readonly Color32 AdviceInk = new Color32(0x58, 0xe0, 0xf0, 255), AdviceBack = new Color32(0x06, 0x1c, 0x24, 255);
+
+        /// <summary>デバッグ: BOT の選ぶ候補 (<see cref="ScreenDef.adviceLabel"/>) を、 行かボタンの外側の枠と、 左上の札で示す。</summary>
+        private void DrawAdvice(KitPix p, ScreenDef d)
+        {
+            if (string.IsNullOrEmpty(d.adviceLabel)) return;
+            RectInt r;
+            if (d.advice >= 0 && d.advice < _rowR.Count) r = _rowR[d.advice];
+            else { int b = d.buttons.FindIndex(x => x.action == d.adviceBtn); if (b < 0 || b >= _btnR.Count) return; r = _btnR[b]; }
+            int x = r.x - 2, y = r.y - 2, w = r.width + 4, h = r.height + 4;
+            p.Rect(x, y, w, 1, AdviceInk); p.Rect(x, y + h - 1, w, 1, AdviceInk); p.Rect(x, y, 1, h, AdviceInk); p.Rect(x + w - 1, y, 1, h, AdviceInk);
+            int tw = Game2DJpFont.Width(d.adviceLabel) + 4, th = Game2DJpFont.Cell + 2, ty = y - th + 1;
+            p.Rect(x, ty, tw, th, AdviceInk); p.Rect(x + 1, ty + 1, tw - 2, th - 2, AdviceBack); p.Text(d.adviceLabel, x + 2, ty + 1, AdviceInk);
+        }
+
         private void RedrawJp()
         {
             _glintOn = false;   // 描くたびに数え直す (伝説の枠を描いたら立つ)
@@ -1146,6 +1164,7 @@ namespace UI.Game2D
             else if (!string.IsNullOrEmpty(foot)) Game2DJpFont.Draw(p, Game2DJpFont.Clip(foot, iw - 4), x0 + 2, footY, _toast.Length > 0 ? Game2DKit.Amber : Game2DKit.Dim);
             d.canvas?.DrawOverlay(p);
             DrawSellFx(p, d);
+            DrawAdvice(p, d);
             if (d.tiles) { FinishTiles(p, items); return; }
             if (BtnTip(out var bTip, out var bAt)) ItemTip(p, bTip, bAt);
             if (d.cards) { FinishCards(p, d); return; }

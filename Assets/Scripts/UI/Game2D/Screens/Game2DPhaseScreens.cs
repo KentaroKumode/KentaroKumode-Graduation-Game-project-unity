@@ -73,6 +73,8 @@ namespace UI.Game2D
             if (modal == null) return;
             var gm = GameManager.Instance;
             if (gm == null || GameHooks.BotDriving || Application.isBatchMode) { GameManager.EventKeysByScreen = false; CloseIfOpen(); return; }
+            if ((Application.isEditor || Debug.isDebugBuild) && Input.GetKeyDown(KeyCode.U) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)))
+            { GameHooks.AdviceOn = !GameHooks.AdviceOn; PlayerPrefs.SetInt("Debug.UltraAdvice", GameHooks.AdviceOn ? 1 : 0); _dirty = true; }      // デバッグ: Ultra の選択表示
             Subscribe();
             var ph = gm.CurrentPhase;
             // イベントの画面が出ている間は、 キーも画面が受ける (頁送り・2026-11-13)
@@ -123,6 +125,20 @@ namespace UI.Game2D
 
         /// <summary>操作の後に作り直す (フェーズが変わらない操作 ── 買った・振り直した など)。</summary>
         private void Refresh() { _dirty = true; }
+
+        /// <summary>デバッグ (Ctrl+Shift+U で入・切): BOT (Ultra) ならどれを選ぶかを、 この画面の行かボタンに強調で出す (<see cref="GameHooks.AdviseChoice"/>)。
+        /// kind = GameHooks.Advice*・offers = BOT に渡すのと同じ候補・skipAction = 戻り値が負 (見送る) の時に示すボタン。</summary>
+        /// <summary>候補を渡さない場面 (休憩・門・イベント) の答え。 出さない時は <see cref="GameHooks.NoAdvice"/>。</summary>
+        private static int Ask(string kind) => GameHooks.AdviceOn && GameHooks.AdviseChoice != null ? GameHooks.AdviseChoice(kind, null) : GameHooks.NoAdvice;
+        private static readonly Color32 AdviceInk = new Color32(0x58, 0xe0, 0xf0, 255);
+
+        private static void Advise(ScreenDef d, string kind, IReadOnlyList<string> offers, string skipAction = null)
+        {
+            if (!GameHooks.AdviceOn || GameHooks.AdviseChoice == null || offers == null || offers.Count == 0) return;
+            int pick = GameHooks.AdviseChoice(kind, offers);
+            if (pick == GameHooks.NoAdvice || (pick < 0 && skipAction == null) || pick >= offers.Count) return;
+            d.adviceLabel = "ULTRA"; d.advice = pick; d.adviceBtn = pick < 0 ? skipAction : null;
+        }
 
         private static ScreenDef New(string title, string sub = null, int w = 360)
             => new ScreenDef { id = "phase", jp = true, title = title, sub = sub, w = w };
@@ -175,7 +191,7 @@ namespace UI.Game2D
                         var po = gm.PendingEventPassiveOffers; int nl = sum.IndexOf((char)10); bool pick = po.Count > 0, here = po.Count == 1 && po[0].Count == 1 && po[0][0] == tid;
                         c.footer = nl >= 0 ? sum.Substring(nl + 1).Replace((char)10, ' ') : null;
                         c.buttons.Add(B(pick && !here ? "次へ" : "受け取る", "ok", true));
-                        if (here) c.buttons.Add(SkipButton(po[0]));
+                        if (here) { c.buttons.Add(SkipButton(po[0])); Advise(c, GameHooks.AdviceOffer, po[0], "skip"); }
                         c.onAction = (a, _) =>
                         {
                             if (here && gm.PendingEventPassiveOffers.Count == 1) { gm.ResolveEventPassiveOffer(a == "skip" ? -1 : 0); Game2DSfx.Play("ui_confirm"); }
@@ -206,7 +222,7 @@ namespace UI.Game2D
                         string id = run.ownedPassiveItems[i]; var data = ItemDatabase.Instance?.GetItem(id);
                         d.Items.Add(new ModalItem { name = ItemDatabase.DisplayNameOf(data, id), desc = data?.description });
                     }
-                    if (can) d.buttons.Add(B("差し出す", "swap", true));
+                    if (can) { d.buttons.Add(B("差し出す", "swap", true)); var giveIds = new List<string>(); foreach (int i in give) giveIds.Add(run.ownedPassiveItems[i]); Advise(d, GameHooks.AdviceTrade, giveIds); }
                     d.buttons.Add(B("通り過ぎる", "skip", !can));
                     d.onAction = (a, sel) => { if (a == "swap") gm.DoExchangeTile(Mathf.Clamp(sel, 0, give.Count - 1)); else gm.SkipExchangeTile(); Refresh(); };
                     return d;
@@ -288,6 +304,7 @@ namespace UI.Game2D
             foreach (var id in cands) d.Items.Add(OfferRow(id));
             d.buttons.Add(B(cands.Count > 1 ? "選ぶ" : "受け取る", "pick", true));
             d.buttons.Add(SkipButton(cands));
+            Advise(d, GameHooks.AdviceOffer, cands, "skip");
             d.onAction = (a, sel) => { if (a == "pick" || a == "skip") { gm.ResolveEventPassiveOffer(a == "skip" ? -1 : Mathf.Clamp(sel, 0, cands.Count - 1)); Game2DSfx.Play("ui_confirm"); } Refresh(); };
             return d;
         }
@@ -330,6 +347,7 @@ namespace UI.Game2D
                     d.Items.Add(SinOrCardItem(tier, deb, buf));
                 }
             d.buttons.Add(B("受ける", "pick", true));
+            Advise(d, GameHooks.AdviceChallenge, offer);
             d.onAction = (a, sel) => { if (a == "pick") { gm.ResolveChallengePick(Mathf.Clamp(sel, 0, d.Items.Count - 1)); Game2DSfx.Play("ui_confirm"); } Refresh(); };
             return d;
         }
@@ -389,6 +407,12 @@ namespace UI.Game2D
                     desc = !anyUp ? "山札に強化できるカードが無い。" : canUp ? "素材 " + upCost + " を使って、 山札のカードを 1 枚、 この先ずっと強化する。" : "素材が足りない (" + upCost + " 要る)。",
                     note = !anyUp ? "強化できない" : canUp ? "素材 " + upCost : "素材 " + upCost + " が要る", noteTone = canUp ? Game2DKit.Dim : Game2DKit.Red },
             };
+            int adv = Ask(GameHooks.AdviceRest), advOpt = adv >= 200 ? 3 : adv >= 100 ? 4 : adv;      // 手の番号 → ボタンの並び (抜く = 3・強化 = 4)
+            if (adv != GameHooks.NoAdvice && advOpt >= 0 && advOpt < v.opts.Count)
+            {
+                var o = v.opts[advOpt]; o.note = "ULTRA の手"; o.noteTone = AdviceInk;
+                if (adv >= 100 && adv % 100 < deckN) o.desc += " ULTRA: 〈" + CombatSystem.TerminalCards.DisplayNameOf(run.terminalDeck[adv % 100]) + "〉";
+            }
             v.onPick = sel =>
             {
                 switch (sel)
@@ -459,6 +483,38 @@ namespace UI.Game2D
             d.head.Add(new HeadSeg { label = "物資", value = run.provision + "/" + run.provisionCap });
             d.head.Add(new HeadSeg { value = run.coins + "G", tone = Game2DKit.Gold, coin = true });
             return d;
+        }
+
+        /// <summary>店の頁に Ultra の次の手を出す (デバッグ)。 その頁に相手があれば囲み (棚の品・振り直し・補給の行・店を出る)、 無ければ上の帯に言葉で。</summary>
+        private static void ShopAdvise(ScreenDef d, RunState run, int tab)
+        {
+            int a = Ask(GameHooks.AdviceShop); if (a == GameHooks.NoAdvice) return;
+            d.adviceLabel = "ULTRA";
+            if (a == -2) d.adviceBtn = "leave";
+            else if (tab == 0 && a == -1) d.adviceBtn = "reroll";
+            else if (tab == 0 && a >= 0 && a < 100) d.advice = a;
+            else if (tab == 1 && (a == -3 || a == -4)) d.advice = a == -3 ? 0 : 1;
+            else      // 相手が別の頁にある手: 上の帯の左の欄 (出現) を、 行き先の頁の名前つきの言葉に差し替える
+            {
+                d.adviceLabel = null;
+                string where = a == -3 || a == -4 ? "補給" : a >= 200 ? "カード" : a >= 100 ? "売る" : "棚";
+                d.head[0] = new HeadSeg { label = "ULTRA", value = where + "で " + ShopAdviceText(run, a), tone = AdviceInk };
+            }
+        }
+
+        /// <summary>店の手の番号 (GameHooks.AdviceShop) を画面の言葉へ。</summary>
+        private static string ShopAdviceText(RunState run, int a)
+        {
+            string Item(string id) => "〈" + ItemDatabase.DisplayNameOf(ItemDatabase.Instance?.GetItem(id), id) + "〉";
+            var inv = ShopManager.Instance != null ? ShopManager.Instance.Current : null;
+            if (a == -2) return "店を出る";
+            if (a == -1) return "振り直す";
+            if (a == -3) return "物資の包";
+            if (a == -4) return "囮罠";
+            if (a >= 300) return "抜く " + (run.terminalDeck != null && a - 300 < run.terminalDeck.Count ? "〈" + CombatSystem.TerminalCards.DisplayNameOf(run.terminalDeck[a - 300]) + "〉" : "");
+            if (a >= 200) return "カードの棚 " + (a - 200 + 1) + " 番";
+            if (a >= 100) return "売る " + (a - 100 < run.ownedPassiveItems.Count ? Item(run.ownedPassiveItems[a - 100]) : "");
+            return "買う " + (inv?.slots != null && a >= 0 && a < inv.slots.Count && inv.slots[a] != null ? Item(inv.slots[a].itemId) : "");
         }
 
         /// <summary>上の札を押した: 行き先の頁へ。 扱ったら true。</summary>
@@ -568,6 +624,7 @@ namespace UI.Game2D
                 }
                 Refresh();
             };
+            ShopAdvise(d, run, 2);
             return d;
         }
 
@@ -668,6 +725,7 @@ namespace UI.Game2D
                 }
                 Refresh();
             };
+            ShopAdvise(d, run, _shopSupply ? 1 : 0);
             return d;
         }
 
@@ -720,6 +778,7 @@ namespace UI.Game2D
             d.buttons.Add(B("受け取らない", "skip"));
             d.buttons.Add(B("山札を見る", "deck"));
             d.footer = "受け取らないと、 候補はすべて流れる";
+            Advise(d, GameHooks.AdviceTerminal, offer, "skip");
             // 不安定化 (2026-11-13): 戦闘に勝った後の最初の窓はこれ (通常・エリート・番人・使い魔・イベントの戦闘)。 この戦闘で溜まった分を出す。
             //   本文の 2 行目に足す。 候補が多くて (〈剥ぎ取り〉の上乗せ) 窓の高さ (ModalJpMetrics.MaxH) を超えるなら、 題の右の副題へ回す
             if (!fromEvent) AddInstabilityLine(gm, d, offer.Count);
@@ -857,6 +916,7 @@ namespace UI.Game2D
                 }
                 Refresh();
             };
+            ShopAdvise(d, run, 3);
             return d;
         }
 
@@ -945,6 +1005,8 @@ namespace UI.Game2D
                         note = EventEncounter.DescribeNote(ev, i, run),
                     });
                 }
+                int evAdv = Ask(GameHooks.AdviceEvent);
+                if (evAdv >= 0 && evAdv < v.choices.Count) v.choices[evAdv].name = "[ULTRA] " + v.choices[evAdv].name;
                 if (_evSelFor != key) { _evSelFor = key; v.ResetSelection(Mathf.Max(0, first)); }      // 選択肢が初めて出た時に、 最初の選べる箱を選んでおく
                 v.buttons.Add(new EventScreenView.Btn { label = "選ぶ", action = "pick", primary = true });
                 v.hint = ev.choices.Count > 1 ? KeyGlyph.D1 + "〜" + KeyGlyph.Digit(Mathf.Min(9, ev.choices.Count)) + " で選ぶ" : KeyGlyph.D1 + " で選ぶ";
@@ -1051,7 +1113,7 @@ namespace UI.Game2D
                 foreach (var id in offer) d.Items.Add(OfferRow(id));
                 d.w = 460; d.cards = true; d.sub = null;      // カードの窓は題・「+NG」・本文・不安定の行を出さない (2026-12-06・作者の指定。 絵と説明に場所を使う)
                 d.buttons.Add(B("受け取る", "pick", true));
-                if (relicPair) d.buttons.Add(SkipButton(offer));
+                if (relicPair) { d.buttons.Add(SkipButton(offer)); Advise(d, GameHooks.AdviceOffer, offer, "skip"); }      // BOT が選ぶのは秘宝の択だけ
                 int n = offer.Count;
                 d.onAction = (act, sel) => { if (act == "pick") gm.ResolveRewardChoice(Mathf.Clamp(sel, 0, n - 1)); else if (act == "skip") gm.ResolveRewardChoice(-1); Refresh(); };
                 return d;
@@ -1141,6 +1203,14 @@ namespace UI.Game2D
                 disabled = !canGold,
             });
 
+            if (!ls && GameHooks.AdviceOn)
+            {
+                int g1 = Ask(GameHooks.AdviceGateBlood), g2 = Ask(GameHooks.AdviceGateRelic), g3 = Ask(GameHooks.AdviceGateTransfer);
+                if (g1 != GameHooks.NoAdvice && canBlood) d.Items[0].name += g1 == 1 ? " [ULTRA: 捧げる]" : " [ULTRA: 拒む]";
+                if (g2 != GameHooks.NoAdvice && canRelic) d.Items[1].name += g2 >= 0 && g2 < run.ownedPassiveItems.Count
+                    ? " [ULTRA: 〈" + ItemDatabase.DisplayNameOf(ItemDatabase.Instance?.GetItem(run.ownedPassiveItems[g2]), run.ownedPassiveItems[g2]) + "〉]" : " [ULTRA: 拒む]";
+                if (g3 != GameHooks.NoAdvice && canGold) d.Items[2].name += g3 == 1 ? " [ULTRA: 捧げる]" : " [ULTRA: 拒む]";
+            }
             d.buttons.Add(B("切り替える / 選ぶ", "toggle"));
             d.buttons.Add(B("起動", "go", true));
             d.footer = "②を選んで「切り替える / 選ぶ」を押すと焚く秘宝を選べる";

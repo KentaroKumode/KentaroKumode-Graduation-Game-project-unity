@@ -207,6 +207,26 @@ namespace GameLoop
         /// <summary>会心率を決めた直後 (逓減前の加算合計, 実効率)。</summary>
         public static Action<float, float> OnCritRateResolved;
 
+        // ===== 助言 (デバッグ表示・人が遊ぶ時) =====
+
+        /// <summary><see cref="AdviseChoice"/> の戻り値: 助言なし。</summary>
+        public const int NoAdvice = int.MinValue;
+        /// <summary><see cref="AdviseChoice"/> の場面: 秘宝の提示 (戻り値 -1 = 見送る)・挑戦カード・交換マスで差し出す秘宝。</summary>
+        public const string AdviceOffer = "offer", AdviceChallenge = "challenge", AdviceTrade = "trade";
+        /// <summary>端子の報酬 (候補 = 端子の id・-1 = 受け取らない)・イベントの選択肢 (候補 = 選択肢の文・今のイベントを読む)。</summary>
+        public const string AdviceTerminal = "terminal", AdviceEvent = "event";
+        /// <summary>候補を渡さない場面 (今の状態を読む)。 休憩: 0 休む・1 多めに休む・2 武器を鍛える・100+k 山札の k 枚目を強化・200+k 山札の k 枚目を抜く。
+        /// 門: 血と転送は 1 = 捧げる / 0 = 拒む・秘宝は所持の添字 / -1 = 拒む。</summary>
+        /// <summary>航行: 0 以上 = 次に踏む点の添字・-1 測量・-2 囮罠・-3 回復薬を使う・1000+n 中継点 n へ跳ぶ。
+        /// 店: -2 出る・-1 振り直す・-3 物資の包・-4 囮罠・300+k 山札の k 枚目を抜く・200+k カードの棚 k・100+k 所持の k を売る・ほかは棚 k を買う。</summary>
+        public const string AdviceNav = "nav", AdviceShop = "shop";
+        public const string AdviceRest = "rest", AdviceGateBlood = "gate1", AdviceGateRelic = "gate2", AdviceGateTransfer = "gate3";
+        /// <summary>人が選ぶ画面に「BOT ならどれを選ぶか」を出す口 (場面, 候補) → 添字。 画面は強調するだけで、 選ぶのは人。
+        /// BOT の側 (<c>AutoTest.UltraAdvisor</c>) が起動時に差し込む。 BOT がランを動かす口ではないので <see cref="Clear"/> では外さない。</summary>
+        public static Func<string, IReadOnlyList<string>, int> AdviseChoice;
+        /// <summary>助言の表示の入・切 (デバッグ・既定は切)。</summary>
+        public static bool AdviceOn;
+
         /// <summary>全部の口を外す (BOT の口だけ)。</summary>
         public static void Clear()
         {

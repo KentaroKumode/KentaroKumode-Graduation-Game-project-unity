@@ -255,6 +255,25 @@ namespace UI.Game2D
                 }
             }
 
+            // 9. Ultra の次の手 (デバッグ・Ctrl+Shift+U)。 踏む点に輪と札、 測量・囮罠は自分の点に札
+            if (GameLoop.GameHooks.AdviceOn && GameLoop.GameHooks.AdviseChoice != null)
+            {
+                int adv = GameLoop.GameHooks.AdviseChoice(GameLoop.GameHooks.AdviceNav, null);
+                if (adv != GameLoop.GameHooks.NoAdvice)
+                {
+                    int node = adv >= 1000 ? adv - 1000 : adv >= 0 ? adv : sim.Me;
+                    string tag = adv >= 1000 ? "ULTRA: 跳ぶ" : adv >= 0 ? "ULTRA" : adv == -1 ? "ULTRA: 測量" : adv == -3 ? "ULTRA: 回復薬" : "ULTRA: 囮罠";
+                    if (node >= 0 && node < lay.Count)
+                    {
+                        var q = Sp(lay.pos[node]); var ink = new Color32(0x58, 0xe0, 0xf0, 255);
+                        BlockRing(q.x, q.y, 9f, 9f, ink);
+                        int tw = Game2DJpFont.Width(tag), th = Game2DJpFont.Cell;
+                        int bx = Mathf.Clamp(Mathf.RoundToInt(q.x - tw / 2f) - 2, 10, W - tw - 14), by = Mathf.RoundToInt(q.y) + 12;
+                        Rect(bx, by, tw + 4, th + 3, new Color32(0x06, 0x1c, 0x24, 255)); JpText(tag, bx + 2, by + 1, ink);
+                    }
+                }
+            }
+
             Readout(sim);
         }
 

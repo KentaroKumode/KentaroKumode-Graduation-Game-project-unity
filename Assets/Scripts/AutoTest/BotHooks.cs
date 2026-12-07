@@ -251,7 +251,7 @@ namespace AutoTest
 
         /// <summary>学習した購入スコアが最大の提示を選ぶ。 同点は先の方 (旧実装と同じ)。</summary>
         /// <summary>買いの点 (<see cref="LearnedPriorityProvider.BuyScore"/>) が一番低い品の添字 (同点は先頭)。 軸に寄せる方策の加点も同じく足して比べる。</summary>
-        private static int ChooseLowestBuyScore(IReadOnlyList<string> offers)
+        internal static int ChooseLowestBuyScore(IReadOnlyList<string> offers)
         {
             var gm = GameManager.Instance;
             var run = gm?.Run;

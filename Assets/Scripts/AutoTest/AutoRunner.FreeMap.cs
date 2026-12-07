@@ -383,6 +383,11 @@ namespace AutoTest
             }
         }
 
+        // 助言 (人が遊ぶ時・AutoRunner.Advice.cs): _navDryOn の間は何も実行せず、 最初に取るはずだった手を _navDryAct に残して帰る。
+        //   手の番号 = GameHooks.AdviceNav (0 以上 = 次に踏む点・-1 測量・-2 囮罠・-3 回復薬・1000+n 中継点 n へ跳ぶ)。
+        private bool _navDryOn; private int _navDryAct;
+        private bool NavDry(int act) { _navDryAct = act; return true; }
+
         private bool DoNavigateFree(GameManager gm, MapManager mm)
         {
             var run = gm.Run;
@@ -404,6 +409,7 @@ namespace AutoTest
             ObserveFoe(sim);
             var L0 = map.layout;
             _freeMapTrail.Enqueue(sim.Me); while (_freeMapTrail.Count > 12) _freeMapTrail.Dequeue();
+            if (_navDryOn && _freeMapActions >= 2 * MaxFreeMapActionsPerFloor) _freeMapActions--;      // 助言はランを打ち切らない
             if (++_freeMapActions > 2 * MaxFreeMapActionsPerFloor)
             {
                 // [計装 2026-11-04] どこで何に詰まったか。 直近の位置は往復しているかを見るため。
@@ -420,7 +426,9 @@ namespace AutoTest
             float hpRatio = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
             int floorHit = EstimateFloorMaxHit(run);
             float dangerTarget = FightBudgetDanger(run, floorHit);
-            while (Consumables.TryUseBestHeal(run, dangerTarget)) { }
+            while (!_navDryOn && Consumables.TryUseBestHeal(run, dangerTarget)) { }
+            if (_navDryOn && hpRatio <= dangerTarget && hpRatio < 1f && run.ownedConsumables != null      // TryUseBestHeal が使う条件と同じ
+                && run.ownedConsumables.Exists(c => Consumables.HealRatio(c) > 0f)) { _navDryAct = -3; return false; }
             hpRatio = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
             _curBossNear = false;
             _navSafeFirstStep = -1;
@@ -448,7 +456,7 @@ namespace AutoTest
             {
                 var eta = sim.Eta();
                 if (eta.Valid && eta.turns <= LureEtaThreshold && !sim.HasLureAt(at)
-                    && HasConsumable(run, ItemIds.Lure) && Consumables.Use(run, ItemIds.Lure))
+                    && HasConsumable(run, ItemIds.Lure) && (_navDryOn ? NavDry(-2) : Consumables.Use(run, ItemIds.Lure)))
                 {
                     FreeNavLures[mode]++;
                     return false;   // ターンは使わないので、 同じ判断をもう一度する (囮罠は仕掛けた点に残る)
@@ -466,7 +474,7 @@ namespace AutoTest
                 if (here != int.MaxValue)
                     foreach (int r in sim.RelayPoints)
                         if (sim.CanRelayTo(r) && fromFoe[r] != int.MaxValue && fromFoe[r] > bestD) { bestD = fromFoe[r]; best = r; }
-                if (best >= 0 && gm.RelayStep(map.NodeIdAt(best))) { FreeMapRelays++; return false; }
+                if (best >= 0 && (_navDryOn ? NavDry(1000 + best) : gm.RelayStep(map.NodeIdAt(best)))) { FreeMapRelays++; return false; }
             }
 
             // ── 調べる (2026-11-05・2026-11-24 に測量 1 本へ): 行き先を決める前に使い、 開示された戦闘名は Rank (TileDanger) が読む ──
@@ -486,7 +494,7 @@ namespace AutoTest
                     return c;
                 }
                 bool chased = sim.FoeAlive && sim.FoeMode == FoeMode.Chase;
-                if (!chased && surveyAffordable && Unscouted(FreeMapParams.SurveyRange) >= SurveyMinUnscouted && gm.Survey())
+                if (!chased && surveyAffordable && Unscouted(FreeMapParams.SurveyRange) >= SurveyMinUnscouted && (_navDryOn ? NavDry(-1) : gm.Survey()))
                 {
                     _freeMapSurveyAt.Add(at);
                     FreeNavSurveys++;
@@ -520,7 +528,7 @@ namespace AutoTest
                     int i = n.index;
                     if (i >= 0 && i < L.Count && !n.revealed && !sim.IsSunk(i) && hopsFromMe[i] != int.MaxValue && hopsFromMe[i] <= FreeMapParams.SurveyRange) unknown++;
                 }
-                if (unknown >= 2 && gm.Survey()) { _freeMapSurveyAt.Add(at); FreeMapShopSurveys++; FreeNavSurveys++; return false; }
+                if (unknown >= 2 && (_navDryOn ? NavDry(-1) : gm.Survey())) { _freeMapSurveyAt.Add(at); FreeMapShopSurveys++; FreeNavSurveys++; return false; }
             }
             bool toExit = _freeMapActions > MaxFreeMapActionsPerFloor
                           || exitHopsAt == int.MaxValue
@@ -616,7 +624,7 @@ namespace AutoTest
                 var tn = map.GetNode(map.NodeIdAt(target));
                 bool unknownFight = tn != null && !tn.encounterRevealed && (!tn.revealed
                     || tn.EffectiveType == TileType.Battle || tn.EffectiveType == TileType.EliteBattle);
-                if (unknownFight && gm.Survey())
+                if (unknownFight && (_navDryOn ? NavDry(-1) : gm.Survey()))
                 {
                     _freeMapSurveyAt.Add(at);
                     FreeNavSurveys++;
@@ -668,6 +676,7 @@ namespace AutoTest
                     _cur.lowHpRiskSteps[hop == L.goal ? 3 : toExit ? 2 : hop == target ? 0 : 1]++;
             }
             stepScope.Dispose();
+            if (_navDryOn) { if (hop >= 0 && hop != at && sim.CanMoveTo(hop)) _navDryAct = hop; return false; }
             if (hop < 0 || hop == at || !sim.CanMoveTo(hop))
             {
                 Finish(Outcome.Deadlock, $"航行マップの層で行き先 {target} へ動けない (Me={at})");

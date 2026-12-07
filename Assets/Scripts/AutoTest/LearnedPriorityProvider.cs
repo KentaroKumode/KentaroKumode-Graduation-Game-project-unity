@@ -1059,8 +1059,12 @@ namespace AutoTest
 
         /// <summary>現プロファイルの準パワーを score_assignment.json に保存。
         /// 高難度/低難度 タグの突合のために他プロファイルから参照される。</summary>
+        /// <summary>true の間は、 読み込みでファイルを書かない (score_assignment.json・判断の記録)。 人が遊ぶ時の助言 (UltraAdvisor) が読む間だけ立てる。</summary>
+        public static bool NoWrite;
+
         private static void SaveScoreAssignment(string learningRoot)
         {
+            if (NoWrite) return;
             try
             {
                 var f = new ScoreFile();
@@ -1742,6 +1746,7 @@ namespace AutoTest
         private static void LogIfChanged(HashSet<string> prevTop, HashSet<string> prevHigh, bool prevFallback,
             ItemLearningStats.StatsFile sf)
         {
+            if (NoWrite) return;
             // フォールバック→学習 or 学習→フォールバック 切替は別扱い
             bool fallbackFlip = prevFallback != _useFallback;
             var nowTop  = new HashSet<string>(TopSet());

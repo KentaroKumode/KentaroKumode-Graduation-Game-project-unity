@@ -373,6 +373,11 @@ namespace UI.Game2D
             }
             _termR.Clear();
             DrawCardsHi(_hi, d, _cardAnim ? _cardTick : int.MaxValue);
+            if (!_cardAnim && !string.IsNullOrEmpty(d.adviceLabel) && d.advice >= 0)      // デバッグ: BOT の選ぶ札の枠 (札は高精細の層なので、 その上に重ねる)
+            {
+                var av = new KitPix(p.w, p.h); DrawAdvice(av, d);
+                for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = av.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
+            }
             bool chestTip = d.chest && !_cardAnim && _hoverRow == 0 && _rowR.Count > 0 && d.Items.Count > 0;
             if (_termHover != null || chestTip)
             {

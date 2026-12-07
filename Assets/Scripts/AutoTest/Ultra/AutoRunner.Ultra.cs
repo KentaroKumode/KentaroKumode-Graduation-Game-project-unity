@@ -238,7 +238,7 @@ namespace AutoTest
             => ExecuteUltraShop(gm, sm, inv, buy, UltraMacroPolicy.Choose, () => false);
 
         internal void ExecuteUltraShop(GameManager gm, ShopManager sm, ShopInventory inv, Func<int, bool> buy,
-            Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn, Func<bool> shouldAbort)
+            Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn, Func<bool> shouldAbort, Action<int> advice = null)
         {
             var run = gm.Run;
             if (run == null || inv == null || inv.slots == null) return;
@@ -745,6 +745,7 @@ namespace AutoTest
                 int pick = chooseFn(state, owned, candIds, cands, bestIdx);
                 if (pick < 0 || pick >= actions.Count) break;
                 int act = actions[pick];
+                if (advice != null) { advice(act); return; }      // 助言: 決めた手を渡すだけ (-2 出る・-1 振り直す・-3 物資の包・-4 囮罠・300+k 山札の k を抜く・200+k カードの棚 k・100+k 所持 k を売る・ほかは棚 k を買う)
                 if (act == -2) break;
                 if (act == -1)
                 {
@@ -786,7 +787,8 @@ namespace AutoTest
         }
 
         /// <summary>Ultra: 休憩地点の完全自由化判断 (PortRest = 4)。</summary>
-        internal void ExecuteUltraRest(GameManager gm, Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn)
+        /// <param name="adviceOnly">null でなければ、 決めた手 (0 休む・1 多めに休む・2 武器を鍛える・100+k 端子 k を強化・200+k 端子 k を抜く) を渡すだけで実行しない (人が遊ぶ時の助言)。</param>
+        internal void ExecuteUltraRest(GameManager gm, Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn, Action<int> adviceOnly = null)
         {
             var run = gm?.Run;
             if (run == null) return;
@@ -961,6 +963,7 @@ namespace AutoTest
                 if (pick >= 0 && pick < acts.Count) chosenAct = acts[pick];
             }
 
+            if (adviceOnly != null) { adviceOnly(chosenAct); return; }
             if (chosenAct == 1) gm.RestHealMore();
             else if (chosenAct == 2) gm.RestUpgrade();
             else if (chosenAct >= 100 && chosenAct < 200) { if (!gm.RestUpgradeTerminal(chosenAct - 100)) gm.RestHeal(); }
@@ -971,10 +974,15 @@ namespace AutoTest
         private const int UltraGpuCapCands = 32;
 
         /// <summary>Ultra: 〈門〉3 工程の完全自由化判断 (PortGate = 5)。</summary>
-        internal void ExecuteUltraGate(GameManager gm, Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn)
+        /// <param name="advice">null でなければ、 工程 adviceStep (1 血・2 秘宝・3 転送) で決めた値 (血と転送は 1 = 捧げる / 0 = 拒む・秘宝は所持の添字 / -1 = 拒む) を渡すだけで、
+        /// どの工程も実行しない (人が遊ぶ時の助言)。</param>
+        internal void ExecuteUltraGate(GameManager gm, Func<float[], List<int>, List<int>, List<float[]>, int, int> chooseFn, int adviceStep = 0, Action<int> advice = null)
         {
             var run = gm?.Run;
             if (run == null) return;
+            void Blood(bool v) { if (advice == null) gm.OfferGateBlood(v); else if (adviceStep == 1) advice(v ? 1 : 0); }
+            void Relic(int k) { if (advice == null) gm.OfferGateRelicAt(k); else if (adviceStep == 2) advice(k); }
+            void Transfer(bool v) { if (advice == null) gm.OfferGateTransfer(v); else if (adviceStep == 3) advice(v ? 1 : 0); }
             var db = ItemDatabase.Instance;
 
             // 工程 ①: 血の代償
@@ -994,9 +1002,9 @@ namespace AutoTest
                 var state = BuildUltraState(run);
                 var owned = UltraMacroPolicy.BuildOwnedIds(run, true);
                 int pick = chooseFn(state, owned, candIds, cands, botBlood ? 0 : 1);
-                gm.OfferGateBlood(pick == 0);
+                Blood(pick == 0);
             }
-            else gm.OfferGateBlood(false);
+            else Blood(false);
 
             // 工程 ②: 秘宝の炉心 (全所持秘宝 + 拒否を候補に並べる)
             if (gateBotPaysRelics && !run.lastStandActive && run.ownedPassiveItems != null)
@@ -1069,11 +1077,11 @@ namespace AutoTest
                     var state = BuildUltraState(run);
                     var owned = UltraMacroPolicy.BuildOwnedIds(run, true);
                     int pick = chooseFn(state, owned, candIds, cands, botCi);
-                    gm.OfferGateRelicAt(pick >= 0 && pick < elig.Count ? elig[pick] : -1);
+                    Relic(pick >= 0 && pick < elig.Count ? elig[pick] : -1);
                 }
-                else gm.OfferGateRelicAt(-1);
+                else Relic(-1);
             }
-            else gm.OfferGateRelicAt(-1);
+            else Relic(-1);
 
             // 工程 ③: 黄金の転送
             if (gateBotPaysTransfer && !run.lastStandActive && run.coins >= GateBoons.TransferMinGold)
@@ -1092,9 +1100,9 @@ namespace AutoTest
                 var state = BuildUltraState(run);
                 var owned = UltraMacroPolicy.BuildOwnedIds(run, true);
                 int pick = chooseFn(state, owned, candIds, cands, botTrans ? 0 : 1);
-                gm.OfferGateTransfer(pick == 0);
+                Transfer(pick == 0);
             }
-            else gm.OfferGateTransfer(false);
+            else Transfer(false);
         }
 
         /// <summary>Ultra: イベント選択。</summary>
