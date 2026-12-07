@@ -68,7 +68,11 @@ function chopSlash(p, s, t, FLOW, BLOOM = 1) {
 
 // 振り下ろし専用シェーダ (smear: true): 高所右上 (y=0) から進入し、下端斧頭 (FEET) に向かって太く鋭く加速する非対称軌跡
 function drawOverheadChop(p, t, flow, big) {
-  // speed=0.65 @ 24fps → 1 コマ = 0.02708s: f0=0, f1=0.0271 (climax), f2=0.0542, f3=0.0813, f4=0.1083, f5=0.1354
+  // speed=0.65 @ 24fps → 1 コマ = 0.02708s:
+  //   f0..f1 (t<0.045): 頭上振りかぶり予備閃光 & 鋼弧進入準備
+  //   f2 (0.045..0.072): 急降下進入
+  //   f3 (0.072..0.100): [CLIMAX] 画面最上端から FEET まで一気に断ち切る最大重量の振り下ろし
+  //   f4..f9 (0.100..0.240): 落下・収縮余韻 (LANDING が f3..f17 を担い 18f 収束)
   const yTop = -86;
   const yBot = 1.6;
   const ySpan = yBot - yTop;
@@ -77,31 +81,53 @@ function drawOverheadChop(p, t, flow, big) {
   // 高所右上 (lx=+6.5, sx≈275) から豆腐の胴の中央〜右を通り、まっすぐ力強く FEET (lx=-7.2, sx≈242) へ叩き込む
   const leadX = (s) => -7.2 + 13.7 * (1 - s) + 6.2 * Math.sin(Math.PI * s) * (1 - 0.35 * s);
 
+  if (t < 0.045) {
+    // f0..f1: 高所右上 (lx=+6.5, y=-72) に振りかぶった重斧の鋼閃光＋落下予兆ライン
+    const wu = clamp(t / 0.045);
+    const gx = 6.0, gy = -72.0;
+    const rx = 4.5 + 8.5 * wu, ry = 5.5 + 10.5 * wu;
+    p.shade(gx - rx - 1, gy - ry - 1, gx + rx + 1, gy + ry + 1, (x, y, out) => {
+      const dx = Math.abs(x - gx), dy = Math.abs(y - gy);
+      const ch = dy / ((1.0 + 0.7 * wu) * Math.pow(clamp(1 - dx / rx), 1.7) + 0.01);
+      const cv = dx / ((1.1 + 0.7 * wu) * Math.pow(clamp(1 - dy / ry), 1.7) + 0.01);
+      const d = Math.min(ch, cv);
+      if (d >= 1.0) return;
+      out.c = d < 0.48 ? STEEL_WHITE : d < 0.80 ? STEEL_ICE : STEEL_MID;
+      out.a = d < 0.80 ? 0.96 : 0.72;
+    });
+    if (wu > 0.35) {
+      const dropY = gy + 30 * ((wu - 0.35) / 0.65);
+      p.line(gx, gy - 10, gx - 2, dropY, STEEL_WHITE, 0.92);
+      p.line(gx + 1, gy - 10, gx - 1, dropY * 0.9, STEEL_ICE, 0.72);
+    }
+    return;
+  }
+
   let sTail = 0, sHead = 1, wMax = big ? 26 : 20.5, wakeW = big ? 7.5 : 5.8;
   let ageFade = 0, isEntry = false, isClimax = false, isTail = false;
 
-  if (t < 0.012) {
-    // f0: 上空進入 (y=0 〜 豆腐上部へ急降下中)
+  if (t < 0.072) {
+    // f2: 上空進入 (y=0 〜 豆腐上部へ急降下中)
     isEntry = true;
     sTail = 0.0;
-    sHead = 0.56;
-    wMax = big ? 15.0 : 12.0;
-    wakeW = big ? 4.8 : 3.8;
-  } else if (t < 0.042) {
-    // f1 [CLIMAX]: 画面最上端から FEET まで一気に断ち切る最大重量の振り下ろし
+    sHead = 0.58;
+    wMax = big ? 15.0 : 12.5;
+    wakeW = big ? 4.8 : 4.0;
+  } else if (t < 0.100) {
+    // f3 [CLIMAX]: 画面最上端から FEET まで一気に断ち切る最大重量の振り下ろし
     isClimax = true;
     sTail = 0.0;
     sHead = 1.0;
-    wMax = big ? 27.0 : 21.0;
-    wakeW = big ? 8.8 : 6.6;
-  } else if (t < 0.125) {
-    // f2..f4: 上端から床へ向かって真っ直ぐ落下・収縮していく余韻 (f5=0.1354 で完全消滅)
+    wMax = big ? 27.0 : 21.5;
+    wakeW = big ? 8.8 : 6.8;
+  } else if (t < 0.240) {
+    // f4..f8: 上端から床へ向かって真っ直ぐ落下・収縮していく余韻
     isTail = true;
-    const u = clamp((t - 0.042) / 0.080); // 0..1 across f2..f4
-    sTail = 0.36 + 0.56 * Math.pow(u, 0.85);
+    const u = clamp((t - 0.100) / 0.140);
+    sTail = 0.34 + 0.58 * Math.pow(u, 0.85);
     sHead = 1.0;
-    wMax = (big ? 11.0 : 8.2) * (1 - 0.64 * u);
-    wakeW = (big ? 5.2 : 4.0) * (1 - 0.68 * u);
+    wMax = (big ? 11.0 : 8.5) * (1 - 0.64 * u);
+    wakeW = (big ? 5.2 : 4.2) * (1 - 0.68 * u);
     ageFade = u;
   } else {
     return;
@@ -215,15 +241,15 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
-      if (!landed && t >= (sm ? 0.020 : A.sweep)) {
+      if (!landed && t >= (sm ? 0.078 : A.sweep)) {
         landed = true;
         if (sm && !kp) {
           // 丸ボケなし・床に沿って左右へ鋭く走る鋼の火花のみ
-          for (let i = 0; i < (big ? 12 : 8); i++) {
+          for (let i = 0; i < (big ? 12 : 9); i++) {
             const side = i % 2 ? 1 : -1;
             const a = (side > 0 ? 0 : Math.PI) + (side > 0 ? -1 : 1) * Rg.range(0.04, 0.42);
             const sp = Rg.range(135, 310);
-            ps.spawn(P.SPARK, -8 + side * Rg.range(1, 4), -0.5, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.055, 0.115));
+            ps.spawn(P.SPARK, -8 + side * Rg.range(1, 4), -0.5, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.11, 0.22));
           }
         } else {
           // 着いた所から左右へ走る火花・軌跡の外へ飛ぶ削り屑

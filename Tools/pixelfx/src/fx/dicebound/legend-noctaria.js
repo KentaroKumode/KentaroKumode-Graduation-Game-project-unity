@@ -152,7 +152,7 @@ function drawNightOrbAndExplosion(p, cx, cy, R, t, t0, expT, scars, shards, C, c
   }
 
   // ---- 爆発 (最後の一撃で溜まった傷ごと黒蝕円が砕け散る！) ----
-  const eu = (t - expT) / (crit ? 0.29 : 0.21);
+  const eu = (t - expT) / (crit ? 0.255 : 0.240);
   if (eu >= 1) return;
 
   // 爆発の瞬間 1 コマ (eu < 0.14): 夜の円全体が白熱して膨張→爆散する
@@ -275,13 +275,13 @@ export function create(o) {
   const C = fit(o.palette, 7), Rg = new Rng(o.seed), ps = new Particles({ rng: Rg, ground: () => 0, sparks: o.sparks }), lights = new Lights();
   const crit = !!o.crit;
   // speed=0.72 → 1 コマ = 0.0300s
-  // 通常: f2 降下 → f3,5,7,9,11 (5 連斬・各 1 コマ太面・5 傷蓄積) → f14 締め月弧＋円爆発 (1 コマ太面) → 余韻 f15〜f21
-  // 会心: f2〜f6 溜め (5 コマ) → f7 大月弧一閃 (1 コマ太面・1 傷) → f9,11,13,15,17,19,21 (7 連斬・計 8 傷蓄積) → f23 巨大皆既蝕十字断ち＋円超爆発 (1 コマ太面) → 余韻 f24〜f31
+  // 通常 (18f): f1 降下 → f2,4,5,7,8 (5 連斬・5 傷蓄積) → f10 締め月弧＋円爆発 → 余韻 f11〜f17
+  // 会心 (30f): f1〜f5 溜め → f6 大月弧一閃 → f8,10,12,14,15,17,19 (7 連斬・計 8 傷) → f21 皆既蝕十字断ち＋円超爆発 → 余韻 f22〜f29
   const count = crit ? 7 : 5;
-  const chargeEnd = crit ? 0.190 : 0.045;
-  const wideT0 = 0.192; // f7 = 0.210s に 1 コマ太面
-  const T_OFF = crit ? 0.240 : 0.060; // 会心 f9=0.270s / 通常 f3=0.090s から 2 コマ刻み
-  const ev = 0.060;
+  const chargeEnd = crit ? 0.160 : 0.035;
+  const wideT0 = 0.162; // f6 = 0.180s に 1 コマ太面
+  const T_OFF = crit ? 0.210 : 0.042;
+  const ev = crit ? 0.056 : 0.045;
 
   const WIDE = crit ? swing({
     cx: 27, cy: -27, R: 54, sy: 0.28, k: 0.18, rot: -0.06, a0: 0.14, dir: 1, span: 3.0,
@@ -292,25 +292,25 @@ export function create(o) {
     cx: x, cy: y, R: Rg.range(15, 19), sy: Rg.range(0.55, 0.72), rot, a0: Rg.range(-2.8, -2.2), dir, span: Rg.range(2.4, 2.9),
     W: Rg.range(5.6, 6.8) * (crit ? 1.65 : 1.5),
     t0: T_OFF + i * ev,
-    sweep: 0.014, hold: 0.016, trail: 0.06, ramp: C,
-    snap: true, snapDur: 0.006, snapCut: 0.82, glowScale: crit ? 1.12 : 0.96, traceFade: 0.025,
+    sweep: 0.014, hold: 0.016, trail: 0.055, ramp: C,
+    snap: true, snapDur: 0.006, snapCut: 0.82, glowScale: crit ? 1.12 : 0.96, traceFade: 0.022,
   }));
 
-  const finT0 = T_OFF + count * ev + 0.012; // 通常: 0.372 → f14=0.390s / 会心: 0.672 → f24=0.690s
+  const finT0 = T_OFF + count * ev + 0.010; // 通常: 0.277 → f10=0.300s / 会心: 0.612 → f21=0.630s
   const big = swing({
     cx: 26, cy: -26, R: crit ? 46 : 36, sy: 0.34, k: 0.22, rot: 0.10, a0: 3.0, dir: -1, span: 2.95,
-    W: crit ? 28 : 22, t0: finT0, sweep: 0.013, hold: 0.017, trail: 0.16, ramp: C,
-    snap: true, snapDur: 0.006, snapCut: 0.83, glowScale: crit ? 1.25 : 1.05, traceFade: 0.15, dotFade: true,
+    W: crit ? 28 : 22, t0: finT0, sweep: 0.013, hold: 0.017, trail: crit ? 0.13 : 0.105, ramp: C,
+    snap: true, snapDur: 0.006, snapCut: 0.83, glowScale: crit ? 1.25 : 1.05, traceFade: crit ? 0.12 : 0.10, dotFade: true,
   });
   const shadowArc = swing({
     cx: 26, cy: -23, R: crit ? 42 : 32, sy: 0.34, k: 0.18, rot: 0.10, a0: 2.95, dir: -1, span: 2.8,
-    W: crit ? 13 : 11, t0: finT0 + 0.003, sweep: 0.013, hold: 0.014, trail: 0.09, ramp: [C[0], C[0], C[1], C[2], C[3], C[4], C[5]],
-    snap: true, snapDur: 0.006, snapCut: 0.85, glowScale: 0.65, traceFade: 0.04, dotFade: false,
+    W: crit ? 13 : 11, t0: finT0 + 0.003, sweep: 0.013, hold: 0.014, trail: 0.08, ramp: [C[0], C[0], C[1], C[2], C[3], C[4], C[5]],
+    snap: true, snapDur: 0.006, snapCut: 0.85, glowScale: 0.65, traceFade: 0.035, dotFade: false,
   });
   const vert = crit ? swing({
     cx: 27, cy: -27, R: 43, sy: 0.34, k: 0.10, rot: Math.PI / 2 - 0.10, a0: 2.95, dir: -1, span: 2.9,
-    W: 24, t0: finT0, sweep: 0.013, hold: 0.017, trail: 0.155, ramp: C,
-    snap: true, snapDur: 0.006, snapCut: 0.84, glowScale: 1.25, traceFade: 0.15, dotFade: true,
+    W: 24, t0: finT0, sweep: 0.013, hold: 0.017, trail: 0.125, ramp: C,
+    snap: true, snapDur: 0.006, snapCut: 0.84, glowScale: 1.25, traceFade: 0.12, dotFade: true,
   }) : null;
 
   // 各斬撃と同時に円へ刻まれる斬撃痕リスト
@@ -352,7 +352,7 @@ export function create(o) {
       stars.push({
         x: cx + Math.cos(a) * Rg.range(4, 18), y: cy + Math.sin(a) * Rg.range(4, 18),
         vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        t0: t, life: Rg.range(crit ? 0.16 : 0.12, crit ? 0.30 : 0.22),
+        t0: t, life: Rg.range(crit ? 0.14 : 0.12, crit ? 0.24 : 0.215),
         sz: Rg.range(crit ? 2.8 : 2.2, crit ? 5.8 : 4.2), bright: k % 2 === 0,
       });
     }
@@ -376,13 +376,13 @@ export function create(o) {
         const e = ends[i], last = s === big;
         lights.add(e.x, e.y, last ? 11 : 7, C[4], last ? 0.34 : 0.22, last ? 0.065 : 0.035);
         if (!last && s !== vert) {
-          spawnStars(s, 2, [0.09, 0.15]);
+          spawnStars(s, 2, [0.08, 0.13]);
         }
         if (last) {
           lights.add(e.x, e.y, 6, WHITE, 0.44, 0.035);
-          spawnStars(s, crit ? 8 : 5, [0.14, 0.25]);
-          if (vert) spawnStars(vert, 6, [0.13, 0.24]);
-          const lives = [0.13, 0.17, 0.21, 0.25], fracs = [0.45, 0.65, 0.82, 0.96];
+          spawnStars(s, crit ? 8 : 5, crit ? [0.12, 0.22] : [0.10, 0.18]);
+          if (vert) spawnStars(vert, 6, [0.12, 0.21]);
+          const lives = crit ? [0.11, 0.15, 0.19, 0.22] : [0.09, 0.12, 0.15, 0.18], fracs = [0.45, 0.65, 0.82, 0.96];
           for (let k = 0; k < lives.length; k++) {
             const tr = travel(s, s.span * fracs[k]), sp = Rg.range(38, 72);
             ps.spawn(P.MOTE, tr.x, tr.y, tr.dx * sp, tr.dy * sp, lives[k], k & 1 ? C[5] : C[4], 0.55);

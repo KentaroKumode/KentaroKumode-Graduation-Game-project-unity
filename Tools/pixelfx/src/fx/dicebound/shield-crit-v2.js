@@ -14,7 +14,7 @@ export const meta = {
   tags: ["dicebound", "player", "shield", "crit", "one-shot"],
   size: [320, 260],
   origin: [160, 250],
-  duration: 0.75,
+  duration: 1.35,
   loop: false,
   fps: 30,
   bg: "dark",
@@ -243,23 +243,23 @@ function drawCritAegisShockWings(p, yFoot, wFoot) {
 
 export function draw(p, t, o) {
   fit(o.palette, 8);
-  if (t <= 0.01 || t > 0.50) return;
+  if (t <= 0.01 || t > 1.24) return;
 
   const yFoot = 7;
   const yCrown = -160;
 
-  // ---- 段 1 (f1〜f5: 0.042..0.208s): 聖盾紋章格子が引き上げ -> 踏み込み圧縮で光を溜める ----
-  if (t < 0.230) {
-    const u = clamp((t - 0.040) / 0.168);
-    // f1〜f2 でわずかに浮き上がり (-61 -> -66)、f3〜f5 で床へ力強く踏み込む (-66 -> -50)
+  // ---- 段 1 (f1〜f10: 0.042..0.417s): 聖盾紋章格子が引き上げ -> 踏み込み圧縮で光を溜める ----
+  if (t < 0.438) {
+    const u = clamp((t - 0.040) / 0.398);
+    // わずかに浮き上がり (-61 -> -66)、後半で床へ力強く踏み込む (-66 -> -50)
     const cy = u < 0.32 ? -61 - 5 * Math.sin((u / 0.32) * (Math.PI * 0.5)) : -66 + 16 * ease.inQuad((u - 0.32) / 0.68);
     const R = 64 * (1 - 0.64 * ease.inQuad(u)) + 8;
     drawSacredAegisCharge(p, cy, R, u, yFoot);
     return;
   }
 
-  // ---- 段 2 (f6: 0.250s = Climax): 極太 5 階調黄金大光柱＋非対称テーパー黄金シアフィン 3 翼 (1px ピンストライプ線ゼロ) ----
-  if (t < 0.270) {
+  // ---- 段 2 (f11: 0.458s = Climax): 極太 5 階調黄金大光柱＋非対称テーパー黄金シアフィン 3 翼 ----
+  if (t < 0.478) {
     const w0 = o.width * 0.68, w1 = o.width * 1.38;
     shadedHolyColumn(p, yCrown, yFoot, w0, w1, t, 1, true);
     // 柱の両脇を切り裂く 3 枚の非対称テーパー黄金シアフィン (高低・太さ・反りを変えて手描き感を出す)
@@ -270,8 +270,8 @@ export function draw(p, t, o) {
     return;
   }
 
-  // ---- f7 (0.292s) 以降: 柱を即座に 1/5 細芯へ絞り、低い破断クレセント衝撃カラー＆斜め飛散シャードへ ----
-  const f = clamp((t - 0.270) / 0.135);
+  // ---- f12 (0.500s) 以降: 柱を即座に 1/5 細芯へ絞り、低い破断クレセント衝撃カラー＆斜め飛散シャードへ ----
+  const f = clamp((t - 0.478) / 0.29);
   if (f < 1) {
     const thin = Math.pow(1 - f, 1.42);
     const w0 = Math.max(1.2, 3.4 * thin), w1 = Math.max(1.8, o.width * 0.19 * thin + 0.9);
@@ -282,13 +282,13 @@ export function draw(p, t, o) {
     }
   }
 
-  // 反発 (f7〜f10: 0.272..0.440s): 頭上の浮遊天使輪を廃止し、Tofu 下腹部〜中腹の高さで外へ割れて弾ける重厚な破断衝撃カラー!
-  const rb = clamp((t - 0.272) / 0.168);
-  if (t >= 0.272 && rb < 1) {
+  // 反発 (f12〜f22: 0.480..0.930s): 頭上の浮遊天使輪を廃止し、Tofu 下腹部〜中腹の高さで外へ割れて弾ける重厚な破断衝撃カラー!
+  const rb = clamp((t - 0.480) / 0.45);
+  if (t >= 0.480 && rb < 1) {
     const ry = yFoot - 8 - 44 * ease.outCubic(rb); // 最大でも y ≈ -45 (screen y ≈ 145 = Tofu 胴体中央下寄り!)
     const rx = 38 + 76 * ease.outCubic(rb);
     const sy = 0.20;
-    const thickBand = rb < 0.22; // f7 で分厚い黄金カラー、f8〜f10 で非対称クレセント破片へ割れて点間引き消滅
+    const thickBand = rb < 0.18;
     const df = clamp((rb - 0.36) / 0.64);
     const segs = [
       [0.05, 0.88, 1.04], [1.14, 0.82, 0.95], [2.20, 0.92, 1.06],
@@ -314,9 +314,9 @@ export function draw(p, t, o) {
     }
   }
 
-  // 斜め外上へ放射飛散する非対称黄金シャード＆スパーク 9 本 (f7〜f11・等間隔の垂直くし歯を完全廃止)
-  const shU = clamp((t - 0.272) / 0.195);
-  if (t >= 0.272 && shU < 1) {
+  // 斜め外上へ放射飛散する非対称黄金シャード＆スパーク 9 本 (f12〜f25)
+  const shU = clamp((t - 0.480) / 0.58);
+  if (t >= 0.480 && shU < 1) {
     const shards = [
       [-18, -2.28, 118, 22, 3.2], [-10, -1.92, 134, 26, 2.8], [-28, -2.58, 96, 18, 2.6],
       [ -4, -1.70, 108, 20, 2.4], [  7, -1.36, 128, 25, 3.0], [ 16, -1.04, 114, 21, 2.8],
@@ -344,8 +344,8 @@ export function draw(p, t, o) {
     }
   }
 
-  // 縦芯の点間引き残光 (f8〜f11)
-  const df = clamp((t - 0.290) / 0.185);
+  // 縦芯の点間引き残光 (f13〜f29)
+  const df = clamp((t - 0.520) / 0.70);
   if (df > 0 && df < 1) {
     const spanH = yFoot - yCrown;
     const yStart = yFoot - spanH * (1 - df * 0.78);

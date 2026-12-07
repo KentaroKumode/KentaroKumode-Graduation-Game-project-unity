@@ -288,9 +288,9 @@ function drawFirstArcReignite(p, s) {
 
 // 直線 1px 定規ワイヤーフレームを全廃し、2 本の斬撃弦角度 (th1, th2) に完全一致する「厚芯・針先テーパー閃光スリット」を p.shade で彫刻！
 function drawTaperedCrossSlit(p, X, Y, th1, th2, q) {
-  if (q < 0 || q >= 0.082) return;
-  const u = q / 0.082;
-  const thick = q < 0.022; // f9 の 1 コマだけ太芯で炸裂し、f10 で鋭い針へ収束、f11 で点間引き消滅！
+  if (q < 0 || q >= 0.22) return;
+  const u = q / 0.22;
+  const thick = q < 0.024; // f16 の 1 コマだけ太芯で炸裂し、鋭い針へ収束→点間引き消滅！
   const L = (thick ? 28 : 19) * (1 - u * 0.28);
   const hw0 = thick ? 2.6 : 1.15;
   const angles = [th1, th2];
@@ -345,26 +345,26 @@ export function create(o) {
     // かつ 2 本の真の三日月カタナ弧が E=[240, 136] ど真ん中で鋭く交差する！
     const inSafeSm = (lx, ly) => lx >= -38 && lx <= 106 && ly >= -60 && ly <= 14;
 
-    // A1 (f6 CUT): 画面 (112, 50) [local -6, -50] -> (368, 206) [local 74, -1.1], sOut=9.6 > W=8.2 (急角度 V オープン＋E=[240,136] ど真ん中交差＋下端 y=206！)
+    // A1 (f10 CUT): 画面 (112, 50) [local -6, -50] -> (368, 206) [local 74, -1.1]
     const A1 = makeChordArc(-6, -50, 74, -1.1, 1, 9.6, 8.2, {
-      t0: 0, sweep: 0.018, hold: 0.012, trail: 0.165,
-      snapDur: 0.014, snapCut: 0.80, traceFade: 0.14, wake: true, noiseSeed: 31,
+      t0: 0.008, sweep: 0.018, hold: 0.012, trail: 0.19,
+      snapDur: 0.014, snapCut: 0.80, traceFade: 0.16, wake: true, noiseSeed: 31,
     });
     const E1 = makeChordArc(2, -44, 66, -4.5, 1, 6.2, 2.2, {
-      t0: 0.004, sweep: 0.016, hold: 0.010, trail: 0.10,
-      snapDur: 0.014, snapCut: 0.84, traceFade: 0.06, wake: false, noiseSeed: 47,
+      t0: 0.012, sweep: 0.016, hold: 0.010, trail: 0.11,
+      snapDur: 0.014, snapCut: 0.84, traceFade: 0.07, wake: false, noiseSeed: 47,
     });
-    const A1Post = { ...A1, W: 5.8, sweep: 0.001, hold: 0.010, trail: 0.155, snapDur: 0.014, snapCut: 0.74, traceFade: 0.15, wake: false };
+    const A1Post = { ...A1, W: 5.8, sweep: 0.001, hold: 0.010, trail: 0.25, snapDur: 0.014, snapCut: 0.74, traceFade: 0.22, wake: false };
 
-    // A2 (f9 ★CLIMAX): 画面 (372, 48) [local 75, -50.6] -> (108, 207) [local -7, -0.8], sOut=11.4 > W=9.8
-    const upT0 = 0.080;
+    // A2 (f16 ★CLIMAX): 画面 (372, 48) [local 75, -50.6] -> (108, 207) [local -7, -0.8]
+    const upT0 = 0.166;
     const A2 = makeChordArc(75, -50.6, -7, -0.8, -1, 11.4, 9.8, {
-      t0: upT0, sweep: 0.018, hold: 0.012, trail: 0.155,
-      snapDur: 0.014, snapCut: 0.82, traceFade: 0.15, wake: true, noiseSeed: 61,
+      t0: upT0, sweep: 0.018, hold: 0.012, trail: 0.25,
+      snapDur: 0.014, snapCut: 0.82, traceFade: 0.22, wake: true, noiseSeed: 61,
     });
     const E2 = makeChordArc(66, -44, 2, -4.2, -1, 7.2, 2.6, {
-      t0: upT0 + 0.004, sweep: 0.016, hold: 0.010, trail: 0.10,
-      snapDur: 0.014, snapCut: 0.84, traceFade: 0.07, wake: false, noiseSeed: 79,
+      t0: upT0 + 0.004, sweep: 0.016, hold: 0.010, trail: 0.13,
+      snapDur: 0.014, snapCut: 0.84, traceFade: 0.09, wake: false, noiseSeed: 79,
     });
 
     const TH1 = Math.atan2(A1.dy, A1.dx);
@@ -383,14 +383,14 @@ export function create(o) {
     const addArcStreaks = (s, tip, count, hot) => {
       for (let i = 0; i < count; i++) {
         const a = Math.atan2(tip.dy, tip.dx) + Rg.range(-0.34, 0.34), sp = Rg.range(64, 138);
-        const life = Rg.range(0.06, 0.125);
+        const life = Rg.range(hot ? 0.12 : 0.08, hot ? 0.28 : 0.16);
         streaks.push({ x: tip.x, y: tip.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, len: Rg.range(3.6, 6.8), hot });
       }
       const fracs = [0.30, 0.50, 0.70, 0.86];
       for (let i = 0; i < fracs.length; i++) {
         const uPos = fracs[i];
         const [x, y] = chordPt(s, uPos, 0.4), [x2, y2] = chordPt(s, uPos + 0.03, 0.4);
-        const l = Math.hypot(x2 - x, y2 - y) || 1, sp = Rg.range(42, 76), life = 0.095 + i * 0.028;
+        const l = Math.hypot(x2 - x, y2 - y) || 1, sp = Rg.range(42, 76), life = (hot ? 0.16 : 0.10) + i * (hot ? 0.055 : 0.03);
         streaks.push({ x, y, vx: ((x2 - x) / l) * sp, vy: ((y2 - y) / l) * sp, life, max: life, len: Rg.range(3.0, 5.2), hot: (i & 1) === 0 });
       }
     };
@@ -398,17 +398,17 @@ export function create(o) {
     return {
       update(dt) {
         t += dt;
-        if (!cut1 && t >= A1.sweep) {
+        if (!cut1 && t >= A1.t0 + A1.sweep) {
           cut1 = true;
           addArcStreaks(A1, tip1, 5, false);
         }
         if (!cut2 && t >= upT0 + A2.sweep) {
           cut2 = true;
           addArcStreaks(A2, tip2, 6, true);
-          for (let i = 0; i < 10; i++) {
+          for (let i = 0; i < 12; i++) {
             const baseA = (i & 1) === 0 ? TH1 : TH2;
             const a = baseA + (i % 4 < 2 ? 0 : Math.PI) + Rg.range(-0.20, 0.20);
-            const sp = Rg.range(70, 150), life = Rg.range(0.07, 0.145);
+            const sp = Rg.range(70, 150), life = Rg.range(0.16, 0.365);
             streaks.push({ x: X + Math.cos(a) * 3, y: Y + Math.sin(a) * 3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, len: Rg.range(4.2, 7.8), hot: true });
           }
         }
@@ -434,10 +434,10 @@ export function create(o) {
           drawKatanaArc(p, A1Post, t - CLOSE + 0.012, false);
         }
 
-        // f8: 右上の A2 進入端に切り返し剣閃！
-        if (t >= 0.062 && t < upT0) {
-          const hu = Math.sin(clamp((t - 0.062) / (upT0 - 0.062)) * Math.PI * 0.85);
-          drawSharpStar(p, start2[0], start2[1], 7.2 * hu, 4.0 * hu, TH2, 0.32 * hu);
+        // f12..f14: 右上の A2 進入端に切り返し剣閃！
+        if (t >= 0.078 && t < upT0) {
+          const hu = Math.sin(clamp((t - 0.078) / (upT0 - 0.078)) * Math.PI * 0.85);
+          drawSharpStar(p, start2[0], start2[1], 7.8 * hu, 4.4 * hu, TH2, 0.34 * hu);
         }
 
         if (t >= upT0) {

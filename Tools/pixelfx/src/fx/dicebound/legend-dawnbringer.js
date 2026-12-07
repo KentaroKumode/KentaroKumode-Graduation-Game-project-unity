@@ -20,7 +20,7 @@ export const meta = {
   tags: ["dicebound", "player", "legend", "shield", "dawn", "one-shot"],
   size: [420, 260],
   origin: [210, 230],
-  duration: 1.15,
+  duration: 1.45,
   loop: false,
   fps: 30,
   bg: "dark",
@@ -68,7 +68,7 @@ function drawHorizonSpindleStar(p, cx, cy, rx, ry, k) {
 
 // 解放後に地平線原点 (0,0) に宿り光条の根元を満たす「トゲ付き太陽核ハーフアーチ」 (r0=10 の分度器空き穴を完全解消・単一真円ではない太陽冠)
 function drawSolarHeartArch(p, tRel, crit) {
-  const dur = crit ? 0.255 : 0.195;
+  const dur = crit ? 0.54 : 0.34;
   const u = tRel / dur;
   if (u < 0 || u >= 1) return;
   const rx = (crit ? 28 : 20) * (1 - 0.52 * ease.outQuad(u)) + 4;
@@ -328,7 +328,7 @@ function dawnTurb(x, y, ph) {
 function makeDawnCloudBanks(Rg, crit) {
   const baseReach = crit ? 148 : 102;
   const sc = crit ? 1.0 : 0.80;
-  const bankLife = crit ? 0.415 : 0.335; // 左右で寿命を揃え、片側だけ 19px ゴミが残る現象を根絶
+  const bankLife = crit ? 0.810 : 0.545; // 左右で寿命を揃え、通常18f / 会心30f で同時に美しく収束
 
   return [
     // 左側バンク (dir = -1): 地平線を低く遠くまで一気に駆け抜け、外縁と中腹で大きく後方へめくれ上がる 6 ローブ連続雲
@@ -508,11 +508,11 @@ export function create(o) {
   const cracks = makeCracks(Rg, crit ? 9 : 7, { len: [36, crit ? 112 : 82], dive: 0.44, maxY: 26, forks: 0.55, x0: [4, 14] });
   const dawnClouds = makeDawnCloudBanks(Rg, crit);
 
-  const REL1 = crit ? 0.312 : 0.105;
+  const REL1 = crit ? 0.480 : 0.230;
   const REL1_END = REL1 + 0.040;
-  const REL2 = crit ? 0.400 : -1;
-  // 通常 f9 (0.375s) / 会心 f15 (0.625s) で左右同時に美しく収束させ、19px 片側ゴミフレームをゼロにする
-  const MAX_T = crit ? 0.645 : 0.400;
+  const REL2 = crit ? 0.646 : -1;
+  // 通常 f17 (0.708s, 18f) / 会心 f29 (1.208s, 30f) で左右同時に美しく収束させ、端数ゴミフレームをゼロにする
+  const MAX_T = crit ? 1.245 : 0.745;
 
   const sparks = [];
   let t = 0, burst1 = false, burst2 = false;
@@ -538,14 +538,14 @@ export function create(o) {
       t += dt;
       if (!burst1 && t >= REL1) {
         burst1 = true;
-        addSparks(crit ? 20 : 13, 14, 175, crit ? 420 : 320, -Math.PI + 0.12, -0.12, 0.09, crit ? 0.23 : 0.18);
+        addSparks(crit ? 22 : 14, 14, 175, crit ? 420 : 320, -Math.PI + 0.12, -0.12, crit ? 0.22 : 0.16, crit ? 0.52 : 0.38);
       }
       if (crit && !burst2 && t >= REL2) {
         burst2 = true;
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 12; i++) {
           const s = i % 2 ? 1 : -1;
           const a = (s > 0 ? 0 : Math.PI) + Rg.range(-0.34, 0.02), sp = Rg.range(210, 390);
-          const life = Rg.range(0.08, 0.16);
+          const life = Rg.range(0.18, 0.42);
           sparks.push({ x: s * 22, y: -2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, mote: false });
         }
       }
@@ -597,8 +597,8 @@ export function create(o) {
       const tRel = t - REL1;
 
       // ---- 地割れ＆地平線衝撃オーバル帯 (後半は白線ワイヤーで残らず黄金->空青へ冷めながら点間引きでほどける) ----
-      drawFloorCracks(p, cracks, t, REL1, crit ? 0.33 : 0.28);
-      const rk = tRel / (crit ? 0.28 : 0.24);
+      drawFloorCracks(p, cracks, t, REL1, crit ? 0.77 : 0.51);
+      const rk = tRel / (crit ? 0.58 : 0.42);
       if (rk < 1) {
         const r = 18 + (crit ? 178 : 132) * ease.outCubic(rk);
         const bCols = rk < 0.32 ? [D1, D2, D4, D5] : rk < 0.62 ? [D0, D1, D2, D3] : [D0, D0, D1, D2];
@@ -614,7 +614,7 @@ export function create(o) {
       }
 
       // ---- 解放 1: 昇る朝日の 6 階調ドーム壁 ----
-      const u1 = clamp(tRel / (crit ? 0.32 : 0.27));
+      const u1 = clamp(tRel / (crit ? 0.68 : 0.46));
       if (u1 < 1) {
         const thick = t < REL1_END;
         const R = (crit ? 84 : 60) + (crit ? 92 : 74) * ease.outCubic(u1);
@@ -638,7 +638,7 @@ export function create(o) {
       drawSolarHeartArch(p, tRel, crit);
 
       // ---- 暁の放射光条サンバースト (通常 11 本 / 会心 15 本) ----
-      const rf = clamp(tRel / (crit ? 0.32 : 0.26));
+      const rf = clamp(tRel / (crit ? 0.66 : 0.45));
       if (rf < 1) {
         const N = crit ? 15 : 11;
         const grow = 0.84 + 0.16 * ease.outCubic(clamp(rf / 0.14));
@@ -651,9 +651,9 @@ export function create(o) {
         }
       }
 
-      // ---- 会心のみ・解放 2 (f10): 内側から追いかける第二水平暁コロナ波 ----
+      // ---- 会心のみ・解放 2 (f16): 内側から追いかける第二水平暁コロナ波 ----
       if (crit && t >= REL2) {
-        const u2 = clamp((t - REL2) / 0.23);
+        const u2 = clamp((t - REL2) / 0.59);
         if (u2 < 1) {
           const thick2 = t < REL2 + 0.036;
           const R2 = 50 + 96 * ease.outCubic(u2);

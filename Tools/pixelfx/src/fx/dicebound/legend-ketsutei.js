@@ -655,16 +655,16 @@ export function create(o) {
   const CY = crit ? -25 : -24;
 
   // Climax sync at 24fps (speed=0.65 -> 1 frame = 0.027083s):
-  //   Normal: climax f1 = 0.0271s
-  //   Crit  : windup f0..f5 -> climax f6 = 0.1625s
-  const T_CLIMAX = crit ? 0.1625 : 0.0271;
-  const T_START = crit ? 0.139 : 0.003;
+  //   Normal: windup f0..f3 -> climax f4 = 0.1083s -> aftermath f5..f17 (18f total)
+  //   Crit  : windup f0..f9 -> climax f10 = 0.2708s -> aftermath f11..f29 (30f total)
+  const T_CLIMAX = crit ? 0.2708 : 0.1083;
+  const T_START = crit ? 0.247 : 0.0845;
 
-  // Normal: Thickened 282° Imperial Blood-Wheel (`廻天・血輪斬`), W = 28, weighty f2 recoil
+  // Normal: Thickened 282° Imperial Blood-Wheel (`廻天・血輪斬`), W = 28, weighty f5..f6 recoil
   const normWheel = !crit ? {
     cx: FX, cy: CY, rx: 56, ry: 40, rot: 0.26,
     a0: 2.15, span: 4.92, dir: 1, W: 28,
-    t0: T_START, sweep: 0.022, hold: 0.012, trail: 0.135, traceFade: 0.12,
+    t0: T_START, sweep: 0.022, hold: 0.012, trail: 0.22, traceFade: 0.19,
     snapDur: 0.022, snapCut: 0.74, seed: 31,
   } : null;
 
@@ -672,14 +672,14 @@ export function create(o) {
   const critOuterWheel = crit ? {
     cx: FX, cy: CY, rx: 71, ry: 39, rot: 0.24,
     a0: 2.15, span: 4.95, dir: 1, W: 25,
-    t0: T_START, sweep: 0.022, hold: 0.012, trail: 0.165, traceFade: 0.13,
+    t0: T_START, sweep: 0.022, hold: 0.012, trail: 0.28, traceFade: 0.24,
     snapDur: 0.022, snapCut: 0.80, seed: 41,
   } : null;
 
   const critInnerWheel = crit ? {
     cx: FX, cy: CY + 1, rx: 62, ry: 32, rot: -0.34,
     a0: 0.85, span: 4.18, dir: -1, W: 19,
-    t0: T_START + 0.003, sweep: 0.022, hold: 0.011, trail: 0.145, traceFade: 0.12,
+    t0: T_START + 0.003, sweep: 0.022, hold: 0.011, trail: 0.25, traceFade: 0.21,
     snapDur: 0.022, snapCut: 0.80, seed: 53,
   } : null;
 
@@ -705,7 +705,7 @@ export function create(o) {
       const vy = (ty / tl * 0.80 + ry / rl * 0.36) * spd;
       streaks.push({
         x: px, y: py, vx, vy,
-        life: Rg.range(0.08, 0.13), age: 0,
+        life: Rg.range(crit ? 0.15 : 0.12, crit ? 0.28 : 0.21), age: 0,
         pts: [[px, py]],
         shard: false,
         id: streaks.length + 1,
@@ -746,15 +746,15 @@ export function create(o) {
         burstDone = true;
         if (!crit) {
           spawnWheelStreaks(normWheel, 8, 0.94);
-          // 8 bold sculptural shards erupting asymmetrically from FEET, decaying cleanly by f4
-          spawnSculpturalShards(FX + 2, -1, 8, -Math.PI * 0.91, -0.09, [15, 30], [125, 225], [0.068, 0.098]);
+          // 8 bold sculptural shards erupting asymmetrically from FEET
+          spawnSculpturalShards(FX + 2, -1, 8, -Math.PI * 0.91, -0.09, [15, 30], [125, 225], [0.11, 0.19]);
         } else {
           spawnWheelStreaks(critOuterWheel, 8, 1.00);
           spawnWheelStreaks(critInnerWheel, 6, 0.92);
-          // 12 dynamic sculptural breakaway shards shooting along cleave cones & floor, decaying by f8..f9
-          spawnSculpturalShards(FX, CY, 4, -0.56, 0.52, [34, 52], [140, 225], [0.072, 0.105]);
-          spawnSculpturalShards(FX, CY, 4, Math.PI - 0.52, Math.PI + 0.56, [34, 52], [140, 225], [0.072, 0.105]);
-          spawnSculpturalShards(FX + 2, -1, 4, -Math.PI * 0.86, -0.14, [20, 36], [130, 210], [0.068, 0.098]);
+          // 12 dynamic sculptural breakaway shards shooting along cleave cones & floor
+          spawnSculpturalShards(FX, CY, 4, -0.56, 0.52, [34, 52], [140, 225], [0.13, 0.24]);
+          spawnSculpturalShards(FX, CY, 4, Math.PI - 0.52, Math.PI + 0.56, [34, 52], [140, 225], [0.13, 0.24]);
+          spawnSculpturalShards(FX + 2, -1, 4, -Math.PI * 0.86, -0.14, [20, 36], [130, 210], [0.12, 0.22]);
         }
       }
       for (let i = streaks.length - 1; i >= 0; i--) {
@@ -776,17 +776,21 @@ export function create(o) {
     },
 
     draw(p) {
-      // ---- NORMAL f0 (t < 0.016): Fast 125° Lower-Left Upward Ignition Sweep + Tip Glint ----
-      if (!crit && t < 0.016) {
+      // ---- NORMAL f0..f3 (t < T_CLIMAX - 0.008): Crisp 4-Frame Lower-Left Upward Blood-Ignition Sweep + Rising Tip Glint ----
+      if (!crit && t < T_CLIMAX - 0.008) {
+        const wu = clamp(t / (T_CLIMAX - 0.012));
+        duskAirWash(p, FX, CY, 54, 32, 0.20 + 0.38 * ease.inQuad(wu), 0.20);
+        const spanNow = 0.72 + 1.72 * ease.outCubic(wu);
         const ign = {
           cx: FX, cy: CY, rx: 54, ry: 38, rot: 0.26,
-          a0: 2.15, span: 2.15, dir: 1, W: 15,
-          t0: -0.012, sweep: 0.014, hold: 0.010, trail: 0.04, traceFade: 0.04,
+          a0: 2.15, span: spanNow, dir: 1, W: 9 + 7 * wu,
+          t0: -0.012, sweep: 0.014, hold: 0.20, trail: 0.06, traceFade: 0.04,
           snapDur: 0.01, snapCut: 0.7, seed: 29,
         };
         drawBloodWheel(p, ign, t, flow, { mist: 4 });
-        const [ix, iy] = onEllipse(ign, ign.rx - 1, ign.a0 + ign.span);
-        drawImperialCrossGlint(p, ix, iy, 9.5, 4.5, -0.35, 0.96);
+        const [ix, iy] = onEllipse(ign, ign.rx - 1, ign.a0 + spanNow);
+        const gl = 6.0 + 7.5 * ease.inQuad(wu);
+        drawImperialCrossGlint(p, ix, iy, gl, gl * 0.46, -0.35 + wu * 0.22, 0.72 + 0.28 * wu);
       }
 
       // ---- CRIT f0..f5: 『廻天輪』 Spinning Twin Blood-Moon Scythes + Swirling Inward Ribbons ----
@@ -842,13 +846,13 @@ export function create(o) {
 
       // ---- Post-Climax Air Wash (Bayer dithered, crisp framing) ----
       const washK = crit
-        ? (t >= T_CLIMAX && t < T_CLIMAX + 0.15 ? Math.sin(clamp((t - T_CLIMAX) / 0.15) * Math.PI) * 0.90 : 0)
-        : (t >= T_CLIMAX && t < T_CLIMAX + 0.12 ? Math.sin(clamp((t - T_CLIMAX) / 0.12) * Math.PI) * 0.78 : 0);
+        ? (t >= T_CLIMAX && t < T_CLIMAX + 0.26 ? Math.sin(clamp((t - T_CLIMAX) / 0.26) * Math.PI) * 0.90 : 0)
+        : (t >= T_CLIMAX && t < T_CLIMAX + 0.20 ? Math.sin(clamp((t - T_CLIMAX) / 0.20) * Math.PI) * 0.78 : 0);
       if (washK > 0) duskAirWash(p, FX, CY, crit ? 72 : 60, crit ? 38 : 34, washK, crit ? 0.32 : 0.25);
 
-      // ---- Crit Post-Climax Ground Scorch (f7+) ----
+      // ---- Crit Post-Climax Ground Scorch (f11..f29) ----
       if (cracks && t >= T_CLIMAX + 0.014) {
-        drawScorchedGround(p, cracks, t, T_CLIMAX + 0.014, 0.32);
+        drawScorchedGround(p, cracks, t, T_CLIMAX + 0.014, 0.54);
       }
 
       // Helper to draw sculptural shards & tangential streaks
@@ -890,15 +894,15 @@ export function create(o) {
           // f1 Climax: Wide horizontal ground-cleave (`±155px`) + tall heavy upward blood-fang crescent
           drawUpwardCrescentLance(p, FX - 2, 2, FX + 18, -42, -10.5, 8.0, 1.0);
           drawFloorCleaveFlare(p, FX + 2, 0, 55, 9.5, 1.0);
-        } else if (ck >= 0.016 && ck < 0.044) {
-          // f2 Heavy Recoil: Bold thick crimson-white floor shockwave ellipse + hollow crimson-rimmed vertical tear scar
-          const fk = 1 - (ck - 0.016) / 0.028;
+        } else if (ck >= 0.016 && ck < 0.062) {
+          // f5..f6 Heavy Recoil: Bold thick crimson-white floor shockwave ellipse + hollow crimson-rimmed vertical tear scar
+          const fk = 1 - (ck - 0.016) / 0.046;
           drawThickShockRing(p, FX + 2, 0, 44 - 8 * fk, 10.5, 0.0, 4.4, 0, 0.98, 41);
           drawHollowTearScar(p, FX, 1, FX + 16, -38, -9.0, 4.0 * fk + 1.8, 0.95 * fk);
-        } else if (ck >= 0.044 && ck < 0.115) {
-          // f3..f5 Clean Decay: Expanding thin echo ring blending into `landing-dust.js`
-          const hu = (ck - 0.044) / 0.071;
-          drawCleanEchoRing(p, FX + 2, 0, 46 + 22 * ease.outCubic(hu), 11 + 3 * hu, 0.0, 1.6 * (1 - hu * 0.5), 0.35 + hu * 0.65, 0.72 * (1 - hu), 51);
+        } else if (ck >= 0.062 && ck < 0.245) {
+          // f7..f13 Clean Decay: Expanding thin echo ring blending into `landing-dust.js`
+          const hu = (ck - 0.062) / 0.183;
+          drawCleanEchoRing(p, FX + 2, 0, 46 + 24 * ease.outCubic(hu), 11 + 3.5 * hu, 0.0, 1.6 * (1 - hu * 0.5), 0.35 + hu * 0.65, 0.72 * (1 - hu), 51);
         }
 
         if (!onClimax) drawStreaksLayer();
@@ -919,23 +923,23 @@ export function create(o) {
           drawFloorCleaveFlare(p, FX + 2, 0, 61, 10.5, 1.0);
           // Colossal 『天地両断』 diagonal cleave (`halfW = 13.5`, stark `#1a1821` void split) + huge 4-point cross-flash
           drawEclipseCleaveAndCrossFlash(p, FX - 78, CY - 39, FX + 70, 12, 13.5, FX, CY, 84, 46, 1.0);
-        } else if (ck >= 0.018 && ck < 0.048) {
-          // ---- CRIT f7 HEAVY RECOIL / SPATIAL RUPTURE (`空間断層` + `衝撃の血輪`) ----
-          const ak = 1 - (ck - 0.018) / 0.030;
+        } else if (ck >= 0.018 && ck < 0.072) {
+          // ---- CRIT f11..f12 HEAVY RECOIL / SPATIAL RUPTURE (`空間断層` + `衝撃の血輪`) ----
+          const ak = 1 - (ck - 0.018) / 0.054;
           // ONE monumental bold crimson-white concentric shock-ring blasting across Tofu
           drawThickShockRing(p, FX, CY, 62 - 8 * ak, 34 - 4 * ak, -0.15, 5.4, 0, 0.98, 97);
           // Crisp floor shock-ring synced cleanly with `slam-impact.js`
           drawCleanEchoRing(p, FX + 2, 0, 58 - 8 * ak, 12.0, 0.0, 2.4, 0.12, 0.90, 103);
           // Hollow dark-iron & crimson spatial rupture (`空間断層`) + perpendicular pressure-ticks
           drawSpatialRupture(p, FX - 76, CY - 38, FX + 68, 11, 8.4, 0.98);
-        } else if (ck >= 0.048 && ck < 0.140) {
-          // ---- CRIT f8..f10: Crisp Thin Echo Rings + `点間引き` Rupture Scar ----
-          const hu = (ck - 0.048) / 0.092;
-          drawDissipatingEnergyScar(p, FX - 74, CY - 37, FX + 66, 10, 0.26 + hu * 0.74);
-          if (hu < 0.48) {
-            const ek = hu / 0.48;
-            drawCleanEchoRing(p, FX, CY, 66 + 10 * ek, 36 + 5 * ek, -0.15, 1.8, 0.45 + ek * 0.55, 0.72 * (1 - ek), 113);
-            drawCleanEchoRing(p, FX + 2, 0, 64 + 14 * ek, 13.5 + 2 * ek, 0.0, 1.6, 0.45 + ek * 0.55, 0.68 * (1 - ek), 127);
+        } else if (ck >= 0.072 && ck < 0.365) {
+          // ---- CRIT f13..f24: Crisp Thin Echo Rings + `点間引き` Rupture Scar ----
+          const hu = (ck - 0.072) / 0.293;
+          drawDissipatingEnergyScar(p, FX - 74, CY - 37, FX + 66, 10, 0.22 + hu * 0.78);
+          if (hu < 0.56) {
+            const ek = hu / 0.56;
+            drawCleanEchoRing(p, FX, CY, 66 + 14 * ek, 36 + 7 * ek, -0.15, 1.8, 0.42 + ek * 0.58, 0.72 * (1 - ek), 113);
+            drawCleanEchoRing(p, FX + 2, 0, 64 + 18 * ek, 13.5 + 3 * ek, 0.0, 1.6, 0.42 + ek * 0.58, 0.68 * (1 - ek), 127);
           }
         }
 

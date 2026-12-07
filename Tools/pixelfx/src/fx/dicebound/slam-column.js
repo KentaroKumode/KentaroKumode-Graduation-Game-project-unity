@@ -190,20 +190,23 @@ function drawGroundAnvilImpact(p, T, yFoot, wFoot) {
 export function draw(p, t, o) {
   const C = fit(o.palette, 8);
   if (o.smear) {
-    if (t <= 0.01 || t > 0.32) return;
+    if (t <= 0.01 || t > 0.73) return;
     const crit = !!o.crit;
     const T = steelTones(C, crit);
     const yFoot = o.shaded ? 11 : 7;
     const yCrown = -156;
 
-    // f1 (0.042s): 重装タワーシールド楔の急降下 (wTop=20 -> wTip=44, yTip=-12 で FEET 寸前まで迫る)
-    if (t < 0.065) {
-      drawDescendingAegisWedge(p, T, -148, -12, 20, 44);
+    // f1..f4 (0.042..0.167s): 重装タワーシールド楔が加速しながら FEET 寸前まで急降下!
+    if (t < 0.185) {
+      const du = clamp((t - 0.040) / 0.145);
+      const yTip = -92 + 82 * ease.inQuad(du);
+      const yTop = Math.max(-162, yTip - 134);
+      drawDescendingAegisWedge(p, T, yTop, yTip, 18 + 4 * du, 36 + 10 * du);
       return;
     }
 
-    // f2 (0.083s = Climax): 幅広の重厚鋼柱 (w1=o.width*1.42 ≈ 62.5px)＋両脇の非対称シアフィン＋接地アンビル炸裂
-    if (t < 0.105) {
+    // f5 (0.208s = Climax): 幅広の重厚鋼柱 (w1=o.width*1.42 ≈ 62.5px)＋両脇の非対称シアフィン＋接地アンビル炸裂
+    if (t < 0.228) {
       const w0 = o.width * 0.68, w1 = o.width * 1.42;
       if (o.shaded) {
         shadedPillar(p, T, yCrown, yFoot, w0, w1, t, 1, crit, true);
@@ -218,8 +221,8 @@ export function draw(p, t, o) {
       return;
     }
 
-    // f3 (0.125s) 以降: 即座に 1/5 幅の細い芯へ絞り、低い破断クレセント衝撃輪と点間引きで収束
-    const f = clamp((t - 0.105) / 0.125);
+    // f6 (0.250s) 以降: 即座に 1/5 幅の細い芯へ絞り、低い破断クレセント衝撃輪と点間引きで収束
+    const f = clamp((t - 0.228) / 0.22);
     if (f < 1) {
       const thin = Math.pow(1 - f, 1.45);
       const w0 = Math.max(0.9, 2.6 * thin), w1 = Math.max(1.4, o.width * 0.19 * thin + 0.8);
@@ -231,8 +234,8 @@ export function draw(p, t, o) {
       }
     }
 
-    // f3〜f5: 床際で外へ弾けて割れる非対称クレセント衝撃カラー (浮遊輪にせず低い位置で素早く散らす)
-    const rb = clamp((t - 0.105) / 0.145);
+    // f6..f12: 床際で外へ弾けて割れる非対称クレセント衝撃カラー
+    const rb = clamp((t - 0.228) / 0.27);
     if (o.shaded && rb < 1) {
       const rx = 34 + 54 * ease.outCubic(rb);
       const ry = rx * 0.16;
@@ -259,8 +262,8 @@ export function draw(p, t, o) {
       }
     }
 
-    // 点間引きの縦残光 (f4〜f7)
-    const df = clamp((t - 0.130) / 0.165);
+    // 点間引きの縦残光 (f7..f17)
+    const df = clamp((t - 0.260) / 0.44);
     if (df > 0 && df < 1) {
       const spanH = yFoot - yCrown;
       const yStart = yFoot - spanH * (1 - df * 0.78);

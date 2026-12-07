@@ -224,10 +224,10 @@ export function create(o) {
   const a0 = sm ? -1.94 : -2.55;
   const a1 = sm ? 0.14 : 0.95;
   const A = sm
-    ? { cx: -11.5, cy: -15.5, R: 50, sy: 0.76, rot: 0.12, a0, a1, W: 19.0, t0: 0.004, sweep: 0.018, hold: 0.014, trail: 0.155, ramp: C, snap: true, snapDur: 0.018, snapCut: 0.76, glowScale: 0.90, traceFade: 0.135, dotFade: true, wake: true, noiseSeed: 31 }
+    ? { cx: -11.5, cy: -15.5, R: 50, sy: 0.76, rot: 0.12, a0, a1, W: 19.0, t0: 0.088, sweep: 0.018, hold: 0.014, trail: 0.25, ramp: C, snap: true, snapDur: 0.018, snapCut: 0.76, glowScale: 0.90, traceFade: 0.20, dotFade: true, wake: true, noiseSeed: 31 }
     : { cx: 6, cy: -26, R: R0, sy: 0.6, rot: -0.38, a0, a1, W: 12, t0: 0, sweep: 0.06, hold: 0.06, trail: 0.24, ramp: C };
   const E = sm
-    ? { ...A, R: 39.5, W: 4.6, a0: a0 + (a1 - a0) * 0.12, a1: a1 - (a1 - a0) * 0.08, t0: 0.008, sweep: 0.017, hold: 0.010, trail: 0.095, ramp: C.slice(0, 6), snap: true, snapDur: 0.016, snapCut: 0.80, glowScale: 0.60, traceFade: 0.07, dotFade: true, wake: false, noiseSeed: 57 }
+    ? { ...A, R: 39.5, W: 4.6, a0: a0 + (a1 - a0) * 0.12, a1: a1 - (a1 - a0) * 0.08, t0: 0.092, sweep: 0.017, hold: 0.010, trail: 0.16, ramp: C.slice(0, 6), snap: true, snapDur: 0.016, snapCut: 0.80, glowScale: 0.60, traceFade: 0.12, dotFade: true, wake: false, noiseSeed: 57 }
     : { ...A, R: R0 * (33 / 42), W: R0 * (4.5 / 42), a0: a0 + (a1 - a0) * 0.1, a1: a1 - (a1 - a0) * (0.15 / 3.5), t0: 0.017, hold: 0.03, trail: 0.2, ramp: C.slice(0, 6) };
   // f0 抜刀閃光位置: 刃の進入点 (a0 からわずかに斬撃進行側 = 画面 x~163, y~77) + 接線角度 (~0.64 rad)
   const [sx0, sy0] = onArc(A, A.R - 1.5, a0 + 0.04);
@@ -249,12 +249,12 @@ export function create(o) {
             slashStreaks.push({
               x: tip.x, y: tip.y,
               vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-              life: Rg.range(0.055, 0.13), max: 0,
+              life: Rg.range(0.14, 0.28), max: 0,
               len: Rg.range(4.2, 8.0), hot: i < 4,
             });
           }
           const fracs = [0.28, 0.46, 0.64, 0.80, 0.93];
-          const lives = [0.11, 0.14, 0.17, 0.20, 0.23];
+          const lives = [0.18, 0.23, 0.28, 0.33, 0.365];
           for (let i = 0; i < fracs.length; i++) {
             const a = a0 + (a1 - a0) * fracs[i];
             const [x, y] = onArc(A, A.R - 1.0, a), [x2, y2] = onArc(A, A.R - 1.0, a + 0.04);
@@ -295,14 +295,16 @@ export function create(o) {
     },
     draw(p) {
       if (sm) {
-        // f0 (t=0): 刃の進入点 (x~163, y~77) から斬撃ベクトル方向へ鋭く伸びる抜刀予備閃光！
+        // f0..f2 (t < A.t0): 刃の進入点 (x~163, y~77) から斬撃ベクトル方向へ鋭く伸びる 3 コマ抜刀予備閃光！
         if (t < A.t0) {
-          drawBladeGlint(p, sx0, sy0, 6.8, 3.2, 2.4, startAng, INK_MID, INK_ICE, 0.30);
+          const wu = clamp(t / A.t0);
+          const sc = 0.55 + 0.65 * ease.outCubic(wu);
+          drawBladeGlint(p, sx0, sy0, 7.6 * sc, 3.6 * sc, 2.6 * sc, startAng, INK_MID, INK_ICE, 0.32 * sc);
           return;
         }
         drawSlash(p, E, t);
         drawSlash(p, A, t);
-        const g = t - (A.t0 + A.sweep * 0.6), gLife = 0.075;
+        const g = t - (A.t0 + A.sweep * 0.6), gLife = 0.11;
         if (g > 0 && g < gLife) {
           const gk = 1 - g / gLife;
           const tipAng = Math.atan2(tip.dy, tip.dx);

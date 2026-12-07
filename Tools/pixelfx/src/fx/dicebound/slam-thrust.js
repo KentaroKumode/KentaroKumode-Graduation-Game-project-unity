@@ -70,11 +70,11 @@ function sharpStreak(p, x0, y0, x1, y1, C, k = 1, hot = false) {
 export function create(o) {
   const C = fit(o.palette, 7), Rg = new Rng(o.seed), ps = new Particles({ rng: Rg, ground: () => 0, sparks: o.sparks }), lights = new Lights();
   const sm = !!o.smear, crit = !!o.crit;
-  // speed=0.5 のとき:
-  //   f1 (t=0.0208s): 盾楔内部のコア槍筋として急降下
-  //   f2 (t=0.0417s >= OUT=0.038s): FEET (ITX=72.2) へ完全着弾・炸裂
-  //   f3 (t=0.0625s >= OUT+HOLD+PULL=0.058s): 直線筋は完全に床へ吸い込まれ終了し、ほうき状の広がり残りをゼロにする!
-  const OUT = sm ? 0.038 : 0.07, HOLD = sm ? 0.002 : 0.06, PULL = sm ? 0.018 : 0.2;
+  // speed=0.5 のとき (1f = 0.02083s):
+  //   f1..f4 (t=0.021..0.083s): 盾楔内部のコア槍筋として急降下
+  //   f5 (t=0.104s >= OUT=0.098s): FEET (ITX=72.2) へ完全着弾・炸裂
+  //   f6..f7: 直線筋は床へ吸い込まれ終了
+  const OUT = sm ? 0.098 : 0.07, HOLD = sm ? 0.004 : 0.06, PULL = sm ? 0.026 : 0.2;
   const HX = 9, HY = -20, TX = HX + o.reach, TY = HY;
   const ITX = sm ? TX + 3.2 : TX;
 
@@ -115,7 +115,7 @@ export function create(o) {
             const asym = side < 0 ? 1.15 : 0.88;
             const ang = Rg.range(0.10, 0.58) * (side < 0 ? 0.92 : 1.12);
             const sp = Rg.range(165, 310) * asym;
-            const life = Rg.range(0.052, 0.102);
+            const life = Rg.range(0.10, 0.22);
             sharpSparks.push({
               x: ITX - Rg.range(0, 1.6),
               y: TY + side * Rg.range(2.0, 7.5),
@@ -170,11 +170,11 @@ export function create(o) {
             sharpStreak(p, xa, yAt(xa), x1, yAt(x1), C, 1 - pull * 0.6, s.hot);
           }
         }
-        // f2 着弾の鋭いアンビル十字星 (f3 では控えめな余光に絞る)
+        // f5 着弾の鋭いアンビル十字星
         const q = t - OUT;
-        if (q >= 0 && q < 0.065) {
-          const g = ease.outBack(clamp(q / 0.015), 1.7) * (1 - smooth(0.015, 0.065, q));
-          longStar(p, ITX - 0.5, TY, (crit ? 19 : 16) * g, 1 - q / 0.065, C, true);
+        if (q >= 0 && q < 0.105) {
+          const g = ease.outBack(clamp(q / 0.018), 1.7) * (1 - smooth(0.018, 0.105, q));
+          longStar(p, ITX - 0.5, TY, (crit ? 19 : 16) * g, 1 - q / 0.105, C, true);
         }
         // 床際を跳ねる非対称スパーク
         for (const spk of sharpSparks) {

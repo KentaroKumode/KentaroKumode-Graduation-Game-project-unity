@@ -18,7 +18,7 @@ export const meta = {
   tags: ["dicebound", "player", "melee", "axe", "crit", "one-shot"],
   size: [176, 154],
   origin: [88, 132],
-  duration: 0.9,
+  duration: 1.1,
   loop: false,
   fps: 30,
   bg: "dark",
@@ -30,28 +30,35 @@ export const meta = {
   },
 };
 
-// 段 1: 左下 → 頭上中央右への斜め振り上げ (円弧座標で先端が綺麗に湾曲して尖る重斧振り上げ)
+// 段 1: 左下 → 頭上中央右への斜め振り上げ (f1 開始 → f2 頂点ピーク → f3..f4 収縮)
 function drawUpwardHeave(p, t, flow) {
-  if (t <= 0.008 || t >= 0.095) return;
+  if (t <= 0.015 || t >= 0.145) return;
 
   // 中心 (-48, -68), 半径 R=52 で左下 (a0=1.64 rad ≈ (-51, -16)) から反時計回り (dir=-1) に頭上 (+3.5, -64) へ振り上げる孤
   const cx = -48, cy = -68, R = 52, a0 = 1.64, span = 1.56;
 
   let uTail = 0.0, uHead = span, wMax = 14.5, wakeW = 5.0, ageFade = 0;
-  if (t < 0.040) {
-    // f1 [CUT]: 重斧を頭上へ持ち上げる力強い弧 (f7 の極大断ち割りよりは明確に軽量)
+  if (t < 0.042) {
+    // f1: 左下から一気に振り上げ進入
+    uTail = 0.0;
+    uHead = span * 0.62;
+    wMax = 12.2;
+    wakeW = 4.0;
+    ageFade = 0;
+  } else if (t < 0.072) {
+    // f2 [CUT]: 重斧を頭上へ持ち上げる力強い弧
     uTail = 0.02;
     uHead = span;
-    wMax = 14.8;
-    wakeW = 5.2;
+    wMax = 15.2;
+    wakeW = 5.4;
     ageFade = 0;
   } else {
-    // f2..f3: 左下尾から頭上頂点に向かって吸い込まれるように収縮
-    const u = clamp((t - 0.040) / 0.052);
-    uTail = span * (0.50 + 0.42 * u);
+    // f3..f5: 左下尾から頭上頂点に向かって吸い込まれるように収縮
+    const u = clamp((t - 0.072) / 0.072);
+    uTail = span * (0.48 + 0.44 * u);
     uHead = span;
-    wMax = 5.2 * (1 - 0.60 * u);
-    wakeW = 2.6 * (1 - 0.65 * u);
+    wMax = 5.6 * (1 - 0.62 * u);
+    wakeW = 2.8 * (1 - 0.65 * u);
     ageFade = 0.35 + 0.65 * u;
   }
 
@@ -105,10 +112,10 @@ function drawUpwardHeave(p, t, flow) {
   });
 }
 
-// 溜め (f3〜f6): 丸い p.glow ゼロ！f3→f6 に向けて小→中→大へ明確にテンションが高まる黄金刃閃＋f6 落下予兆条
+// 溜め (f5〜f11): 頭上中央付近で小→中→極大へテンションが高まる黄金刃閃＋f10..f11 落下予兆条
 function drawOverheadCharge(p, t, T2) {
-  if (t < 0.072 || t >= T2) return;
-  const u = clamp((t - 0.072) / (T2 - 0.072));
+  if (t < 0.115 || t >= T2) return;
+  const u = clamp((t - 0.115) / (T2 - 0.115));
   const gx = 3.2, gy = -63.5;
 
   // 2 本の鋭い内向き黄金風弧が頂点へ収束 (f4..f6 で徐々に締まる)
@@ -186,19 +193,19 @@ function drawGuillotineCleave(p, t, T2, flow) {
   let isClimax = false;
 
   if (uv < 0.036) {
-    // f7 [CLIMAX]: 圧巻の極大ギロチン断ち割り (f1 振り上げより圧倒的に重く・太く・鋭い！)
+    // f12 [CLIMAX]: 圧巻の極大ギロチン断ち割り (1コマ厚面!)
     isClimax = true;
     sTail = 0.0;
     sHead = 1.0;
     wMax = 32.5;
     wakeW = 10.5;
-  } else if (uv < 0.118) {
-    // f8..f10: 上端から床へ向かって落下収縮しながら Bayer 網点で散る (f11 で完全消滅)
-    const u = clamp((uv - 0.036) / 0.080);
-    sTail = 0.36 + 0.56 * Math.pow(u, 0.88);
+  } else if (uv < 0.195) {
+    // f13..f18: 上端から床へ向かって落下収縮しながら Bayer 網点で散る
+    const u = clamp((uv - 0.036) / 0.158);
+    sTail = 0.34 + 0.58 * Math.pow(u, 0.88);
     sHead = 1.0;
-    wMax = 11.5 * (1 - 0.65 * u);
-    wakeW = 5.5 * (1 - 0.70 * u);
+    wMax = 11.8 * (1 - 0.66 * u);
+    wakeW = 5.8 * (1 - 0.70 * u);
     ageFade = u;
   } else {
     return;
@@ -293,29 +300,29 @@ function drawGuillotineCleave(p, t, T2, flow) {
 
 export function create(o) {
   const Rg = new Rng(o.seed), ps = new Particles({ rng: Rg, ground: () => 0, sparks: o.sparks });
-  // T2 = 0.165s: f6 (0.1625s) は溜め頂点＋予兆条、f7 (0.1896s) で極大縦断ち割り炸裂 (slam-impact.js と完全同期!)
-  const T2 = 0.165;
+  // T2 = 0.300s: f11 (0.2979s) は溜め頂点＋予兆条、f12 (0.3250s = 0.500s wall) で極大縦断ち割り炸裂 (slam-impact.js と完全同期!)
+  const T2 = 0.300;
   let t = 0, doneH = false, doneV = false;
 
   return {
     update(dt) {
       t += dt;
-      if (!doneH && t >= 0.020) {
+      if (!doneH && t >= 0.048) {
         doneH = true;
         // 振り上げ頂点 (+4, -64) 方向へ抜ける鋭い小火花のみ
         for (let i = 0; i < 6; i++) {
           const a = -0.82 + Rg.range(-0.35, 0.35), sp = Rg.range(120, 240);
-          ps.spawn(P.SPARK, 4, -64, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.04, 0.09));
+          ps.spawn(P.SPARK, 4, -64, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.07, 0.14));
         }
       }
       if (!doneV && t >= T2 + 0.020) {
         doneV = true;
         // 床面 (FEET) に沿って左右へ鋭く弾ける黄金火花
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 14; i++) {
           const side = i % 2 ? 1 : -1;
           const a = (side > 0 ? 0 : Math.PI) + (side > 0 ? -1 : 1) * Rg.range(0.05, 0.45);
           const sp = Rg.range(160, 360);
-          ps.spawn(P.SPARK, -4 + side * Rg.range(2, 6), -0.5, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.06, 0.13));
+          ps.spawn(P.SPARK, -4 + side * Rg.range(2, 6), -0.5, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.14, 0.32));
         }
       }
       ps.update(dt);

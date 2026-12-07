@@ -190,8 +190,8 @@ export function create(o) {
     cx: 24, cy: -26, R: 30, sy: 0.36, k: 0.24, rot: 0.12, a0: 3.0, dir: -1, span: 2.85,
     W: sm ? 19 : 11,
     t0: T_OFF + small.length * ev + (sm ? 0 : 0.04),
-    sweep: sm ? 0.013 : 0.055, hold: sm ? (o.wide ? 0.018 : 0.019) : 0.06, trail: sm ? 0.145 : 0.24, ramp: C,
-    ...(sm ? { snap: true, snapDur: 0.006, snapCut: 0.80, glowScale: o.wide ? 1.1 : 0.95, traceFade: 0.155, dotFade: true, noiseSeed: 97 } : {}),
+    sweep: sm ? 0.013 : 0.055, hold: sm ? (o.wide ? 0.018 : 0.019) : 0.06, trail: sm ? 0.12 : 0.24, ramp: C,
+    ...(sm ? { snap: true, snapDur: 0.006, snapCut: 0.80, glowScale: o.wide ? 1.1 : 0.95, traceFade: 0.145, dotFade: true, noiseSeed: 97 } : {}),
   });
   if (o.clumsy) small.forEach((q) => { q.t0 += Rg.range(0, o.every * 0.7) * o.clumsy; q.sweep *= 1 + 1.4 * o.clumsy; q.hold *= 1 + o.clumsy; q.span *= 1 - 0.3 * o.clumsy; q.W *= 1 + 0.35 * o.clumsy; });
   const all = o.finish ? [...small, big] : small, ends = all.map(slashEnd), done = all.map(() => false);
@@ -219,7 +219,7 @@ export function create(o) {
               const a = baseAng + Rg.range(-0.20, 0.20), sp = Rg.range(85, 165), life = Rg.range(0.065, 0.125);
               ripShards.push({ x: e.x - e.dx * k * 1.4, y: e.y - e.dy * k * 1.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, len: Rg.range(3.5, 6.2), hot: k < 2 });
             }
-            const lives = [0.15, 0.19, 0.23, 0.265];
+            const lives = [0.14, 0.17, 0.21, 0.245];
             const fracs = [0.55, 0.70, 0.84, 0.96];
             for (let k = 0; k < lives.length; k++) {
               const tr = travel(s, s.span * fracs[k]), sp = Rg.range(50, 90);

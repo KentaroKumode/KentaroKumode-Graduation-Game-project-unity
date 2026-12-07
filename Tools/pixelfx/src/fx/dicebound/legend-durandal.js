@@ -16,7 +16,7 @@ export const meta = {
   tags: ["dicebound", "player", "legend", "sword", "greatsword", "smear", "one-shot"],
   size: [460, 260],
   origin: [230, 130],
-  duration: 1.35,
+  duration: 1.45,
   loop: false,
   fps: 30,
   bg: "dark",
@@ -1483,9 +1483,9 @@ function drawHorizonMountainCleave(p, C, t, T3, shards, petals) {
     });
 
     drawCritDiamondHeart(p, 0, -2, isF12 ? 56 : 36, isF12 ? 6.0 : 3.8, C);
-  } else if (u < 0.56) {
-    // ---- f14..f23: Crisp 点間引き dissolution of the horizontal cleft rim-threads & vertical spire ----
-    const f = clamp((u - 0.122) / (0.56 - 0.122));
+  } else if (u < 0.58) {
+    // ---- f16..f26: Crisp 点間引き dissolution of the horizontal cleft rim-threads & vertical spire ----
+    const f = clamp((u - 0.122) / (0.58 - 0.122));
     const steps = 160;
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
@@ -1535,9 +1535,9 @@ function drawHorizonMountainCleave(p, C, t, T3, shards, petals) {
     }
   }
 
-  // Graceful 24-petal luminous sakura & white diamond cascade across the cleaved arena (f12..f27)
-  if (u >= 0.039 && u < 0.725 && petals) {
-    const pu = (u - 0.039) / (0.725 - 0.039);
+  // Graceful 24-petal luminous sakura & white diamond cascade across the cleaved arena (f14..f29, 30f)
+  if (u >= 0.039 && u < 0.755 && petals) {
+    const pu = (u - 0.039) / (0.755 - 0.039);
     for (let i = 0; i < petals.length; i++) {
       const pt = petals[i];
       const ageT = u - 0.039;
@@ -1570,9 +1570,9 @@ function drawHorizonMountainCleave(p, C, t, T3, shards, petals) {
 }
 
 function createCrit(C, Rg, ps) {
-  const T1 = 0.230; // Cut 1 (f6: 0.250s)
-  const T2 = 0.313; // Cut 2 (f8: 0.333s)
-  const T3 = 0.438; // CLIMAX (f11: 0.458s)
+  const T1 = 0.272; // Cut 1 (f7: 0.292s)
+  const T2 = 0.355; // Cut 2 (f9: 0.375s)
+  const T3 = 0.522; // CLIMAX (f13: 0.542s, 30f total)
 
   // Act 2 Cut 1: rising low-to-high wide horizontal-elliptical sweep [-210, +52] -> [+210, -56]
   const SWEEP1 = {
@@ -1711,8 +1711,8 @@ export function create(o) {
     cx: cx1, cy: cy1, R: R1, sy: SY, rot: ROT1,
     a0: -3.02, a1: -0.08,
     W: crit ? 78 : 76,
-    t0: T1, sweep: 0.022, hold: 0.018, trail: crit ? 0.36 : 0.25,
-    snapDur: 0.018, snapCut: 0.84, glowScale: crit ? 1.18 : 1.15, traceFade: crit ? 0.26 : 0.17,
+    t0: T1, sweep: 0.022, hold: 0.018, trail: crit ? 0.36 : 0.28,
+    snapDur: 0.018, snapCut: 0.84, glowScale: crit ? 1.18 : 1.15, traceFade: crit ? 0.26 : 0.20,
     noiseSeed: 31,
   };
 
@@ -1725,8 +1725,8 @@ export function create(o) {
     cx: cx2, cy: cy2, R: R2, sy: SY, rot: ROT2,
     a0: -0.10, a1: -3.08,
     W: crit ? 92 : 90,
-    t0: T2, sweep: 0.022, hold: 0.018, trail: crit ? 0.36 : 0.24,
-    snapDur: 0.018, snapCut: 0.85, glowScale: crit ? 1.25 : 1.20, traceFade: crit ? 0.26 : 0.18,
+    t0: T2, sweep: 0.022, hold: 0.018, trail: crit ? 0.36 : 0.28,
+    snapDur: 0.018, snapCut: 0.85, glowScale: crit ? 1.25 : 1.20, traceFade: crit ? 0.26 : 0.22,
     noiseSeed: 53,
   };
 
@@ -1782,7 +1782,7 @@ export function create(o) {
           const sp = Rg.range(200, 420);
           ps.spawn(P.MOTE, Math.cos(a) * 14, Math.sin(a) * 14, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.10, 0.20), i % 3 === 0 ? WHITE : INK_PEACH, 0.78);
         }
-        const lives = [0.20, 0.26, 0.32, 0.38], fracs = [0.40, 0.60, 0.78, 0.95];
+        const lives = [0.24, 0.30, 0.36, 0.43], fracs = [0.40, 0.60, 0.78, 0.95];
         for (let i = 0; i < lives.length; i++) {
           const a = B.a0 + (B.a1 - B.a0) * fracs[i];
           const [x, y] = onArc(B, B.R - 3, a), [x2, y2] = onArc(B, B.R - 3, a - 0.05);
@@ -1856,8 +1856,8 @@ export function create(o) {
         }
 
         if (!crit) {
-          // Normal Climax (f6): X-Cross + "万軍を断つ光"
-          drawImperialLightBeams(p, C, t, T2, 0.44, crossShards, sakuraPetals, false);
+          // Normal Climax (f6): X-Cross + "万軍を断つ光" (18f total)
+          drawImperialLightBeams(p, C, t, T2, 0.51, crossShards, sakuraPetals, false);
         } else {
           // Crit Cut 2 center impact flash (f8) before Zenith Compression
           if (ub < 0.042) {

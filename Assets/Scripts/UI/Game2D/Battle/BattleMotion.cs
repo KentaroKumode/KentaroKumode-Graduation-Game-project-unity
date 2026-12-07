@@ -119,33 +119,33 @@ namespace UI.Game2D.Battle
         /// 2026-11-24 (smear の作り直し・段 4 の追加): 書き出した絵 (1 秒 24 コマ・コマ i は i/24 秒から出る) をコマ送りで見て、 当たる面が出るコマに合わせた (Captures/fx_smear/ingame/grids/)。
         /// 太い面は 1 コマだけなので、 当たりはその太い面のコマの頭。 会心の溜め (段 4・斧と盾の v2) は、 溜めの間は当たらない。
         /// <list type="bullet">
-        /// <item>剣: 通常 = 一太刀 1 / 会心 = 輪が閉じて光る 3 (薄い) → 交差の 1 太刀目 6 (薄い) → 2 太刀目 9</item>
-        /// <item>斧: 通常 = 縦の刃 1 / 会心 (v2) = 横の振り 1 (薄い) → 縦の刃が地面に着く閃光 7</item>
-        /// <item>短剣: 通常 = 小さな斬撃 1・2・4・6・8・9 (薄い) → 締め 11 / 会心 (v2) = ×の斬撃 1・3・5・7・9 (薄い) → 真横の締め 11</item>
-        /// <item>盾: 通常 = 光の柱が着く 2 / 会心 (v2) = 紋章で溜めて、 柱が着く閃光 6</item>
-        /// <item>デュランダル: 通常 = 星の溜め → 太い三日月 4 / 会心 = 星 2 つの溜め → 1 太刀目 8 (薄い) → 十字の 2 太刀目 11</item>
-        /// <item>血帝廻天: 通常 = 縦の刃 1 / 会心 = 紅い星の溜め → 刃が地面に着く 6</item>
-        /// <item>ノクタリア: 通常 = 夜の球の中の斬撃 3・5・7・9・11 (薄い) → 球が弾ける 13 / 会心 = 真横の一閃 7 → 斬撃 9〜21 の奇数 (薄い) → 弾ける 23</item>
-        /// <item>ドーンブリンガー: 通常 = 盾の紋章 → 日の出 3 / 会心 = 長い溜め → 日の出 8</item>
+        /// <item>剣: 通常 (18f) = 抜刀溜め → 一太刀 4 / 会心 (30f) = 輪が閉じて光る 5 (薄い) → 交差の 1 太刀目 10 (薄い) → 2 太刀目 16</item>
+        /// <item>斧: 通常 (18f) = 頭上閃光 → 縦の刃 3 / 会心 (v2・30f) = 振り上げ 2 (薄い) → 頭上溜め → 縦の刃が地面に着く閃光 12</item>
+        /// <item>短剣: 通常 (18f) = 小さな斬撃 1・2・4・5・7・9 (薄い) → 締め 10 / 会心 (v2・30f) = 7 連斬 1・3・5・7・9・11・13 (薄い) → 星溜め → 締め 16</item>
+        /// <item>盾: 通常 (18f) = 降下楔 → 光の柱が着く 5 / 会心 (v2・30f) = 紋章で溜めて、 柱が着く閃光 11</item>
+        /// <item>デュランダル: 通常 (18f) = 星の溜め → 1 太刀目 4 (薄い) → 十字の 2 太刀目 6 / 会心 (30f) = 聖剣顕現 → 薙ぎ 7・9 (薄い) → 水平一閃 13</item>
+        /// <item>血帝廻天: 通常 (18f) = 斬り上げ溜め → 血輪斬 4 / 会心 (30f) = 双鎌溜め → 天地両断 10</item>
+        /// <item>ノクタリア: 通常 (18f) = 夜の球の中の斬撃 2・3・5・6・8 (薄い) → 球が弾ける 10 / 会心 (30f) = 真横の一閃 6 → 連斬 8・9・11・13・15・17・19 (薄い) → 弾ける 21</item>
+        /// <item>ドーンブリンガー: 通常 (18f) = 盾の紋章 → 日の出 6 / 会心 (30f) = 長い溜め → 日の出 12</item>
         /// </list></summary>
         public static readonly Dictionary<string, (float t, string kind)[]> WeaponSheetHits = new Dictionary<string, (float, string)[]>
         {
-            { "sword-normal", F((1, "chop")) },
-            { "sword-crit", F((3, "cut"), (6, "cut"), (9, "finish")) },
-            { "axe-normal", F((1, "chop")) },
-            { "axe-crit", F((1, "cut"), (7, "chop")) },
-            { "dagger-normal", F((1, "cut"), (2, "cut"), (4, "cut"), (6, "cut"), (8, "cut"), (9, "cut"), (11, "finish")) },
-            { "dagger-crit", F((1, "cut"), (3, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (11, "finish")) },
-            { "shield-normal", F((2, "slam")) },
-            { "shield-crit", F((6, "slam")) },
+            { "sword-normal", F((4, "chop")) },
+            { "sword-crit", F((5, "cut"), (10, "cut"), (16, "finish")) },
+            { "axe-normal", F((3, "chop")) },
+            { "axe-crit", F((2, "cut"), (12, "chop")) },
+            { "dagger-normal", F((1, "cut"), (2, "cut"), (4, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (10, "finish")) },
+            { "dagger-crit", F((1, "cut"), (3, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (11, "cut"), (13, "cut"), (16, "finish")) },
+            { "shield-normal", F((5, "slam")) },
+            { "shield-crit", F((11, "slam")) },
             { "sword-legend-normal", F((4, "cut"), (6, "finish")) },
-            { "sword-legend-crit", F((6, "cut"), (8, "cut"), (11, "finish")) },
-            { "axe-legend-normal", F((1, "chop")) },
-            { "axe-legend-crit", F((6, "chop")) },
-            { "dagger-legend-normal", F((3, "cut"), (5, "cut"), (7, "cut"), (9, "cut"), (11, "cut"), (13, "finish")) },
-            { "dagger-legend-crit", F((7, "cut"), (9, "cut"), (11, "cut"), (13, "cut"), (15, "cut"), (17, "cut"), (19, "cut"), (21, "cut"), (23, "finish")) },
-            { "shield-legend-normal", F((3, "slam")) },
-            { "shield-legend-crit", F((8, "slam")) },
+            { "sword-legend-crit", F((7, "cut"), (9, "cut"), (13, "finish")) },
+            { "axe-legend-normal", F((4, "chop")) },
+            { "axe-legend-crit", F((10, "chop")) },
+            { "dagger-legend-normal", F((2, "cut"), (3, "cut"), (5, "cut"), (6, "cut"), (8, "cut"), (10, "finish")) },
+            { "dagger-legend-crit", F((6, "cut"), (8, "cut"), (9, "cut"), (11, "cut"), (13, "cut"), (15, "cut"), (17, "cut"), (19, "cut"), (21, "finish")) },
+            { "shield-legend-normal", F((6, "slam")) },
+            { "shield-legend-crit", F((12, "slam")) },
         };
 
         /// <summary>当たる所を「コマの番号 (1 秒 24 コマ)」で書くための写し替え。</summary>

@@ -15,7 +15,7 @@ export const meta = {
   tags: ["dicebound", "player", "melee", "dagger", "crit", "one-shot"],
   size: [180, 120],
   origin: [90, 60],
-  duration: 1.0,
+  duration: 1.25,
   loop: false,
   fps: 30,
   bg: "dark",
@@ -272,17 +272,19 @@ export function create(o) {
     [-0.18, 1, 0, 2],
     [Math.PI + 0.82, -1, -2, 1],
     [-0.82, 1, 2, 1],
+    [Math.PI - 0.20, -1, -1, -3],
+    [0.24, 1, 1, 3],
   ];
   const cuts = ANGLES.map(([th, dir, ox, oy], i) => through(ox, oy, th, dir, 72, 0.76, 0.5, {
-    W: 9.8, t0: 0.005 + i * 0.060, sweep: 0.014, hold: 0.017, trail: 0.25 - i * 0.02,
-    snapDur: 0.008, snapCut: 0.84, traceFade: 0.10, noiseSeed: 19 + i * 17,
+    W: 9.8, t0: 0.005 + i * 0.060, sweep: 0.014, hold: 0.017, trail: 0.36 - i * 0.025,
+    snapDur: 0.008, snapCut: 0.84, traceFade: 0.14, noiseSeed: 19 + i * 17,
   }));
 
-  const FIN_T0 = 0.305;
+  const FIN_T0 = 0.468;
   const FIN = swing({
     cx: 0, cy: 2, R: 54, sy: 0.24, k: 0.14, rot: -0.06, a0: 0.14, dir: 1, span: 2.95,
-    W: 21, t0: FIN_T0, sweep: 0.018, hold: 0.013, trail: 0.15,
-    snapDur: 0.010, snapCut: 0.85, traceFade: 0.15, noiseSeed: 97,
+    W: 21, t0: FIN_T0, sweep: 0.018, hold: 0.013, trail: 0.225,
+    snapDur: 0.010, snapCut: 0.85, traceFade: 0.215, noiseSeed: 97,
   });
 
   // 水平バーコード線の代わりに掬い弧にぴたりと寄り添う風切り筋
@@ -318,16 +320,16 @@ export function create(o) {
           const tr = travel(FIN, FIN.span * wingFracs[i]);
           for (let j = 0; j < 2; j++) {
             const a = Math.atan2(tr.dy, tr.dx) + Rg.range(-0.28, 0.28), sp = Rg.range(95, 195);
-            const life = Rg.range(0.065, 0.13);
+            const life = Rg.range(0.12, 0.25);
             ripShards.push({ x: tr.x, y: tr.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, len: Rg.range(3.2, 6.4), hot: (i + j) % 2 === 0 });
           }
         }
         const eFin = slashEnd(FIN), eAng = Math.atan2(eFin.dy, eFin.dx);
-        for (let k = 0; k < 8; k++) {
+        for (let k = 0; k < 10; k++) {
           const a = eAng + Rg.range(-0.28, 0.28), sp = Rg.range(150, 310);
-          ps.spawn(P.SPARK, eFin.x, eFin.y, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.055, 0.125));
+          ps.spawn(P.SPARK, eFin.x, eFin.y, Math.cos(a) * sp, Math.sin(a) * sp, Rg.range(0.10, 0.24));
         }
-        const lives = [0.13, 0.165, 0.20, 0.235], fracs = [0.25, 0.45, 0.70, 0.90];
+        const lives = [0.20, 0.26, 0.32, 0.39], fracs = [0.25, 0.45, 0.70, 0.90];
         for (let k = 0; k < lives.length; k++) {
           const tr = travel(FIN, FIN.span * fracs[k]), sp = Rg.range(45, 85);
           ps.spawn(P.MOTE, tr.x, tr.y, tr.dx * sp, tr.dy * sp, lives[k], k & 1 ? HOLY_5[4] : HOLY_5[3], 0.55);
@@ -346,30 +348,30 @@ export function create(o) {
       }
     },
     draw(p) {
-      // f10 (t ~ 0.300s) で 5 本が交わる中心が鋭く閃く倍率
-      const tensionBoost = (t >= 0.282 && t < FIN_T0 + 0.015) ? Math.max(0, 1 - Math.abs((t - 0.300) / 0.022)) : 0;
+      // f14..f15 (t ~ 0.405..0.468s) で 7 本が交わる中心が鋭く閃く 2 コマ緊張ホールド
+      const tensionBoost = (t >= 0.405 && t < FIN_T0 + 0.015) ? Math.max(0, 1 - Math.abs((t - 0.445) / 0.042)) : 0;
 
-      // 段 1: 5 本の曲線えぐり斬り
+      // 段 1: 7 本の曲線えぐり斬り
       for (const s of cuts) gougeCritCut(p, s, t, o.flow, tensionBoost);
 
-      // f10: 丸ボヤを排した鋭利な黄金星ネクサス
+      // f14..f15: 丸ボヤを排した鋭利な黄金星ネクサス
       if (tensionBoost > 0.02) {
-        drawNexusStar(p, 0, 0, 17 * tensionBoost, 8 * tensionBoost, -0.06, tensionBoost, 0.78);
+        drawNexusStar(p, 0, 0, 19 * tensionBoost, 9 * tensionBoost, -0.06, tensionBoost, 0.78);
       }
 
-      // 段 2: 深く下を掬い上げる極太フィニッシュ (f11 クライマックス → f12..f16 点間引き)
+      // 段 2: 深く下を掬い上げる極太フィニッシュ (f16 クライマックス → f17..f29 点間引き)
       if (t >= FIN_T0) {
         gougeFinisher(p, FIN, t, o.flow);
       }
 
-      // クライマックスの衝撃星 (f11 で鋭く閃き f12 前に消滅、f11..f12 は掬い弧に寄り添う風切り筋のみ)
+      // クライマックスの衝撃星 (f16 で鋭く閃き、f17..f22 は掬い弧に寄り添う風切り筋)
       const q = t - FIN_T0 - 0.012;
-      if (q >= 0 && q < 0.032) {
-        const starK = Math.sin(Math.PI * clamp(q / 0.032));
+      if (q >= 0 && q < 0.036) {
+        const starK = Math.sin(Math.PI * clamp(q / 0.036));
         drawNexusStar(p, 0, 12.5, 22 * starK, 7 * starK, -0.06, starK, 0.42);
       }
-      if (q >= 0 && q < 0.11) {
-        const k = q / 0.11;
+      if (q >= 0 && q < 0.19) {
+        const k = q / 0.19;
 
         for (const ws of windStrands) {
           const uShift = 0.28 * k;

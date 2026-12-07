@@ -76,8 +76,8 @@ function rimGlowSegments(p, s, r, u0, u1, rad, col, kFn, half) {
 
 export function create(o) {
   const C = fit(o.palette, 7), n = C.length, Rg = new Rng(o.seed), R0 = o.radius, sm = !!o.smear;
-  const SW = sm ? 0.072 : 0.17;
-  const FLARE = sm ? 0.13 : 0.3;
+  const SW = sm ? 0.128 : 0.17;
+  const FLARE = sm ? 0.22 : 0.3;
   const turn = (tt) => 1 - Math.pow(1 - clamp(tt / SW), 1.6);
   const passedAt = (f) => SW * (1 - Math.pow(1 - clamp(f), 1 / 1.6));
   const ps = new Particles({ rng: Rg, ground: () => 0, sparks: o.sparks }), lights = new Lights();
@@ -161,8 +161,8 @@ export function create(o) {
         rimGlowSegments(p, S, R - 0.5, 0, TAU, thick ? 2.0 : 1.2, HOLY_BRIGHT, (thick ? (half < 0 ? 0.18 : 0.32) : 0.16) * (1 - f * 0.82), half);
       }
       // 点間引きの輪残像 (純点線では発光なし)
-      const df = clamp((t - SW - 0.042) / 0.155);
-      if (t > SW + 0.042 && df < 1) {
+      const df = clamp((t - SW - 0.055) / 0.21);
+      if (t > SW + 0.055 && df < 1) {
         const baseStep = 1.25 / Math.max(4, A.R);
         for (let idx = 0; ; idx++) {
           const u = idx * baseStep;
