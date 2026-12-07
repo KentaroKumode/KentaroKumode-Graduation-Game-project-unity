@@ -55,10 +55,20 @@ namespace UI.Game2D
         private TextMeshPro _prompt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Booted = false; Settle = 0f; Waiting = false; }
+        private static void ResetStatics() { _inst = null; Booted = false; Settle = 0f; Waiting = false; }
+
+        private static Game2DBoot _inst;
+
+        /// <summary>点灯だけをもう一度流す (ランの終わりからタイトルへ戻る時)。 TOUCH DISPLAY の待ちは挟まない。 暗転 (_Power = 0) から明るさが上がる。</summary>
+        public static void Replay()
+        {
+            var b = _inst; if (b == null || !b.enableBoot || !b.isActiveAndEnabled || Application.isBatchMode || b._state == State.Waiting) return;
+            b._state = State.Booting; b._t = 0f; SpriteButton.InputLocked = true; b.SetPower(0f);
+        }
 
         private void OnEnable()
         {
+            _inst = this;
             var gm = GameManager.Instance;
             bool skip = !enableBoot || Booted || Application.isBatchMode || (gm != null && gm.CurrentPhase != GameManager.GamePhase.Title);
             if (skip) { Finish(); return; }

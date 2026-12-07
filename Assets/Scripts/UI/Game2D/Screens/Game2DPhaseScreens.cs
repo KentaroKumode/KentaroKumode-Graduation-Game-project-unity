@@ -21,6 +21,7 @@ namespace UI.Game2D
         private bool _open, _dirty;
         private int _lastCoinsGained, _lastCoins = -1, _lastHp = -1, _lastPending = -1;
         private string _eventResult;
+        private Game2DRunEndView _endView; private RunState _endRun;
         private readonly bool[] _gateOffer = new bool[3];
         private bool _gateRelicPick;
         private int _gateRelicIdx = -1, _gateRelicPage;
@@ -90,8 +91,9 @@ namespace UI.Game2D
             // 作り直しの依頼 (RequestRebuild・QA の口が同じイベント・同じフェーズのまま層や所持金を替えて出し直した時): 最初の頁から作り直す
             if (_rebuildSeen != _rebuildSerial) { _rebuildSeen = _rebuildSerial; _evKey = null; _evSelFor = null; _dirty = true; }
             // エンディングの画面 (#328) の間は窓を出さない。 同じフレームで先に開いていたら閉じて、 読み終わってから作り直す
-            if (Game2DEndingScreen.Blocking) { if (_open || Game2DEventScreen.Showing) { CloseIfOpen(); _dirty = true; } return; }
+            if (Game2DEndingScreen.Blocking && !Game2DEndingScreen.FadingOut) { if (_open || Game2DEventScreen.Showing) { CloseIfOpen(); _dirty = true; } return; }
             if (_endingSerial != Game2DEndingScreen.ClosedSerial) { _endingSerial = Game2DEndingScreen.ClosedSerial; _dirty = true; }      // 読み終わった: 今のフェーズの窓 (踏破) を必ず作り直す
+            if (Game2DEndingScreen.FadingOut && !_open) _dirty = true;      // 暗転しながら閉じている間に、 踏破の結果を下で出し始める
             if (!_dirty) return;
             // ロード画面の間は出さない (終わってから出す・_dirty は残す)。 開いている窓も閉じる ──
             //   「層を抜けた」の窓は押した直後にロード画面が始まるので、 閉じないとロード画面の上に残り続けていた (2026-11-11)
@@ -232,12 +234,20 @@ namespace UI.Game2D
                 case GameManager.GamePhase.RunClear:
                 case GameManager.GamePhase.GameOver:
                 {
+                    // 全画面の結果 (Game2DRunEndView): 窓を作り直しても演出が頭から始まらないよう、 ランごとに 1 つを使い回す
                     bool clear = ph == GameManager.GamePhase.RunClear;
-                    var d = New(clear ? "踏破" : "力尽きた");
-                    d.body = run != null ? "到達 " + run.currentFloor + " 層 ／ 戦闘 " + run.totalBattles + " ／ 勝利 " + run.totalWins + " ／ 所持金 " + run.coins + "G" : "";
-                    d.buttons.Add(B("タイトルへ", "ok", true));
-                    d.onAction = (a, _) => { gm.ReturnToTitle(); Refresh(); };
-                    return d;
+                    if (_endView == null || _endRun != run)
+                    {
+                        _endRun = run; _endView = new Game2DRunEndView { clear = clear, title = clear ? "踏破" : "力尽きた", onDone = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DBoot.Replay(); Refresh(); } };      // 板は滑らせずに消し、 液晶を点け直してタイトルへ
+                        if (run != null)
+                        {
+                            if (!clear) _endView.sub = "第 " + run.currentFloor + " 層で倒れた";
+                            _endView.rows.Add(("到達", "第 ", run.currentFloor, " 層")); _endView.rows.Add(("戦闘", "", run.totalBattles, " 戦")); _endView.rows.Add(("勝利", "", run.totalWins, " 勝"));
+                            _endView.rows.Add(("ターン", "", run.totalTurns, "")); _endView.rows.Add(("所持金", "", run.coins, "G"));
+                            if (run.ownedPassiveItems != null) _endView.relics = new List<string>(run.ownedPassiveItems);
+                        }
+                    }
+                    return new ScreenDef { id = "phase", jp = true, title = "", w = Game2DLayout.Width, h = Game2DLayout.Height, plate = true, bare = true, canvas = _endView };
                 }
                 default: return null;      // 地図・戦闘・戦闘結果・タイトルは別の画面
             }

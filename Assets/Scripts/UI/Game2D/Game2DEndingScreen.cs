@@ -95,6 +95,8 @@ namespace UI.Game2D
 
         /// <summary>出している間 (と、 閉じたフレーム) は true。 GUI・場面の窓・キー入力がこれを見る。</summary>
         public static bool Blocking => _active || _endFrame == Time.frameCount;
+        /// <summary>読み終わって、 暗転しながら閉じている間。 踏破の結果はこの間に下で出し始める (暗転が明けると結果が出ている)。</summary>
+        public static bool FadingOut => _active && _closing;
         private static bool _active; private static int _endFrame = -1;
         /// <summary>出している間に鳴らす曲の名前 (<see cref="Game2DBgm"/> の名前・出していなければ null)。</summary>
         public static string Track { get; private set; }
@@ -131,7 +133,7 @@ namespace UI.Game2D
 
         private struct Page { public List<string> lines; public string track; }
         private readonly List<Page> _pages = new List<Page>();
-        private int _page; private float _t, _fadeT; private bool _closing;
+        private int _page; private float _t, _fadeT; private static bool _closing;      // static: 閉じている間かを外から見る (FadingOut)
         private RunState _doneRun;
         // 出した時のフェーズとラン (#328): どちらかが変わったら、 閉じる動きの途中でもすぐ片付ける
         private GameManager.GamePhase _playPhase; private RunState _playRun;
@@ -713,7 +715,7 @@ namespace UI.Game2D
         public static bool QaGotoPage(int i)
         {
             var s = FindObjectOfType<Game2DEndingScreen>(); if (s == null || !_active || s._pages.Count == 0) return false;
-            s._page = Mathf.Clamp(i, 0, s._pages.Count - 1); s._t = 999f; s._fadeT = FadeSec; s._closing = false; s._inArt = false; s._qaRise = -1f;
+            s._page = Mathf.Clamp(i, 0, s._pages.Count - 1); s._t = 999f; s._fadeT = FadeSec; _closing = false; s._inArt = false; s._qaRise = -1f;
             Track = s._pages[s._page].track;
             s.Draw(); s.ApplyFade();
             return true;
@@ -730,7 +732,7 @@ namespace UI.Game2D
         {
             var s = FindObjectOfType<Game2DEndingScreen>(); if (s == null || !_active) return false;
             if (!showName && !s.ArtReady) return false;
-            s._page = s._pages.Count - 1; s._t = 999f; s._fadeT = FadeSec; s._closing = false;
+            s._page = s._pages.Count - 1; s._t = 999f; s._fadeT = FadeSec; _closing = false;
             s._inArt = true;
             if (showName) { s._qaRise = 1f; s._artT = s.NameFullAt; }
             else { s._qaRise = Mathf.Clamp01(rise01); s._artT = s._qaRise * ArtRise; }
@@ -773,7 +775,7 @@ namespace UI.Game2D
         {
             var s = FindObjectOfType<Game2DEndingScreen>(); if (s == null) return "画面の部品が無い";
             if (!_active) return "出していない";
-            string stage = s._closing ? "閉じる途中" : s._inArt ? (s.ArtRise01() < 1f ? "結びの絵 (明るくなる途中)" : "結びの絵 (見せている)") : "本文";
+            string stage = _closing ? "閉じる途中" : s._inArt ? (s.ArtRise01() < 1f ? "結びの絵 (明るくなる途中)" : "結びの絵 (見せている)") : "本文";
             string name = !s._inArt ? "未" : s.NameShown <= 0 ? "出る前" : s.NameShown < s.NameRows ? "浮かぶ途中" : "出ている";
             int ks = FitNameScale(s._name ?? "");
             return "頁 " + (s._page + 1) + "/" + s._pages.Count + " (1 頁 " + LinesPerPage + " 行) ・絵 " + (s._artName ?? "なし") + (s.ArtReady ? "" : " (読めていない)")
