@@ -336,10 +336,11 @@ namespace UI.Game2D
             var mods = new List<string>();
             foreach (var q in st.ValidPlacements) { var d = MetaBoard.Get(q.id); if (d?.Module != null) mods.Add(d.name); }
             string sum = (parts.Count > 0 ? string.Join(" ", parts) : "効果なし") + (mods.Count > 0 ? "\n" + string.Join("・", mods) : "");
-            Game2DJpFont.Wrap(p, sum, SumX, SumY, SumW, Game2DKit.Ink, 4);
+            Game2DJpFont.Wrap(p, sum, SumX, SumY, SumW, _fx == Fx.Place && FxT < 20 && _fxChanged ? Game2DKit.Green : Game2DKit.Ink, 4);      // はめて効果が変わった時は、 しばらく緑で出す
             // 上: トークンと挑戦
-            string tok = st.tokens.ToString(); int tw2 = Game2DKit.TextWidth(tok);
-            p.Text(tok, RX + RW - tw2, 22, Game2DKit.Gold); Token(p, RX + RW - tw2 - 14, 23);
+            bool spend = (_fx == Fx.Open || _fx == Fx.Buy) && FxT < 12;      // 払った直後: 一度に変わらず、 赤い字で減っていく
+            string tok = (spend ? _fxTokens - Mathf.Min(_fxSpent, (FxT + 1) * Mathf.Max(1, (_fxSpent + 7) / 8)) : st.tokens).ToString(); int tw2 = Game2DKit.TextWidth(st.tokens.ToString());
+            p.Text(tok, RX + RW - Game2DKit.TextWidth(tok), 22, spend ? Game2DKit.Red : Game2DKit.Gold); Token(p, RX + RW - tw2 - 14, 23);
             _btnR[4] = new RectInt(RX + RW - tw2 - 62, 18, 44, 18);
             Plate(p, _hoverBtn == 4 ? "btn_board_hot" : "btn_board", _btnR[4].x, _btnR[4].y, _btnR[4].width, _btnR[4].height);
             p.TextC("挑戦", _btnR[4], Game2DKit.Ink);
@@ -406,7 +407,67 @@ namespace UI.Game2D
                 }
                 else p.TextC(i == 3 ? "買う" : labels[i], _btnR[i], col);
             }
+            DrawFx(p);
             return false;
+        }
+
+        // ── 手応え: マスを開ける (白く光り、 錠が左右に割れて落ち、 金色の枠が広がる)・パネルを買う (行が白から金に光る)・
+        //    盤へはめる (置いたマスが白く光り、 四隅の印が締まる)。 通貨は減っている間だけ赤い。 1 コマ = FxTick 秒・FxLen コマで終わる ──
+        private enum Fx { None, Open, Buy, Place }
+        private const float FxTick = 0.04f; private const int FxLen = 24;
+        private Fx _fx; private float _fxT0; private int _fxSeen = -1, _fxCell, _fxRow, _fxTokens, _fxSpent; private int[] _fxCells; private bool _fxChanged;
+        private int FxT => Mathf.FloorToInt((Time.unscaledTime - _fxT0) / FxTick);
+        private void StartFx(Fx k, int tokensBefore) { _fx = k; _fxT0 = Time.unscaledTime; _fxSeen = -1; _fxTokens = tokensBefore; _fxSpent = tokensBefore - (St?.tokens ?? tokensBefore); }
+        /// <summary>演出の間は 1 コマごとに描き直す。</summary>
+        private bool FxStep()
+        {
+            if (_fx == Fx.None) return false;
+            int t = FxT; if (t >= FxLen) { _fx = Fx.None; return true; }
+            if (t == _fxSeen) return false;
+            _fxSeen = t; return true;
+        }
+        private static void Flash(KitPix p, RectInt r, Color32 c, float a) { for (int y = r.y; y < r.yMax; y++) for (int x = r.x; x < r.xMax; x++) Blend(p, x, y, c, a); }
+        private static void Outline(KitPix p, RectInt r, Color32 c) { p.Rect(r.x, r.y, r.width, 1, c); p.Rect(r.x, r.yMax - 1, r.width, 1, c); p.Rect(r.x, r.y, 1, r.height, c); p.Rect(r.xMax - 1, r.y, 1, r.height, c); }
+        private void DrawFx(KitPix p)
+        {
+            if (_fx == Fx.None) return; int t = FxT;
+            if (_fx == Fx.Open)
+            {
+                var r = CellRect(_fxCell);
+                if (t < 3) { Flash(p, r, Game2DKit.Ivory, 0.8f - 0.25f * t); return; }
+                int n = t - 2; var lk = MetaBoardArt.Get("cell_locked");      // 錠の左右が割れて落ちる (盤の台の中だけ)
+                if (lk != null)
+                {
+                    int ox = r.x + (r.width - lk.w) / 2, oy = r.y + (r.height - lk.h) / 2;
+                    for (int j = 0; j < lk.h; j++) for (int i = 0; i < lk.w; i++)
+                    {
+                        var c = lk.px[j * lk.w + i]; if (c.a < 128) continue; bool left = i < lk.w / 2;
+                        int x = ox + i + Mathf.RoundToInt((left ? -1.2f : 1.4f) * n), y = oy + j + Mathf.RoundToInt((left ? -2.5f : -2f) * n + 0.4f * n * (n + 1));
+                        if (x >= PlateX && x < PlateX + PlateS && y >= PlateY && y < PlateY + PlateS) p.Set(x, y, new Color32(c.r, c.g, c.b, 255));
+                    }
+                }
+                int g = (t - 3) * 3; if (g < 16) Outline(p, new RectInt(r.x - g, r.y - g, r.width + 2 * g, r.height + 2 * g), g < 9 ? Game2DKit.Gold : Game2DKit.Faint);
+            }
+            else if (_fx == Fx.Buy)
+            {
+                int k = _fxRow - _top; if (t < 4 && k >= 0 && k < ShelfRows) Flash(p, ShelfRow(k), t < 2 ? Game2DKit.Ivory : Game2DKit.Gold, 0.45f - 0.1f * t);
+            }
+            else if (_fx == Fx.Place && _fxCells != null && _fxCells.Length > 0)
+            {
+                int x0 = int.MaxValue, y0 = int.MaxValue, x1 = 0, y1 = 0;
+                foreach (int c in _fxCells) { var r = CellRect(c); if (t < 3) Flash(p, r, Game2DKit.Ivory, 0.7f - 0.2f * t); x0 = Mathf.Min(x0, r.x); y0 = Mathf.Min(y0, r.y); x1 = Mathf.Max(x1, r.xMax); y1 = Mathf.Max(y1, r.yMax); }
+                if (t < 14)      // 四隅の印が外から締まる
+                {
+                    int g = Mathf.Max(0, 4 - t); x0 -= 2 + g; y0 -= 2 + g; x1 += 1 + g; y1 += 1 + g;
+                    for (int i = 0; i < 4; i++) { p.Set(x0 + i, y0, Game2DKit.Gold); p.Set(x0, y0 + i, Game2DKit.Gold); p.Set(x1 - i, y0, Game2DKit.Gold); p.Set(x1, y0 + i, Game2DKit.Gold); p.Set(x0 + i, y1, Game2DKit.Gold); p.Set(x0, y1 - i, Game2DKit.Gold); p.Set(x1 - i, y1, Game2DKit.Gold); p.Set(x1, y1 - i, Game2DKit.Gold); }
+                }
+            }
+        }
+        /// <summary>盤の下の効果の行 (はめる前の文を覚えて、 変わったかを見る)。</summary>
+        private static string SumText()
+        {
+            var st = St; if (st == null) return "";
+            var e = st.BoardEffects; return e.hp + "/" + e.defense + "/" + e.damagePct + "/" + e.saleSlots + "/" + e.gold + "/" + st.ValidPlacements.Count;
         }
 
         public void DrawOverlay(KitPix p)
@@ -521,7 +582,8 @@ namespace UI.Game2D
                 Game2DSfx.Play("ui_error"); return;
                 found: g = Ghost;
             }
-            if (GhostFits() && Mgr.TryPlacePanel(g)) { Game2DSfx.Play("ui_confirm"); _ghostOn = false; }
+            string sumBefore = SumText();
+            if (GhostFits() && Mgr.TryPlacePanel(g)) { Game2DSfx.Play("ui_confirm"); _ghostOn = false; _fxCells = MetaBoard.CellsOf(g); _fxChanged = SumText() != sumBefore; StartFx(Fx.Place, St.tokens); }
             else Game2DSfx.Play("ui_error");
         }
 
@@ -530,7 +592,8 @@ namespace UI.Game2D
         private void Buy()
         {
             var d = Selected; if (d == null) return;
-            if (Mgr.TryBuyPanel(d.id)) Game2DSfx.Play("ui_confirm"); else Game2DSfx.Play("ui_error");
+            int before = St?.tokens ?? 0;
+            if (Mgr.TryBuyPanel(d.id)) { Game2DSfx.Play("ui_confirm"); _fxRow = _sel; StartFx(Fx.Buy, before); } else Game2DSfx.Play("ui_error");
         }
 
         private void Press(int b)
@@ -603,10 +666,13 @@ namespace UI.Game2D
         private void ConfirmOpen()
         {
             int c = _confirmCell; _confirmCell = -1;
-            if (c >= 0 && Mgr.TryOpenCell(c)) Game2DSfx.Play("ui_confirm"); else Game2DSfx.Play("ui_error");
+            int before = St?.tokens ?? 0;
+            if (c >= 0 && Mgr.TryOpenCell(c)) { Game2DSfx.Play("ui_confirm"); _fxCell = c; StartFx(Fx.Open, before); } else Game2DSfx.Play("ui_error");
         }
 
-        public bool Keys()
+        public bool Keys() { bool fx = FxStep(); return KeysCore() || fx; }
+
+        private bool KeysCore()
         {
             if (_confirmCell >= 0)
             {
