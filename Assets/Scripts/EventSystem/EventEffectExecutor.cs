@@ -18,6 +18,8 @@ namespace EventSystem
             public bool triggerCombat;
             public bool triggerEliteCombat;
             public bool triggerRandomEvent;
+            /// <summary>HP 減少効果 (HpDelta / HpSetTo) により run.playerHP が 0 以下に達したか。</summary>
+            public bool playerDied;
             /// <summary>この選択で使うターン (効果「ターン+N」の合計)。 実行はここではせず、
             /// イベントを閉じて地図へ戻った時に GameManager が進める (追跡者が動き、 捕まれば戦闘になる)。</summary>
             public int turnsToPass;
@@ -67,6 +69,7 @@ namespace EventSystem
                 }
 
                 ExecuteOne(eff, run, result);
+                if (result.playerDied) break;
             }
             return result;
         }
@@ -83,6 +86,7 @@ namespace EventSystem
                     int hpBefore = run.playerHP;
                     run.playerHP = Mathf.Clamp(run.playerHP + eff.amount, 0, run.playerMaxHP);
                     GameLoop.HpOutsideDiag.Add("イベント:HP減", hpBefore - run.playerHP);   // [計装 2026-11-05]
+                    if (eff.amount < 0 && run.playerHP <= 0) result.playerDied = true;
                 }
                     result.log.Add($"HP{eff.amount:+0;-0} (現在 {run.playerHP}/{run.playerMaxHP})");
                     if (eff.amount > 0) result.NoteGain(MapSystem.FreeMove.EventGainKind.Heal);
@@ -97,6 +101,7 @@ namespace EventSystem
                 case EventEffectType.HpSetTo:
                     GameLoop.HpOutsideDiag.Add("イベント:HP設定", run.playerHP - Mathf.Clamp(eff.amount, 0, run.playerMaxHP));   // [計装 2026-11-05]
                     run.playerHP = Mathf.Clamp(eff.amount, 0, run.playerMaxHP);
+                    if (run.playerHP <= 0) result.playerDied = true;
                     result.log.Add($"HP→{run.playerHP}");
                     break;
 
@@ -529,7 +534,10 @@ namespace EventSystem
             if (result.pickedBranch < 0) result.pickedBranch = picked;   // 引き方はそのまま、 どれを引いたかを渡すだけ
             if (picked < eff.branches.Count)
                 foreach (var sub in eff.branches[picked])
+                {
                     ExecuteOne(sub, run, result);
+                    if (result.playerDied) break;
+                }
         }
 
         /// <summary>「賽を提示して交換」で見せる賽の数。</summary>

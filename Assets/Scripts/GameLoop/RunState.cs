@@ -357,6 +357,9 @@ namespace GameLoop
         /// <summary>受けた挑戦カード ("デバフの id|バフの id")。 [persistent]</summary>
         public List<string> challengePicks = new List<string>();
         [System.NonSerialized] private Dictionary<string, MetaProgression.ChallengeCards.Card> _cardMap;
+        /// <summary>ラン開始時に固定した整備盤スナップショット（中断→タイトル整備盤組替→再開による 3×3 予算突破を防ぐ）。
+        /// public フィールドにしないことで RunSave.Schema() の既存セーブ互換を保ち、中断セーブでは RunSave.Data 側へ明示保存する。</summary>
+        [System.NonSerialized] internal MetaProgression.MetaBoardSnapshot metaBoardSnapshot;
         /// <summary>カードを受けた後に呼ぶ (種類ごとの値を作り直させる)。</summary>
         public void InvalidateCardChallenge() => _cardMap = null;
         /// <summary>カードのランなら受けたカード (種類 → カード)、 そうでなければ null。</summary>

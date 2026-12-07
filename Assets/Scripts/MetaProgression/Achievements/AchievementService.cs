@@ -162,10 +162,12 @@ namespace MetaProgression.Achievements
             Unlock(Cat.FirstRun);
         }
 
-        /// <summary>今の整備盤: パネルを 1 枚でも置いているか / 4 マスのパネルを置いているか / 9 マスをパネルで埋めているか。</summary>
+        /// <summary>今の整備盤（ラン中は開始時スナップショット優先）: パネルを 1 枚でも置いているか / 4 マスのパネルを置いているか / 9 マスをパネルで埋めているか。</summary>
         private static void ReadBoard(out bool any, out bool core, out bool full)
         {
-            var valid = Meta?.ValidPlacements;
+            var activeRun = GameManager.Existing?.Run;
+            var snap = activeRun != null && activeRun.isRunActive ? activeRun.metaBoardSnapshot : null;
+            var valid = snap != null ? snap.ValidPlacements : Meta?.ValidPlacements;
             any = valid != null && valid.Count > 0;
             core = false; int cells = 0;
             if (valid != null)
@@ -293,7 +295,8 @@ namespace MetaProgression.Achievements
             if (mgr?.State != null)
             {
                 IncrementMilestone(mgr, ref mgr.State.achievementCombatWins, Cat.CombatWinsGoal, Cat.CombatWins100);
-                if (result.enemyElite)
+                // 非タイル特殊戦（使い魔・追跡者・強盗・イベント・偽商人）は現在マス種別リークによるエリート実績加算を防ぐ
+                if (result.enemyElite && (GameManager.Existing == null || !GameManager.Existing.IsNonTileCombat))
                     IncrementMilestone(mgr, ref mgr.State.achievementEliteKills, Cat.EliteGoal, Cat.Elite20);
             }
             if (run.combatMaxEscStage >= Escalation.Thresholds.Length) Unlock(Cat.Escalation4);   // 段は 0〜4 (閾値の数が最大)

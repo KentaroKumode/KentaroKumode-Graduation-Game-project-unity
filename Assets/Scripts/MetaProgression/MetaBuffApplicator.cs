@@ -12,26 +12,63 @@ namespace MetaProgression
     /// </summary>
     public static class MetaBuffApplicator
     {
+        /// <summary>進行中のランに固定された整備盤スナップショット（中断→組替→再開による 3×3 予算突破を防ぐ）。
+        /// ラン外（タイトル画面・EditMode テスト・スナップショット未設定時）は null となり、下のライブ State へフォールバックする。</summary>
+        private static MetaBoardSnapshot ActiveSnapshot
+        {
+            get
+            {
+                if (RunSpec.NoMeta) return null;
+                var run = GameManager.Existing?.Run;
+                return run != null && run.isRunActive ? run.metaBoardSnapshot : null;
+            }
+        }
+
         /// <summary>ラン指定の「整備盤なし」(GameLoop.RunSpec.noMetaBuffs・チュートリアル) の間は null ── 下の getter が全部「メタ進行なし」の値を返す。</summary>
         private static MetaProgressState S => RunSpec.NoMeta ? null : MetaProgressManager.Instance?.State;
 
-        /// <summary>整備盤の効いているパネルの数値の合計 (2026-11-23・<see cref="MetaBoard"/>)。 メタ進行が無ければ全部 0。</summary>
-        private static BoardStats B => S?.BoardEffects ?? Empty;
+        /// <summary>整備盤の効いているパネルの数値の合計 (2026-11-23・<see cref="MetaBoard"/>)。 ラン中は開始時スナップショットを参照し、メタ進行が無ければ全部 0。</summary>
+        private static BoardStats B
+        {
+            get
+            {
+                if (RunSpec.NoMeta) return Empty;
+                var snap = ActiveSnapshot;
+                if (snap != null) return snap.Effects;
+                return S?.BoardEffects ?? Empty;
+            }
+        }
         private static readonly BoardStats Empty = new BoardStats();
 
         /// <summary>そのモジュール (主方針・補助・種火の効果) を持つパネルが盤で効いているか。</summary>
-        private static bool Has(MetaModule m) => S?.BoardHas(m) ?? false;
+        private static bool Has(MetaModule m)
+        {
+            if (RunSpec.NoMeta) return false;
+            var snap = ActiveSnapshot;
+            if (snap != null) return snap.Has(m);
+            return S?.BoardHas(m) ?? false;
+        }
 
         /// <summary>今の整備盤の構成と効いている数値 (ログ・測定の実効状態)。 例 "盤9/9 core_last_stand@0,0r0 … [HP+15 防+3 与ダメ+10% 特売+0 金+0 主=LastStand,AttackTune]"。</summary>
         public static string Describe()
         {
+            if (RunSpec.NoMeta) return "(メタ進行なし)";
+            var snap = ActiveSnapshot;
+            if (snap != null)
+            {
+                var b = snap.Effects;
+                var mods = new System.Collections.Generic.List<string>();
+                foreach (MetaModule m in System.Enum.GetValues(typeof(MetaModule))) if (snap.Has(m)) mods.Add(m.ToString());
+                return snap.Describe() + $" [HP+{b.hp} 防+{b.defense} 与ダメ+{b.damagePct}% 特売+{b.saleSlots} 金+{b.gold} 充電+{b.chargeOpening} 1T手札+{b.handTurn1}"
+                     + $" 1T防+{b.blockTurn1} 会心+{b.critPct}% モジュール={(mods.Count > 0 ? string.Join(",", mods) : "-")}]";
+            }
             var s = S;
             if (s == null) return "(メタ進行なし)";
-            var b = s.BoardEffects;
-            var mods = new System.Collections.Generic.List<string>();
-            foreach (MetaModule m in System.Enum.GetValues(typeof(MetaModule))) if (s.BoardHas(m)) mods.Add(m.ToString());
-            return s.DescribeBoard() + $" [HP+{b.hp} 防+{b.defense} 与ダメ+{b.damagePct}% 特売+{b.saleSlots} 金+{b.gold} 充電+{b.chargeOpening} 1T手札+{b.handTurn1}"
-                 + $" 1T防+{b.blockTurn1} 会心+{b.critPct}% モジュール={(mods.Count > 0 ? string.Join(",", mods) : "-")}]";
+            var sb = s.BoardEffects;
+            var smods = new System.Collections.Generic.List<string>();
+            foreach (MetaModule m in System.Enum.GetValues(typeof(MetaModule))) if (s.BoardHas(m)) smods.Add(m.ToString());
+            return s.DescribeBoard() + $" [HP+{sb.hp} 防+{sb.defense} 与ダメ+{sb.damagePct}% 特売+{sb.saleSlots} 金+{sb.gold} 充電+{sb.chargeOpening} 1T手札+{sb.handTurn1}"
+                 + $" 1T防+{sb.blockTurn1} 会心+{sb.critPct}% モジュール={(smods.Count > 0 ? string.Join(",", smods) : "-")}]";
         }
 
         // ============================================================
@@ -41,9 +78,8 @@ namespace MetaProgression
         /// <summary>RunState.Initialize 直後に呼んで開幕値を底上げする。</summary>
         public static void ApplyToRunStart(RunState run, int baseHP)
         {
-            if (run == null) return;
-            var s = S;
-            if (s == null) return;
+            if (run == null || RunSpec.NoMeta) return;
+            if (ActiveSnapshot == null && S == null) return;
 
             int hpBonus  = B.hp;
             int hp       = baseHP + hpBonus;
@@ -278,7 +314,9 @@ namespace MetaProgression
         /// <summary>挿している種火の軸 (items.json の axis・"充電" など)。 ランの始めに出現の枠 (RunState.lockedAxes) の 1 つ目へ入る。 種火が無ければ null。</summary>
         public static string GetSparkAxis()
         {
-            var m = S?.BoardSpark();
+            if (RunSpec.NoMeta) return null;
+            var snap = ActiveSnapshot;
+            var m = snap != null ? snap.Spark() : S?.BoardSpark();
             return m.HasValue ? SparkStarterPicker.AxisOf(MetaPanel.SparkKeyword(m.Value)) : null;
         }
 
@@ -332,8 +370,11 @@ namespace MetaProgression
         /// <summary>〈均衡モジュール〉: 出現の枠が 4 つ埋まった瞬間 (AxisPool.NoteAcquired)、 最大 HP +N・HP 全回復。</summary>
         public static void OnAxisLockCompleted(RunState run)
         {
-            int hp = MetaProgressManager.Existing?.State?.BoardEffects?.lockHp ?? 0;   // 管理を作らない (AxisPool のテストは EditMode で通る)
-            if (run == null || hp <= 0) return;
+            if (run == null || RunSpec.NoMeta) return;
+            int hp = run.metaBoardSnapshot != null
+                ? run.metaBoardSnapshot.Effects.lockHp
+                : (MetaProgressManager.Existing?.State?.BoardEffects?.lockHp ?? 0);   // 管理を作らない (AxisPool のテストは EditMode で通る)
+            if (hp <= 0) return;
             run.playerMaxHP += hp;
             run.playerHP = run.playerMaxHP;
             Debug.Log($"[MetaBuff] 均衡モジュール: 出現の枠が埋まった → 最大 HP +{hp}・全回復 ({run.playerHP}/{run.playerMaxHP})");

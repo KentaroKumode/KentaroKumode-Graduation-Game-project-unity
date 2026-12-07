@@ -23,10 +23,7 @@ namespace GameLoop
             if (sim == null) { reason = "この層では保存できない"; return false; }
             if (sim.Dead || sim.InFight || sim.PendingArrival >= 0 || InMapEncounterCombat) { reason = "追跡者と接触している間は保存できない"; return false; }
             if (CombatManager.Instance != null && CombatManager.Instance.IsCombatActive) { reason = "戦闘中は保存できない"; return false; }
-            if (PendingStartingPassiveChoices.Count > 0 || PendingChallengeTiers.Count > 0 || _entryHealPending
-                || HasPendingRewardChoice || Run.pendingWeaponIds.Count > 0 || Run.pendingTerminalOffer.Count > 0
-                || PendingEventPassiveOffers.Count > 0 || PendingEventDiceOffers.Count > 0
-                || PendingEventTerminalOffers.Count > 0 || PendingEventTerminalRemovals > 0)
+            if (HasPendingMapSelection)
             { reason = "選ぶものが残っている間は保存できない"; return false; }
             return true;
         }
@@ -38,6 +35,8 @@ namespace GameLoop
             RunSave.Data data;
             try
             {
+                var boardSnap = Run.metaBoardSnapshot
+                    ?? MetaProgression.MetaBoardSnapshot.Capture(MetaProgression.MetaProgressManager.Instance?.State);
                 data = new RunSave.Data
                 {
                     schema = RunSave.Schema(),
@@ -52,6 +51,9 @@ namespace GameLoop
                     familiarFightCount = _familiarFightCount,
                     achievements = MetaProgression.Achievements.AchievementService.CaptureRun(),
                     metaFingerprint = RunSave.MetaFingerprint(),
+                    hasMetaBoardSnapshot = true,
+                    metaBoardOpenMask = boardSnap.OpenMask,
+                    metaBoardPlacements = boardSnap.ClonePlacements(),
                 };
                 ItemSystem.PassiveSkills.PassiveSkillRegistry.CaptureAllRunState(data.skillIds, data.skillStates);
             }
@@ -101,6 +103,10 @@ namespace GameLoop
                 RunSave.RestoreRun(run, data.run);
                 run.InvalidateCardChallenge();
                 run.isRunActive = true;
+                // ラン開始時の整備盤スナップショットを復元（旧セーブで未保存の場合のみ現行整備盤へフォールバック）
+                run.metaBoardSnapshot = data.hasMetaBoardSnapshot
+                    ? MetaProgression.MetaBoardSnapshot.Restore(data.metaBoardOpenMask, data.metaBoardPlacements)
+                    : MetaProgression.MetaBoardSnapshot.Capture(MetaProgression.MetaProgressManager.Instance?.State);
                 map = RunSave.RestoreMap(data.map);
             }
             catch (Exception e)
@@ -153,7 +159,9 @@ namespace GameLoop
             RunSave.Delete();                 // 再開は 1 回きり
 
             if (data.metaFingerprint != RunSave.MetaFingerprint())
-                Debug.LogWarning("[RunSave] 中断した時と整備パネル・遺物・難易度が違う。 再開したランには今の設定が効く");
+                Debug.LogWarning(data.hasMetaBoardSnapshot
+                    ? "[RunSave] 中断時と現在の整備盤が異なるが、ラン開始時の整備盤スナップショットをそのまま適用する"
+                    : "[RunSave] 旧セーブのため整備盤スナップショット無し。現在の整備盤・設定を適用する");
             Log($"=== 中断したランを再開 === {Run.currentFloor}層 HP {Run.playerHP}/{Run.playerMaxHP} (保存 {data.savedAtUtc})");
 
             SetPhase(GamePhase.RunStart);

@@ -41,6 +41,9 @@ namespace GameLoop
             private set { _instance = value; }
         }
 
+        /// <summary>現在存在する GameManager インスタンス（未生成時に FindObjectOfType を走らせない・EditMode テスト/高頻度参照用）。</summary>
+        public static GameManager Existing => _shuttingDown ? null : _instance;
+
         /// <summary>ドメインリロード無効設定でも static を必ず初期状態へ戻す。</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -251,6 +254,10 @@ namespace GameLoop
 
             RunSpec.Begin(spec);     // 前の指定を外し、 指定のシードがあれば乱数をそのシードで始める (挑戦カード・整備盤を読む前)
             Run = new RunState();
+            // ラン開始時の整備盤スナップショットを固定（Initialize 内の種火・開口枠も含め全ラン中この構成を参照する）
+            Run.metaBoardSnapshot = RunSpec.NoMeta
+                ? MetaProgression.MetaBoardSnapshot.Empty()
+                : MetaProgression.MetaBoardSnapshot.Capture(MetaProgression.MetaProgressManager.Instance?.State);
             Run.Initialize(BaseStartingHP);
             BeginChallengeCards();   // 挑戦カードのランか (効果を読む前に決める)
             // 〈長引く負傷〉の閾値基準。 **ここで焼き付けて以降変えない** (§15-2 v4.0)
@@ -401,15 +408,18 @@ namespace GameLoop
                 return;
             }
 
-            BeforeNodeEntered();
+            var target = mm?.CurrentMap?.GetNode(nodeId);
+            bool firstVisit = target != null && !target.visited;
+            BeforeNodeEntered(firstVisit);
 
             mm.MoveTo(nodeId, Run.playerMaxHP);
 
             AfterNodeEntered();
         }
 
-        /// <summary>点に入る前のフック (離散の 1 手 / 自由移動の到着で共通)。</summary>
-        private void BeforeNodeEntered()
+        /// <summary>点に入る前のフック (離散の 1 手 / 自由移動の到着で共通)。
+        /// <paramref name="firstVisit"/> = この到着が未訪問ノードへの初回到達か（訪問済みマス往復による無限稼ぎ・歩数無限チャージ防止）。</summary>
+        private void BeforeNodeEntered(bool firstVisit)
         {
             // マップ移動時系時限効果（翼の恩寵・警戒心・導きの光等）
             EventSystem.TimedEffects.TimedEffectManager.OnMapMove(Run);
@@ -417,11 +427,12 @@ namespace GameLoop
             // 名前付き固有パッシブ（マップ移動時系。現状該当なし、フック確保）
             ItemSystem.PassiveItems.PassiveItemManager.OnMapMove(Run);
 
-            // 移動で貯まる品が次の戦闘の開始時に読む歩数 (2026-10-31)
-            if (Run != null) Run.stepsSinceBattle++;
+            // 移動で貯まる品が次の戦闘の開始時に読む歩数 (2026-10-31):
+            // 未訪問マスの初回踏破のみ加算し、訪問済みマス往復による無限チャージ（測量師の片眼鏡等）を防ぐ
+            if (firstVisit && Run != null) Run.stepsSinceBattle++;
 
-            // メタ: ノード踏破トークン
-            MetaProgression.MetaTokenEarner.OnNodeVisited();
+            // メタ: ノード踏破トークン（未訪問マスの初回踏破のみ付与し、往復による無限稼ぎを防ぐ）
+            if (firstVisit) MetaProgression.MetaTokenEarner.OnNodeVisited();
         }
 
         /// <summary>点に入った後の処理 (離散の 1 手 / 自由移動の到着で共通): 戦闘名の開示・
@@ -452,6 +463,16 @@ namespace GameLoop
 
         private void EndRunAsGameOver()
         {
+            // 敗北終了時は未解決の選択キューを破棄し、GameOver 画面の上に選択窓が割り込むのを防ぐ
+            Run?.pendingWeaponIds?.Clear();
+            Run?.pendingTerminalOffer?.Clear();
+            PendingStartingPassiveChoices.Clear();
+            PendingEventPassiveOffers.Clear();
+            PendingEventDiceOffers.Clear();
+            ClearEventTerminalPending();
+            PendingChallengeTiers.Clear();
+            _challengeOffer = null;
+            _entryHealPending = false;
             Run.EndRun();
             SetPhase(GamePhase.GameOver);
             OnGameOver?.Invoke(Run);
@@ -537,7 +558,8 @@ namespace GameLoop
             if (InputBlockedByScreen || ScreenUsedSpaceFrame == Time.frameCount && Input.GetKeyDown(KeyCode.Space)) return;
 
             // 航行マップの通常操作ショートカット (Game2DNavExtras のボタン表記と連動: Space 待つ / F 測量 / L 囮罠)
-            if (CurrentPhase == GamePhase.MapNavigation && FreeMap != null)
+            // 保留選択（挑戦カード・開幕秘宝・イベント提示・武器入替・端子報酬等）がある間は FreeMapForAction() が null を返し遮断する
+            if (CurrentPhase == GamePhase.MapNavigation && FreeMapForAction() != null)
             {
                 if (Input.GetKeyDown(KeyCode.Space)) { WaitTurn(); return; }
                 if (Input.GetKeyDown(KeyCode.F)) { Survey(); return; }
@@ -557,6 +579,7 @@ namespace GameLoop
             // マップナビゲーション: 数字キーで移動先選択 (デバッグ用)
             if (CurrentPhase == GamePhase.MapNavigation)
             {
+                if (HasPendingMapSelection) return;
                 var moves = MapManager.Instance?.GetAvailableMoves();
                 if (moves != null)
                 {

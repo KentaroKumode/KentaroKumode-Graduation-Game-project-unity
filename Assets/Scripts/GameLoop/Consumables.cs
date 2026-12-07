@@ -31,6 +31,8 @@ namespace GameLoop
 
         /// <summary>〈シュヴァリエのレイピア〉のコントラタックが立っている (ctx の印・1/0)。</summary>
         public const string ContreKey = "player_contre";
+        /// <summary>コントラタックを発動したターン番号 (同一ターン内の ON→OFF 即解除による無代償ボーナス取得を防ぐ)。</summary>
+        public const string ContreTurnKey = "player_contre_turn";
         /// <summary>コントラタックを解いた次のターンの番号 (そのターンの攻撃は会心確定・剣聖撃破済みなら会心倍率 +1.0)。</summary>
         public const string RapierReleaseTurnKey = "rapier_release_turn";
         /// <summary>解いた次のターンの会心倍率の上乗せ (剣聖〈サン=ジョリオラ〉撃破済みのランだけ)。 / 手札の上乗せ。</summary>
@@ -56,16 +58,26 @@ namespace GameLoop
             if (ctx.GetAccumulated(ContreKey) <= 0)
             {
                 ctx.accumulatedValues[ContreKey] = 1;
+                ctx.accumulatedValues[ContreTurnKey] = ctx.currentTurn;
                 Debug.Log("[レイピア] コントラタック発動: 攻撃の端子に挿せない / ブロックとシールドで防いだダメージ ×2 を返す");
             }
             else
             {
+                int armedTurn = (int)ctx.GetAccumulated(ContreTurnKey);
                 ctx.accumulatedValues[ContreKey] = 0;
-                ctx.accumulatedValues[RapierReleaseTurnKey] = ctx.currentTurn + 1;
-                var deck = CombatManager.Instance?.TerminalDeck;
-                if (deck != null) deck.state.extraDrawNext += RapierReleaseDraw;
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[レイピア] コントラタック解除: 次のターン 手札 +{RapierReleaseDraw}・攻撃は会心確定"
-                        + (run.defeatedSaintGeorges ? $"・会心倍率 +{RapierReleaseCritMul:0.0} (真の決闘術)" : ""));
+                ctx.accumulatedValues[ContreTurnKey] = 0;
+                if (ctx.currentTurn > armedTurn)
+                {
+                    ctx.accumulatedValues[RapierReleaseTurnKey] = ctx.currentTurn + 1;
+                    var deck = CombatManager.Instance?.TerminalDeck;
+                    if (deck != null) deck.state.extraDrawNext += RapierReleaseDraw;
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[レイピア] コントラタック解除: 次のターン 手札 +{RapierReleaseDraw}・攻撃は会心確定"
+                            + (run.defeatedSaintGeorges ? $"・会心倍率 +{RapierReleaseCritMul:0.0} (真の決闘術)" : ""));
+                }
+                else
+                {
+                    if (Debug.unityLogger.logEnabled) Debug.Log("[レイピア] コントラタック取消（同一ターン内の解除のため解除ボーナスなし）");
+                }
             }
             return true;
         }

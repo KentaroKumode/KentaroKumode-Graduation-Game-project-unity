@@ -97,6 +97,7 @@ namespace GameLoop
                 // 解除しないと「敗北→救済でマップ復帰」後にフラグが残存し、
                 // 後続のボス勝利時に下のイベント復帰ブロックを誤通過して
                 // フロアクリア遷移が発火せず、出口なしボスノードでソフトロックする。
+                bool wasEventCombat = returnToMapAfterEventCombat;
                 if (returnToMapAfterEventCombat)
                 {
                     returnToMapAfterEventCombat = false;
@@ -108,7 +109,7 @@ namespace GameLoop
                 // **ラストスタンドはここには居ない** ── 2026-09-13 から戦闘内で
                 // その場蘇生する (CombatManager.TryLastStandRevive)。 退却を伴わないので
                 // ボスノードで詰まらない。
-                bool isBossFight = !InMapEncounterCombat && MapManager.Instance?.CurrentNode != null
+                bool isBossFight = !InMapEncounterCombat && !wasEventCombat && MapManager.Instance?.CurrentNode != null
                     && MapManager.Instance.CurrentNode.type == TileType.Boss;
 
                 if (LastStand.TryConsumeRevival(Run, isBossFight))
@@ -148,6 +149,14 @@ namespace GameLoop
                 AddBattleWinInstability(elite: false, pursuer: false);   // 不安定化: イベントの戦闘も通常の戦闘と同じ +1 (2026-11-13)
                 EventEncounter.Instance?.ApplyPostCombatEffects();
                 EventEncounter.Instance?.Clear();
+                if (Run != null && Run.playerHP <= 0)
+                {
+                    EventEncounter.Instance?.TakePendingTurns();
+                    EventEncounter.Instance?.TakePendingNav();
+                    Log("イベント戦闘後の代償により力尽きた");
+                    EndRunAsGameOver();
+                    return;
+                }
                 SetPhase(GamePhase.MapNavigation);
                 PassEventTurns();   // 戦闘を挟む選択肢がターンも使っていた場合 (今のデータには無い)
                 return;

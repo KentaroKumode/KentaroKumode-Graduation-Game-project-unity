@@ -272,4 +272,81 @@ namespace MetaProgression
             return sb.ToString();
         }
     }
+
+    /// <summary>ラン開始時に固定した整備盤のスナップショット。
+    /// 中断セーブ→タイトル整備盤組替→再開による 3×3 予算突破（ホットスワップ）を防ぐため、
+    /// ラン中および中断再開後は常に開始時のスナップショットから効果とモジュールを参照する。</summary>
+    public sealed class MetaBoardSnapshot
+    {
+        public readonly int OpenMask;
+        public readonly List<BoardPlacement> ValidPlacements;
+        public readonly BoardStats Effects;
+        private readonly HashSet<MetaModule> _modules;
+        private readonly MetaModule? _spark;
+
+        private MetaBoardSnapshot(int openMask, List<BoardPlacement> valid, BoardStats effects, HashSet<MetaModule> modules)
+        {
+            OpenMask = openMask;
+            ValidPlacements = valid;
+            Effects = effects;
+            _modules = modules;
+            foreach (var m in modules)
+                if (MetaPanel.SlotOf(m) == MetaSlot.Spark) { _spark = m; break; }
+        }
+
+        public bool Has(MetaModule m) => _modules.Contains(m);
+        public MetaModule? Spark() => _spark;
+        public string Describe() => MetaBoard.Describe(OpenMask, ValidPlacements);
+
+        /// <summary>現在のライブ整備盤 (<paramref name="state"/>) からスナップショットを複製作成する。</summary>
+        public static MetaBoardSnapshot Capture(MetaProgressState state)
+        {
+            if (state == null) return Empty();
+            int mask = state.boardOpenMask & ((1 << MetaBoard.Cells) - 1);
+            var valid = CloneList(state.ValidPlacements);
+            var mods = new HashSet<MetaModule>();
+            var stats = MetaBoard.Sum(valid, mods);
+            return new MetaBoardSnapshot(mask, valid, stats, mods);
+        }
+
+        /// <summary>中断セーブの openMask / placements から 3×3 規則（範囲内・解放マス内・重複/重なり無し）を再検証して復元する。</summary>
+        public static MetaBoardSnapshot Restore(int openMask, List<BoardPlacement> placements)
+        {
+            int mask = openMask & ((1 << MetaBoard.Cells) - 1);
+            var ok = new List<BoardPlacement>();
+            if (placements != null)
+            {
+                int used = 0;
+                var ids = new HashSet<string>();
+                foreach (var p in placements)
+                {
+                    if (p == null || string.IsNullOrEmpty(p.id) || ids.Contains(p.id)) continue;
+                    if (MetaBoard.Get(p.id) == null) continue;
+                    var copy = new BoardPlacement(p.id, ((p.rot % 4) + 4) % 4, p.row, p.col);
+                    int m = MetaBoard.MaskOf(MetaBoard.CellsOf(copy));
+                    if (m == 0 || (m & ~mask) != 0 || (m & used) != 0) continue;
+                    used |= m;
+                    ids.Add(copy.id);
+                    ok.Add(copy);
+                }
+            }
+            var mods = new HashSet<MetaModule>();
+            var stats = MetaBoard.Sum(ok, mods);
+            return new MetaBoardSnapshot(mask, ok, stats, mods);
+        }
+
+        public static MetaBoardSnapshot Empty()
+            => new MetaBoardSnapshot(0, new List<BoardPlacement>(), new BoardStats(), new HashSet<MetaModule>());
+
+        public List<BoardPlacement> ClonePlacements() => CloneList(ValidPlacements);
+
+        private static List<BoardPlacement> CloneList(List<BoardPlacement> src)
+        {
+            var list = new List<BoardPlacement>(src?.Count ?? 0);
+            if (src != null)
+                foreach (var p in src)
+                    if (p != null) list.Add(new BoardPlacement(p.id, p.rot, p.row, p.col));
+            return list;
+        }
+    }
 }

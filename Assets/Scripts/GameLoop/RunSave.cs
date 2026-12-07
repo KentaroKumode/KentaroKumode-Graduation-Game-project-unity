@@ -119,8 +119,14 @@ namespace GameLoop
             public List<string> skillStates = new List<string>();
             public MetaProgression.Achievements.AchievementService.RunProgressState achievements
                 = new MetaProgression.Achievements.AchievementService.RunProgressState();
-            /// <summary>中断した時の整備パネル・遺物・難易度の指紋。 再開時に違えば知らせる (止めはしない)。</summary>
+            /// <summary>中断した時の整備パネル・遺物・難易度の指紋。 再開時に違えばログへ知らせる。</summary>
             public string metaFingerprint = "";
+            /// <summary>ラン開始時に確定した整備盤のスナップショットを保持しているか（旧セーブでは false となり現行整備盤へフォールバック）。</summary>
+            public bool hasMetaBoardSnapshot;
+            /// <summary>ラン開始時の整備盤の開放マスク（bit 0..8）。</summary>
+            public int metaBoardOpenMask;
+            /// <summary>ラン開始時の整備盤の有効配置パネル一覧。</summary>
+            public List<MetaProgression.BoardPlacement> metaBoardPlacements = new List<MetaProgression.BoardPlacement>();
         }
 
         // ============================================================

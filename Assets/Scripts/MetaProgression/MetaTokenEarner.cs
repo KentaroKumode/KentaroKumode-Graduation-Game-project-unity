@@ -24,6 +24,7 @@ namespace MetaProgression
             Award(TokensPerFloor, $"フロア{floor}到達");
         }
 
+        /// <summary>未訪問ノードの初回踏破時にのみ呼ぶ（訪問済みマスの往復による無限トークン稼ぎを防止）。</summary>
         public static void OnNodeVisited()
         {
             Award(TokensPerNode, "ノード踏破");

@@ -155,6 +155,20 @@ namespace GameLoop
             if (result == null) return;
             if (!result.triggerRandomEvent) MetaProgression.Achievements.AchievementService.NoteEventDone();   // 実績〈寄り道の常連〉 (別のイベントへの振り直しは数えない)
 
+            // 非戦闘イベント・イベント戦闘突入前効果で HP <= 0 になったら即座に敗北終了（0 HP ゾンビ状態防止）
+            if (Run != null && (result.playerDied || Run.playerHP <= 0))
+            {
+                returnToMapAfterEventCombat = false;
+                _bossAfterAshBase = false;
+                ee.TakePendingTurns();
+                ee.TakePendingNav();
+                ee.PendingPostCombatEffects.Clear();
+                ee.Clear();
+                Log("イベントの代償により力尽きた");
+                EndRunAsGameOver();
+                return;
+            }
+
             // 〈灰に埋もれた基地・再訪〉の「手記の最後の頁を開く」で〈真理〉を立てるのは、 選択肢の効果「真理を得る」(EventEffectType.GainTruth・
             //   EventEffectExecutor) ── 選択肢の並びにも名前にも依存しない。
 
@@ -199,6 +213,15 @@ namespace GameLoop
             bool curNull = EventEncounter.Instance == null || EventEncounter.Instance.Current == null;
             if (!eventChoiceResolved && !curNull) return;
             EventEncounter.Instance?.Clear();
+            if (Run != null && Run.playerHP <= 0)
+            {
+                _bossAfterAshBase = false;
+                EventEncounter.Instance?.TakePendingTurns();
+                EventEncounter.Instance?.TakePendingNav();
+                EventEncounter.Instance?.PendingPostCombatEffects.Clear();
+                EndRunAsGameOver();
+                return;
+            }
             if (_bossAfterAshBase)
             {
                 // 安全弁で終点で出した〈灰に埋もれた基地〉: 地図へ戻らずにそのままボス戦 (この専用イベントはターンも航行の効果も持たない)

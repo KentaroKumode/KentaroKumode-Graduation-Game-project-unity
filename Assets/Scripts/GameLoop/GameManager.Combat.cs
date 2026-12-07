@@ -29,15 +29,17 @@ namespace GameLoop
             //   判定はここで 1 回だけ (GameManager.Rewards.cs の TakeNormalBattleBoon)。 素材・強奪 (下) とゴールド・物資・ドロップ (ConfirmBattleResult) が結果を読む。
             TakeNormalBattleBoon(result);
 
-            if (result.playerWon && Run != null)
+            bool nonTile = IsNonTileCombat;
+
+            if (result.playerWon && Run != null && !nonTile)
             {
                 // 出力 r10 (極点) 〈戦意〉: 勝つたびに与ダメが恒久的に伸びる (2026-09-13)。
                 //   極点が未解禁でも数える ── 参照側 (GetBattleSpiritPct) が解禁を見る。
+                //   非タイル特殊戦（使い魔・追跡者・強盗・イベント・偽商人）は除外し、使い魔狩り等での無限ファームを防止する。
                 Run.battleSpiritWins++;
 
                 bool elite = IsCurrentNodeElite();
-                bool bossNode = MapSystem.MapManager.Instance?.CurrentNode != null
-                    && MapSystem.MapManager.Instance.CurrentNode.type == MapSystem.TileType.Boss;
+                bool bossNode = IsCurrentNodeBoss();
                 // 2026-12-05: 素材排出絞り込み（通常戦 0 / エリート +1 / 層ボス +2・徒労/開眼は通常戦のみ対象のため実質そのまま）
                 int matBase = bossNode ? 2 : (elite ? 1 : 0);
                 int mat = ScaleByBattleBoon(matBase);
@@ -50,9 +52,7 @@ namespace GameLoop
                 // 強奪トラック (2026-09-13): 通常エネミー撃破で確率パッシブドロップ。
                 //   **ボス戦は対象外** ── ボスは同トラックの追加ゴールドが担当する。
                 //   「道中で奪い、 ボスから奪う」で 1 本の軸として読める形にする。
-                bool bossNodeForDrop = MapSystem.MapManager.Instance?.CurrentNode != null
-                    && MapSystem.MapManager.Instance.CurrentNode.type == MapSystem.TileType.Boss;
-                float dropPct = bossNodeForDrop
+                float dropPct = bossNode
                     ? 0f : MetaProgression.MetaBuffApplicator.GetPlunderPassiveDropPct();
                 // 〈徒労〉: 抽選は引く (乱数の列を変えない) が配らない (今の形・別の形 LayerLong とも)。 〈開眼〉: 抽選を 2 回引く (乱数を余分に引く)
                 for (int k = 0, rolls = EventSystem.TimedEffects.BattleBoonRule.DropRolls(LastBattleBoon); k < rolls; k++)
@@ -150,17 +150,16 @@ namespace GameLoop
             }
 
             // 1 戦終えた。 航行の危険度見積りが使う (RunState.AverageFightDamage)。
-            //   **強盗・特殊戦は上の return で抜けているので、通常戦とボスだけが数えられる。**
-            if (Run.Depth != MapSystem.FreeMove.FloorPlan.FarmFloor) Run.fightCount++;
+            //   **強盗・特殊戦は通常戦/ボスに数えない。**
+            if (!nonTile && Run.Depth != MapSystem.FreeMove.FloorPlan.FarmFloor) Run.fightCount++;
 
             Run.ApplyBattleResult(result.playerWon, result.playerHPRemaining, result.totalTurns);
 
             // 端子の山札 (ADR-0014): 勝ったら端子の報酬 (戦闘後 2 択・エリート 3 択・層ボスはレア 3 択)
-            if (result.playerWon && Run.playerHP > 0)
+            // 追跡者・使い魔・偽の商人は専用報酬のため端子報酬を出さず、イベント戦も現在マスの Elite/Boss 種別を継承しない
+            if (result.playerWon && Run.playerHP > 0 && !InMapEncounterCombat && !inFalseMerchantCombat)
             {
-                var tnode = MapSystem.MapManager.Instance?.CurrentNode;
-                OfferTerminalReward(tnode != null && tnode.EffectiveType == MapSystem.TileType.EliteBattle,
-                                    tnode != null && tnode.type == MapSystem.TileType.Boss);
+                OfferTerminalReward(IsCurrentNodeElite(), IsCurrentNodeBoss());
             }
 
             // (戦闘の HP 収支マイナスによる物資の損は 2026-11-09 に撤去。 物資が減るのは移動だけ)
@@ -388,8 +387,19 @@ namespace GameLoop
             return CombatManager.Instance.ExecuteFullCombat();
         }
 
-        private static bool IsCurrentNodeElite()
-            => MapManager.Instance?.CurrentNode?.EffectiveType == TileType.EliteBattle;
+        /// <summary>現在マスの種別 (EliteBattle / Boss) を継承してはならない非タイル特殊戦闘中か。
+        /// 追跡者・使い魔・ショップ強盗・イベント戦闘・偽の商人戦はいずれも現在マスの種別を誤継承させない。</summary>
+        public bool IsNonTileCombat
+            => InMapEncounterCombat
+            || (Run != null && Run.shopRobberyInProgress)
+            || returnToMapAfterEventCombat
+            || inFalseMerchantCombat;
+
+        private bool IsCurrentNodeElite()
+            => !IsNonTileCombat && MapManager.Instance?.CurrentNode?.EffectiveType == TileType.EliteBattle;
+
+        private bool IsCurrentNodeBoss()
+            => !IsNonTileCombat && MapManager.Instance?.CurrentNode?.type == TileType.Boss;
 
         private void StartCombatWithPlayerStats(EnemyData enemy, bool enterCombatPhase = true, EnemyData secondary = null)
         {

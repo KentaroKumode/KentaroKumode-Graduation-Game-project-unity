@@ -146,10 +146,24 @@ namespace GameLoop
             return ok;
         }
 
-        /// <summary>ターンを進められる状態の中身 (マップ移動中・戦闘中でない)。 そうでなければ null。</summary>
+        /// <summary>MapNavigation 中に未解決の保留選択（挑戦カード・開幕秘宝・イベント提示・武器入替・端子報酬・入口回復待ち等）が残っているか。</summary>
+        public bool HasPendingMapSelection
+            => PendingStartingPassiveChoices.Count > 0
+            || PendingChallengeTiers.Count > 0
+            || _entryHealPending
+            || HasPendingRewardChoice
+            || (Run != null && Run.pendingWeaponIds != null && Run.pendingWeaponIds.Count > 0)
+            || (Run != null && Run.pendingTerminalOffer != null && Run.pendingTerminalOffer.Count > 0)
+            || PendingEventPassiveOffers.Count > 0
+            || PendingEventDiceOffers.Count > 0
+            || PendingEventTerminalOffers.Count > 0
+            || PendingEventTerminalRemovals > 0;
+
+        /// <summary>ターンを進められる状態の中身 (マップ移動中・保留選択なし・戦闘中でない)。 そうでなければ null。</summary>
         private FreeMapSim FreeMapForAction()
         {
             if (CurrentPhase != GamePhase.MapNavigation) return null;
+            if (HasPendingMapSelection) return null;
             var sim = FreeMap;
             return sim == null || sim.Dead || sim.InFight ? null : sim;
         }
@@ -247,10 +261,12 @@ namespace GameLoop
         /// <summary>着いた点を起動する。</summary>
         private void ActivateArrival(int index)
         {
+            var preNode = MapManager.Instance?.CurrentMap?.GetNodeByIndex(index);
+            bool firstVisit = preNode != null && !preNode.visited;
             var node = MapManager.Instance.NoteFreeArrival(index);
             if (node == null) return;
             TakeTerritoryTreasure();
-            BeforeNodeEntered();
+            BeforeNodeEntered(firstVisit);
             AfterNodeEntered();
         }
 
