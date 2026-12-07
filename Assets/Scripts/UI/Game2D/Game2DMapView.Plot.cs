@@ -643,7 +643,8 @@ namespace UI.Game2D
             }
 
             // 9. Ultra の次の手 (デバッグ・Ctrl+Shift+U)。 踏む点に輪と札、 測量・囮罠は自分の点に札
-            if (GameLoop.GameHooks.AdviceOn && GameLoop.GameHooks.AdviseChoice != null)
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if ((Application.isEditor || Debug.isDebugBuild) && GameLoop.GameHooks.AdviceOn && GameLoop.GameHooks.AdviseChoice != null)
             {
                 int adv = GameLoop.GameHooks.AdviseChoice(GameLoop.GameHooks.AdviceNav, null);
                 if (adv != GameLoop.GameHooks.NoAdvice)
@@ -660,6 +661,7 @@ namespace UI.Game2D
                     }
                 }
             }
+#endif
 
             Readout(sim);
         }

@@ -65,7 +65,14 @@ namespace AutoTest
             }
             if (cands.Count == 0) return -1;
             cands.Sort((a, b) => hopsFromMe[a] != hopsFromMe[b] ? hopsFromMe[a].CompareTo(hopsFromMe[b]) : a.CompareTo(b));
-            if (cands.Count > MacroCandidates) cands.RemoveRange(MacroCandidates, cands.Count - MacroCandidates);
+            if (cands.Count > MacroCandidates)
+            {
+                // 前回選んだ未起動目標が Top-10 境界で脱落して毎歩フリップするのを防ぐ
+                int keepIdx = _freeMapLastTarget >= 0 ? cands.IndexOf(_freeMapLastTarget) : -1;
+                if (keepIdx >= MacroCandidates)
+                    cands[MacroCandidates - 1] = cands[keepIdx];
+                cands.RemoveRange(MacroCandidates, cands.Count - MacroCandidates);
+            }
 
             // 点どうしの歩数
             var dist = new Dictionary<int, int[]>(cands.Count + 1) { [at] = hopsFromMe };
@@ -202,7 +209,9 @@ namespace AutoTest
                     int steps = dFrom[c];
                     if (steps == int.MaxValue) continue;
                     var ns = s;
-                    ns.supply -= steps * FreeMapParams.MoveSupply;
+                    int moveCost = SupplyOnPath(sim, from, c, steps);
+                    if (moveCost == int.MaxValue) continue;
+                    ns.supply -= moveCost;
                     if (toGoal[c] == int.MaxValue) continue;
                     // 2026-11-10: 物資が尽きた分は HP で払って歩く (1 歩 HP HpPerSupply)。 残す HP を割るなら行かない
                     if (ns.supply < 0)
@@ -225,9 +234,13 @@ namespace AutoTest
                     }
                     if (fearHops != null) gain -= navFearMacro * FearCloseness(fearHops, c, fearR);
                     // 2026-11-09: 踏んだ後に「出口」か「まだ寄っていない補給できる店」まで歩けるか (店で買い足す前提の計画)
-                    //   嵐の航行: 出口までの道で払う嵐の HP (見込み) を、 HP で歩ける分から先に引く
+                    //   嵐の航行: 出口までの道で払う嵐の HP (見込み) を、 HP で歩ける分から先に引く（嵐致死は不可）
                     var ex = storm != null ? storm.ExitOf(c, ns) : default;   // 速度 (2026-11-21): 出口の見込みを 1 回だけ引く (下の ExitCost と同じ値)
-                    bool ok = ns.supply + WalkSteps(storm != null ? ns.hp - storm.ExitHpFrac(ex) : ns.hp) >= toGoal[c] * FreeMapParams.MoveSupply + FreeMapExitMargin;
+                    float exitHpLeft = storm != null ? ns.hp - storm.ExitHpFrac(ex) : ns.hp;
+                    int exitSandExtra = sim.StormMode && sim.Weather == WeatherKind.Sand && !sim.Perks.ignoreSand && storm != null && storm.ExitHpFrac(ex) > 0f
+                        ? Mathf.CeilToInt(storm.ExitHpFrac(ex) * run.playerMaxHP / Mathf.Max(1, FreeMapParams.StormHpAt(sim.Floor))) * FreeMapParams.StormSandSupply
+                        : 0;
+                    bool ok = exitHpLeft > 0f && ns.supply + WalkSteps(exitHpLeft) >= toGoal[c] * FreeMapParams.MoveSupply + exitSandExtra + FreeMapExitMargin;
                     if (!ok && ns.coins >= FreeMapParams.ProvisionPrice)
                     {
                         int[] dc = candDist[i];
@@ -237,7 +250,8 @@ namespace AutoTest
                             if (sh == c) continue;
                             int ci = shopCi[k];
                             if (ci >= 0 && used[ci]) continue;
-                            if (dc[sh] != int.MaxValue && ns.supply >= dc[sh] * FreeMapParams.MoveSupply) { ok = true; break; }
+                            int shCost = dc[sh] != int.MaxValue ? SupplyOnPath(sim, c, sh, dc[sh]) : int.MaxValue;
+                            if (shCost != int.MaxValue && ns.supply >= shCost) { ok = true; break; }
                         }
                     }
                     if (!ok) continue;
@@ -246,7 +260,9 @@ namespace AutoTest
                     float score = (storm != null ? total - (storm.ExitCost(ex, ns) - exit0) : total) + Carry(ns.supply, toGoal[c]) - carry0;
                     int f = first < 0 ? c : first;
                     if (bestByI0 != null && score > bestByI0[fi0] + 1e-6f) bestByI0[fi0] = score;
-                    if (score > best + 1e-6f) { best = score; bestFirst = f; }
+                    // 前回目標と同じ初手に軽いヒステリシスを与え、僅差での毎歩フリップ (4⇄7 往復) を防ぐ
+                    float cmpScore = score + (f == _freeMapLastTarget && score > 0f ? 0.015f : 0f);
+                    if (cmpScore > best + 1e-6f) { best = cmpScore; bestFirst = f; }
                     if (depth + 1 < MacroDepth && ns.hp > 0f)
                     {
                         used[i] = true;
@@ -655,17 +671,21 @@ namespace AutoTest
         {
             safeFirstStep = -1;
             int maxCands = UltraNavPolicy.ActiveMaxCands(UltraNavPolicy.Scope);
-            int nc = cands.Count;
-            if (nc <= 0 || nc + 1 > maxCands) return bestFirst;
+            // 探索で持続不能/嵐致死により棄却された候補 (bestByI0 == -Infinity) は UNAV へ漏出させない
+            var validIdx = new List<int>(cands.Count);
+            for (int i = 0; i < cands.Count; i++)
+                if (bestByI0[i] > -1e9f) validIdx.Add(i);
+            int nc = validIdx.Count;
+            if (nc + 1 > maxCands) return bestFirst;
 
             int superBestIdx = nc;
             float superBestVal = 0f;
             if (bestFirst >= 0 && bestScore > 1e-6f)
             {
-                superBestVal = bestScore;
-                for (int i = 0; i < nc; i++)
+                for (int vi = 0; vi < nc; vi++)
                 {
-                    if (cands[i] == bestFirst) { superBestIdx = i; break; }
+                    int orig = validIdx[vi];
+                    if (cands[orig] == bestFirst) { superBestIdx = vi; superBestVal = bestByI0[orig]; break; }
                 }
             }
 
@@ -729,8 +749,9 @@ namespace AutoTest
             var candSafeStep = new int[maxCands];
             var cfList = new List<float[]>(maxCands);
 
-            for (int i = 0; i < nc; i++)
+            for (int vi = 0; vi < nc; vi++)
             {
+                int i = validIdx[vi];
                 int c = cands[i];
                 var nd = candNode[i];
                 bool rev = nd != null && nd.revealed;
@@ -738,28 +759,28 @@ namespace AutoTest
                 bool isFight = !rev || effTy == TileType.Battle || effTy == TileType.EliteBattle;
                 float dMean = isFight ? (float)candLook[i].mean : 0f;
                 float dLose = isFight ? (float)candLook[i].lose : 0f;
-                destMeans[i] = dMean;
-                destLoses[i] = dLose;
+                destMeans[vi] = dMean;
+                destLoses[vi] = dLose;
 
                 WalkDirectRoute(sim, candDist[i], nodeMean, nodeLose, at, c,
                     out int hDir0, out int hops0, out float pathMean0, out float pathLose0);
-                dirFirst[i] = hDir0;
-                dirHops[i] = hops0;
-                dirMean[i] = pathMean0;
+                dirFirst[vi] = hDir0;
+                dirHops[vi] = hops0;
+                dirMean[vi] = pathMean0;
 
                 int hMe = hopsFromMe[c];
-                bool supOk = hMe != int.MaxValue && supply >= hMe * FreeMapParams.MoveSupply;
+                bool supOk = hMe != int.MaxValue && supply >= SupplyOnPath(sim, at, c, hMe);
                 bool inTerr = sim != null && sim.InTerritory(c);
-                float sub = bestByI0[i] > -1e9f ? bestByI0[i] : -5f;
-                subs[i] = sub;
+                float sub = bestByI0[i];
+                subs[vi] = sub;
 
                 float totMean0 = NavAdd(dMean, pathMean0);
                 float totLose0 = NavSub(1f, NavMul(NavSub(1f, dLose), NavSub(1f, pathLose0)));
-                var cf = UltraNavPolicy.CandBuffer(i);
+                var cf = UltraNavPolicy.CandBuffer(vi);
                 UltraNavPolicy.BuildNodeCand(rev, effTy, hMe, toGoal[c], totMean0, totLose0, supOk, inTerr,
-                    stormOn, stormProg, sub, superBestVal, i == superBestIdx, cf);
-                candTarget[i] = c;
-                candSafeStep[i] = -1;
+                    stormOn, stormProg, sub, superBestVal, vi == superBestIdx, cf);
+                candTarget[vi] = c;
+                candSafeStep[vi] = -1;
                 cfList.Add(cf);
             }
             {
@@ -790,7 +811,7 @@ namespace AutoTest
             {
                 int hops0 = dirHops[ci];
                 if (hops0 == int.MaxValue || !(dirMean[ci] > 1e-4f)) continue;
-                int dest = ci < nc ? cands[ci] : exitDest;
+                int dest = ci < nc ? cands[validIdx[ci]] : exitDest;
                 StepAvoidingFights(sim, nCount, nodePen, nodeMean, nodeLose, tcBuf, tdBuf, at, dest,
                     out int hSafe, out int hopsSafe, out float pathMeanSafe, out float pathLoseSafe);
                 if (hopsSafe != int.MaxValue
@@ -829,7 +850,7 @@ namespace AutoTest
                         cfSafe[18] = 0f;
                         cfSafe[19] = NavClamp(NavMul(NavSub(exSafe, superBestVal), 2f), -10f, -1e-4f);
                     }
-                    candTarget[totalCands] = ci < nc ? cands[ci] : -1;
+                    candTarget[totalCands] = ci < nc ? cands[validIdx[ci]] : -1;
                     candSafeStep[totalCands] = hSafe;
                     cfList.Add(cfSafe);
                     totalCands++;

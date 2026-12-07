@@ -74,8 +74,10 @@ namespace UI.Game2D
             if (modal == null) return;
             var gm = GameManager.Instance;
             if (gm == null || GameHooks.BotDriving || Application.isBatchMode) { GameManager.EventKeysByScreen = false; CloseIfOpen(); return; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if ((Application.isEditor || Debug.isDebugBuild) && Input.GetKeyDown(KeyCode.U) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)))
             { GameHooks.AdviceOn = !GameHooks.AdviceOn; PlayerPrefs.SetInt("Debug.UltraAdvice", GameHooks.AdviceOn ? 1 : 0); _dirty = true; }      // デバッグ: Ultra の選択表示
+#endif
             Subscribe();
             var ph = gm.CurrentPhase;
             // イベントの画面が出ている間は、 キーも画面が受ける (頁送り・2026-11-13)
@@ -137,13 +139,24 @@ namespace UI.Game2D
 
         /// <summary>デバッグ (Ctrl+Shift+U で入・切): BOT (Ultra) ならどれを選ぶかを、 この画面の行かボタンに強調で出す (<see cref="GameHooks.AdviseChoice"/>)。
         /// kind = GameHooks.Advice*・offers = BOT に渡すのと同じ候補・skipAction = 戻り値が負 (見送る) の時に示すボタン。</summary>
+        private static bool AdviceAllowed
+        {
+            get
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                return (Application.isEditor || Debug.isDebugBuild) && GameHooks.AdviceOn && GameHooks.AdviseChoice != null;
+#else
+                return false;
+#endif
+            }
+        }
         /// <summary>候補を渡さない場面 (休憩・門・イベント) の答え。 出さない時は <see cref="GameHooks.NoAdvice"/>。</summary>
-        private static int Ask(string kind) => GameHooks.AdviceOn && GameHooks.AdviseChoice != null ? GameHooks.AdviseChoice(kind, null) : GameHooks.NoAdvice;
+        private static int Ask(string kind) => AdviceAllowed ? GameHooks.AdviseChoice(kind, null) : GameHooks.NoAdvice;
         private static readonly Color32 AdviceInk = new Color32(0x58, 0xe0, 0xf0, 255);
 
         private static void Advise(ScreenDef d, string kind, IReadOnlyList<string> offers, string skipAction = null)
         {
-            if (!GameHooks.AdviceOn || GameHooks.AdviseChoice == null || offers == null || offers.Count == 0) return;
+            if (!AdviceAllowed || offers == null || offers.Count == 0) return;
             int pick = GameHooks.AdviseChoice(kind, offers);
             if (pick == GameHooks.NoAdvice || (pick < 0 && skipAction == null) || pick >= offers.Count) return;
             d.adviceLabel = "ULTRA"; d.advice = pick; d.adviceBtn = pick < 0 ? skipAction : null;
@@ -1219,7 +1232,7 @@ namespace UI.Game2D
                 disabled = !canGold,
             });
 
-            if (!ls && GameHooks.AdviceOn)
+            if (!ls && AdviceAllowed)
             {
                 int g1 = Ask(GameHooks.AdviceGateBlood), g2 = Ask(GameHooks.AdviceGateRelic), g3 = Ask(GameHooks.AdviceGateTransfer);
                 if (g1 != GameHooks.NoAdvice && canBlood) d.Items[0].name += g1 == 1 ? " [ULTRA: 捧げる]" : " [ULTRA: 拒む]";

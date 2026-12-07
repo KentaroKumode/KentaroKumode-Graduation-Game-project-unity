@@ -14,6 +14,23 @@ namespace AutoTest
         /// 入れるのは BOT の判断の入力 (AutoTest の static) だけ ── ゲームの数値・メタ進行・乱数には触らない (Begin のその部分は写していない)。
         /// 学習のファイルは書かない (<see cref="LearnedPriorityProvider.NoWrite"/>)。 Ultra でない・重みが無い時は false。
         /// </summary>
+        /// <summary>Begin() と ApplyAdviceConfig() の共通 Super/Ultra フラグ設定（航行計画・測量・学習危険度・防ぎ切り規則）。</summary>
+        private void ApplySuperSkillFlags(bool isSuperSkill)
+        {
+            if (isSuperSkill)
+            {
+                v3.superDefense = true;
+                v3.superConsumables = true;
+                v3.superNav = true;
+                v3.macroPlan = true;
+                v3.phase3Ranked = true;
+                UseLearnedDanger = true;
+                AvoidLoseRate = v3.avoidLoseRate;
+            }
+            wiringMistakeRate = isSuperSkill ? 0f : optimalMistakeRate;
+            FreeBlockRule = isSuperSkill;
+        }
+
         internal bool ApplyAdviceConfig(int difficulty)
         {
             MetaProfileHelper.SetCurrent(metaProfile);
@@ -29,6 +46,7 @@ namespace AutoTest
                 LearnedPriorityProvider.StepPerTier = LearnedPriorityProvider.StepPerTierClear;
             }
             bool isSuperSkill = EffectiveWiringSkill == WiringSkill.Super;
+            ApplySuperSkillFlags(isSuperSkill);
             LearnedPriorityProvider.IttPriceK = ittPriceK >= 0f ? ittPriceK : (isSuperSkill ? superIttPriceK : 0f);
             GrantItt.Variant = isSuperSkill && superOwnItt ? "super" : "";
             GrantItt.FocusAxes.Clear();
@@ -58,6 +76,7 @@ namespace AutoTest
             {
                 LearnedPriorityProvider.Reload(TierLearningRoot, writeMarkdown: false);          // Begin の最後の読み込み
                 LearnedPriorityProvider.SwitchToChallengeScore(BotLearningBandScore);            // ラン開始時の帯の切り替え
+                try { EncounterDangerStats.Reload(TierLearningRoot); } catch { }                 // Begin と同じく戦闘名の危険度も読み込む
             }
             finally { LearnedPriorityProvider.NoWrite = false; }
             return true;
@@ -130,6 +149,7 @@ namespace AutoTest
             {
                 if (run.provision < run.provisionCap && sm.ProvisionPacksLeft > 0 && run.coins >= ItemSystem.Shop.ShopManager.ProvisionPackPrice) return -3;
                 if (MapSystem.FreeMove.FloorPlan.HasWanderer(run.Depth) && CountConsumable(run, ItemIds.Lure) < 2
+                    && ItemSystem.Shop.ShopManager.CanAddConsumable(run) && !BotHooks.IsBanned(ItemIds.Lure)
                     && run.coins >= Math.Max(20, MapSystem.FreeMove.FreeMapParams.ShopLurePrice)) return -4;
             }
             if (!UltraMacroPolicy.UnshackledShopTermExch && !terminalsLeaveDeck)      // DoShopTerminals: 買う → 抜く
@@ -156,7 +176,8 @@ namespace AutoTest
             {
                 var s = inv.slots[i];
                 if (r != GameHooks.NoAdvice || s == null || s.sold || s.price > ProvisionPayment.PolicyAffordable(run) - _shopReserve) return false;
-                if (s.kind == ItemSystem.Shop.ShopSlotKind.Passive && BotHooks.BlocksFocusSlot(run, s.itemId)) return false;
+                if (s.kind == ItemSystem.Shop.ShopSlotKind.Consumable && !ItemSystem.Shop.ShopManager.CanAddConsumable(run)) return false;
+                if (s.kind == ItemSystem.Shop.ShopSlotKind.Passive && (run.OwnsPassive(s.itemId) || BotHooks.BlocksFocusSlot(run, s.itemId))) return false;
                 if (BotHooks.IsBanned(s.itemId)) return false;
                 r = i; return false;
             }

@@ -142,6 +142,9 @@ namespace AutoTest
                     return;
                 }
 
+                // 実機助言など NoWrite 中はキャッシュミス時にメインスレッド同期 2 パス回帰 (最大 ~50 秒) やディスク書込を行わない
+                if (LearnedPriorityProvider.NoWrite) return;
+
                 RecomputeCore(learningRoot);
                 // 行数不足で早期 return した場合も含めて記録する。 同じ入力なら結果 (係数を
                 // 更新しなかったという結果も含め) は同じなので、 再実行に意味が無い。
@@ -221,6 +224,7 @@ namespace AutoTest
 
         private static void TrySaveFit(string learningRoot, string key)
         {
+            if (LearnedPriorityProvider.NoWrite) return;
             try
             {
                 var sb = new StringBuilder();

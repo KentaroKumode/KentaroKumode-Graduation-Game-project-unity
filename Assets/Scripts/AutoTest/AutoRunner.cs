@@ -1949,7 +1949,7 @@ namespace AutoTest
             bool isSuperSkill = EffectiveWiringSkill == WiringSkill.Super;
             // Super = Optimal + 無段階の序列 + 激しい防御 + 消耗品の読み + 測量と戦闘名の回避 (2026-11-06・同じシードで +4.86σ)。
             //   **戦闘の先読みは含まない** (配線とリロールは山札の方策・先読みは deckLookahead だけ・2026-11-12 に確認)。
-            if (isSuperSkill) { v3.superDefense = true; v3.superConsumables = true; v3.superNav = true; v3.macroPlan = true; v3.phase3Ranked = true; UseLearnedDanger = true; AvoidLoseRate = v3.avoidLoseRate; }
+            ApplySuperSkillFlags(isSuperSkill);
             // [2026-11-10] 軸に寄せる方策を本体の差し込み口 (開幕の品・挑戦カード) へも渡す。 空なら無効。
             BotHooks.AxisFocus = buyAxisFocus ?? "";
             BotHooks.AxisFocusBonus = buyAxisFocusBonus;
@@ -1964,7 +1964,6 @@ namespace AutoTest
             }
             LearnedPriorityProvider.IttMaskPct = Mathf.Clamp(ittMaskPct, 0, 100);   // 品の知識を一部だけ持つ人 (2026-11-23)
             LearnedPriorityProvider.BuyTierCount = isSuperSkill ? superBuyTiers : optimalBuyTiers;
-            wiringMistakeRate = isSuperSkill ? 0f : optimalMistakeRate;
             LearnedPriorityProvider.GateRaw = v3.tierGateRaw;
             if (!string.IsNullOrEmpty(superTierRankCuts))
             {
@@ -1974,8 +1973,6 @@ namespace AutoTest
                 LearnedPriorityProvider.TierRankCuts = cuts;
                 LearnedPriorityProvider.BuyTierCount = cuts.Length + 1;
             }
-            // 防ぎ切りの規則 (撃破までの敵の攻撃の伸びを計算する) は Super だけ。 Optimal は 10〜100 戦の経験者相当 (2026-11-06)
-            FreeBlockRule = isSuperSkill;
             // 較正ノブは static なのでラン跨ぎ・アーム跨ぎで残る。 **毎回既定へ戻してから乗せる。**
             GameLoop.CombatRewards.EliteRewardMul = GameLoop.CombatRewards.EliteRewardMulDefault;
             if (eliteRewardMul >= 0f) GameLoop.CombatRewards.EliteRewardMul = eliteRewardMul;

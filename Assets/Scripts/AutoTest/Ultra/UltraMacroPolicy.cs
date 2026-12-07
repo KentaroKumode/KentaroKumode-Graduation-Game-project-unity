@@ -330,26 +330,41 @@ namespace AutoTest
         {
             if (raw == null || raw.Length < UltraWirePolicy.ExpectedUmacBytes) return false;
             if (raw[0] != (byte)'U' || raw[1] != (byte)'M' || raw[2] != (byte)'A' || raw[3] != (byte)'C') return false;
-            using (var ms = new MemoryStream(raw))
-            using (var br = new BinaryReader(ms))
+            int vocab, emb, msd, mcd, h;
+            float[] itemEmb, enc0W, enc0B, enc2W, enc2B, sc0W, sc0B, sc2W, sc2B;
+            try
             {
-                br.ReadBytes(4);
-                _vocab = br.ReadInt32();
-                _emb   = br.ReadInt32();
-                _msd   = br.ReadInt32();
-                _mcd   = br.ReadInt32();
-                _h     = br.ReadInt32();
-                if (_vocab != 512 || _emb != 32 || _msd != 28 || _mcd != 20 || _h != 128) return false;
-                _itemEmb = ReadFloats(br, _vocab * _emb);
-                _enc0W   = ReadFloats(br, _h * (_msd + 2 * _emb));
-                _enc0B   = ReadFloats(br, _h);
-                _enc2W   = ReadFloats(br, _h * _h);
-                _enc2B   = ReadFloats(br, _h);
-                _sc0W    = ReadFloats(br, _h * (_h + _emb + _mcd));
-                _sc0B    = ReadFloats(br, _h);
-                _sc2W    = ReadFloats(br, _h);
-                _sc2B    = ReadFloats(br, 1);
+                using (var ms = new MemoryStream(raw))
+                using (var br = new BinaryReader(ms))
+                {
+                    br.ReadBytes(4);
+                    vocab = br.ReadInt32();
+                    emb   = br.ReadInt32();
+                    msd   = br.ReadInt32();
+                    mcd   = br.ReadInt32();
+                    h     = br.ReadInt32();
+                    if (vocab != 512 || emb != 32 || msd != 28 || mcd != 20 || h != 128) return false;
+                    itemEmb = ReadFloats(br, vocab * emb);
+                    enc0W   = ReadFloats(br, h * (msd + 2 * emb));
+                    enc0B   = ReadFloats(br, h);
+                    enc2W   = ReadFloats(br, h * h);
+                    enc2B   = ReadFloats(br, h);
+                    sc0W    = ReadFloats(br, h * (h + emb + mcd));
+                    sc0B    = ReadFloats(br, h);
+                    sc2W    = ReadFloats(br, h);
+                    sc2B    = ReadFloats(br, 1);
+                }
             }
+            catch (EndOfStreamException)
+            {
+                return false;
+            }
+
+            // 検証・全読込が完了してから static 状態へ一括コミットする (破損ヘッダで既存正常重みを壊さない)
+            _vocab = vocab; _emb = emb; _msd = msd; _mcd = mcd; _h = h;
+            _itemEmb = itemEmb;
+            _enc0W = enc0W; _enc0B = enc0B; _enc2W = enc2W; _enc2B = enc2B;
+            _sc0W = sc0W; _sc0B = sc0B; _sc2W = sc2W; _sc2B = sc2B;
 
             EnsureUmacScratch();
 

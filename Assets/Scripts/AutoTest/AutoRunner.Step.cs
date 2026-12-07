@@ -198,6 +198,10 @@ namespace AutoTest
             //   探索ランは不偏な値付けだけに使い、 観測 lift の集計からは丸ごと外す。
             _isExploreRun = exploreHoldoutRate > 0f
                          && (index % 10) < Mathf.RoundToInt(exploreRunFraction * 10f);
+            // 並列ワーカーと逐次実行で探索乱数列を完全一致させるため、ラン毎に決定論再シードする (GameRng は消費しない)
+            _exploreRng = GameLoop.GameRng.IsSeeded
+                ? new System.Random(GameLoop.GameRng.Range(0, int.MaxValue, "autorun.explore", index))
+                : new System.Random(unchecked(12345 * 397 ^ index));
             if (_cur != null) _cur.isExploreRun = _isExploreRun;
 
             // **アイテム評価学習を挑戦スコア帯へ切り替える (2026-08-17)。**
@@ -558,7 +562,7 @@ namespace AutoTest
                     }
 
                     // 旧休憩方策 (非自由化 Ultra の 1-bit 互換を維持)
-                    bool richMaterials = run.weaponMaterials >= cost * 2;
+                    bool richMaterials = canUpgrade && run.weaponMaterials >= (long)cost * 2L;
                     bool nextStepReachesT4 =
                         canUpgrade &&
                         !string.IsNullOrEmpty(run.equippedWeaponId) &&

@@ -36,9 +36,19 @@ namespace AutoTest
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
-            if (Application.isBatchMode) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Application.isBatchMode || (!Application.isEditor && !Debug.isDebugBuild))
+            {
+                GameHooks.AdviseChoice = null;
+                GameHooks.AdviceOn = false;
+                return;
+            }
             GameHooks.AdviseChoice = Advise;
             GameHooks.AdviceOn = PlayerPrefs.GetInt(OnPrefKey, 0) != 0;
+#else
+            GameHooks.AdviseChoice = null;
+            GameHooks.AdviceOn = false;
+#endif
         }
 
         /// <summary>今の設定が読めているか (重みが無い・Ultra でない設定なら false)。 画面の確認用。</summary>
@@ -52,7 +62,10 @@ namespace AutoTest
             int diff = st != null && !RunSpec.NoMeta ? Mathf.Clamp(st.challengeDifficulty, 0, MetaProgression.ChallengeCards.MaxDifficulty) : 0;
             string cfg = PlayerPrefs.GetString(ConfigPrefKey, "");
             if (_runner != null && diff == _diff && cfg == _cfg) return _ok;
-            if (_runner != null && cfg != _cfg) { Object.Destroy(_runner.gameObject); _runner = null; }
+            bool cfgChanged = cfg != _cfg;
+            // 失敗・例外時に古い _ok=true が残らないよう先に確定させ、同一不正設定で GameObject を毎フレーム再生成するのも防ぐ
+            _diff = diff; _cfg = cfg; _ok = false;
+            if (_runner != null && cfgChanged) { Object.Destroy(_runner.gameObject); _runner = null; }
             if (_runner == null)
             {
                 var go = new GameObject("[UltraAdvisor]");
@@ -69,7 +82,6 @@ namespace AutoTest
                 }
                 ParallelSweep.RankMarginWorkerConfig.Apply(_runner, keys.ToArray(), vals.ToArray());
             }
-            _diff = diff; _cfg = cfg;
             _ok = _runner.ApplyAdviceConfig(diff);
             Debug.Log("[UltraAdvisor] " + Describe());
             return _ok;
@@ -77,13 +89,17 @@ namespace AutoTest
 
         private static int Advise(string kind, IReadOnlyList<string> offers)
         {
+#if !(UNITY_EDITOR || DEVELOPMENT_BUILD)
+            return GameHooks.NoAdvice;
+#else
+            if (!Application.isEditor && !Debug.isDebugBuild) return GameHooks.NoAdvice;
             var gm = GameManager.Instance;
             if (GameHooks.BotDriving || gm?.Run == null) return GameHooks.NoAdvice;
-            if (!Prepare()) return GameHooks.NoAdvice;
             bool was = UltraMacroPolicy.Active;
-            UltraMacroPolicy.Active = true;      // BOT のラン中と同じ (IsUltraMacroActive)。 呼んだ後に戻す
             try
             {
+                if (!Prepare()) return GameHooks.NoAdvice;
+                UltraMacroPolicy.Active = true;      // BOT のラン中と同じ (IsUltraMacroActive)。 呼んだ後に戻す
                 switch (kind)
                 {
                     case GameHooks.AdviceRest: return _runner.AdviseRest(gm);
@@ -92,7 +108,7 @@ namespace AutoTest
                     {
                         var sim = MapSystem.MapManager.Instance != null ? MapSystem.MapManager.Instance.Sim : null; var run = gm.Run;
                         if (sim == null) return GameHooks.NoAdvice;
-                        string key = sim.Layout.GetHashCode() + ":" + sim.Me + ":" + sim.Turn + ":" + run.provision + ":" + run.playerHP + ":" + run.coins + ":" + (run.ownedConsumables != null ? run.ownedConsumables.Count : 0);
+                        string key = sim.Layout.GetHashCode() + ":" + sim.Version + ":" + sim.Me + ":" + sim.Turn + ":" + run.provision + ":" + run.playerHP + ":" + run.coins + ":" + (run.ownedConsumables != null ? run.ownedConsumables.Count : 0);
                         if (key != _navKey) { _navKey = key; _navPick = _runner.AdviseNav(gm); Debug.Log("[UltraAdvisor] nav " + key + " → " + _navPick); }      // 後で BOT と突き合わせるための記録      // 地図は毎コマ描く。 同じ盤面では 1 回だけ問う (BOT の層の記憶が進むので)
                         return _navPick;
                     }
@@ -118,6 +134,7 @@ namespace AutoTest
             }
             catch (System.Exception e) { Debug.LogWarning("[UltraAdvisor] " + kind + " の答えを出せなかった: " + e); return GameHooks.NoAdvice; }      // 画面の組み立てを止めない
             finally { UltraMacroPolicy.Active = was; }
+#endif
         }
     }
 }

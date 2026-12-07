@@ -56,6 +56,9 @@ namespace AutoTest
         private int _freeMapSinceProgress;
         /// <summary>迂回している行き先 (-1 = 迂回していない)。 着くか行き先が変わるまで迂回を続ける。</summary>
         private int _freeMapDetourTarget = -1;
+        private int _freeMapPrevNode = -1;
+        private int _freeMapLastTarget = -1;
+        private int _freeMapStallLockTarget = -1;
         private int _navSafeFirstStep = -1;
         /// <summary>見えている時に最後に見た追跡者の位置と、 その位置を続けて見た回数・一度でも動いたのを見たか。
         /// <b>性質 (FoeProfile) は読まない</b> ── 動かないことは、 人と同じく見え方から知る。</summary>
@@ -203,16 +206,59 @@ namespace AutoTest
             return g == null || g.type == TileType.Boss || g.type == TileType.Gate;
         }
 
+        /// <summary>点 <paramref name="node"/> へ 1 歩動く物資コスト（嵐の削る砂では +1 を加味）。</summary>
+        private static int MoveSupplyCost(FreeMapSim sim, int node)
+        {
+            int c = FreeMapParams.MoveSupply;
+            if (sim != null && sim.StormMode && !sim.Perks.ignoreSand && node >= 0 && sim.WeatherAt(node, WeatherKind.Sand))
+                c += FreeMapParams.StormSandSupply;
+            return c;
+        }
+
+        /// <summary>from から to への最短経路上の物資コスト合計（削る砂の嵐では砂嵐内ノードを 2 倍計上）。</summary>
+        private static int SupplyOnPath(FreeMapSim sim, int from, int to, int hopsFallback)
+        {
+            if (hopsFallback == int.MaxValue) return int.MaxValue;
+            if (sim == null || !sim.StormMode || sim.Weather != WeatherKind.Sand || sim.Perks.ignoreSand || from < 0 || to < 0)
+                return hopsFallback * FreeMapParams.MoveSupply;
+            int cost = 0, cur = from;
+            for (int guard = 0; guard < 200 && cur != to; guard++)
+            {
+                int nx = sim.StepToward(cur, to);
+                if (nx == cur) return int.MaxValue;
+                cost += MoveSupplyCost(sim, nx);
+                cur = nx;
+            }
+            return cur == to ? cost : int.MaxValue;
+        }
+
+        /// <summary>現在地で測量 (1 ターン消費) を行っても嵐ダメージで即死しないか。</summary>
+        private static bool CanSurveySafely(FreeMapSim sim, RunState run)
+            => sim == null || run == null || !sim.StormMode || sim.StormWaitHp <= 0 || run.playerHP > sim.StormWaitHp;
+
+        /// <summary>直近の移動軌跡が 2 点往復 (A→B→A→B) に陥っているか。</summary>
+        private static bool IsOscillating(Queue<int> trail)
+        {
+            if (trail == null || trail.Count < 4) return false;
+            var arr = trail.ToArray();
+            int n = arr.Length;
+            return arr[n - 1] == arr[n - 3] && arr[n - 2] == arr[n - 4] && arr[n - 1] != arr[n - 2];
+        }
+
         /// <summary>点 (<paramref name="hopsFromThere"/> の起点) に物資 <paramref name="supply"/> で立った時、 出口か補給できる店まで歩けるか。
         /// 2026-11-10: 出口までは HP で払って歩く分も数える (<see cref="HpWalkSteps"/>)。</summary>
         private static bool Sustainable(MapManager mm, FreeMapSim sim, int[] hopsFromThere, int goal, int supply, RunState run)
         {
-            // 嵐 (2026-11-13・(b)): そこから出口までの道で払う嵐の HP を、 HP で歩ける分から先に引く
-            int stormHp = sim != null && sim.StormMode ? StormHpOnPath(sim, System.Array.IndexOf(hopsFromThere, 0), goal) : 0;
-            if (hopsFromThere[goal] != int.MaxValue && supply + HpWalkStepsAfterStorm(run, mm, stormHp) >= hopsFromThere[goal] * FreeMapParams.MoveSupply + FreeMapExitMargin) return true;
-            if (hopsFromThere[goal] != int.MaxValue && supply >= hopsFromThere[goal] * FreeMapParams.MoveSupply + FreeMapExitMargin) return true;
+            // 嵐 (2026-11-13・(b)): そこから出口までの道で払う嵐の HP を、 HP で歩ける分から先に引く（嵐で即死するなら不可）
+            int from = System.Array.IndexOf(hopsFromThere, 0);
+            int stormHp = sim != null && sim.StormMode && from >= 0 ? StormHpOnPath(sim, from, goal) : 0;
+            bool stormSurvivable = run == null || stormHp <= 0 || run.playerHP > stormHp;
+            int exitNeed = hopsFromThere[goal] == int.MaxValue ? int.MaxValue : SupplyOnPath(sim, from, goal, hopsFromThere[goal]) + FreeMapExitMargin;
+            if (stormSurvivable && exitNeed != int.MaxValue && supply + HpWalkStepsAfterStorm(run, mm, stormHp) >= exitNeed) return true;
+            if (stormSurvivable && exitNeed != int.MaxValue && supply >= exitNeed) return true;
             int shop = NearestRefuel(mm, sim, hopsFromThere, run);
-            return shop >= 0 && hopsFromThere[shop] != int.MaxValue && supply >= hopsFromThere[shop] * FreeMapParams.MoveSupply;
+            int shopNeed = shop >= 0 && hopsFromThere[shop] != int.MaxValue ? SupplyOnPath(sim, from, shop, hopsFromThere[shop]) : int.MaxValue;
+            return shop >= 0 && shopNeed != int.MaxValue && supply >= shopNeed;
         }
 
         // =====================================================================
@@ -297,11 +343,18 @@ namespace AutoTest
         {
             if (sv == null) return Sustainable(mm, sim, sim.HopsFrom(node), sim.Layout.goal, supply, run);
             int eh = sv.ExitHops[node];
-            if (eh != int.MaxValue && supply + HpWalkStepsAfterStorm(run, mm, StormExitHp(sv, node)) >= eh * FreeMapParams.MoveSupply + FreeMapExitMargin) return true;
-            if (eh != int.MaxValue && supply >= eh * FreeMapParams.MoveSupply + FreeMapExitMargin) return true;
+            int stormHp = StormExitHp(sv, node);
+            bool stormSurvivable = run == null || stormHp <= 0 || run.playerHP > stormHp;
+            int sandExtra = sim != null && sim.StormMode && sim.Weather == WeatherKind.Sand && !sim.Perks.ignoreSand && eh != int.MaxValue && stormHp > 0
+                ? Mathf.CeilToInt((float)stormHp / Mathf.Max(1, FreeMapParams.StormHpAt(sim.Floor))) * FreeMapParams.StormSandSupply
+                : 0;
+            int exitNeed = eh == int.MaxValue ? int.MaxValue : eh * FreeMapParams.MoveSupply + sandExtra + FreeMapExitMargin;
+            if (stormSurvivable && exitNeed != int.MaxValue && supply + HpWalkStepsAfterStorm(run, mm, stormHp) >= exitNeed) return true;
+            if (stormSurvivable && exitNeed != int.MaxValue && supply >= exitNeed) return true;
             var h = sim.HopsFrom(node);
             int shop = NearestRefuel(mm, sim, h, run);
-            return shop >= 0 && h[shop] != int.MaxValue && supply >= h[shop] * FreeMapParams.MoveSupply;
+            int shopNeed = shop >= 0 && h[shop] != int.MaxValue ? SupplyOnPath(sim, node, shop, h[shop]) : int.MaxValue;
+            return shop >= 0 && shopNeed != int.MaxValue && supply >= shopNeed;
         }
 
         /// <summary>このランで見た、 戦闘 1 回あたりのエスカレーションの段の数 (画面の「不安定 +N」と同じ情報・このランの通算の差から)。
@@ -401,14 +454,25 @@ namespace AutoTest
                 _visitMap = map; _visitDepth = run.Depth;
                 _freeMapLayout = map.layout; _freeMapActions = 0; _freeMapTrail.Clear();
                 _freeMapVisited.Clear(); _freeMapSinceProgress = 0; _freeMapDetourTarget = -1;
+                _freeMapPrevNode = -1; _freeMapLastTarget = -1; _freeMapStallLockTarget = -1;
                 _foeSeenAt = -1; _foeSeenStill = 0; _foeSeenMove = false; _foeSeenTurn = -1;
                 _freeMapSurveyAt.Clear();
                 SnapState(0, run.playerHP);
             }
-            if (_freeMapVisited.Add(sim.Me)) _freeMapSinceProgress = 0; else _freeMapSinceProgress++;
+            if (!_navDryOn)
+            {
+                if (_freeMapVisited.Add(sim.Me)) _freeMapSinceProgress = 0; else _freeMapSinceProgress++;
+            }
+            else if (sim.PrevNode >= 0 && sim.PrevNode != sim.Me)
+            {
+                _freeMapPrevNode = sim.PrevNode;
+            }
             ObserveFoe(sim);
             var L0 = map.layout;
-            _freeMapTrail.Enqueue(sim.Me); while (_freeMapTrail.Count > 12) _freeMapTrail.Dequeue();
+            if (!_navDryOn)
+            {
+                _freeMapTrail.Enqueue(sim.Me); while (_freeMapTrail.Count > 12) _freeMapTrail.Dequeue();
+            }
             if (_navDryOn && _freeMapActions >= 2 * MaxFreeMapActionsPerFloor) _freeMapActions--;      // 助言はランを打ち切らない
             if (++_freeMapActions > 2 * MaxFreeMapActionsPerFloor)
             {
@@ -473,13 +537,17 @@ namespace AutoTest
                 int here = fromFoe[at], best = -1, bestD = here == int.MaxValue ? int.MaxValue : here + 2;
                 if (here != int.MaxValue)
                     foreach (int r in sim.RelayPoints)
-                        if (sim.CanRelayTo(r) && fromFoe[r] != int.MaxValue && fromFoe[r] > bestD) { bestD = fromFoe[r]; best = r; }
+                    {
+                        if (!sim.CanRelayTo(r) || fromFoe[r] == int.MaxValue) continue;
+                        if (sim.StormMode && sim.StormHpFor(r) >= run.playerHP) continue; // 嵐で即死する中継点へ跳ばない
+                        if (fromFoe[r] > bestD || (fromFoe[r] == bestD && best >= 0 && r < best)) { bestD = fromFoe[r]; best = r; }
+                    }
                 if (best >= 0 && (_navDryOn ? NavDry(1000 + best) : gm.RelayStep(map.NodeIdAt(best)))) { FreeMapRelays++; return false; }
             }
 
             // ── 調べる (2026-11-05・2026-11-24 に測量 1 本へ): 行き先を決める前に使い、 開示された戦闘名は Rank (TileDanger) が読む ──
             //   測量: 1 ターン (物資は使わない・2026-11-25〜)・3 歩先までを書き込み、 その層の間消えない。 同じ点では 1 回まで。
-            bool surveyAffordable = !_freeMapSurveyAt.Contains(at);
+            bool surveyAffordable = !_freeMapSurveyAt.Contains(at) && CanSurveySafely(sim, run);
             if (freeNavScout && _freeMapActions <= MaxFreeMapActionsPerFloor)
             {
                 int Unscouted(int range)
@@ -513,12 +581,17 @@ namespace AutoTest
             // 嵐 (2026-11-13・(b)): 出口までの道で払う嵐の HP を、 HP で歩ける分から先に引く (嵐の無い層では 0 = 今までどおり)
             //   嵐の見方 (口 navStormAware): 道の上の嵐の HP は、 歩く間に溜まる分で輪が縮むのを数えた見込み (ボスが見えていなければ候補の平均)
             int exitStormHp = sv != null ? StormExitHp(sv, at) : StormHpOnPath(sim, at, L.goal);
-            bool exitOk = exitHopsAt != int.MaxValue && NavSupply(run, sim) + HpWalkStepsAfterStorm(run, mm, exitStormHp) >= exitHopsAt * FreeMapParams.MoveSupply + FreeMapExitMargin;
+            int exitSandExtra = sim.StormMode && sim.Weather == WeatherKind.Sand && !sim.Perks.ignoreSand && exitHopsAt != int.MaxValue && exitStormHp > 0
+                ? Mathf.CeilToInt((float)exitStormHp / Mathf.Max(1, FreeMapParams.StormHpAt(sim.Floor))) * FreeMapParams.StormSandSupply
+                : 0;
+            bool exitOk = exitHopsAt != int.MaxValue
+                && (exitStormHp <= 0 || run.playerHP > exitStormHp)
+                && NavSupply(run, sim) + HpWalkStepsAfterStorm(run, mm, exitStormHp) >= exitHopsAt * FreeMapParams.MoveSupply + exitSandExtra + FreeMapExitMargin;
             int[] toGoalArr = full ? (sv != null ? sv.ExitHops : sim.HopsFrom(L.goal)) : null;
             int refuel = full ? NearestRefuel(mm, sim, hopsFromMe, run, at, toGoalArr, toGoalArr[at])
                               : NearestRefuel(mm, sim, hopsFromMe, run, at);
-            bool refuelOk = refuel >= 0 && NavSupply(run, sim) >= hopsFromMe[refuel] * FreeMapParams.MoveSupply;
-            if (refuel < 0 && !_freeMapSurveyAt.Contains(at) && !(sim.FoeAlive && sim.FoeMode == FoeMode.Chase)
+            bool refuelOk = refuel >= 0 && NavSupply(run, sim) >= SupplyOnPath(sim, at, refuel, hopsFromMe[refuel]);
+            if (refuel < 0 && surveyAffordable && !(sim.FoeAlive && sim.FoeMode == FoeMode.Chase)
                 && run.coins >= FreeMapParams.ProvisionPrice
                 && _freeMapActions <= MaxFreeMapActionsPerFloor)
             {
@@ -635,35 +708,55 @@ namespace AutoTest
             // ── 次の 1 歩 ──
             //   嵐の見方: 嵐の中の 1 歩の HP を道の費用に入れる (外を回る道と中を突っ切る道を比べる)
             var stepScope = BotTiming.Enter(BotTiming.Cat.NavStep);
+            bool stalled = _freeMapSinceProgress >= FreeMapStallActions || IsOscillating(_freeMapTrail);
+            // 既存の固定目標・迂回目標が到着・起動・沈没・到達不能になった時だけ解除する（target 反転で毎歩リセットしない）
+            bool IsStillValidTarget(int t)
+            {
+                if (t < 0 || t == at || t >= nCount || sim.IsSunk(t) || hopsFromMe[t] == int.MaxValue) return false;
+                if (t == L.goal || (sv != null && t == sv.Boss)) return true;
+                var nd = map.GetNodeByIndex(t);
+                return nd != null && !nd.activated;
+            }
+            if (_freeMapDetourTarget >= 0 && !IsStillValidTarget(_freeMapDetourTarget)) _freeMapDetourTarget = -1;
+            if (_freeMapStallLockTarget >= 0 && !IsStillValidTarget(_freeMapStallLockTarget)) _freeMapStallLockTarget = -1;
+            if (stalled && !sim.FoeAlive && _freeMapStallLockTarget < 0)
+            {
+                _freeMapStallLockTarget = target >= 0 && target != at ? target : L.goal;
+                _freeMapSinceProgress = 0;
+            }
+            if (!sim.FoeAlive && _freeMapStallLockTarget >= 0)
+                target = _freeMapStallLockTarget;
+
             int hop;
-            if (_navSafeFirstStep >= 0 && _navSafeFirstStep != at && !sim.IsSunk(_navSafeFirstStep) && sim.HasRoad(at, _navSafeFirstStep))
+            if (_navSafeFirstStep >= 0 && _navSafeFirstStep != at && !sim.IsSunk(_navSafeFirstStep) && sim.HasRoad(at, _navSafeFirstStep)
+                && _freeMapStallLockTarget < 0 && _freeMapDetourTarget < 0)
             {
                 hop = _navSafeFirstStep;
                 if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor)
-                    hop = AvoidFoeStep(sim, at, target, hop);
+                    hop = AvoidFoeStep(sim, run, at, target, hop);
             }
             else
             {
                 hop = sv != null ? sv.StormStep(at, target) : sim.StepToward(at, target);
                 // 行動の上限 (の手前) を過ぎたら避けるのをやめて出口へ真っ直ぐ歩く ── 避け道の往復で層に閉じ込められない
-                if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor)
+                if (avoid && _freeMapActions <= MaxFreeMapActionsPerFloor && _freeMapStallLockTarget < 0)
                 {
                     // 縄張りを出ない追跡者 (2026-11-12): 払える遠回りなら、 縄張りを横切らない道を選ぶ (行き先が縄張りの中なら、 踏む縄張りの点が一番少ない道)
                     hop = TerritoryAwareStep(mm, sim, run, at, target, hopsFromMe, hop, sv);
-                    // 新しい点へ着けないまま時間が過ぎたら、 その場の 1 歩の避け方ではなく行き先までの迂回路を引く (2026-11-04)
-                    if (_freeMapDetourTarget != target) _freeMapDetourTarget = -1;
-                    if (_freeMapDetourTarget < 0 && _freeMapSinceProgress >= FreeMapStallActions && sim.FoeAlive)
+                    // 新しい点へ着けないまま時間が過ぎたら (または 2 点往復を検知したら)、 行き先を固定して迂回路を引く
+                    if (_freeMapDetourTarget < 0 && stalled && sim.FoeAlive)
                     {
-                        _freeMapDetourTarget = target;
+                        _freeMapDetourTarget = target >= 0 && target != at ? target : L.goal;
                         _freeMapSinceProgress = 0;
                     }
                     if (_freeMapDetourTarget >= 0)
                     {
-                        int d = DetourStep(sim, at, target);
+                        int d = DetourStep(sim, at, _freeMapDetourTarget);
                         FreeNavDetours[d >= 0 ? 0 : 1]++;
-                        if (d >= 0) hop = d;      // 迂回路が無ければ真っ直ぐ歩く (捕まれば戦う)
+                        if (d >= 0) hop = d;      // 迂回路が無ければ固定目標へ真っ直ぐ歩く (捕まれば戦う)
+                        else hop = sv != null ? sv.StormStep(at, _freeMapDetourTarget) : sim.StepToward(at, _freeMapDetourTarget);
                     }
-                    else hop = AvoidFoeStep(sim, at, target, hop);
+                    else hop = AvoidFoeStep(sim, run, at, target, hop);
                 }
             }
             // [計装 2026-11-04] 戦えない HP で、 戦闘マス/見えていない点へ踏み込む 1 歩を理由別に数える
@@ -682,6 +775,8 @@ namespace AutoTest
                 Finish(Outcome.Deadlock, $"航行マップの層で行き先 {target} へ動けない (Me={at})");
                 return true;
             }
+            _freeMapPrevNode = at;
+            _freeMapLastTarget = toExit ? -1 : target;
             bool moved; using (BotTiming.Enter(BotTiming.Cat.NavBody)) moved = gm.MoveStep(map.NodeIdAt(hop));
             if (!moved)
             {
@@ -795,54 +890,98 @@ namespace AutoTest
         private int[] FearFoeHops(FreeMapSim sim, int at)
             => sim.FoeAlive && sim.FoeVisible ? sim.HopsFrom(sim.FoeNode) : null;
 
-        /// <summary>見えている追跡者を避けて、 次の 1 歩を選び直す。
-        /// 既定の一歩 <paramref name="preferred"/> が安全ならそのまま。 危ないなら、 行き先までの歩数が増えすぎない範囲で
-        /// 追跡者から遠い隣へ。 追跡者が見えていない時は避けない (2026-11-24 に魔石の方角を避ける枝は魔石ごと廃止)。</summary>
-        private int AvoidFoeStep(FreeMapSim sim, int at, int target, int preferred)
+        /// <summary>見えている追跡者および使い魔を避けて、 次の 1 歩を選び直す。
+        /// 既定の一歩 <paramref name="preferred"/> が安全ならそのまま早期リターンし、 縄張り境界での不要な 2 点往復を防ぐ。</summary>
+        private int AvoidFoeStep(FreeMapSim sim, RunState run, int at, int target, int preferred)
         {
             if (!sim.FoeAlive) return preferred;
-            // 縄張りを出ない追跡者 (2026-11-12): 縄張りの外の点は追跡者も使い魔も来ないので、 そのまま踏む
-            if (sim.Leashed && !sim.InTerritory(preferred)) return preferred;
-            if (!sim.FoeVisible) return preferred;   // 見えていなければ避けない
 
-            // 動かない追跡者: 近づいても捕まらない。 その点を踏まないことだけを避ける
-            if (FoeLooksStatic())
+            // 見えている使い魔（プレイヤーと同じ視界規則のみ参照）
+            List<int[]> famHops = null;
+            foreach (var f in sim.VisibleFamiliars())
+            {
+                if (sim.Leashed && !sim.InTerritory(f.pos)) continue;
+                if (famHops == null) famHops = new List<int[]>(2);
+                famHops.Add(sim.HopsFrom(f.pos));
+            }
+
+            bool foeVis = sim.FoeVisible;
+            if (!foeVis && famHops == null) return preferred;
+
+            // 縄張りを出ない追跡者: 縄張りの外の点は追跡者も使い魔も来ないのでそのまま踏む
+            if (sim.Leashed && !sim.InTerritory(preferred)) return preferred;
+
+            bool staticFoe = foeVis && FoeLooksStatic();
+            int[] dFoe = foeVis && !staticFoe ? sim.HopsFrom(sim.FoeNode) : null;
+
+            double DangerAt(int node)
+            {
+                if (sim.Leashed && !sim.InTerritory(node)) return 0.0;
+                double d = 0.0;
+                if (foeVis)
+                {
+                    if (staticFoe)
+                    {
+                        if (node == sim.FoeNode) d += (FoeAvoidHops + 1) * 4.0;
+                    }
+                    else
+                    {
+                        int step = dFoe[node] == int.MaxValue ? 99 : dFoe[node];
+                        if (step <= FoeAvoidHops) d += (FoeAvoidHops + 1 - step) * 4.0;
+                    }
+                }
+                if (famHops != null)
+                {
+                    for (int k = 0; k < famHops.Count; k++)
+                    {
+                        int fs = famHops[k][node] == int.MaxValue ? 99 : famHops[k][node];
+                        if (fs == 0) d += 12.0;
+                        else if (fs == 1) d += 5.0;
+                    }
+                }
+                if (sim.StormMode && run != null && run.playerHP <= sim.StormHpFor(node))
+                    d += 100.0;
+                return d;
+            }
+
+            // 既定の一歩が安全ならそのまま返す（非追跡時の縄張り境界 2 点往復を根本防止）
+            if (preferred >= 0 && sim.CanMoveTo(preferred) && DangerAt(preferred) <= 0.0)
+                return preferred;
+
+            // 動かない追跡者かつ使い魔無し: その点だけ避ける
+            if (staticFoe && famHops == null)
                 return preferred != sim.FoeNode ? preferred : FirstSafeNeighbor(sim, at, target, sim.FoeNode, preferred);
 
             var toTarget = sim.HopsFrom(target);
             var nbrs = sim.Neighbors(at);
             int best = preferred; double bestScore = double.NegativeInfinity;
             double baseline = toTarget[at];
-            // 追われている時は、 行き先へ近づく隣の中でだけ避ける (2026-11-04)。
-            //   後ずさりを許すと、 出口との間に居座る追跡者の前で 2〜3 点を往復し続け、 学習の 1 ラウンドで
-            //   13% のランが行動の上限で打ち切られていた。 近づける避け道が無ければ、 出口へ歩いて戦う。
             bool chased = sim.FoeMode == FoeMode.Chase;
             foreach (int c in nbrs)
             {
                 if (!sim.CanMoveTo(c)) continue;
                 if (chased && c != preferred && !(toTarget[c] < baseline)) continue;
-                double danger;
-                if (sim.Leashed && !sim.InTerritory(c)) danger = 0.0;   // 縄張りの外は来ない
-                else
-                {
-                    var dFoe = sim.HopsFrom(sim.FoeNode);
-                    int step = dFoe[c] == int.MaxValue ? 99 : dFoe[c];
-                    danger = step <= FoeAvoidHops ? (FoeAvoidHops + 1 - step) * 4.0 : 0.0;
-                }
+                double danger = DangerAt(c);
                 double progress = toTarget[c] == int.MaxValue ? -50 : baseline - toTarget[c];   // 近づけば +1
-                double score = progress * 2.0 - danger + (c == preferred ? 0.01 : 0.0);
+                double backPen = (c == _freeMapPrevNode && c != preferred) ? 1.5 : 0.0;       // 直前点への単純往復を抑止
+                double score = progress * 2.0 - danger - backPen + (c == preferred ? 0.01 : 0.0);
                 if (score > bestScore + 1e-9) { bestScore = score; best = c; }
             }
             return best;
         }
 
-        /// <summary>見えている時だけ追跡者の位置を記録する (見えていない位置は読まない)。 足止め中 (囮罠) の静止は数えない。</summary>
+        /// <summary>見えている時だけ追跡者の位置を記録する (見えていない位置は読まない)。 足止め中 (囮罠) や縄張り外待機の静止は数えない。</summary>
         private void ObserveFoe(FreeMapSim sim)
         {
             if (!sim.FoeAlive || !sim.FoeVisible || sim.FoeFreezeTurns > 0) return;
             if (sim.Turn == _foeSeenTurn) return;   // ターンが進んでいない (囮罠を置いただけ) なら数えない
             _foeSeenTurn = sim.Turn;
-            if (_foeSeenAt == sim.FoeNode) _foeSeenStill++;
+            if (_foeSeenAt == sim.FoeNode)
+            {
+                // 縄張り制で自分が縄張り外にいて追跡者が待機中 (Patrol 等) のときは「動かない性質」と誤認しない
+                if (!sim.Leashed || sim.FoeMode == FoeMode.Chase || sim.InTerritory(sim.Me))
+                    _foeSeenStill++;
+            }
             else { if (_foeSeenAt >= 0) _foeSeenMove = true; _foeSeenAt = sim.FoeNode; _foeSeenStill = 0; }
         }
 

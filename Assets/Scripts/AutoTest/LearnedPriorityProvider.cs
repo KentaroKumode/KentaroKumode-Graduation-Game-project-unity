@@ -326,6 +326,7 @@ namespace AutoTest
             _itemContinuousScore.Clear();
             _scoreByTime = null;
             _ranked.Clear();
+            _scoreVersion++;
             _useFallback = true;
             _lastLoadedSummary = "(未読み込み)";
 
@@ -617,12 +618,13 @@ namespace AutoTest
                 weaponPool.Sort((x, y) => _itemContinuousScore[y.id].CompareTo(_itemContinuousScore[x.id]));
                 _ranked.Clear();
                 foreach (var a in pool) _ranked.Add(a.id);
+                _scoreVersion++;
 
                 // データ不足判定
                 if (_ranked.Count < MinDynamicItemsToTrust)
                 {
                     _lastLoadedSummary = $"分類できた品 {_ranked.Count}個 < {MinDynamicItemsToTrust} → 手書きフォールバック";
-                    _itemContinuousScore.Clear(); _ranked.Clear();
+                    _itemContinuousScore.Clear(); _ranked.Clear(); _scoreVersion++;
                     if (writeMarkdown)
                         try { WriteTierListMarkdown(sf, pool, weaponPool, learningRoot); } catch (Exception ee)
                         { Debug.LogWarning($"[LearnedPriorityProvider] fallback MD write fail: {ee.Message}"); }
@@ -751,13 +753,15 @@ namespace AutoTest
         public static int BuyTierCount = 0;
         /// <summary>[診断] 段の境目を順位で指定する (長さ = 段の数 − 1)。 null なら等分。</summary>
         public static int[] TierRankCuts = null;
+        private static int _scoreVersion = 0;
+        private static int _tierBuiltVersion = -1;
+        private static int[] _tierBuiltRankCuts;
         private static float[] _tierCuts, _tierVals;
-        private static List<string> _tierBuiltFor;
 
         /// <summary>連続値を、 順位で等分した段の代表値 (段の平均) へ丸める。</summary>
         private static float TierValue(float v)
         {
-            if (_tierCuts == null || !ReferenceEquals(_tierBuiltFor, _ranked) || _tierCuts.Length != BuyTierCount - 1)
+            if (_tierCuts == null || _tierBuiltVersion != _scoreVersion || _tierCuts.Length != BuyTierCount - 1 || !ReferenceEquals(_tierBuiltRankCuts, TierRankCuts))
             {
                 var all = new List<float>();
                 foreach (var kv in _itemContinuousScore) all.Add((float)kv.Value);
@@ -777,7 +781,8 @@ namespace AutoTest
                     _tierVals[t] = c > 0 ? (float)(sum / c) : 0f;
                     if (t < m - 1) _tierCuts[t] = hi < all.Count ? all[hi - 1] : float.NegativeInfinity;
                 }
-                _tierBuiltFor = _ranked;
+                _tierBuiltVersion = _scoreVersion;
+                _tierBuiltRankCuts = TierRankCuts;
             }
             for (int t = 0; t < _tierCuts.Length; t++) if (v >= _tierCuts[t]) return _tierVals[t];
             return _tierVals[_tierVals.Length - 1];
@@ -829,8 +834,9 @@ namespace AutoTest
             return m % 2 == 1 ? all[m / 2] : (all[m / 2 - 1] + all[m / 2]) / 2;
         }
 
-        // 隠した品の値の控え (序列の表とレアリティごと・表が替わったら作り直す)
+        // 隠した品の値の控え (序列の表とレアリティごと・表や世代が替わったら作り直す)
         private static Dictionary<string, double> _maskFor;
+        private static int _maskBuiltVersion = -1;
         private static readonly Dictionary<string, double> _maskCache = new Dictionary<string, double>();
 
         /// <summary>このランで <paramref name="id"/> が隠れていれば <see cref="MaskedValue"/>、 そうでなければ <paramref name="v"/>。 PowerScore と RawScore (購入・報酬・開幕の品・所持価値の全部) が通る。</summary>
@@ -838,7 +844,12 @@ namespace AutoTest
         {
             if (IttMaskPct <= 0 || !IsMasked(id, IttMaskPct, GameLoop.GameRng.MasterSeed, GameLoop.GameRng.RunIndex)) return v;
             var table = ScoresNow();
-            if (!ReferenceEquals(_maskFor, table)) { _maskCache.Clear(); _maskFor = table; }
+            if (_maskBuiltVersion != _scoreVersion || !ReferenceEquals(_maskFor, table))
+            {
+                _maskCache.Clear();
+                _maskFor = table;
+                _maskBuiltVersion = _scoreVersion;
+            }
             int? r = RarityOf(id);
             string key = r.HasValue ? r.Value.ToString() : "-";
             if (!_maskCache.TryGetValue(key, out double mv)) _maskCache[key] = mv = MaskedValue(table, id, RarityOf);

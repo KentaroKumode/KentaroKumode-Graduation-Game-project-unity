@@ -797,8 +797,8 @@ namespace AutoTest
             float hpR = run.playerMaxHP > 0 ? (float)run.playerHP / run.playerMaxHP : 1f;
             int cost = GameManager.WeaponUpgradeCost(run);
             bool greedy = !_curCombatAverse && _curBossNear;
-            bool rich = run.weaponMaterials >= unchecked(cost * 2);
             bool canUp = cost != int.MaxValue && run.weaponMaterials >= cost;
+            bool rich = canUp && run.weaponMaterials >= (long)cost * 2L;
             bool t4 = canUp && !string.IsNullOrEmpty(run.equippedWeaponId)
                 && db?.GetItem(run.equippedWeaponId)?.tier == 3 && run.weaponPlus > 0;
             bool up = (t4 && hpR > 0.25f) || (rich && hpR > 0.30f)
@@ -1330,17 +1330,22 @@ namespace AutoTest
             int[] hopsFromMe, int[] toGoal, int at, float supply, StormNavView sv,
             float[] bestByI0, float bestScore, int bestFirst)
         {
-            int nc = cands.Count;
-            if (nc <= 0 || nc + 1 > UltraNavPolicy.MaxNavCands) return bestFirst;
+            // 探索で棄却された候補 (bestByI0 == -Infinity) は UNAV へ漏出させない
+            var validIdx = new List<int>(cands.Count);
+            for (int i = 0; i < cands.Count; i++)
+                if (bestByI0[i] > -1e9f) validIdx.Add(i);
+            int nc = validIdx.Count;
+            if (nc <= 0) return -1;
+            if (nc + 1 > UltraNavPolicy.MaxNavCands) return bestFirst;
 
             int superBestIdx = nc; // 既定は Exit (index = nc)
             float superBestVal = 0f;
             if (bestFirst >= 0 && bestScore > 1e-6f)
             {
-                superBestVal = bestScore;
-                for (int i = 0; i < nc; i++)
+                for (int vi = 0; vi < nc; vi++)
                 {
-                    if (cands[i] == bestFirst) { superBestIdx = i; break; }
+                    int orig = validIdx[vi];
+                    if (cands[orig] == bestFirst) { superBestIdx = vi; superBestVal = bestByI0[orig]; break; }
                 }
             }
 
@@ -1353,8 +1358,9 @@ namespace AutoTest
             float stormProg = stormOn ? (sv.Points - phase1At) / 35f : 0f;
 
             var cfList = new List<float[]>(nc + 1);
-            for (int i = 0; i < nc; i++)
+            for (int vi = 0; vi < nc; vi++)
             {
+                int i = validIdx[vi];
                 int c = cands[i];
                 var nd = candNode[i];
                 bool rev = nd != null && nd.revealed;
@@ -1363,12 +1369,12 @@ namespace AutoTest
                 float fMean = isFight ? (float)candLook[i].mean : 0f;
                 float fLose = isFight ? (float)candLook[i].lose : 0f;
                 int hMe = hopsFromMe[c];
-                bool supOk = hMe != int.MaxValue && supply >= hMe * MapSystem.FreeMove.FreeMapParams.MoveSupply;
+                bool supOk = hMe != int.MaxValue && supply >= SupplyOnPath(sim, at, c, hMe);
                 bool inTerr = sim != null && sim.InTerritory(c);
-                float sub = bestByI0[i] > -1e9f ? bestByI0[i] : -5f;
-                var cf = UltraNavPolicy.CandBuffer(i);
+                float sub = bestByI0[i];
+                var cf = UltraNavPolicy.CandBuffer(vi);
                 UltraNavPolicy.BuildNodeCand(rev, effTy, hMe, toGoal[c], fMean, fLose, supOk, inTerr,
-                    stormOn, stormProg, sub, superBestVal, i == superBestIdx, cf);
+                    stormOn, stormProg, sub, superBestVal, vi == superBestIdx, cf);
                 cfList.Add(cf);
             }
             {
@@ -1380,7 +1386,7 @@ namespace AutoTest
             }
 
             int pick = UltraNavPolicy.Choose(state, owned, cfList, nc + 1);
-            return pick >= 0 && pick < nc ? cands[pick] : -1;
+            return pick >= 0 && pick < nc ? cands[validIdx[pick]] : -1;
         }
     }
 }
