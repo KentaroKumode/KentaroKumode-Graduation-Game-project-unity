@@ -118,6 +118,7 @@ namespace UI.Game2D
             if (run != _goldRun || _goldShown < 0) { _goldRun = run; _goldShown = run.coins; return; }
             int d = run.coins - _goldShown;
             if (d == 0) return;
+            _vGold = new Vit { from = _goldShown, shown = run.coins, t0 = Time.unscaledTime, on = true };
             _goldShown = run.coins; _goldUp = d > 0; _goldFlashUntil = Time.unscaledTime + GoldFlashSec;
             if (d <= 0) return;
             Game2DSfx.DiceCoin(d);
@@ -126,11 +127,45 @@ namespace UI.Game2D
                 _motes.Add(new Mote { x = right - 4 - ((i * 7) % 28), y = 12, vy = 14f + (i * 5) % 9, t0 = Time.unscaledTime + i * 0.04f });
         }
 
-        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0;
+        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vHp.on || _vSup.on || _vGold.on;
+
+        // ── 数字の増減 (金・HP・物資): 変わった数字は一度に変わらず数えて動き、 増減の量を横に出す。 1 コマ = VitTick・VitLen コマで終わる ──
+        //   HUD が隠れている間 (戦闘など) に変わった分は、 黙って今の値に合わせる (戦闘の中の増減は戦闘の HUD が見せている)。
+        private const float VitTick = 0.04f; private const int VitLen = 24;
+        private struct Vit { public int from, shown; public float t0; public bool on; }
+        private Vit _vHp, _vSup, _vGold; private RunState _vitRun;
+        private static int VitT(Vit v) => v.on ? Mathf.FloorToInt((Time.unscaledTime - v.t0) / VitTick) : int.MaxValue;
+        /// <summary>今出す値 (数えている途中の値・6 コマで行き着く)。</summary>
+        private static int VitNow(Vit v)
+        {
+            if (!v.on) return v.shown;
+            int step = Mathf.Max(1, (Mathf.Abs(v.shown - v.from) + 5) / 6);
+            return (int)Mathf.MoveTowards(v.from, v.shown, (VitT(v) + 1) * step);
+        }
+        private static void Track(ref Vit v, int now, bool quiet)
+        {
+            if (now != v.shown) v = new Vit { from = v.shown, shown = now, t0 = Time.unscaledTime, on = !quiet };
+            else if (v.on && VitT(v) >= VitLen) v.on = false;
+        }
+        private void TrackVitals(RunState run, bool hidden)
+        {
+            if (run == null) return;
+            bool quiet = hidden || run != _vitRun; _vitRun = run;
+            Track(ref _vHp, run.playerHP, quiet); Track(ref _vSup, run.provision, quiet);
+            if (_vGold.on && (hidden || VitT(_vGold) >= VitLen)) _vGold.on = false;
+        }
+        /// <summary>増減の量 (「+30」「-12」) を右端 xr に寄せて出す。 少し上がって、 終わりは暗くなる。</summary>
+        private static void VitDelta(KitPix p, Vit v, int xr, int y, Color32 up, Color32 down)
+        {
+            int t = VitT(v), d = v.shown - v.from; if (t >= VitLen - 2 || d == 0) return;
+            string s = (d > 0 ? "+" : "") + d; var c = t >= VitLen - 6 ? Game2DKit.Faint : d > 0 ? up : down;
+            p.Text(s, xr - Game2DJpFont.Width(s), y - Mathf.Min(3, t / 2), c);
+        }
 
         private void Update()
         {
             SyncInventoryInput();
+            TrackVitals(GameManager.Instance?.Run, _top == null || _e > 0.5f);
             if (_top == null || _e > 0.5f) return;
             var gm = GameManager.Instance; if (gm == null) return;
             var sim = gm.CurrentPhase == GameManager.GamePhase.MapNavigation ? gm.FreeMap : null;
@@ -238,7 +273,8 @@ namespace UI.Game2D
                 float now = Time.unscaledTime;
                 bool flash = now < _goldFlashUntil && (Mathf.FloorToInt((_goldFlashUntil - now) * 10f) & 1) == 0;      // 0.1 秒ごとに明滅
                 var gc = flash ? (_goldUp ? Game2DKit.Ivory : Game2DKit.Red) : Game2DKit.Gold;
-                string gs = run.coins + "G"; int gw = 7 + 10 + Game2DJpFont.Width(gs) + 7;
+                string gs = VitNow(_vGold) + "G"; int gw = 7 + 10 + Game2DJpFont.Width(run.coins + "G") + 7;      // 数えている間も板の幅は行き先の値で決める
+                if (_vGold.on) VitDelta(p, _vGold, rx - 7, TopH + 5, Game2DKit.Gold, Game2DKit.Red);
                 p.PlateB(new RectInt(rx - gw, 0, gw, TopH)); p.Bits(Coin, rx - gw + 7, 6, Game2DKit.Gold);
                 p.Text(gs, rx - 7 - Game2DJpFont.Width(gs), ty, gc);
                 for (int i = _motes.Count - 1; i >= 0; i--)
@@ -433,11 +469,19 @@ namespace UI.Game2D
             p.PlateB(new RectInt(0, 0, PlateW, BottomR.height)); p.PlateB(new RectInt(SupX, 0, PlateW, BottomR.height));
             int max = Mathf.Max(1, run.playerMaxHP), hp = Mathf.Clamp(run.playerHP, 0, max);
             p.Bits(HeartPx, 5, ny + 3, HeartC);
-            int hx = 13 + p_Text(p, hp.ToString(), 13, ny, Bone); p.Text("/" + max, hx, ny, Game2DKit.Dim);
-            Bar(p, 5, by, hp / (float)max, HpC, HpHi);
+            int hpT = VitT(_vHp), hpD = _vHp.shown - _vHp.from;
+            int hx = 13 + p_Text(p, Mathf.Clamp(VitNow(_vHp), 0, max).ToString(), 13, ny, hpT < 16 ? (hpD < 0 ? Game2DKit.Red : Game2DKit.Green) : Bone); p.Text("/" + max, hx, ny, Game2DKit.Dim);
+            int he = Bar(p, 5, by, hp / (float)max, HpC, HpHi);
+            if (_vHp.on && hpD < 0)      // 減った分は白と赤で残り、 10 コマ目から縮む
+            {
+                int lagHp = Mathf.Max(hp, Mathf.Min(_vHp.from, max) - Mathf.Max(0, hpT - 10) * Mathf.Max(1, (-hpD + 5) / 6)), le = 5 + Mathf.RoundToInt(BarW * lagHp / (float)max);
+                if (le > he) p.Rect(he + (hp > 0 ? 1 : 0), by, le - he, 5, hpT % 2 == 0 ? Game2DKit.Ivory : Game2DKit.Red);
+            }
+            if (_vHp.on) VitDelta(p, _vHp, PlateW - 5, ny + 3, Game2DKit.Green, Game2DKit.Red);
             int cap = Mathf.Max(1, run.provisionCap), sup = Mathf.Clamp(run.provision, 0, cap);
             int sx = SupX + 5 + p_Text(p, "物資", SupX + 5, ny, Game2DKit.Dim) + 4;
-            string sn = sup.ToString(); sx += p_Text(p, sn, sx, ny, Bone); sx += p_Text(p, "/" + cap, sx, ny, Game2DKit.Dim);
+            int supT = VitT(_vSup);
+            string sn = Mathf.Clamp(VitNow(_vSup), 0, cap).ToString(); sx += p_Text(p, sn, sx, ny, supT < 10 ? SupC : Bone); sx += p_Text(p, "/" + cap, sx, ny, Game2DKit.Dim);
             int e = Bar(p, SupX + 5, by, sup / (float)cap, SupC, SupHi);
             string preText = sim != null && _view != null ? _view.SupplyPreviewText : null;
             if (preFrac > 0f && e > SupX + 5)
@@ -446,6 +490,11 @@ namespace UI.Game2D
                 p.Rect(e - lose + 1, by, lose, 5, blinkOn ? Game2DKit.Ivory : BarEmpty);      // 使う予定ぶん (180ms ごとに明・暗)
             }
             if (!string.IsNullOrEmpty(preText)) p.Text(preText, sx + 3, ny, Game2DKit.Red);
+            else if (_vSup.on)
+            {
+                if (_vSup.shown < _vSup.from && supT < 6 && supT % 2 == 0) { int oe = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Min(_vSup.from, cap) / (float)cap); if (oe > e) p.Rect(e + (sup > 0 ? 1 : 0), by, oe - e, 5, Game2DKit.Ivory); }
+                VitDelta(p, _vSup, SupX + PlateW - 5, ny + 3, SupC, SupC);
+            }
             p.Apply(_tb);
         }
 
