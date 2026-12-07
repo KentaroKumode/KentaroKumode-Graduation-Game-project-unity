@@ -70,7 +70,7 @@ namespace UI.Game2D
             foreach (var it in d.Items) sb.Append(it.name).Append('|').Append(it.icon).Append('|');
             string sig = sb.ToString();
             if (!fresh && sig == _cardSig) return;
-            _cardSig = sig; _sparks.Clear();
+            _cardSig = sig; _sparks.Clear(); _coins.Clear();
             CardLayout(d, out int n, out int cw, out int sx, out int top, out int h);
             _cardRv = new int[n]; int end = 0; var rng = new System.Random(sig.GetHashCode());
             // 宝箱: 箱が落ちる (6) → タメ (レアリティで長さが変わる) → 少し開く (2) → 開いて札が上がる。 タメは箱が受け持つので、 札はすぐめくる
@@ -119,6 +119,11 @@ namespace UI.Game2D
                         _sparks.Add(new Spark { t0 = f, x = (sx - 14 + rng.Next(cw + 28)) * K, y = (top - 14 + rng.Next(h + 28)) * K, vx = 0, vy = -4, life = 5 + rng.Next(3), size = ChestPx, col = edge, drag = 1f });
                     end = _cardLead + (tier == 2 ? 60 : 32);
                 }
+                int coinN = Mathf.Min(ChestGoldOf(d), 12);      // 金が入っていた箱: 開いた瞬間に、 金額ぶん (12 枚まで) の硬貨がいっせいに飛び出す
+                for (int k = 0; k < coinN; k++)
+                    _coins.Add(new Coin { x = d.w / 2 - 3 + rng.Next(-9, 10), y = ChestBottom - 36, vx = (1.2f + (float)rng.NextDouble() * 4.3f) * (k % 2 == 1 ? 1 : -1), vy = -(6.5f + (float)rng.NextDouble() * 4f),
+                        ph = (float)rng.NextDouble() * 6.2832f, spin = (0.8f + (float)rng.NextDouble() * 2.6f) * (rng.Next(2) == 0 ? -1 : 1), th = (float)rng.NextDouble() * 6.2832f, thv = ((float)rng.NextDouble() - 0.5f) * 5f, gl = (float)rng.NextDouble() * 6.2832f });
+                if (coinN > 0) end = Mathf.Max(end, _cardLead + 34);
             }
             for (int i = 0; i < n; i++)
             {
@@ -190,7 +195,66 @@ namespace UI.Game2D
                 }
             }
             hp.Sprite(s, x * K, y * K, w * K, h * K);
-            if (k >= 0 && !string.IsNullOrEmpty(d.chestGold)) TextK(hp, d.chestGold, (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
+            int gold = ChestGoldOf(d);      // 金額は、 開いてから 1 コマに 1 ずつ上がっていく
+            if (k >= 4 && gold > 0) TextK(hp, "+" + Mathf.Min(gold, k - 3) + "G", (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
+            else if (k >= 0 && gold == 0 && !string.IsNullOrEmpty(d.chestGold)) TextK(hp, d.chestGold, (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
+        }
+
+        // ── 宝箱の金: 硬貨が回りながら飛び出して、 床で止まらずに画面の下へ落ちていく。 絵と回り方は昔の GOLD の入れ物 (docs/design/gui/coin_gui.png・gui-gold-pot.html の coinFrame) ──
+        private struct Coin { public float x, y, vx, vy, ph, spin, th, thv, gl; }      // 位置と速さは dot・1 コマあたり
+        private readonly List<Coin> _coins = new List<Coin>();
+        private const int CoinN = 7; private const float CoinScale = 5f / 7f, CoinGrav = 0.9f;      // 7 マスの絵を 5 マス (15 dot) で描く
+        private static readonly uint[] CoinArt =
+        {
+            0, 0, 0x42250a, 0x42250a, 0x42250a, 0, 0,
+            0, 0x411b02, 0xfffde4, 0xfffde4, 0xfefbbc, 0x321a06, 0,
+            0x411b02, 0xfffde4, 0xfefbbc, 0xf8d94e, 0xe9d385, 0xfefbbc, 0x7a461a,
+            0x411b02, 0xfefbbc, 0xf8d94e, 0xf8d94e, 0xf8d94e, 0xe9d385, 0x7a461a,
+            0x411b02, 0xfefbbc, 0xe9d385, 0xf8d94e, 0xf8d94e, 0xfefbbc, 0xc2692d,
+            0, 0x7a461a, 0xe9d385, 0xe9d385, 0xfefbbc, 0xc2692d, 0,
+            0, 0, 0x7a461a, 0x7a461a, 0xc2692d, 0, 0,
+        };
+        private static Vector3 _coinMean; private static bool _coinMeanSet;
+        private static int ChestGoldOf(ScreenDef d) => d.chestGold != null && int.TryParse(d.chestGold.Trim('+', 'G'), out int g) ? g : 0;
+
+        private static Color32 CoinAdj(Vector3 c, float k)      // コントラスト (平均の色から k 倍) のあとに彩度 1.35 倍
+        {
+            var a = _coinMean + (c - _coinMean) * k; a = new Vector3(Mathf.Clamp(a.x, 0, 255), Mathf.Clamp(a.y, 0, 255), Mathf.Clamp(a.z, 0, 255));
+            float l = 0.299f * a.x + 0.587f * a.y + 0.114f * a.z; a = new Vector3(l, l, l) + (a - new Vector3(l, l, l)) * 1.35f;
+            return new Color32((byte)Mathf.Clamp(a.x, 0, 255), (byte)Mathf.Clamp(a.y, 0, 255), (byte)Mathf.Clamp(a.z, 0, 255), 255);
+        }
+
+        /// <summary>回る硬貨を 1 枚描く (cx, cy = 硬貨の中心のマスの左上・画素)。 短軸を |cos| で縮め、 裏は暗く、 横を向くと縁の厚みが見え、 半周ごとに 1 回きらっと光る。</summary>
+        private static void DrawCoin(KitPix hp, int cx, int cy, float ph, float theta, float gl)
+        {
+            if (!_coinMeanSet) { int m = 0; foreach (uint v in CoinArt) if (v != 0) { _coinMean += new Vector3(v >> 16 & 255, v >> 8 & 255, v & 255); m++; } _coinMean /= m; _coinMeanSet = true; }
+            float c = Mathf.Cos(ph), wd = Mathf.Max(0.18f, Mathf.Abs(c)); bool back = c < 0; float lean = Mathf.Sin(ph) * (back ? -1 : 1), thick = 0.18f * CoinN * CoinScale;
+            float kk = 0.85f + 0.75f * Mathf.Pow(0.5f + 0.5f * Mathf.Cos(2 * ph + gl), 4);
+            float ct = Mathf.Cos(-theta), st = Mathf.Sin(-theta), ux = Mathf.Cos(theta), uy = Mathf.Sin(theta);
+            float o = thick / 2 * lean, span = 2 * Mathf.Abs(o); int K2 = Mathf.CeilToInt(span), sgn = o >= 0 ? 1 : -1;
+            for (int pass = K2; pass >= 0; pass--)      // 縁 (奥から手前へ) → 見えている面
+            {
+                float off = pass == 0 ? o : o - sgn * Mathf.Min(span, pass); var rim = CoinAdj(_coinMean * (pass == K2 ? 0.5f : 0.62f), kk);
+                for (int dy = -5; dy <= 5; dy++) for (int dx = -5; dx <= 5; dx++)
+                {
+                    float u = dx * ct - dy * st, v = dx * st + dy * ct;
+                    int sx = Mathf.RoundToInt(3 + (back ? -1 : 1) * u / (wd * CoinScale)), sy = Mathf.RoundToInt(3 + v / CoinScale);
+                    if (sx < 0 || sy < 0 || sx >= CoinN || sy >= CoinN) continue; uint a = CoinArt[sy * CoinN + sx]; if (a == 0) continue;
+                    int X = cx + Mathf.RoundToInt(dx + ux * off) * ChestPx, Y = cy + Mathf.RoundToInt(dy + uy * off) * ChestPx;
+                    if (X < 0 || Y < 0 || X + ChestPx > hp.w || Y + ChestPx > hp.h) continue;
+                    hp.Rect(X, Y, ChestPx, ChestPx, pass > 0 ? rim : CoinAdj(new Vector3(a >> 16 & 255, a >> 8 & 255, a & 255) * (back ? 0.85f : 1f), kk));
+                }
+            }
+        }
+
+        private void DrawCoins(KitPix hp, int tick)
+        {
+            if (tick == int.MaxValue) return; int life = tick - _cardLead; if (life < 0) return;
+            foreach (var c in _coins)
+            {
+                float x = c.x + c.vx * life, y = c.y + c.vy * life + CoinGrav * 0.5f * life * (life + 1), t = life * CardTick;
+                DrawCoin(hp, (int)x / ChestScale * ChestPx, (int)y / ChestScale * ChestPx, c.ph + t * c.spin * 6.2832f, c.th + c.thv * t, c.gl);
+            }
         }
 
         /// <summary>箱から出た品: 白い影のまま口から飛び出し (4 コマ・行き過ぎて戻る)、 止まった所で色がつく。 レアリティは絵の形に沿った後光の色
@@ -351,7 +415,7 @@ namespace UI.Game2D
                     if (rt >= 0 && rt < 8) Ring(hp, cr.x + cr.width / 2, cr.y + cr.height / 2, (10 + rt * 14) * K, rt < 2 ? FlashCol : te, 0.85f - 0.1f * rt);
                     if (rt == 0) flash = 0.3f;
                 }
-                DrawChest(hp, d, tick, ct, top + h); DrawChestItem(hp, d, tick, items[0], top);
+                DrawChest(hp, d, tick, ct, top + h); DrawChestItem(hp, d, tick, items[0], top); DrawCoins(hp, tick);
                 if (ck == 0) flash = ct == 2 ? 0.9f : ct == 1 ? 0.55f : 0.4f; else if (ck == 1) flash = ct == 2 ? 0.55f : ct == 1 ? 0.25f : 0.18f; else if (ct == 2 && ck >= 2 && ck < 6) flash = ck == 3 ? 0.4f : ck == 4 ? 0.2f : ck == 2 ? 0.3f : 0.1f;      // 開いた瞬間に画面が白く飛ぶ
             }
             for (int pass = 0; pass < 2; pass++)

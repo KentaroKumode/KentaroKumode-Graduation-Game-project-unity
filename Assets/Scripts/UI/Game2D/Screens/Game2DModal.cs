@@ -206,7 +206,9 @@ namespace UI.Game2D
             Game2DSfx.Play("ui_open");
         }
 
-        public void Close() { if (_open) Game2DSfx.Play("ui_close"); _open = false; _sp.Go(0f, 0f); }
+        /// <summary>滑らせずに、 その場で消す (全画面の板ごと下がって見えるのを避ける時)。</summary>
+        public void CloseNow() { _open = false; _sp.Set(0f); }
+        public void Close() { if (_open) Game2DSfx.Play("ui_close"); _open = false; if (_def != null && _def.bare) _sp.Set(0f); else _sp.Go(0f, 0f); }      // 全画面の板は入りと同じく滑らせない (背景ごと下がって見える)
 
         public void Open(string id) => Open(Game2DScreens.Make(id));
 

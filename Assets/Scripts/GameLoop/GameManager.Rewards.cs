@@ -561,7 +561,7 @@ namespace GameLoop
                 itemLabel = data != null ? data.displayName : itemId;
                 if (data != null && data.IsPassive)
                 {
-                    // 秘宝は見送れる (見送り換金・full-item-rework-spec §1-3): BOT はこの場で決め、 人は地図へ戻ってからの選択画面
+                    // 秘宝は見送れる (見送り換金・full-item-rework-spec §1-3): BOT はこの場で決め、 人は宝箱の画面で受け取るか見送るかを選ぶ (Game2DPhaseScreens)
                     string got = OfferPassiveChoice(new List<string> { itemId });
                     if (got == null) itemLabel += "（受け取るか見送るかを選ぶ）";
                     else if (got == "") itemLabel += "（見送った）";

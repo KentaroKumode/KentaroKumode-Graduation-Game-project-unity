@@ -169,10 +169,16 @@ namespace UI.Game2D
                         var c = new ScreenDef { id = "phase", jp = true, title = "宝箱", w = Game2DLayout.Width, h = Game2DLayout.Height, cards = true, chest = true, plate = true, bare = true };
                         c.Items.Add(OfferRow(tid));
                         if (gm.LastTreasureGold > 0) c.chestGold = "+" + gm.LastTreasureGold + "G";
-                        int nl = sum.IndexOf((char)10); bool pick = gm.PendingEventPassiveOffers.Count > 0;      // 秘宝は地図へ戻ってから、 受け取るか見送るかを選ぶ
+                        // 秘宝は、 この画面で受け取るか見送るかを選ぶ (預かっている提示がこの箱の 1 品だけの時。 ほかの提示が先に残っていれば、 今までどおり地図へ戻ってから)
+                        var po = gm.PendingEventPassiveOffers; int nl = sum.IndexOf((char)10); bool pick = po.Count > 0, here = po.Count == 1 && po[0].Count == 1 && po[0][0] == tid;
                         c.footer = nl >= 0 ? sum.Substring(nl + 1).Replace((char)10, ' ') : null;
-                        c.buttons.Add(B(pick ? "次へ" : "受け取る", "ok", true));
-                        c.onAction = (a, _) => { gm.ConfirmTileEvent(); Refresh(); };
+                        c.buttons.Add(B(pick && !here ? "次へ" : "受け取る", "ok", true));
+                        if (here) c.buttons.Add(SkipButton(po[0]));
+                        c.onAction = (a, _) =>
+                        {
+                            if (here && gm.PendingEventPassiveOffers.Count == 1) { gm.ResolveEventPassiveOffer(a == "skip" ? -1 : 0); Game2DSfx.Play("ui_confirm"); }
+                            gm.ConfirmTileEvent(); Refresh();
+                        };
                         return c;
                     }
                     var d = New("宝箱"); d.plate = true; d.body = string.IsNullOrEmpty(sum) ? "宝箱を開けた。" : sum;
