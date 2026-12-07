@@ -419,8 +419,13 @@ namespace UI.Game2D.Battle
         {
             Init(); FlushDot(); _taken = taken; _phase = Phase.EAttack; _t = 0; _hitDone = false; Showing = true; EnemyHitLanded = false;
             _enemyMoveSheet = moveSheet != null ? FxSheet.Load(moveSheet) : null; _enemyMoveName = moveSheet;
+            if (_enemyMoveSheet != null)      // 絵の当たるコマが、 当たった瞬間 (ダメージ・HP の減り) に重なるよう先に流し始める
+                _fx.Add(new FxPlay { s = _enemyMoveSheet, t = -(EWind + ELunge - MoveHitFrame(moveSheet) * _enemyMoveSheet.FrameSeconds), x = _enemyMoveSheet.PivotX, y = _enemyMoveSheet.PivotY, add = false });
             Game2DSfx.PlayDelayed("slash_swing", EWind * 0.7f, 0.8f, 0.7f);
         }
+
+        /// <summary>ボスの通常攻撃の絵の、 当たるコマ (王 = 斬撃が床に着いて白く飛ぶ・シュヴァリエ = 突きが着いて弾ける)。</summary>
+        private static int MoveHitFrame(string name) => name == "move-king-attack" ? 3 : name == "move-chev-thrust" ? 6 : 0;
 
         // ── ボスの技 (2026-11-14) ──
 
@@ -432,6 +437,16 @@ namespace UI.Game2D.Battle
             _fx.Add(new FxPlay { s = s, t = -delay, x = s.PivotX, y = s.PivotY, add = false });
             QaNote(name + (delay > 0 ? $" (+{delay:0.00}s)" : ""));
             if (block) _blockUntil = Mathf.Max(_blockUntil, _clockU + delay + s.Duration);
+        }
+
+        /// <summary>〈審判の炎〉の絵の当たる時刻 (秒・光の柱が床に着いて広がる 2 コマ目)。</summary>
+        public const float FlameHitSec = 2f / 24f;
+
+        /// <summary>審判官〈審判の炎〉: 絵を流し (終わるまで流れを止める)、 当たる拍子に dmg の数字を出す (0 なら出さない)。</summary>
+        public void JudgeFlame(int dmg)
+        {
+            PlayMove("move-judge-flame", 0f, true);
+            if (dmg > 0) { _dmgs.Add(new Dmg { x = EX, y = 178, t = -FlameHitSec, v = dmg, c = Col.Hex("#ff6a5a") }); Game2DSfx.PlayDelayed("hit_enemy", FlameHitSec); }
         }
 
         /// <summary>絵の長さ (秒・無ければ 0)。 続けて流す時の間に使う。</summary>
@@ -896,8 +911,7 @@ namespace UI.Game2D.Battle
                 _dmgs.Add(new Dmg { x = EX, y = 178, v = _taken, c = Col.Hex("#ff6a5a") });
                 if (_enemyMoveSheet != null)
                 {
-                    // ボスの通常攻撃の絵 (2026-11-14・#354): 当たった瞬間に 1 回流す。 手描きの赤い斬撃と火花は出さない
-                    _fx.Add(new FxPlay { s = _enemyMoveSheet, x = _enemyMoveSheet.PivotX, y = _enemyMoveSheet.PivotY, add = false });
+                    // ボスの通常攻撃の絵 (#354・流し始めは EnemyAttack): 手描きの赤い斬撃と火花は出さない
                     QaNote(_enemyMoveName);
                     _enemyMoveSheet = null;
                 }
@@ -1088,14 +1102,14 @@ namespace UI.Game2D.Battle
         private void Frame()
         {
             int sx = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake * 2) : 0, sy = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake) : 0;
-            var ep = EnemyPose(); int bob = Mathf.RoundToInt(Mathf.Sin(Time.unscaledTime * 1000f / 420f) * 1.5f);
+            var ep = EnemyPose();
             var tone = Hx("#a8c498");
             bool inImpactFreeze = _impactActive && _freeze > 0f;
             int impactStage = !inImpactFreeze ? (_impactReleaseT >= 0f ? 3 : 0)
                             : _impactElapsed < ImpactPhase1End ? 1
                             : _impactElapsed < ImpactPhase2End ? 2 : 3;
 
-            int ecx = EX + ep.dx, efeet = FLOOR + bob + ep.y;
+            int ecx = EX + ep.dx, efeet = FLOOR + ep.y;
             int bw = BodyW, bh = BodyH;
             int ex0 = ecx - bw / 2, ex1 = ecx + bw / 2 + (_art != null ? 0 : 7), eyTop = efeet - bh, eyBody = _art != null ? eyTop : eyTop + 10, eyBot = efeet;
 
@@ -1165,10 +1179,10 @@ namespace UI.Game2D.Battle
                 {
                     if (_phase == Phase.Dying)
                     {
-                        Body(EX, FLOOR + bob, tone, 0, 0, 0, tofuDark); float d = _dissolve;
+                        Body(EX, FLOOR, tone, 0, 0, 0, tofuDark); float d = _dissolve;
                         for (int r = 0; r < bh + 4; r += 2)
                         {
-                            float gate = r / (bh + 4f) * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR + bob - bh - 2 + r; if (a >= 1) continue;
+                            float gate = r / (bh + 4f) * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR - bh - 2 + r; if (a >= 1) continue;
                             for (int j = 0; j < 2; j++) for (int x = EX - bw / 2 - 2; x < EX + bw / 2 + 12; x++)
                                 if (x >= 0 && x < W && BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
                         }
@@ -1176,7 +1190,7 @@ namespace UI.Game2D.Battle
                     else if (_phase == Phase.Intro)
                     {
                         float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
-                        Body(EX, FLOOR + bob, tone, _flashE, 0, 0, 1f, 1f - u * u * (3f - 2f * u));
+                        Body(EX, FLOOR, tone, _flashE, 0, 0, 1f, 1f - u * u * (3f - 2f * u));
                     }
                     else Body(ecx, efeet, tone, _flashE, ep.glow, _flashCyan, tofuDark);
                 }

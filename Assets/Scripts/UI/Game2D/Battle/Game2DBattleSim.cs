@@ -219,11 +219,12 @@ namespace UI.Game2D.Battle
                     if (t > 0.05f && (fx.IsIdle || fx.IsWon)) AfterPlayerAttack(cm);
                     break;
                 case P.EAttack:
-                    if (!_eHit && fx.EnemyHitLanded) { _eHit = true; playerHp = _tr.playerHPAfter; Touch(); }      // 当たった拍子 (ふつうの攻撃は 0.54 秒・大技は絵の当たるコマ)
+                    if (!_eHit && fx.EnemyHitLanded) { _eHit = true; playerHp = _tr.playerHPAfter + _flameHp; Touch(); }      // 当たった拍子 (ふつうの攻撃は 0.54 秒・大技は絵の当たるコマ)・炎の分は炎で減らす
+                    if (_flameShown && _flameHp > 0 && t >= Game2DBattleFx.FlameHitSec) { _flameHp = 0; playerHp = _tr.playerHPAfter; Touch(); }
                     if (t > 0.1f && fx.IsIdle && !_flameShown && cm.IsCombatActive && BossFx.KindOf(cm.CurrentEnemy?.id) == BossFx.Kind.Judge)
                     {
-                        // 審判官〈審判の炎〉(毎ターン末・#354): 敵の攻撃の後に流し、 終わるまで次のターンへ進まない (ダメージは攻撃の数字に含めて出している)
-                        _flameShown = true; fx.PlayMove("move-judge-flame", 0f, true); t = 0; break;
+                        // 審判官〈審判の炎〉(毎ターン末・#354): 敵の攻撃の後に流し、 終わるまで次のターンへ進まない。 炎の数字と HP の減りは炎の当たる拍子
+                        _flameShown = true; fx.JudgeFlame(_flameHp); t = 0; break;
                     }
                     if (t > 0.1f && fx.IsIdle)
                     {
@@ -293,7 +294,7 @@ namespace UI.Game2D.Battle
         /// <summary>ターンを始める: 敵の攻撃が予告され、 自分のダイスが出たところ (最初の判断) で止まる。</summary>
         private void BeginTurn(CombatManager cm)
         {
-            _hpBefore = cm.PlayerHP; _enemyBefore = cm.EnemyHP; _enemyMaxBefore = cm.EnemyMaxHP;
+            _hpBefore = cm.PlayerHP; _enemyBefore = cm.EnemyHP; _enemyMaxBefore = cm.EnemyMaxHP; _chipBefore = Ctx?.dbgChipToHp ?? 0;
             rolled = false; _eHit = false; roles.Clear();
             _countDots = true; _poisonSeen = _bleedSeen = 0;
             bool paused = cm.BeginInteractiveTurn();
@@ -1205,6 +1206,9 @@ namespace UI.Game2D.Battle
             _flameShown = false;
             // ボスの演出 (2026-11-14・#350〜#354): チャージのターン = チャージ (攻撃しない) / 大技のターン = 大技 / それ以外 = 通常攻撃 (王・シュヴァリエは技の絵)
             var kind = BossFx.KindOf(cm.CurrentEnemy?.id);
+            // 審判官: このターンの軽減無視で減った HP (= 〈審判の炎〉) は攻撃の数字から外し、 炎の絵で出す (尽きたターンは炎を流さないので外さない)
+            _flameHp = kind == BossFx.Kind.Judge && cm.IsCombatActive ? Mathf.Clamp((Ctx?.dbgChipToHp ?? 0) - _chipBefore, 0, lastTaken) : 0;
+            lastTaken -= _flameHp;
             if (kind != BossFx.Kind.None && charging) fx.BossCharge(kind, _blazeStacks, lastTaken, tenyo);
             else if (kind != BossFx.Kind.None && heavyIn == 0 && !down) fx.BossHeavy(kind, _blazeStacks, lastTaken, tenyo);      // ヴェスカ 3・4 段目は天与 (tenyo)
             else fx.EnemyAttack(lastTaken, down ? null : kind == BossFx.Kind.King ? "move-king-attack" : kind == BossFx.Kind.Chevalier ? "move-chev-thrust" : null);      // ダウンのターンは攻撃しないので技の絵は出さない
@@ -1214,6 +1218,7 @@ namespace UI.Game2D.Battle
         // ── ボスの演出の契機 (2026-11-14) ──
         private int _blazeStacks, _chevPhase = -1;
         private bool _flameShown;
+        private int _chipBefore, _flameHp;
 
         /// <summary>ターンの頭 (判断で止まった所): 大技の取り消し・〈灰の再生〉・ヴェスカの遺物・シュヴァリエの構え。 値は読むだけ。</summary>
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
