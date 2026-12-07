@@ -34,6 +34,7 @@ namespace UI.Game2D
 
         public bool Draw(KitPix p, RectInt area, int glintTick)
         {
+            int hp = HealHp(out int ht);      // 演出の間は、 伸びている途中の HP を出す
             p.Sprite(Game2DKit.Art("rest_bg"), 0, 0, p.w, p.h);
             // 上: 題と手持ち
             var tr = new RectInt(16, 9, Game2DJpFont.Width("休憩") + 18, 19); p.PlateB(tr); Game2DJpFont.Draw(p, "休憩", tr.x + 9, tr.y + Dy(19), Game2DKit.Ink);
@@ -48,7 +49,7 @@ namespace UI.Game2D
             if (o.hpGain > 0)
             {
                 Game2DJpFont.Draw(p, Game2DJpFont.Clip(o.desc ?? "", midX - PanelX - 20), PanelX + 10, PanelY + 25, Game2DKit.Dim);
-                int after = Mathf.Min(maxHp, hp + o.hpGain);
+                int after = ht >= 0 ? _healTo : Mathf.Min(maxHp, hp + o.hpGain);      // 演出の間も、 行き先は決めた時の値のまま
                 p.Bits(Heart, midX, PanelY + 11, HeartRed);
                 int x = midX + 9; x += Game2DJpFont.Draw(p, hp.ToString(), x, PanelY + 7, Game2DKit.Ink) + 3;
                 p.Rect(x, PanelY + 13, 5, 1, Game2DKit.Dim); p.Set(x + 3, PanelY + 12, Game2DKit.Dim); p.Set(x + 3, PanelY + 14, Game2DKit.Dim); x += 8;      // 矢印
@@ -83,7 +84,36 @@ namespace UI.Game2D
                 Game2DJpFont.Draw(p, nm, r.x + (BtnW - Game2DJpFont.Width(nm)) / 2, r.y + 40, b.off ? Game2DKit.Faint : Game2DKit.Ink);
                 Game2DJpFont.Draw(p, nt, r.x + (BtnW - Game2DJpFont.Width(nt)) / 2, r.y + 53, b.noteTone);
             }
+            if (ht >= 0) DrawHeal(p, hp, ht);
             return false;
+        }
+
+        // ── 回復の演出: 決めると背景が暗くなり、 大きいゲージが中央に出て、 HP が見込みの値まで伸びる。 伸びきったら少し置いてから、 本当に休む (onPick) ──
+        private const float HealTick = 0.04f; private const int HealIn = 6, HealHold = 14;
+        private float _healT0 = -1f; private int _healFrom, _healTo, _healSel;
+        private bool Healing => _healT0 >= 0f;
+        private int HealStep => Mathf.Max(1, Mathf.CeilToInt((_healTo - _healFrom) / 20f));      // 長くても 20 コマで伸びきる
+        private int HealEnd => HealIn + Mathf.CeilToInt((_healTo - _healFrom) / (float)HealStep) + HealHold;
+        /// <summary>今出す HP (演出の間は伸びている途中の値)。 tick = 演出のコマ (-1 = 演出なし)。</summary>
+        private int HealHp(out int tick)
+        {
+            tick = Healing ? Mathf.FloorToInt((Time.unscaledTime - _healT0) / HealTick) : -1;
+            return tick < 0 ? hp : Mathf.Min(_healTo, _healFrom + Mathf.Max(0, tick - HealIn) * HealStep);
+        }
+
+        private void DrawHeal(KitPix p, int cur, int t)
+        {
+            int f = t >= 2 ? 50 : 75;      // 背景の絵を暗くする (下の板とボタンはそのまま)
+            for (int y = 0; y < PanelY - 2; y++) for (int x = 0; x < p.w; x++) { int i = (p.h - 1 - y) * p.w + x; var c = p.px[i]; p.px[i] = new Color32((byte)(c.r * f / 100), (byte)(c.g * f / 100), (byte)(c.b * f / 100), 255); }
+            int gx = 120, gy = 44 + (t == 0 ? 4 : t == 1 ? 1 : 0), gw = 240, gh = 50; bool full = cur >= _healTo;
+            p.PlateB(gx, gy, gw, gh, Game2DKit.Off, Game2DKit.Dim, Game2DKit.PlateLo);
+            for (int j = 0; j < Heart.Length; j++) for (int i = 0; i < Heart[j].Length; i++) if (Heart[j][i] == '#') p.Rect(gx + 14 + i * 2, gy + 10 + j * 2, 2, 2, HeartRed);
+            int nx = gx + 30; nx += Game2DJpFont.DrawLarge(p, cur.ToString(), nx, gy + 5, 2, 1, full && t % 4 >= 2 ? GreenHi : Game2DKit.Ink);
+            Game2DJpFont.Draw(p, "/" + maxHp, nx + 3, gy + 14, Game2DKit.Dim);
+            if (t >= HealIn) { string g = "+" + (cur - _healFrom); Game2DJpFont.DrawLarge(p, g, gx + gw - 14 - Game2DJpFont.WidthLarge(g, 2, 1), gy + 5 - Mathf.Min(4, (t - HealIn) / 2), 2, 1, GreenHi); }
+            int bw = gw - 28; bool settle = full && t >= HealEnd - HealHold + 6;
+            p.Rect(gx + 13, gy + 31, bw + 2, 11, Game2DKit.PlateEdge); p.Rect(gx + 14, gy + 32, bw, 9, BarEmpty);
+            if (maxHp > 0) { p.Rect(gx + 14, gy + 32, bw * cur / maxHp, 9, settle ? Game2DKit.Green : t % 2 == 1 ? GreenHi : Game2DKit.Ink); p.Rect(gx + 14, gy + 32, bw * (settle ? cur : _healFrom) / maxHp, 9, Game2DKit.Green); }
         }
 
         /// <summary>手持ちの板 1 枚 (右端 xr から左へ)。 heart = ♥ + 数 + 暗い字。 戻り値 = 次の板の右端。</summary>
@@ -100,6 +130,7 @@ namespace UI.Game2D
 
         public bool Pointer(Vector2 local, bool inside, bool click)
         {
+            if (Healing) return false;      // 演出の間は押せない
             int hv = -1; bool go = false;
             if (inside)
             {
@@ -116,6 +147,11 @@ namespace UI.Game2D
 
         public bool Keys()
         {
+            if (Healing)      // 演出の間は毎フレーム描き直す。 終わったら本当に休む
+            {
+                HealHp(out int t); if (t >= HealEnd) { _healT0 = -1f; hp = _healTo; opts[_healSel].hpGain = 0; onPick?.Invoke(_healSel); }      // 窓が下がる間は、 回復したあとの値を出す
+                return true;
+            }
             if (opts.Count == 0) return false;
             if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) { sel = (sel + opts.Count - 1) % opts.Count; Game2DSfx.Play("ui_click"); return true; }
             if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) { sel = (sel + 1) % opts.Count; Game2DSfx.Play("ui_click"); return true; }
@@ -126,7 +162,10 @@ namespace UI.Game2D
         private void Pick()
         {
             if (opts[sel].off) { Game2DSfx.Error(); return; }
-            Game2DSfx.Play("ui_confirm"); onPick?.Invoke(sel);
+            Game2DSfx.Play("ui_confirm");
+            int after = Mathf.Min(maxHp, hp + opts[sel].hpGain);
+            if (opts[sel].hpGain > 0 && after > hp) { _healFrom = hp; _healTo = after; _healSel = sel; _healT0 = Time.unscaledTime; return; }      // 回復する選択肢: 演出を見せてから休む
+            onPick?.Invoke(sel);
         }
     }
 }
