@@ -42,7 +42,11 @@ namespace UI
             UnsubscribeAll();
             if (playButton != null) playButton.Clicked += OnPlayClicked;
             if (metaPanelButton != null) metaPanelButton.Clicked += OnMetaPanelClicked;
-            if (classSelect != null) classSelect.Decided += OnClassDecided;
+            if (classSelect != null)
+            {
+                classSelect.Decided += OnClassDecided;
+                classSelect.Cancelled += OnClassCancelled;
+            }
         }
 
         private void OnDisable()
@@ -55,14 +59,18 @@ namespace UI
         {
             if (playButton != null) playButton.Clicked -= OnPlayClicked;
             if (metaPanelButton != null) metaPanelButton.Clicked -= OnMetaPanelClicked;
-            if (classSelect != null) classSelect.Decided -= OnClassDecided;
+            if (classSelect != null)
+            {
+                classSelect.Decided -= OnClassDecided;
+                classSelect.Cancelled -= OnClassCancelled;
+            }
         }
 
         /// <summary>「SKILL TREE」: 整備盤の窓を開く。 挑戦も同じ窓の頁。 ラン中・職業選択中は開かない。</summary>
         private void OnMetaPanelClicked()
         {
             var gm = GameManager.Instance;
-            if (_classSelectOpen) return;
+            if (_classSelectOpen || ClassSelect.ClassSelectView.BlocksSettings) return;
             if (ignoreIfNotTitle && gm != null && gm.CurrentPhase != GameManager.GamePhase.Title) return;
             if (!Game2D.Game2DMetaPanel.Open())
                 Debug.LogWarning("[TitleMenuRouter] 整備パネルの窓を開けない (Game2DModal か MetaProgressManager が無い)");
@@ -73,6 +81,7 @@ namespace UI
             var gm = GameManager.Instance;
             Debug.Log($"[TitleMenuRouter] PlayButton clicked. gm={(gm!=null)} phase={(gm!=null?gm.CurrentPhase.ToString():"<no gm>")}");
             if (gm == null) return;
+            if (_classSelectOpen || ClassSelect.ClassSelectView.BlocksSettings) return;
             if (ignoreIfNotTitle && gm.CurrentPhase != GameManager.GamePhase.Title)
             {
                 Debug.LogWarning($"[TitleMenuRouter] ignored (phase={gm.CurrentPhase})");
@@ -93,6 +102,7 @@ namespace UI
             var tutorial = _classSelectOpen ? null : RunSpec.FirstRunTutorial();
             if (tutorial != null)
             {
+                Game2D.Game2DSfx.Play("ui_confirm");
                 Debug.Log("[TitleMenuRouter] 初回: チュートリアルのラン指定で開始");
                 gm.StartNewRun(tutorial);
                 return;
@@ -103,13 +113,21 @@ namespace UI
             {
                 if (_classSelectOpen) return; // 表示中の再クリックは無視
                 _classSelectOpen = true;
+                Game2D.Game2DSfx.Play("ui_confirm");
                 Debug.Log($"[TitleMenuRouter] 職業選択を表示 (view={classSelect.name}, rigCam={(classSelect.rigCamera != null ? classSelect.rigCamera.name : "<null>")})");
                 classSelect.Show();
                 return;
             }
 
+            Game2D.Game2DSfx.Play("ui_confirm");
             Debug.LogWarning("[TitleMenuRouter] classSelect 未配線 → 職業選択をスキップして直接ラン開始");
             gm.StartNewRun();
+        }
+
+        /// <summary>職業選択で Esc を押してタイトルへ戻った時: タイトル入力の受付状態を再開する。</summary>
+        private void OnClassCancelled()
+        {
+            _classSelectOpen = false;
         }
 
         /// <summary>職業選択の受理スタンプ確定 → UI をその場で消してラン開始 (SelectedClass は View 側で設定済み)。

@@ -324,7 +324,7 @@ namespace UI.Game2D
             if (ic != null && ic.px == null) ic = null;
             if (c.owned)
             {
-                q.Rect(x + k, y + k, inner, inner, Off);
+                q.Rect(x + k, y + k, inner, inner, ShadowCol);
                 if (ic != null) q.Sprite(ic, x + k, y + k, inner, inner);
                 else if (!string.IsNullOrEmpty(c.card.glyph))
                 {
@@ -630,7 +630,7 @@ namespace UI.Game2D
                 var row = _achRows[_achTop + i]; int y = Y0 + 4 + i * RowH;
                 if (row.def == null)
                 {
-                    int nx = L + 9 + Text(p, AchievementCatalog.CategoryName(row.cat), L + 9, y + 2, Off);
+                    int nx = L + 9 + Text(p, AchievementCatalog.CategoryName(row.cat), L + 9, y + 2, Dim);
                     p.Rect(nx + 6, y + 8, Mathf.Max(0, L + AchListW - 12 - (nx + 6)), 1, Edge);
                     continue;
                 }
@@ -976,8 +976,8 @@ namespace UI.Game2D
     }
 
     /// <summary>
-    /// ギャラリーの入口の 3 つのアイコン (各 48×48・品 / 本 / 実績)。 <b>絵はまだ無い</b> (UI の絵は生成してから組む決まり・2026-11-17)。
-    /// 置き場: Resources/<see cref="Dir"/>icon_items.png.bytes・icon_books.png.bytes・icon_achievements.png.bytes
+    /// ギャラリーの入口の 4 つのアイコン (各 48×48・品 / 本 / 実績 / 手引き)。
+    /// 置き場: Resources/<see cref="Dir"/>icon_items.png.bytes・icon_books.png.bytes・icon_achievements.png.bytes・icon_handbook.png.bytes
     /// (戦闘の背景と同じく PNG をテキストの資産として読む ── .meta が git 管理外で、 取り込みの設定に左右されないように)。
     /// 無い時は、 見本 (gallery_mock2.py の icon_placeholder) と同じ簡単な形をコードで描いて代わりにする。
     /// </summary>

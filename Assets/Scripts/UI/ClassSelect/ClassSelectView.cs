@@ -87,9 +87,9 @@ namespace UI.ClassSelect
         [Tooltip("肖像の位置オフセット (dot)。 既定 (0,10) = 2026-07-14 に 10dot 上へ移動")]
         public Vector2 portraitOffsetDots = new Vector2(0, 10);
         [Tooltip("出自テキスト (肖像下の来歴文) の位置オフセット (dot・票中心基準)")]
-        public Vector2 originTextOffsetDots = new Vector2(0, -42);
+        public Vector2 originTextOffsetDots = new Vector2(11, -23);
         [Tooltip("出自テキストのボックスサイズ (dot)")]
-        public Vector2 originBoxDots = new Vector2(88, 28);
+        public Vector2 originBoxDots = new Vector2(76, 36);
         [Tooltip("出自テキストの文字サイズ (dot)")]
         public float originFontSizeDots = 4.5f;
         [Tooltip("出自テキストの文字色")]
@@ -132,6 +132,28 @@ namespace UI.ClassSelect
         public UnityEvent onDecided = new UnityEvent();
         /// <summary>確定時 (選択された職業付き)。</summary>
         public event System.Action<GameLoop.ClassType> Decided;
+        /// <summary>Esc で閉じてタイトルへ戻った時。</summary>
+        public event System.Action Cancelled;
+
+        /// <summary>職業選択画面が表示中か (設定窓の Esc 誤爆防止等に使用)。</summary>
+        public static bool IsOpen { get; private set; }
+        /// <summary>表示中・退場スライド中・Esc 消費フレームのいずれか (設定窓やタイトル誤操作を抑止)。</summary>
+        public static bool BlocksSettings => IsOpen || _hiding || _escConsumedFrame == Time.frameCount;
+
+        private static ClassSelectView _openOwner;
+        private static bool _hiding;
+        private static int _escConsumedFrame = -1;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            IsOpen = false;
+            _openOwner = null;
+            _hiding = false;
+            _escConsumedFrame = -1;
+        }
+
+        private const float UnselectedTabOverlayAlpha = 0.55f;
 
         // ============================================================
         //  内部状態
@@ -199,6 +221,31 @@ namespace UI.ClassSelect
         private void Start()
         {
             if (showOnStart) Show();
+        }
+
+        private void OnDisable()
+        {
+            ClearOpenState(restorePointer: true);
+        }
+
+        private void OnDestroy()
+        {
+            ClearOpenState(restorePointer: true);
+        }
+
+        private void ClearOpenState(bool restorePointer)
+        {
+            if (_openOwner == this || _openOwner == null)
+            {
+                IsOpen = false;
+                _hiding = false;
+                _openOwner = null;
+            }
+            if (restorePointer && _pointer != null && rigCamera != null && _pointer.contentCamera == rigCamera)
+            {
+                var prev = _pointerPrevCamera != null ? _pointerPrevCamera : FindObjectOfType<UI.Lcd.LcdScreen>()?.contentCamera;
+                if (prev != null) _pointer.contentCamera = prev;
+            }
         }
 
         private float Dot(float d) => Mathf.Round(d) * dotWorldSize;
@@ -356,17 +403,19 @@ namespace UI.ClassSelect
             _stampPanel.outOvershoot = Dot(tabBounceDots);
             _stampPanel.slideInDuration = stampSlideDurations.x;
             _stampPanel.slideOutDuration = stampSlideDurations.y;
+            bool hasStampSkin = skin != null && skin.stampSkin != null && skin.stampSkin.HasSprites;
             var stampBtn = MakeElement(_stampPanel.transform, "StampButton", stampSizeDots, stampPosDots,
                                        StampRed, sortingOrderBase + 40,
-                                       skin != null ? skin.stampSkin : null,
+                                       hasStampSkin ? skin.stampSkin : null,
                                        out var stampActual);
             // accept_ui_stamp レイヤの子 Transform を検索 (押下時に下がる部分)
             _stampInnerT = null;
             foreach (Transform c in stampBtn.transform)
                 if (c.name.EndsWith("_accept_ui_stamp") || c.name.Contains("accept_ui_stamp"))
                 { _stampInnerT = c; break; }
-            MakeText(stampBtn.transform, "Label", "受 理", 8f, PaperColor,
-                     stampActual, Vector2.zero, TextAlignmentOptions.Center, sortingOrderBase + 48);
+            if (!hasStampSkin)
+                MakeText(stampBtn.transform, "Label", "受 理", 8f, PaperColor,
+                         stampActual, Vector2.zero, TextAlignmentOptions.Center, sortingOrderBase + 48);
             // 受理判定は accept_ui_stamp の中央 (印章絵の範囲) だけに限定 ── base 全体だとお盆や
             // 装飾部分をクリックしても発火してしまう。 判定用の子 GameObject を印章位置に配置。
             var stampHit = MakeChild(stampBtn.transform, "StampHit", Vector3.zero);
@@ -381,12 +430,14 @@ namespace UI.ClassSelect
             // スタンプ印影 (受理ボタン=スタンプマシーンと完全同座標に配置。
             // 親を StampPanel にすることで、 スタンプの SlideIn/Out に印影も追従する)
             // 描画順: stamp レイヤ (+41) と同層 → front レイヤ (+42) の下。 印影は装飾の下に隠れる
+            bool hasStampInkSkin = skin != null && skin.stampInkSkin != null && skin.stampInkSkin.HasSprites;
             var inkGo = MakeElement(_stampPanel.transform, "StampInk", new Vector2(30, 16),
                                     stampPosDots,
                                     StampRed, sortingOrderBase + 41,
-                                    skin != null ? skin.stampInkSkin : null);
-            MakeText(inkGo.transform, "InkLabel", "受理", 6f, PaperColor,
-                     new Vector2(30, 16), Vector2.zero, TextAlignmentOptions.Center, sortingOrderBase + 41);
+                                    hasStampInkSkin ? skin.stampInkSkin : null);
+            if (!hasStampInkSkin)
+                MakeText(inkGo.transform, "InkLabel", "受理", 6f, PaperColor,
+                         new Vector2(30, 16), Vector2.zero, TextAlignmentOptions.Center, sortingOrderBase + 41);
             _stampInk = inkGo;
             _stampInk.SetActive(false);
 
@@ -417,6 +468,9 @@ namespace UI.ClassSelect
         public void Show()
         {
             if (_decided) ResetSelection();
+            _openOwner = this;
+            IsOpen = true;
+            _hiding = false;
             SetRigActive(true);
             StopAllCoroutines();
             // StopAllCoroutines で CoSwitch が中断された場合の後始末
@@ -432,7 +486,14 @@ namespace UI.ClassSelect
         /// <summary>全パネルを退場し、 スライド完了後にリグカメラを消灯 (タイトル画面へ戻る)。</summary>
         public void Hide()
         {
+            if (_openOwner == this || _openOwner == null)
+            {
+                IsOpen = false;
+                _hiding = true;
+            }
             StopAllCoroutines();
+            _switching = false;
+            if (_pageFlip != null) _pageFlip.gameObject.SetActive(false);
             _stampPanel.SlideOut();
             _detailPanel.SlideOut();
             _sheetPanel.SlideOut();
@@ -445,7 +506,15 @@ namespace UI.ClassSelect
         /// 液晶をその間ずっと上書きし、 ロード画面の入りが見えなかった (2026-11-01)。</summary>
         public void HideImmediate()
         {
+            if (_openOwner == this || _openOwner == null)
+            {
+                IsOpen = false;
+                _hiding = false;
+                _openOwner = null;
+            }
             StopAllCoroutines();
+            _switching = false;
+            if (_pageFlip != null) _pageFlip.gameObject.SetActive(false);
             _stampPanel.SnapHidden(); _detailPanel.SnapHidden(); _sheetPanel.SnapHidden(); _tabsPanel.SnapHidden();
             SetRigActive(false);
         }
@@ -463,6 +532,17 @@ namespace UI.ClassSelect
         {
             // Edit モード用の保険処理 (Play モード開始時にも 1 度は通す)
             if (!Application.isPlaying) return;
+            // Esc でタイトル復帰 (確定スタンプ演出中・手引き/モーダル表示中は除く)。 同一フレームの設定窓誤爆を抑止
+            if (IsOpen && _openOwner == this && !_decided
+                && !UI.Game2D.Game2DModal.Active && !UI.Game2D.Game2DTutorial.Blocking
+                && Input.GetKeyDown(KeyCode.Escape))
+            {
+                _escConsumedFrame = Time.frameCount;
+                UI.Game2D.Game2DSfx.Play("ui_close");
+                Hide();
+                Cancelled?.Invoke();
+                return;
+            }
             // 保険: リグが有効なのに LcdPointer が別カメラを掴んでいたら強制的に rig に戻す。
             // Play セッションを跨いで Show/Hide の状態が壊れたケースでもクリックが継続動作する。
             if (rigCamera == null || !rigCamera.gameObject.activeInHierarchy) return;
@@ -477,6 +557,11 @@ namespace UI.ClassSelect
         /// <summary>撮影カメラの点灯/消灯 + LcdPointer のコンテンツカメラ差し替え/復元。</summary>
         private void SetRigActive(bool active)
         {
+            if (!active && (_openOwner == this || _openOwner == null))
+            {
+                _hiding = false;
+                if (!IsOpen) _openOwner = null;
+            }
             if (rigCamera == null)
             {
                 Debug.LogWarning("[ClassSelectView] rigCamera が null ── LCD 切替不可 (旧構成の残骸か、 ビルダー未経由)");
@@ -511,7 +596,10 @@ namespace UI.ClassSelect
             else
             {
                 if (_pointer.contentCamera == rigCamera)
-                    _pointer.contentCamera = _pointerPrevCamera;
+                {
+                    var prev = _pointerPrevCamera != null ? _pointerPrevCamera : FindObjectOfType<UI.Lcd.LcdScreen>()?.contentCamera;
+                    if (prev != null) _pointer.contentCamera = prev;
+                }
             }
         }
 
@@ -535,42 +623,45 @@ namespace UI.ClassSelect
 
         private void OnTabClicked(int index)
         {
-            if (_decided || _switching) return;
+            if (!IsOpen || _decided || _switching) return;
             // 折り畳み中なら展開 + 該当職業を反映
             if (_tabsFolded)
             {
+                UI.Game2D.Game2DSfx.Play("ui_tab");
                 ApplyClass(index);
-                SetTabsFolded(false);
+                SetTabsFolded(false, playSfx: false);
                 return;
             }
             if (index == _current) return;
+            UI.Game2D.Game2DSfx.Play("ui_tab");
             StartCoroutine(CoSwitch(index));
         }
 
         /// <summary>タブ右端バーで畳み/展開トグル。 スタンプとは独立動作。</summary>
         private void OnFoldToggle()
         {
-            if (_decided || _switching) return;
+            if (!IsOpen || _decided || _switching) return;
             SetTabsFolded(!_tabsFolded);
         }
 
         /// <summary>スタンプ左端バーで畳み/展開トグル。 タブとは独立動作。</summary>
         private void OnStampFoldToggle()
         {
-            if (_decided || _switching) return;
+            if (!IsOpen || _decided || _switching) return;
             SetStampFolded(!_stampFolded);
         }
 
         /// <summary>タブ本体を左へ引っ込める (右端の FoldToggle だけ画面に残す)。</summary>
-        private void SetTabsFolded(bool folded) => SetPanelFolded(_tabsPanel, ref _tabsFolded, folded, "タブ");
+        private void SetTabsFolded(bool folded, bool playSfx = true) => SetPanelFolded(_tabsPanel, ref _tabsFolded, folded, "タブ", playSfx);
 
         /// <summary>受理スタンプを右へ引っ込める (左端の StampFoldToggle だけ画面に残す)。</summary>
-        private void SetStampFolded(bool folded) => SetPanelFolded(_stampPanel, ref _stampFolded, folded, "スタンプ");
+        private void SetStampFolded(bool folded, bool playSfx = true) => SetPanelFolded(_stampPanel, ref _stampFolded, folded, "スタンプ", playSfx);
 
-        private static void SetPanelFolded(ClassSelectPanel panel, ref bool flag, bool folded, string label)
+        private static void SetPanelFolded(ClassSelectPanel panel, ref bool flag, bool folded, string label, bool playSfx)
         {
             if (flag == folded) return;
             flag = folded;
+            if (playSfx) UI.Game2D.Game2DSfx.Play("ui_click");
             if (folded) panel.SlideOut();
             else panel.SlideIn();
             Debug.Log($"[ClassSelectView] {label} {(folded ? "折り畳み" : "展開")}");
@@ -631,13 +722,20 @@ namespace UI.ClassSelect
         private void ApplyTabHighlight(int index)
         {
             _current = index;
+            var dimOverlay = new Color(1f, 1f, 1f, UnselectedTabOverlayAlpha);
             for (int i = 0; i < _tabs.Count; i++)
             {
                 bool selected = (i == index);
                 _tabs[i].gameObject.SetActive(!selected);
                 if (!selected)
+                {
+                    var tabSkin = skin != null ? skin.GetTabIconSkin(i) : null;
+                    Color col = (tabSkin != null && tabSkin.HasSprites)
+                        ? dimOverlay
+                        : new Color(ClassColors[i].r, ClassColors[i].g, ClassColors[i].b, UnselectedTabOverlayAlpha);
                     foreach (var sr in _tabs[i].GetComponentsInChildren<SpriteRenderer>())
-                        sr.color = Color.white;
+                        sr.color = col;
+                }
             }
         }
 
@@ -700,8 +798,9 @@ namespace UI.ClassSelect
 
         private void OnStampClicked()
         {
-            if (_decided || _switching) return;
+            if (!IsOpen || _decided || _switching) return;
             _decided = true;
+            UI.Game2D.Game2DSfx.Play("decide");
             StartCoroutine(CoStamp());
         }
 
@@ -762,7 +861,7 @@ namespace UI.ClassSelect
 
             // 押印後、 スタンプ機は自動で格納 (2026-07-14)。 印影は切り離し済みなので書類上に残る
             yield return new WaitForSecondsRealtime(0.15f);
-            SetStampFolded(true);
+            SetStampFolded(true, playSfx: false);
 
             yield return new WaitForSecondsRealtime(0.35f);
 
@@ -924,6 +1023,7 @@ namespace UI.ClassSelect
             btn.cam = pointerCamera;
             btn.selfRaycast = buttonsSelfRaycast;
             btn.pressBrightness = -0.25f; // 押下で少し沈む (暗く)
+            btn.PointerOverChanged += OnButtonHover;
             btn.Clicked += onClick;
 
             // デバッグ: クリック判定領域を半透明矩形で可視化 (最前面)
@@ -938,6 +1038,11 @@ namespace UI.ClassSelect
                                        Mathf.Max(1, Mathf.RoundToInt(sizeDots.y)));
                 AddSortedSprite(vis, sp, c, 999); // 最前面
             }
+        }
+
+        private void OnButtonHover(SpriteButton _, bool over)
+        {
+            if (over && IsOpen && !_decided) UI.Game2D.Game2DSfx.Play("ui_hover", 0.6f);
         }
     }
 }

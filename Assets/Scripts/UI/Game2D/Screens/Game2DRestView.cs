@@ -33,7 +33,7 @@ namespace UI.Game2D
             _healT0 = -1f;
         }
 
-        private const int BtnY = 194, BtnW = 84, BtnH = 68, PanelX = 18, PanelY = 140, PanelW = 444, PanelH = 48;
+        private const int BtnY = 184, BtnW = 84, BtnH = 68, PanelX = 18, PanelY = 130, PanelW = 444, PanelH = 48;
         private static readonly int[] BtnX = { 18, 106, 202, 290, 378 };
         private static readonly string[] Heart = { "##.##", "#####", "#####", ".###.", "..#.." };
         private static readonly Color32 HeartRed = new Color32(228, 88, 64, 255), BarEmpty = new Color32(38, 30, 30, 255), GreenLo = new Color32(70, 124, 78, 255), GreenHi = new Color32(160, 214, 160, 255);
@@ -76,25 +76,40 @@ namespace UI.Game2D
                 var lines = Game2DJpFont.Lines(o.desc ?? "", PanelW - 104 - 30);
                 for (int i = 0; i < lines.Count && i < 2; i++) Game2DJpFont.Draw(p, lines[i], PanelX + 10 + (i == 0 ? Game2DJpFont.Width(o.name) + 12 : 0), PanelY + 7 + i * 18, o.off ? Game2DKit.Red : Game2DKit.Dim);
             }
-            var go = GoRect; p.PlateB(go, !o.off, _hoverGo && !o.off, o.off);
-            string verb = o.verb ?? o.name; Game2DJpFont.Draw(p, verb, go.x + (go.width - Game2DJpFont.Width(verb)) / 2, go.y + Dy(go.height), o.off ? Game2DKit.Faint : Game2DKit.Ink);
+            var go = GoRect;
+            if (o.off) p.PlateB(go.x, go.y, go.width, go.height, Game2DKit.OffBody, Game2DKit.Dim, Game2DKit.PlateLo);
+            else p.PlateB(go, true, _hoverGo, false);
+            string verb = o.verb ?? "決める"; Game2DJpFont.Draw(p, verb, go.x + (go.width - Game2DJpFont.Width(verb)) / 2, go.y + Dy(go.height), o.off ? Game2DKit.Dim : Game2DKit.Ink);
             // 下: アイコン付きのボタン
             for (int i = 0; i < opts.Count && i < BtnX.Length; i++)
             {
                 var b = opts[i]; var r = new RectInt(BtnX[i], BtnY, BtnW, BtnH);
-                p.PlateB(r, i == sel, i == _hover && i != sel, b.off && i != sel);
+                if (b.off) p.PlateB(r.x, r.y, r.width, r.height, Game2DKit.OffBody, Game2DKit.Dim, Game2DKit.PlateLo);
+                else p.PlateB(r, i == sel, i == _hover && i != sel, false);
+                if (i == sel) DrawFocusFrame(p, r, b.off ? Game2DKit.Ink : Game2DKit.Gold);
                 var ic = Game2DKit.Art(b.icon);
                 if (ic != null) for (int j = 0; j < 32; j++) for (int k = 0; k < 32; k++)
                 {
                     var c = ic.px[(j * ic.h / 32) * ic.w + k * ic.w / 32]; if (c.a < 128) continue;
-                    p.Set(r.x + 26 + k, r.y + 5 + j, b.off ? new Color32((byte)(c.r * 45 / 100), (byte)(c.g * 45 / 100), (byte)(c.b * 45 / 100), 255) : new Color32(c.r, c.g, c.b, 255));
+                    p.Set(r.x + 26 + k, r.y + 5 + j, b.off ? new Color32((byte)(c.r * 60 / 100), (byte)(c.g * 60 / 100), (byte)(c.b * 60 / 100), 255) : new Color32(c.r, c.g, c.b, 255));
                 }
                 string nm = Game2DJpFont.Clip(b.name, BtnW - 4), nt = Game2DJpFont.Clip(b.note ?? "", BtnW - 4);
-                Game2DJpFont.Draw(p, nm, r.x + (BtnW - Game2DJpFont.Width(nm)) / 2, r.y + 40, b.off ? Game2DKit.Faint : Game2DKit.Ink);
+                Game2DJpFont.Draw(p, nm, r.x + (BtnW - Game2DJpFont.Width(nm)) / 2, r.y + 40, b.off ? Game2DKit.Dim : Game2DKit.Ink);
                 Game2DJpFont.Draw(p, nt, r.x + (BtnW - Game2DJpFont.Width(nt)) / 2, r.y + 53, b.noteTone);
             }
             if (ht >= 0) DrawHeal(p, hp, ht);
             return false;
+        }
+
+        /// <summary>選択中ボタンの全周強調枠 (PlateB の角 2 dot 落としに沿った全周明枠 + 上辺 2 dot 強調)。</summary>
+        private static void DrawFocusFrame(KitPix p, RectInt r, Color32 col)
+        {
+            p.Rect(r.x + 2, r.y, r.width - 4, 2, col);
+            p.Rect(r.x + 2, r.yMax - 1, r.width - 4, 1, col);
+            p.Rect(r.x, r.y + 2, 1, r.height - 4, col);
+            p.Rect(r.xMax - 1, r.y + 2, 1, r.height - 4, col);
+            p.Set(r.x + 1, r.y + 1, col); p.Set(r.xMax - 2, r.y + 1, col);
+            p.Set(r.x + 1, r.yMax - 2, col); p.Set(r.xMax - 2, r.yMax - 2, col);
         }
 
         // ── 回復の演出: 決めると背景が暗くなり、 大きいゲージが中央に出て、 HP が見込みの値まで伸びる。 伸びきったら少し置いてから、 本当に休む (onPick) ──

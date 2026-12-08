@@ -104,7 +104,8 @@ namespace UI.Game2D
         private const int PlateX = 16, PlateY = 38, PlateS = 130, CellX = PlateX + 12, CellY = PlateY + 12, Pitch = 36, CellS = 34, Gap = Pitch - CellS;
         private const int SumX = 16, SumY = PlateY + PlateS + 4, SumW = 132;
         private const int RX = 152, RW = 304, TabY = 40, TabH = 16, ShelfY = 60, RowH = 20, ShelfRows = 5;
-        private const int DetY = ShelfY + ShelfRows * RowH + 6, BtnY = 222, BtnW = 70, BtnH = 20, BtnGap = 6;
+        private const int DetY = ShelfY + ShelfRows * RowH + 6, BtnY = 216, BtnW = 70, BtnH = 20, BtnGap = 6;
+        private const int CloseBtnW = 48, TopBtnY = 18, TopBtnH = 18, TopBtnGap = 8;
 
         private static readonly string[] TabNames = { "全部", "1", "2", "3", "T", "2×2", "S・Z" };
 
@@ -113,7 +114,7 @@ namespace UI.Game2D
         private bool _ghostOn;                        // 影を盤の上に出している (ポインタが盤の上か、 キーで動かした)
         private int _confirmCell = -1, _confirmHover = -1;
         private readonly List<BoardPanelDef> _list = new List<BoardPanelDef>();
-        private readonly RectInt[] _btnR = new RectInt[5];
+        private readonly RectInt[] _btnR = new RectInt[6];
         private readonly RectInt[] _confirmR = new RectInt[2];
 
         /// <summary>Esc で呼ぶ (窓を閉じる)。</summary>
@@ -330,11 +331,15 @@ namespace UI.Game2D
             }
             // 盤全体の効果の合計 (全 BoardStats 18 項目 + 稼働中モジュール)
             DrawBoardSummary(p, st, _fx == Fx.Place && FxT < 20 && _fxChanged ? Game2DKit.Green : Game2DKit.Ink);      // はめて効果が変わった時は、 しばらく緑で出す
-            // 上: トークンと挑戦
+            // 上: 挑戦・トークン・閉じる (左下 18 項目合計欄 SumX=16..148, SumY=172..244 と完全非干渉の右上ヘッダへ配置)
+            _btnR[5] = new RectInt(RX + RW - CloseBtnW, TopBtnY, CloseBtnW, TopBtnH);
+            Plate(p, _hoverBtn == 5 ? "btn_board_hot" : "btn_board", _btnR[5].x, _btnR[5].y, _btnR[5].width, _btnR[5].height);
+            p.TextC("閉じる", _btnR[5], Game2DKit.Ink);
+            int tokRight = _btnR[5].x - TopBtnGap;
             bool spend = (_fx == Fx.Open || _fx == Fx.Buy) && FxT < 12;      // 払った直後: 一度に変わらず、 赤い字で減っていく
             string tok = (spend ? _fxTokens - Mathf.Min(_fxSpent, (FxT + 1) * Mathf.Max(1, (_fxSpent + 7) / 8)) : st.tokens).ToString(); int tw2 = Game2DKit.TextWidth(st.tokens.ToString());
-            p.Text(tok, RX + RW - Game2DKit.TextWidth(tok), 22, spend ? Game2DKit.Red : Game2DKit.Gold); Token(p, RX + RW - tw2 - 14, 23);
-            _btnR[4] = new RectInt(RX + RW - tw2 - 62, 18, 44, 18);
+            p.Text(tok, tokRight - Game2DKit.TextWidth(tok), 22, spend ? Game2DKit.Red : Game2DKit.Gold); Token(p, tokRight - tw2 - 14, 23);
+            _btnR[4] = new RectInt(tokRight - tw2 - 62, TopBtnY, 44, TopBtnH);
             Plate(p, _hoverBtn == 4 ? "btn_board_hot" : "btn_board", _btnR[4].x, _btnR[4].y, _btnR[4].width, _btnR[4].height);
             p.TextC("挑戦", _btnR[4], Game2DKit.Ink);
             // タブ
@@ -391,7 +396,8 @@ namespace UI.Game2D
                 _btnR[i] = new RectInt(RX + i * (BtnW + BtnGap), BtnY, BtnW, BtnH);
                 bool on = ButtonOn(i);
                 Plate(p, !on ? "btn_board_off" : i == _hoverBtn || (i == 3 && on) ? "btn_board_hot" : "btn_board", _btnR[i].x, _btnR[i].y, BtnW, BtnH);
-                var col = !on ? Game2DKit.Faint : i == 3 ? Game2DKit.Dark : Game2DKit.Ink;
+                if (!on) Outline(p, _btnR[i], Game2DKit.Dim);
+                var col = !on ? Game2DKit.Dim : i == 3 ? Game2DKit.Dark : Game2DKit.Ink;
                 if (i == 3 && on)
                 {
                     int lw = Game2DKit.TextWidth(labels[3]);
@@ -549,7 +555,8 @@ namespace UI.Game2D
                 _confirmR[i] = new RectInt(box.x + 10 + i * 68, box.y + 30, 62, 20);
                 bool on = i == 1 || afford;
                 Plate(p, !on ? "btn_board_off" : i == _confirmHover ? "btn_board_hot" : "btn_board", _confirmR[i].x, _confirmR[i].y, 62, 20);
-                p.TextC(i == 0 ? (afford ? "開ける" : "足りない") : "やめる", _confirmR[i], on ? Game2DKit.Ink : Game2DKit.Faint);
+                if (!on) Outline(p, _confirmR[i], Game2DKit.Dim);
+                p.TextC(i == 0 ? (afford ? "開ける" : "足りない") : "やめる", _confirmR[i], on ? Game2DKit.Ink : Game2DKit.Dim);
             }
         }
 
@@ -663,7 +670,7 @@ namespace UI.Game2D
 
         private void Press(int b)
         {
-            if (!ButtonOn(b) && b != 4) { Game2DSfx.Play("ui_error"); return; }
+            if (!ButtonOn(b) && b != 4 && b != 5) { Game2DSfx.Play("ui_error"); return; }
             switch (b)
             {
                 case 0: Rotate(); break;
@@ -671,6 +678,7 @@ namespace UI.Game2D
                 case 2: Remove(Selected?.id); break;
                 case 3: Buy(); break;
                 case 4: onChallenge?.Invoke(); break;
+                case 5: onClose?.Invoke(); break;
             }
         }
 
@@ -691,7 +699,7 @@ namespace UI.Game2D
                 if (click && h >= 0) { if (h == 0) ConfirmOpen(); else { _confirmCell = -1; Game2DSfx.Play("ui_click"); } return true; }
                 return dirty;
             }
-            int hb = -1; for (int i = 0; i < 5; i++) if (inside && _btnR[i].Contains(new Vector2Int(x, y))) hb = i;
+            int hb = -1; for (int i = 0; i < _btnR.Length; i++) if (inside && _btnR[i].Contains(new Vector2Int(x, y))) hb = i;
             int hr = -1; for (int k = 0; k < ShelfRows; k++) if (inside && ShelfRow(k).Contains(new Vector2Int(x, y)) && _top + k < _list.Count) hr = _top + k;
             int ht = -1; { int tx = RX; for (int i = 0; i < TabNames.Length; i++) { int w = Mathf.Max(26, Game2DKit.TextWidth(TabNames[i]) + 10); if (inside && new RectInt(tx, TabY, w, TabH).Contains(new Vector2Int(x, y))) ht = i; tx += w + 2; } }
             if (hb != _hoverBtn || hr != _hoverRow || ht != _hoverTab) { _hoverBtn = hb; _hoverRow = hr; _hoverTab = ht; dirty = true; }

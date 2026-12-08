@@ -49,16 +49,19 @@ namespace UI
             if (gallery == null) { Debug.LogWarning("[TitleMenuLayout] GalleryButton が無い (SETTINGS を作れない)"); }
             float galleryX = gallery != null ? gallery.transform.localPosition.x : 0f;      // SETTINGS は GALLERY の複製なので、 ずらす前の GALLERY の x を基にする
             Place(logo, LogoY, menuY); Place(play.transform, PlayY, menuY);
+            WireHoverSfx(play);
             if (skill != null)
             {
                 ReplaceSkillArt(skill);      // シーン (Game2D.unity) を触らず SKILL TREE → META BOARD へ昼夜とも差し替え (Place / FitCollider の前)
                 Place(skill.transform, SkillY, menuY);
                 FitCollider(skill);
+                WireHoverSfx(skill);
             }
             if (gallery == null) { FitCollider(play); return; }
             Place(gallery.transform, GalleryY, menuY);
             // 当たりを今の絵の大きさに合わせる (2026-11-17: 字の絵を DenkiChip の作り直し v2-c → v3-2 に差し替えて小さくなった・シーンの BoxCollider2D は旧い絵の固定の大きさ)
             FitCollider(play); FitCollider(gallery);
+            WireHoverSfx(gallery);
             MakeSettings(gallery, menu, menuY, galleryX);
         }
 
@@ -133,17 +136,34 @@ namespace UI
             if (sr != null) sr.sprite = isNight && night != null ? night : day;
             Place(go.transform, SettingsY, menuY, galleryX);      // 絵を替えてから置く (大きさで半端な 0.5 dot をそろえるため)
             FitCollider(btn);      // 当たりを SETTINGS の絵の範囲に
-            if (btn != null) btn.Clicked += OnSettingsClicked;
+            if (btn != null)
+            {
+                btn.Clicked += OnSettingsClicked;
+                WireHoverSfx(btn);
+            }
             // 昼夜の差し替えと両端の矢印に足す
             if (dn != null && sr != null) dn.AddSlot(sr, day, night != null ? night : day);
             var cursor = menu.GetComponent<MenuHoverCursor>() ?? Object.FindObjectOfType<MenuHoverCursor>();
             if (cursor != null && btn != null) cursor.AddItem(btn);
         }
 
+        private static void WireHoverSfx(SpriteButton b)
+        {
+            if (b == null) return;
+            b.PointerOverChanged -= OnButtonHover;
+            b.PointerOverChanged += OnButtonHover;
+        }
+
+        private static void OnButtonHover(SpriteButton _, bool over)
+        {
+            if (over) Game2D.Game2DSfx.Play("ui_hover", 0.7f);
+        }
+
         private static void OnSettingsClicked()
         {
             var gm = GameLoop.GameManager.Instance;
             if (gm != null && gm.CurrentPhase != GameLoop.GameManager.GamePhase.Title) return;
+            if (ClassSelect.ClassSelectView.BlocksSettings) return;
             if (!Game2D.Game2DSettingsPanel.OpenFromMenu()) Debug.LogWarning("[TitleMenuLayout] 設定の窓を開けない (ほかの窓が出ている・窓が無い)");
         }
 

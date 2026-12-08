@@ -53,6 +53,8 @@ namespace UI.Game2D
         public const float DefaultBackdropDim = 0.25f;
         /// <summary>本文の後ろに敷く結びの絵の明るさの係数 (元の色 × これ・0..1)。 0 なら今までどおりの暗い地。 調整はこの 1 か所。</summary>
         public static float BackdropDim = DefaultBackdropDim;
+        /// <summary>明背景 2 枚 (true_end / day) の最終段 (題字表示フェーズ) における背景輝度係数。 白無縁取り題字の視認性を保つ。</summary>
+        public const float BrightArtFinalScale = 0.72f;
         /// <summary>結びの絵の置き場 (Resources の下・*.png.bytes)。</summary>
         public const string ArtDir = "Game2D/EndingArt/";
         /// <summary>結びの絵が明るくなりきってから、 エンディング名が浮かび始めるまでの間 (秒・仮置き)。 絵の無い結末は最後の頁を送ってからの間。</summary>
@@ -142,7 +144,7 @@ namespace UI.Game2D
         // 結びの絵: _artPx = 液晶の大きさに写した絵 (Play で読む・無ければ null)・_artName = その名前・_inArt = 字を消して絵を見せている所
         //   _artT = 絵の段に入ってからの秒・_qaRise = 確認用に明るさの進みを止めた値 (負 = 止めない)
         //   _backPx = 本文の後ろに敷く暗い絵 (_backK の係数で作った物・係数が変わった時だけ作り直す)
-        private Color32[] _artPx, _backPx; private string _artName; private float _backK = -1f;
+        private Color32[] _artPx, _backPx, _finalArtPx; private string _artName; private float _backK = -1f;
         private bool _inArt; private float _artT, _qaRise = -1f;
         private bool ArtReady => _artPx != null;
         // エンディング名: _name = 題 (Endings の title)・_nameNo = 通し番号 (NumberFor・無ければ番号の段なし)
@@ -334,7 +336,7 @@ namespace UI.Game2D
         /// name が null・読めない時は false (_artPx = null・本文の地は Bg・最後の頁から網目で閉じる)。</summary>
         private bool LoadArt(string name)
         {
-            _artPx = null; _backPx = null; _backK = -1f; _artName = name;
+            _artPx = null; _backPx = null; _finalArtPx = null; _backK = -1f; _artName = name;
             _artPx = LoadLcd(name);
             return _artPx != null;
         }
@@ -408,17 +410,30 @@ namespace UI.Game2D
             System.Array.Copy(_backPx, dst, dst.Length);
         }
 
-        /// <summary>結びの絵の段の 1 コマ: 本文の地 (絵 × 係数・係数 0 なら Bg) から元の絵まで、 進み r で各画素の色を寄せる (色を掛けるだけ・ディザなし)。
-        /// 進みは両端を緩めた曲線 (smoothstep)。 係数 k &gt; 0 では「絵 × (k + (1−k)·e)」なので、 r = 0 は本文の地と同じ色 (切り替わりで色が跳ねない)。</summary>
+        private float FinalArtScale() => (_artName == "true_end" || _artName == "day") ? BrightArtFinalScale : 1f;
+
+        /// <summary>結びの絵の段の 1 コマ: 本文の地 (絵 × 係数・係数 0 なら Bg) から最終輝度 (明背景 2 枚は <see cref="BrightArtFinalScale"/>、暗背景は 1.0) まで、 進み r で各画素の色を寄せる (色を掛けるだけ・ディザなし)。
+        /// 進みは両端を緩めた曲線 (smoothstep)。 係数 k &gt; 0 では「絵 × (k + (target−k) * e)」なので、 r = 0 は本文の地と同じ色 (切り替わりで色が跳ねない)。</summary>
         private void FillArt(Color32[] dst, float r)
         {
             float k = Mathf.Clamp01(BackdropDim);
+            float target = FinalArtScale();
             float e = r * r * (3f - 2f * r);
-            if (e >= 1f) { System.Array.Copy(_artPx, dst, dst.Length); return; }
-            if (k > 0f) { float m = k + (1f - k) * e; for (int i = 0; i < dst.Length; i++) dst[i] = Scale(_artPx[i], m); return; }
+            if (e >= 1f)
+            {
+                if (target >= 1f) { System.Array.Copy(_artPx, dst, dst.Length); return; }
+                if (_finalArtPx == null)
+                {
+                    _finalArtPx = new Color32[_artPx.Length];
+                    for (int i = 0; i < _artPx.Length; i++) _finalArtPx[i] = Scale(_artPx[i], target);
+                }
+                System.Array.Copy(_finalArtPx, dst, dst.Length);
+                return;
+            }
+            if (k > 0f) { float m = k + (target - k) * e; for (int i = 0; i < dst.Length; i++) dst[i] = Scale(_artPx[i], m); return; }
             for (int i = 0; i < dst.Length; i++)
             {
-                var a = _artPx[i];
+                var a = target >= 1f ? _artPx[i] : Scale(_artPx[i], target);
                 dst[i] = new Color32((byte)(Bg.r + (a.r - Bg.r) * e + 0.5f), (byte)(Bg.g + (a.g - Bg.g) * e + 0.5f), (byte)(Bg.b + (a.b - Bg.b) * e + 0.5f), 255);
             }
         }
@@ -452,7 +467,7 @@ namespace UI.Game2D
             bool done = shown >= pg.lines.Count;
             string foot = (_page + 1) + " / " + _pages.Count;
             Text(p, foot, Left + TextW - Game2DJpFont.Width(foot), FootY, Dim, 1);              // 頁数と「クリックで進む」も本文と同じ縁取り (絵の明るい所に重なっても読めるよう)
-            if (done && (int)(Time.unscaledTime * 2.5f) % 2 == 0) Text(p, "クリックで進む", Left, FootY, Dim, 1);      // 浮かびきったら明滅
+            if (done && (int)(Time.unscaledTime * 2.5f) % 2 == 0) Text(p, "クリックで進む", Left, FootY, Ink, 1);      // 浮かびきったら明滅
             _tex.SetPixels32(p.px); _tex.Apply(false);
         }
 

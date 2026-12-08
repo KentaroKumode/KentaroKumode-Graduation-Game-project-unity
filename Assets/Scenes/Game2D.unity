@@ -6300,8 +6300,8 @@ MonoBehaviour:
   sheetHiddenOffsetDots: 150
   nameSpriteOffsetDots: {x: -3, y: -54}
   portraitOffsetDots: {x: -2, y: 10}
-  originTextOffsetDots: {x: 0, y: -19}
-  originBoxDots: {x: 88, y: 28}
+  originTextOffsetDots: {x: 11, y: -23}
+  originBoxDots: {x: 76, y: 36}
   originFontSizeDots: 4.5
   originTextColor: {r: 0.047169805, g: 0.044166066, b: 0.04116233, a: 1}
   sheetOvershootDots: 3

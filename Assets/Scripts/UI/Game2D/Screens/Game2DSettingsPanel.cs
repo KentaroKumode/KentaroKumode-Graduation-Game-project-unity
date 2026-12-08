@@ -6,7 +6,7 @@ namespace UI.Game2D
 {
     /// <summary>
     /// 設定の画面 (#85・<b>仮置き</b>・2026-11-11・docs/design/gui-needed.md #41)。 共通の板のモーダルに、 値ごとのスライダーを並べる。
-    /// 頁: 画面 (明るさ・走査線・湾曲・色収差・ビネット・ノイズ・ブルーム・行間・字間) / 音 (メイン・BGM・SE) / その他 (手引きを読む・自動手引きリセット・中断セーブ)。
+    /// 頁: 画面 (明るさ・走査線・湾曲・色収差・ビネット・ノイズ・ブルーム・行間・字間) / 音 (メイン・BGM・SE) / その他 (パリィ・手引きを読む・自動手引きリセット・中断セーブ)。
     /// 値の置き場・範囲・既定は <see cref="GameSettings"/>、 効かせるのは <see cref="Game2DSettingsApply"/>。 動かすとその場で効き、 閉じる時に保存する (次の起動でも効く)。
     /// <para>開き方: Esc (タイトル・航行・戦闘で、 ほかの窓が出ていない時) かタイトルの「SETTINGS」。 もう一度 Esc か「閉じる」で閉じる。
     /// 操作: バーを押す・引く / 選んだ行を [−] [+] か ← → (Shift で 10 ずつ)。</para>
@@ -18,7 +18,7 @@ namespace UI.Game2D
 
         private static readonly GameSettings.Key[] ScreenKeys = { GameSettings.Key.Bright, GameSettings.Key.Scan, GameSettings.Key.Curve, GameSettings.Key.Chroma, GameSettings.Key.Vignette, GameSettings.Key.Noise,
                                                                   GameSettings.Key.Bloom, GameSettings.Key.LineGap, GameSettings.Key.CharGap };      // ブルーム (2026-11-17)・行間・字間 (2026-11-16)
-        private static readonly GameSettings.Key[] SoundKeys = { GameSettings.Key.Master, GameSettings.Key.Bgm, GameSettings.Key.Se, GameSettings.Key.Parry };
+        private static readonly GameSettings.Key[] SoundKeys = { GameSettings.Key.Master, GameSettings.Key.Bgm, GameSettings.Key.Se };
 
         private static Game2DSettingsPanel _inst;
         private ScreenDef _def;
@@ -51,6 +51,7 @@ namespace UI.Game2D
         private static bool CanOpenNow()
         {
             if (Application.isBatchMode || GameHooks.BotDriving || Game2DLoadingScreen.Blocking || Game2DBoot.Busy
+                || ClassSelect.ClassSelectView.IsOpen || ClassSelect.ClassSelectView.BlocksSettings
                 || Battle.Game2DParryOverlay.Active
                 || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
             var gm = GameManager.Instance; if (gm == null) return true;
@@ -120,11 +121,27 @@ namespace UI.Game2D
 
         private void Step(int row, int delta)
         {
+            if (_page == 2)
+            {
+                if (row != 0) return;
+                SetParry(delta < 0);
+                Rebuild();
+                return;
+            }
             var keys = Keys; if (row < 0 || row >= keys.Length) return;
             GameSettings.Set(keys[row], GameSettings.Get(keys[row]) + delta);
             GameHooks.ManualParrySetting = GameSettings.ManualParry;
             Game2DSfx.Play("ui_click");
             Rebuild();
+        }
+
+        private static void SetParry(bool manual)
+        {
+            int next = manual ? 1 : 0;
+            if (GameSettings.Get(GameSettings.Key.Parry) == next) return;
+            GameSettings.Set(GameSettings.Key.Parry, next);
+            GameHooks.ManualParrySetting = GameSettings.ManualParry;
+            Game2DSfx.Play("ui_click");
         }
 
         private void Rebuild() { _def = Build(); modal.Replace(_def); }
@@ -151,17 +168,31 @@ namespace UI.Game2D
                 sliders = _page != 2, sliderNoTicks = true, segments = _page == 2, sliderNameW = 120, segW = 112,
                 topTabs = new[] { "画面", "音", "その他" }, topTabActs = new[] { "page0", "page1", "page2" }, topTab = _page,
             };
-            d.head.Add(new HeadSeg { value = "動かすとすぐ効く。 閉じると保存する", tone = Game2DKit.Dim });
+            // 中断セーブ (issue #84): 航行のマップで開いた時だけ。 押せない時 (選ぶものが残っている など) は押した時に理由を出す
+            var gmNow = GameManager.Instance;
+            bool canSuspendHere = gmNow != null && gmNow.CurrentPhase == GameManager.GamePhase.MapNavigation && gmNow.Run != null && gmNow.Run.isRunActive;
+            d.head.Add(new HeadSeg
+            {
+                value = _page != 2
+                    ? "動かすとすぐ効く。 閉じると保存する"
+                    : canSuspendHere ? "操作・手引き・中断セーブ (閉じると保存)" : "操作・手引き (閉じると保存)",
+                tone = Game2DKit.Dim,
+            });
             foreach (var k in keys)
             {
                 var def = GameSettings.Defs[(int)k]; int v = GameSettings.Get(k);
                 d.Items.Add(new ModalItem { name = def.name, count = v, max = def.max, numText = v.ToString(), desc = def.desc + " (" + def.min + "〜" + def.max + "・既定 " + def.def + ")", effect = Effect(k), group = GroupOf(k) });
             }
-            // 中断セーブ (issue #84): 航行のマップで開いた時だけ。 押せない時 (選ぶものが残っている など) は押した時に理由を出す
-            var gmNow = GameManager.Instance;
-            bool canSuspendHere = gmNow != null && gmNow.CurrentPhase == GameManager.GamePhase.MapNavigation && gmNow.Run != null && gmNow.Run.isRunActive;
             if (_page == 2)
             {
+                bool manualParry = GameSettings.ManualParry;
+                d.Items.Add(new ModalItem
+                {
+                    name = "パリィ",
+                    segs = new[] { "手動", "オート" },
+                    segOn = manualParry ? 0 : 1,
+                    effect = manualParry ? "致死攻撃を手動タイミングで回避" : "致死攻撃を確率で自動回避",
+                });
                 d.Items.Add(new ModalItem { name = "手引き", segs = new[] { "手引きを読む" }, effect = "全節を目次から自由に読む" });
                 d.Items.Add(new ModalItem { name = "自動手引き", segs = new[] { "もう一度見る" }, effect = "見た印を消す。 その場面でまた出る" });
                 if (canSuspendHere) d.Items.Add(new ModalItem { name = "このラン", segs = new[] { "中断して終える" }, effect = "保存してタイトルへ戻る" });
@@ -170,19 +201,22 @@ namespace UI.Game2D
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
             d.footer = _page != 2
                 ? "バーを押す・引く / " + KeyGlyph.Left + KeyGlyph.Right + " で 1 ずつ (Shift で 10 ずつ) / " + KeyGlyph.Esc + " で閉じる"
-                : KeyGlyph.Esc + " で閉じる";
+                : KeyGlyph.Left + KeyGlyph.Right + " でパリィ切替 / " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, sel) =>
             {
                 switch (a)
                 {
                     case "close": Close(); return;
                     case "seg" when sel == 0:
+                        SetParry(Game2DModal.SegTarget == 0);
+                        break;
+                    case "seg" when sel == 1:
                         _handbookOpen = true;
                         _handbook.Reset();
                         Game2DSfx.Play("ui_open");
                         Rebuild();
                         return;
-                    case "seg" when sel == 1: a = "tutorial"; break;
+                    case "seg" when sel == 2: a = "tutorial"; break;
                     case "seg":
                     case "suspend":
                     {

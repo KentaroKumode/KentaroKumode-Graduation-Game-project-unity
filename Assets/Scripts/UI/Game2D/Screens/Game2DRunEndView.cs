@@ -25,7 +25,7 @@ namespace UI.Game2D
         private const int TitleAt = 6, RowAt = 18, RowStep = 7, CountLen = 5, ChronStep = 6, MaxChronLines = 2, IconStep = 2, IconPitch = 22, PerRow = 16, MaxIcons = PerRow * 2;
         private const int BtnY = 236, BtnW = 96, BtnH = 21, BtnGap = 10;
         private static readonly string[] BtnLabels = { "もう一度潜る", "整備盤へ", "タイトルへ" };
-        private float _t0 = -1f; private int _seen = -1, _sel, _hover = -1;
+        private float _t0 = -1f; private int _seen = -1, _lastTickSfx = -99, _sel, _hover = -1;
         private Color32[] _bgPx; private bool _bgTried;
         private int ChronCount
         {
@@ -48,8 +48,11 @@ namespace UI.Game2D
             int x0 = (screenW - total) / 2;
             return new RectInt(x0 + index * (BtnW + BtnGap), BtnY, BtnW, BtnH);
         }
-        private static readonly Color32 TitleFall = new Color32(0xd9, 0xcf, 0xc0, 255), Flash = new Color32(255, 255, 235, 255),
+        private static readonly Color32 TitleFall = new Color32(0xb8, 0xaa, 0x94, 255), Flash = new Color32(255, 255, 235, 255),
             LabelOnArt = new Color32(0xb8, 0xa8, 0x8a, 255);
+
+        private static bool IsIntroFloorRow((string label, string pre, int value, string post) r)
+            => r.pre == "第 " && r.post == " 層" && r.value <= 0;
 
         private string GetChronicleLine(int slot)
         {
@@ -175,16 +178,20 @@ namespace UI.Game2D
                 if (n >= 5 && hasSub)
                 {
                     string subClip = Game2DJpFont.Clip(sub, p.w - 40);
-                    DrawText(p, subClip, cx - Game2DJpFont.Width(subClip) / 2, subY, hasBg ? Game2DKit.Ink : Game2DKit.Dim, hasBg);
+                    var subCol = hasBg ? Game2DKit.Ivory : (clear ? Game2DKit.Ink : Game2DKit.Dim);
+                    DrawText(p, subClip, cx - Game2DJpFont.Width(subClip) / 2, subY, subCol, hasBg);
                 }
             }
-            for (int i = 0; i < rows.Count; i++)      // 記録: 1 行ずつ・数字は数え上がる
+            for (int i = 0; i < rows.Count; i++)      // 記録: 1 行ずつ・数字は数え上がる (序層は直表示)
             {
                 int n = t - (RowAt + i * RowStep); if (n < 0) continue;
-                var r = rows[i]; int y = rowY0 + i * rowPitch, v = n >= CountLen ? r.value : r.value * (n + 1) / (CountLen + 1);
-                string s = r.pre + v + r.post;
+                var r = rows[i]; int y = rowY0 + i * rowPitch;
+                bool introFloor = IsIntroFloorRow(r);
+                int v = n >= CountLen ? r.value : r.value * (n + 1) / (CountLen + 1);
+                string s = introFloor ? "序層" : r.pre + v + r.post;
+                bool flash = introFloor ? n == 0 : n < CountLen;
                 DrawText(p, r.label, cx - 64, y, hasBg ? LabelOnArt : Game2DKit.Dim, hasBg);
-                DrawText(p, s, cx + 64 - Game2DJpFont.Width(s), y, n < CountLen ? Flash : (hasBg ? Game2DKit.Ivory : Game2DKit.Ink), hasBg);
+                DrawText(p, s, cx + 64 - Game2DJpFont.Width(s), y, flash ? Flash : (hasBg ? Game2DKit.Ivory : Game2DKit.Ink), hasBg);
             }
             if (hasChron && t >= ChronAt)      // 戦記ハイライト (最大 2 行・余白を保って中央揃え)
             {
@@ -214,14 +221,14 @@ namespace UI.Game2D
             if (Shown > 0 && t >= IconAt - 4)      // その回の秘宝: 1 つずつ並ぶ (置いた瞬間だけ白い)
             {
                 const string cap = "この回の秘宝";
-                DrawText(p, cap, cx - Game2DJpFont.Width(cap) / 2, relicCapY, hasBg ? Game2DKit.Dim : Game2DKit.Faint, hasBg);
+                DrawText(p, cap, cx - Game2DJpFont.Width(cap) / 2, relicCapY, Game2DKit.Dim, hasBg);
                 for (int i = 0; i < Shown; i++)
                 {
                     int n = t - (IconAt + i * IconStep); if (n < 0) break;
                     int inRow = Mathf.Min(PerRow, Shown - i / PerRow * PerRow), x = cx - (inRow * IconPitch - 4) / 2 + i % PerRow * IconPitch, y = relicY0 + i / PerRow * IconPitch - (n == 0 ? 2 : 0);
                     p.Rect(x - 1, y - 1, 20, 20, Game2DKit.Dark); p.Rect(x, y, 18, 18, n < 2 ? Flash : Game2DKit.Off);
                     var ic = n >= 1 ? Game2DKit.ItemIcon(relics[i]) : null;      // 絵の無い品 (賽など) は板だけ
-                    if (ic != null) for (int j = 0; j < ic.h && j < 16; j++) for (int k = 0; k < ic.w && k < 16; k++) { var c = ic.px[j * ic.w + k]; if (c.a >= 128) p.Set(x + 1 + k, y + 1 + j, new Color32(c.r, c.g, c.b, 255)); }
+                    if (ic != null && ic.px != null && ic.w > 0 && ic.h > 0) p.Sprite(ic, x + 1, y + 1, 16, 16);
                 }
                 if (relics.Count > MaxIcons && t >= BtnAt - 8) { string more = "+" + (relics.Count - MaxIcons); DrawText(p, more, cx + (PerRow * IconPitch - 4) / 2 + 4, relicY0 + 24, Game2DKit.Dim, hasBg); }
             }
@@ -245,6 +252,8 @@ namespace UI.Game2D
         private void SkipReveal()
         {
             _t0 = Time.unscaledTime - (BtnAt + 1) * Tick;
+            _seen = BtnAt + 1;
+            _lastTickSfx = _seen;
             Game2DSfx.Play("ui_click");
         }
 
@@ -307,8 +316,49 @@ namespace UI.Game2D
                     return true;
                 }
             }
-            int t = Now; if (t <= BtnAt + 1 && t != _seen) { _seen = t; return true; }      // 出している間は 1 コマごとに描き直す
+            int t = Now;
+            if (t <= BtnAt + 1 && t != _seen)
+            {
+                if (_t0 >= 0f && _seen >= 0 && t <= BtnAt) PlayRevealTickSfx(t);
+                _seen = t;
+                return true;
+            }      // 出している間は 1 コマごとに描き直す
             return false;
+        }
+
+        private void PlayRevealTickSfx(int t)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int n = t - (RowAt + i * RowStep);
+                if (n < 0 || n > CountLen) continue;
+                var r = rows[i];
+                bool single = IsIntroFloorRow(r) || r.value == 0;
+                if (single)
+                {
+                    if (n == 0 && t - _lastTickSfx >= 2)
+                    {
+                        _lastTickSfx = t;
+                        Game2DSfx.Play("count_tick", 0.55f, 1.0f);
+                    }
+                }
+                else if ((n == CountLen || (n & 1) == 0) && t - _lastTickSfx >= 2)
+                {
+                    _lastTickSfx = t;
+                    Game2DSfx.Play("count_tick", 0.65f, 0.96f + 0.03f * Mathf.Min(n, CountLen));
+                }
+                return;
+            }
+            if (Shown > 0 && t >= IconAt && t < IconAt + Shown * IconStep)
+            {
+                int dt = t - IconAt;
+                int step = Shown > 8 ? IconStep * 2 : IconStep;
+                if (dt % step == 0 && t - _lastTickSfx >= 2)
+                {
+                    _lastTickSfx = t;
+                    Game2DSfx.Play("count_tick", 0.45f, 1.15f);
+                }
+            }
         }
     }
 }
