@@ -706,7 +706,7 @@ namespace UI.Game2D
                     value = ItemSystem.AxisPool.SlotsLabel(run),
                     locked = kwLocked,
                     tip = kwLocked
-                        ? "出現キーワード（ロック済）: この 4 種と枠外（金・無軸）の秘宝・カードのみ出現する"
+                        ? "出現キーワード（ロック済）: この 4 種と枠外（金・なし）の秘宝・カードのみ出現する"
                         : "出現キーワード: 秘宝を拾うと枠が埋まり、 4 枠そろうと出現がその 4 種に絞られる",
                 });
             }

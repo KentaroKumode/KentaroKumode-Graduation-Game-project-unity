@@ -580,6 +580,7 @@ namespace GameLoop
             if (challengePicks == null) challengePicks = new List<string>(); else challengePicks.Clear();
             _cardMap = null;
             runDeathSummary = "";
+            shopDoubleClickSkipConfirm = false;
             if (chronicle == null) chronicle = new List<string>(); else chronicle.Clear();
             roleGoldBonusPct = 0;
             swordShopSpent = 0;
