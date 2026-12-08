@@ -44,18 +44,9 @@ namespace GpuSim
         {
             switch (code)
             {
-                case Beacon:
-                case Pedometer:
-                case Bugle:
-                case SpareSheaf:
-                    return new[] { PST.OnBattleStart };
                 case RivetPauldron:
-                    return new[] { PST.OnBattleStart, PST.OnTurnEnd };
-                case TuningFork:
-                    return new[] { PST.OnTurnStart };
                 case WatchBow:
                 case AimGear:
-                case BottomlessQuiver:
                     return new[] { PST.OnTurnEnd };
                 default:
                     return new PST[0];

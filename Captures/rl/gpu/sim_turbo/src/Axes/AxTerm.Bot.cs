@@ -505,7 +505,7 @@ namespace GpuSim
  = o.heat;
             w.capAdd = o.capAdd; w.chargeFill = o.chargeFill; w.armorPen = o.armorPen; w.bleedOnHit = o.bleedOnHit; w.force = o.forceCrit;
             w.takenMul = o.takenMul; w.outPct = o.outPct; w.critAdd = o.critAdd; w.damageMul = o.damageMul; w.enemyAtkMul = o.enemyAtkMul;
-            w.supAmmo0 = o.supAmmo0; w.supAmmo1 = o.supAmmo1; w.supShots = o.supShots; w.supDmg = o.supDmg;
+            w.supAmmo0 = o.supAmmo0; w.supAmmo1 = o.supAmmo1; w.supShots = o.supShots; w.supDmg = o.supDmg; w.supSmoke = o.supSmoke;
             w.kill = FX.Add(FX.Add(FX.Add(FX.Add(FX.Mul((float)o.killMaxHp, 1.5f), FX.Mul((float)o.killWhet, 3f)), FX.Mul((float)o.killGold, 0.15f)), FX.Mul((float)o.killChoices, 1.5f)), (float)o.killRefund);
             // ---- 先のターンに効く分 (Terminals.cs:256-294・本物の行の順) ----
             float dw = b.dw, fw = b.fw, escDelayWorth = b.escDelayWorth; int turns = b.turns;

@@ -141,7 +141,7 @@ namespace GpuSim
                 int gPct = GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindRole
                          ? GameLoop.GateBoons.SupportDmgPct(GameLoop.GateBoons.RelicTier(s.cx.boon)) : 0;
                 int supBlk = Chal.Active(ref s.chal) ? Chal.SupportFireBlock(s.chal.bufT) : AxDie.CardSupBlk(T);
-                AxRole.BeginBattle(ref s, T, s.eBoss != 0, AxDie.SparkSupFlat(T), gPct, supBlk);
+                AxRole.BeginBattle(ref s, T, AxDie.SparkSupFlat(T), gPct, supBlk);
             }
             AxGold.BeginBattle(ref s, combatIndex, T);   // 段取り 5 (金)
             AxGeneric.BeginBattle(ref s, combatIndex, T);   // 第 3 波 (汎用): 剣先・[剣の舞] の数
@@ -150,14 +150,16 @@ namespace GpuSim
             AxDie.BeginBattle(ref s, T);    // [rest-c] 賽の種類・時計の常設 (Terminals.cs:88)・種火・山札 (:82)
             Tac.BattleStart(ref s, combatIndex, T, K);   // [F-tac] 戦術の消耗品 (RefSetCons と同じ所・〈行商人の見本箱〉の OnBattleStart の前)
             s.outPool = 1f;
+            s.cmEhp0 = s.ehp;
             Fx.Fire(ref s, Fx.TBattleStart, 0, false, T);
             EnemyFx.BattleStart(ref s, PairFx.Flags(ref s, T, T[eb + TI.E_Flags]), T); RestA.EnemyStart(ref s);   // [rest-a] 敵の〈嵐〉   // [rest-a] 2 体目のパッシブも (同名は 1 回)   // 敵の OnBattleStart (CombatManager.cs:766) → 〈魔王の威圧〉の最大 HP −3 (:779)
             RestB.BattleStart(ref s, combatIndex, enemy, T);   // [rest-b] 5 層裏の OnBattleStart・レイピア
             Tac.AfterBattleStart(ref s, T);   // [F-tac] 〈行商人の見本箱〉が貸した戦術の消耗品
             VescaFx.BattleStart(ref s, T, eb);                   // 第 4 波: TenyoHeavy.Reset (ResetBossDown の newCombat)・〈回帰性真理〉の旗 (敵の OnBattleStart)
-            AxRole.AfterBattleStart(ref s, T, AxDie.SparkSupAmmo(T), Chal.Active(ref s.chal) ? Chal.SupportStartAmmo(s.chal.bufT) : AxDie.CardSupAmmo(T));
+            AxRole.ApplyBattleStart(ref s, T, s.eBoss != 0, AxDie.SparkSupAmmo(T), Chal.Active(ref s.chal) ? Chal.SupportStartAmmo(s.chal.bufT) : AxDie.CardSupAmmo(T));
             CxFx.CombatStart(ref s, T);   // TimedEffectManager.OnCombatStart (CombatManager.cs:785)   // [F-cx]
-            if (warp != 0) RestB.CombatStart(ref s, enemy, T);   // [rest-b] RunCombatWithItems の戦闘の頭 (大事な戦闘の強化・Super だけ)
+            AxRole.CheckBattleStartKill(ref s, T);
+            if (warp != 0 && s.done == 0) RestB.CombatStart(ref s, enemy, T);   // [rest-b] RunCombatWithItems の戦闘の頭 (大事な戦闘の強化・Super だけ)
         }
 
         /// <summary>1 ターン (CombatManager.ExecuteTurnMutualSteps → FinishTurnCommon)。 mode 0 = 本物の float の丸め・1 = patches の整数の式。
@@ -181,7 +183,7 @@ namespace GpuSim
             if (term)
             {
                 s.gPairDie = (d0 == d1 || (nd >= 3 && (d0 == d2 || d1 == d2))) ? 1 : 0;
-                AxTerm.Wire(ref s, enemy, T, K, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul, out blockSum, out itemBlockAtWiring, out guardPct);
+                AxTerm.Wire(ref s, enemy, T, K, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul, out blockSum, out itemBlockAtWiring, out guardPct);
                 attackDice = s.tw.atkDice; blockDice = s.tw.blkDice; chargeDice = s.tw.chgDice; nT = s.tw.nHit < 6 ? s.tw.nHit : 6; nh = s.tw.nHit - s.tw.nRbA; cReb = s.tw.nReb; overclock = s.tw.oc != 0;
                 h0 = s.tw.hv0; h1 = s.tw.hv1; h2 = s.tw.hv2; h3 = s.tw.hv3; px0 = s.tw.hm0; px1 = s.tw.hm1; px2 = s.tw.hm2; px3 = s.tw.hm3; g0 = s.tw.hb0; g1 = s.tw.hb1; g2 = s.tw.hb2; g3 = s.tw.hb3;
                 h4 = s.tw.hv4; h5 = s.tw.hv5; px4 = s.tw.hm4; px5 = s.tw.hm5; g4 = s.tw.hb4; g5 = s.tw.hb5;
@@ -189,7 +191,7 @@ namespace GpuSim
             }
             else
             {
-                TurnBasicWire(ref s, enemy, eb, T, K, policy, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul, ref attackDice, ref blockDice, ref chargeDice, ref nh, ref nT, ref h0, ref h1, ref h2, ref h3, ref h4, ref h5, ref px0, ref px1, ref px2, ref px3, ref px4, ref px5, ref g0, ref g1, ref g2, ref g3, ref g4, ref g5, ref cReb, ref blockSum, ref itemBlockAtWiring, ref guardPct, ref overclock, ref mantle);
+                TurnBasicWire(ref s, enemy, eb, T, K, policy, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul, ref attackDice, ref blockDice, ref chargeDice, ref nh, ref nT, ref h0, ref h1, ref h2, ref h3, ref h4, ref h5, ref px0, ref px1, ref px2, ref px3, ref px4, ref px5, ref g0, ref g1, ref g2, ref g3, ref g4, ref g5, ref cReb, ref blockSum, ref itemBlockAtWiring, ref guardPct, ref overclock, ref mantle);
             }
             TurnPost(ref s, T, K, mode, term, eb, flags, invincible, berserkMul, ignoresGuard, atkPenalty, playerDef, atk, atkPreDef, attackDice, blockDice, chargeDice, nh, nT, h0, h1, h2, h3, h4, h5, px0, px1, px2, px3, px4, px5, g0, g1, g2, g3, g4, g5, cReb, blockSum, itemBlockAtWiring, guardPct, overclock, mantle);
         }
@@ -211,7 +213,7 @@ namespace GpuSim
             }
             TurnPreTail(ref s, T, K, mode, true, eb, flags, ignoresGuard, playerDef, nd, ref d0, ref d1, ref d2, edie, out int atk, out int atkPreDef);
             s.gPairDie = (d0 == d1 || (nd >= 3 && (d0 == d2 || d1 == d2))) ? 1 : 0;
-            AxTerm.WireW(ref s, enemy, T, K, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul, runSlot, wc, out int blockSum, out int itemBlockAtWiring, out int guardPct);
+            AxTerm.WireW(ref s, enemy, T, K, lane, dbg, dbgBase, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul, runSlot, wc, out int blockSum, out int itemBlockAtWiring, out int guardPct);
             int attackDice = s.tw.atkDice, blockDice = s.tw.blkDice, chargeDice = s.tw.chgDice, nT = s.tw.nHit < 6 ? s.tw.nHit : 6, nh = s.tw.nHit - s.tw.nRbA, cReb = s.tw.nReb;
             bool overclock = s.tw.oc != 0;
             int h0 = s.tw.hv0, h1 = s.tw.hv1, h2 = s.tw.hv2, h3 = s.tw.hv3, px0 = s.tw.hm0, px1 = s.tw.hm1, px2 = s.tw.hm2, px3 = s.tw.hm3, g0 = s.tw.hb0, g1 = s.tw.hb1, g2 = s.tw.hb2, g3 = s.tw.hb3;
@@ -255,6 +257,7 @@ namespace GpuSim
             AxReroll.BeginTurn(ref s);   // 第 4 波: rerollsThisTurn (CombatContext.cs:1042)・無料の振り直しと〈賽振り台〉の値引き (nextTurnBuffs → currentBuffs)
             s.termMul = 1f;   // _termDamageMul (端子の札と役の品の 6d・配線で書き直す)。 EnemyStunKey と forceCritical は上の行 (役と端子で 1 つの欄)
             s.vBleedHit = 0; s.vBite = 0; s.vExec = 0; s.vAwl = 0; s.vRod = 0;   // 第 4 波: ヴェスカの perTurn (CombatContext.cs:1049-1054)
+            s.vTurnStartFired = 0; s.vDodgeChk = 0; s.vDodged = 0;
             atkPenalty = 0; berserkMul = false; ignoresGuard = false;
             playerDef = T[TI.PlayerDefBase] + s.defW;   // playerDefenseBase (武器の防御込み・CombatManager.cs:676)
             // Phase C: 出血の減衰 (OnBleedDecay) → 敵パッシブ停止 → シールドの減衰 (OnShieldDecay)
@@ -269,6 +272,7 @@ namespace GpuSim
             if (s.pendingDesperate != 0) { s.pendingDesperate = 0; s.desperateNow = s.parrySucc > 1 ? s.parrySucc : 1; } else s.desperateNow = 0;
             RestB.Release(ref s);   // [rest-b] ApplyRapierRelease (Turn.cs:410)
             BossFx.BeginTurn(ref s, T, eb);   // 第 3 波: BeginBossDownTurn (Turn.cs:411・周期の HP の割合・待ちのダウン・強めたダウン・預かった混乱)
+            if (AxRole.ApplyTurnStart(ref s, T, ref enemy, ref eb, ref flags)) return false;
             AxDie.BeginTurn(ref s);   // [rest-c] 残り火の持ち越し (TerminalBattleState.BeginTurn・TerminalCards.cs:247)
             // DrawTerminalHand → TerminalDeckState.DrawTurn (手札の規則 Pick・残す印なし = 手札は全部捨て札へ)。 端子の流れは常設・多く引く・〈有効活用〉・〈柔軟な戦略〉つき (AxTerm.Draw)
             if (term)
@@ -332,6 +336,8 @@ namespace GpuSim
                     if (want > s.berserkHad) { s.eBonus += want - s.berserkHad; s.berserkHad = want; }
                 }
             }
+            s.vTurnStartFired = 1;
+            s.cmEhp0 = -1;
             s.ehpCtx = s.ehp;   // SyncHPFromContext (Turn.cs:486・敵の OnTurnStart の後)。 撃の輪の中の ctx.enemyCurrentHP はこの値のまま (第 3 波・〈処刑〉)
             // ApplyGuardCycle (Turn.cs 末尾)
             int gp = T[eb + TI.E_GuardPeriod];
@@ -452,7 +458,7 @@ namespace GpuSim
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         static void TurnBasicWire(ref St s, int enemy, int eb, ArrayView<int> T, ArrayView<ulong> K, int policy, int lane, ArrayView<int> dbg, long dbgBase,
-                                  int nd, int d0, int d1, int d2, ref int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+                                  int nd, int d0, int d1, int d2, ref int atk, ref int atkPreDef, bool ignoresGuard, int atkPenalty, bool berserkMul,
                                   ref int attackDice, ref int blockDice, ref int chargeDice, ref int nh, ref int nT,
                                   ref int h0, ref int h1, ref int h2, ref int h3, ref int h4, ref int h5,
                                   ref int px0, ref int px1, ref int px2, ref int px3, ref int px4, ref int px5,
@@ -624,21 +630,12 @@ namespace GpuSim
             AxShield.Terminal(ref s, blockDice, nd, atk, T, dieS);   // [rest-c] + 夜番のシールド (同じ o.shield)
             AxPoison.Wired(ref s, T, pg, 0, pign);
             AxHeat.Wired(ref s, T, nd, attackDice, blkFired, blockDice + chargeDice, nT, atkPips, 0);   // Kw.AddWiredHeat (:259)
-            AxRole.ApplyWiredBasic(ref s, T, dblr, nh, blockTerms, chargeTerms, cReb, nRbA, nd - (attackDice + blockDice + chargeDice), BossFx.IsHeavy(ref s, T, eb, s.turn), ref blockAdd, ref atk);
+            AxRole.ApplyWiredBasic(ref s, T, nh, blockTerms, chargeTerms, nRbA, nd - (attackDice + blockDice + chargeDice), BossFx.IsHeavy(ref s, T, eb, s.turn), ref blockAdd, ref atk, ref atkPreDef);
             { int gpx = CxFx.Gauge(ref s, atkPips, kinds, nd, sl0, sl1, sl2); if (gpx > 0) BossFx.AddGauge(ref s, T, eb, gpx, false); }   // 第 3 波: NoteBossGaugeWired (Turn.cs:788・攻撃の端子に挿した止まった面の和 = GaugePips・倍化の前)   // [F-cx]
-            {
-                int rawB = blockAdd;
-                if (Chal.Active(ref s.chal) && rawB > 0)
-                {
-                    float pcut = Chal.SinPrideBlockCutPct(s.chal.sinMeta);
-                    if (pcut > 0f) rawB = FX.RoundEven(FX.Mul((float)rawB, FX.Sub(1f, FX.Div(pcut, 100f))));
-                }
-                int bsum = rawB + s.itemBlock;
-                if (s.vAwl != 0 && bsum > 0) { int cut = (atk > 0 ? atk : 0) * CombatSystem.CombatManager.PierceAwlPerAttack; bsum = bsum - cut > 0 ? bsum - cut : 0; s.vFired2 |= VescaFx.F2Awl; }   // 第 4 波: 〈貫きの錐〉(CombatManager.Terminals.cs:182・品のブロックの後・狂暴化の前)
-                blockSum = ignoresGuard ? 0 : bsum;   // FinalBlockSum (品のブロック +N・〈狂暴化〉は 0)
-                blockSum = CxFx.Pierce(ref s, blockSum, T);   // 〈不完全な転移〉(FinalBlockSum の最後)   // [F-cx]
-            }
+            s.wiredBlkAdd = blockAdd;
+            blockSum = CalcFinalBlockSum(ref s, T, blockAdd, atk, ignoresGuard);
             itemBlockAtWiring = s.itemBlock;
+            s.supLateBlk = 0;
             AxCharge.AddCharge(ref s, chargeAdd, T);                    // ctx.AddCharge(chargeSum) (Turn.cs:801・FinalBlockSum の後)
             s.blockTurn = blockSum;                                     // ctx.blockSumThisTurn
             // ── 5b. 役 (ResolveRoles → YachtRoleEffects.ApplyCore・Turn.cs:811-822): 効果・〈宿命の音叉〉〈曇りの合わせ鏡〉・OnRoleFired・役の回数 (AxRole) ──
@@ -653,6 +650,20 @@ namespace GpuSim
             s.gPairDie = (d0 == d1 || (nd >= 3 && (d0 == d2 || d1 == d2))) ? 1 : 0;   // 段取り 5 (金〈幸運の硬貨〉)
             Fx.Fire(ref s, Fx.TWired, 0, false, T);
             }
+        }
+
+        public static int CalcFinalBlockSum(ref St s, ArrayView<int> T, int blockAdd, int atk, bool ignoresGuard)
+        {
+            int rawB = blockAdd;
+            if (Chal.Active(ref s.chal) && rawB > 0)
+            {
+                float pcut = Chal.SinPrideBlockCutPct(s.chal.sinMeta);
+                if (pcut > 0f) rawB = FX.RoundEven(FX.Mul((float)rawB, FX.Sub(1f, FX.Div(pcut, 100f))));
+            }
+            int bsum = rawB + s.itemBlock;
+            if (s.vAwl != 0 && bsum > 0) { int cut = (atk > 0 ? atk : 0) * CombatSystem.CombatManager.PierceAwlPerAttack; bsum = bsum - cut > 0 ? bsum - cut : 0; s.vFired2 |= VescaFx.F2Awl; }
+            int blockSum = ignoresGuard ? 0 : bsum;
+            return CxFx.Pierce(ref s, blockSum, T);
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -731,7 +742,7 @@ namespace GpuSim
                     if (dm > 0.001f || dm < -0.001f) t = SoftF.MulCeil(Interop.FloatAsInt(om), t);
                 }
                 if (s.termMul != 1f && t > 0) { t = FX.RoundEven(FX.Mul((float)t, s.termMul)); if (t < 1) t = 1; }   // 別枠の掛け算 (Damage.cs:165・端子〈激昂〉〈共鳴〉と役の軸の品の 6d)
-                { int fp = s.finalPct + s.hitFinal; if (fp != 0 && t > 0) t = (int)((long)t * (100 + fp) / 100); }   // Kw.ApplyFinalDamage
+                { int fp = s.finalPct + s.hitFinal + AxRole.MarshalPct(ref s); if (fp != 0 && t > 0) t = (int)((long)t * (100 + fp) / 100); }   // Kw.ApplyFinalDamage (+ 総攻撃の軍配)
                 t = CxFx.Toil(ref s, t);   // 〈徒労〉(Damage.cs:172・最終与ダメ % の後・ダウンの前)   // [F-cx]
                 t = BossFx.Taken(ref s, t, T);   // 第 3 波: ボスのダウン ×倍率 (Damage.cs:175・徒労の直後・決死の前)
                 if (s.desperateNow > 0 && t > 0) t = SoftF.MulCeil((uint)T[TI.DesperateBits + (s.desperateNow < 8 ? s.desperateNow : 8)], t);
@@ -804,7 +815,7 @@ namespace GpuSim
                     s.bCrushT = s.turn;
                     Fx.DamageEnemy(ref s, s.emax * (((s.tw.crushUp >> h) & 1) != 0 ? CombatSystem.TerminalCards.CrushPctUp : CombatSystem.TerminalCards.CrushPct) / 100, T);
                 }
-                if (!skip && !vescaDodged && nT > 0 && !(chainH >= 0 && h == nPass - 1) && (td > 0 || hd > 0) && s.ehp > 0)
+                if (!skip && !vescaDodged && s.vDodged == 0 && nT > 0 && !(chainH >= 0 && h == nPass - 1) && (td > 0 || hd > 0) && s.ehp > 0)
                     AxRole.OnAttackHit(ref s, T);
             }
             { int fd = Fx.Final(ref s, dealtFixed, T); s.ehp = s.ehp - fd > 0 ? s.ehp - fd : 0; }   // 固定ダメ (HpLossDiag.Lose・最終与ダメージ倍率)
@@ -819,9 +830,21 @@ namespace GpuSim
             // 出血のダメージ (Turn.cs:1286・攻撃で倒れていても通す・HpLossDiag.Lose なので最終与ダメージ倍率が掛かる)
             if (s.bleed > 0) { int bd = Fx.Final(ref s, CxFx.BleedDot(s.cx.boon, s.bleed), T); s.ehp = s.ehp - bd > 0 ? s.ehp - bd : 0; }
             if (s.rlYacht == 0) VescaFx.Clamp(ref s, T, eb);   // 第 4 波: 〈天与の才〉の踏みとどまり 1 回目 (Turn.cs:1307・役〈極〉のターンは通さない)
-            // 配線の後に品が足したブロック (Turn.cs:1336-1343) と遅れて発火した〈制圧の煙幕弾〉(:1549-1555)
-            { int lateBlock = s.itemBlock - itemBlockAtWiring; if (lateBlock > 0 && !ignoresGuard) { blockSum += lateBlock; s.blockTurn = blockSum; } }
-            AxRole.ApplySmokePending(ref s, T, eb, ref atk);
+            // 遅れて発火した〈制圧の煙幕弾〉(Turn.cs:1614-1623) と配線の後に品が足したブロック (:1624-1636)
+            {
+                bool smokeLate = AxRole.ApplySmokePending(ref s, T, eb, ref atk, ref atkPreDef);
+                int lateBlock = s.itemBlock - itemBlockAtWiring;
+                if ((s.supLateBlk > 0 && lateBlock > 0) || (smokeLate && s.vAwl != 0))
+                {
+                    blockSum = CalcFinalBlockSum(ref s, T, s.wiredBlkAdd, atk, ignoresGuard);
+                    s.blockTurn = blockSum;
+                }
+                else if (lateBlock > 0 && !ignoresGuard)
+                {
+                    blockSum += lateBlock;
+                    s.blockTurn = blockSum;
+                }
+            }
             s.lastPD = lastPD;   // ctx.lastPlayerDamage (役の追撃の後・ヴェスカの守りの前・Turn.cs:1066)
             // ── 敵の攻撃 ──
             int taken = 0, parryBlocked = 0;   // parryBlocked = 〈後の先〉がブロックで防いだ量 (Turn.cs:1348)
@@ -1062,7 +1085,7 @@ namespace GpuSim
                 case 66: return s.nbCurse; case 67: return s.nbTrap; case 68: return s.golemWill; case 69: return s.cDecree;
                 // 第 3 波: 役・援護 70〜78
                 case 70: return s.ts.roleStreak; case 71: return s.ts.roleLast; case 72: return s.sup.ammo; case 73: return s.sup.landedBattle; case 74: return s.sup.turnDmg;
-                case 75: return s.nbBlock; case 76: return s.nbStun; case 77: return s.nbAtkCut; case 78: return s.sup.aimPct | (s.sup.barrageComp << 16);
+                case 75: return s.nbBlock; case 76: return s.nbStun; case 77: return s.nbAtkCut; case 78: return s.sup.aimPct | (s.sup.windProg << 8) | (s.sup.chaliceProg << 16) | (s.sup.sheafProg << 24);
                 // 第 3 波: 汎用 79
                 case 79: return s.gBlade != 0 ? s.gKen : 0;
                 // 第 3 波: 武器 80〜88
@@ -1074,7 +1097,7 @@ namespace GpuSim
                 // 第 4 波: 山札 101〜107 (帯の順・AxDeck.SnapField)
                 case 101: case 102: case 103: case 104: case 105: case 106: case 107: return AxDeck.SnapField(ref s, f - 101);
                 // 第 4 波: 振り直し 108〜115 (帯の外の流れ・AxReroll.Capture と同じ並び)
-                case 108: return s.rrTurn; case 109: return s.rrCombat; case 110: return s.cbFree; case 111: return s.nbFree; case 112: return s.rrDone; case 113: return s.supMarshalApplied;
+                case 108: return s.rrTurn; case 109: return s.rrCombat; case 110: return s.cbFree; case 111: return s.nbFree; case 112: return s.rrDone; case 113: return AxRole.MarshalPct(ref s) | (s.sup.panProg << 8) | (s.sup.mortarProg << 20);
                 case 114: return s.rrUs != 0 ? s.rrCur : 0; case 115: return s.rrUs != 0 ? s.rrEv : 0;   // [診断] 大事なターンの効用 (--us の時だけ・本物の側の出し直しが重い)
                 // 第 4 波: ヴェスカ 116〜137 (帯の外の流れ・VescaTables.Capture と同じ並び)
                 case 116: return s.eIdx; case 117: return s.vShield; case 118: return s.vAbs; case 119: return (int)Interop.FloatAsInt(s.vRefl); case 120: return s.vMBleed;

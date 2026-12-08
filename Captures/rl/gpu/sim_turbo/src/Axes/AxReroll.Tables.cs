@@ -33,7 +33,7 @@ namespace GpuSim
             int Nb(string key) => ctx.nextTurnBuffs.TryGetValue(key, out float v) ? (int)v : 0;
             int Cb(string key) => ctx.currentBuffs.TryGetValue(key, out float v) ? (int)v : 0;
             return new[] { ctx.rerollsThisTurn, ctx.rerollsThisCombat, Cb(YachtRoleEffects.FreeRerollKey), Nb(YachtRoleEffects.FreeRerollKey),
-                           (int)ctx.GetAccumulated(_rerolledKey), ctx.supportMarshalAppliedPct,
+                           (int)ctx.GetAccumulated(_rerolledKey), SupportCore.MarshalPct(in ctx.supportState) | (ctx.supportState.panDmgProgress << 8) | (ctx.supportState.mortarDmgProgress << 20),
                            RefSuper.KeyTurn == ctx.currentTurn ? RefSuper.KeyCur : 0, RefSuper.KeyTurn == ctx.currentTurn ? RefSuper.KeyEv : 0 };
         }
     }

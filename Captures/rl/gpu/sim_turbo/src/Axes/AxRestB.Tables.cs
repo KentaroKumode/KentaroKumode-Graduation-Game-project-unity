@@ -181,7 +181,7 @@ namespace GpuSim
         /// <summary>RunCombatWithItems の戦闘の頭 (AutoRunner.Combat.cs:31-75 の写し・使う関数は本物の BOT の私的な関数)。</summary>
         public static void RefCombatStart(CombatManager cm, RunState run)
         {
-            if (ConsMode == 0 || !RefHarness.Super) return;
+            if (ConsMode == 0 || !RefHarness.Super || !cm.IsCombatActive) return;
             var t = typeof(AutoTest.AutoRunner);
             const BindingFlags P = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
             if (_useFirst == null)

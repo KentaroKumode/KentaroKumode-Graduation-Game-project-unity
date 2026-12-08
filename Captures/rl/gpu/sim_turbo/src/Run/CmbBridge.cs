@@ -186,11 +186,10 @@ namespace GpuSim
             }
             AxHeat.BeginBattle(ref s, T);
             {
-                bool supStrong = s.eBoss != 0 || rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle;
                 int gPct = GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindRole
                          ? GameLoop.GateBoons.SupportDmgPct(GameLoop.GateBoons.RelicTier(s.cx.boon)) : 0;
                 int supBlk = Chal.Active(ref s.chal) ? Chal.SupportFireBlock(s.chal.bufT) : 0;
-                AxRole.BeginBattle(ref s, T, supStrong, AxDie.SparkSupFlat(T), gPct, supBlk);
+                AxRole.BeginBattle(ref s, T, AxDie.SparkSupFlat(T), gPct, supBlk);
             }
             AxGold.BeginBattle(ref s, 0, T);
             if (s.gShopSpent != 0) { s.cmbGold = 1; s.gCoins = rs.coins; s.gShopSpent = rs.swordShopSpent; s.gReceipt = rs.receiptRemovals; s.gAbacus = rs.abacusStacks; }   // お金の品を持つ戦闘だけ (AxGold.BeginBattle と同じ条件)
@@ -211,6 +210,7 @@ namespace GpuSim
             Tac.SetRunInputs(ref s, T, rs.cmb.tacShopAhead != 0, rs.cmb.tacLayerBoss != 0, rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle, rs.cmb.runIndex);   // [F-cmb2] TacticKeepValue・精鋭・_deckLaRunSeed
             ulong cons0 = s.cons;
             s.outPool = 1f;
+            s.cmEhp0 = s.ehp;
             Fx.Fire(ref s, Fx.TBattleStart, 0, false, T);
             EnemyFx.BattleStart(ref s, PairFx.Flags(ref s, T, T[eb + TI.E_Flags]), T); RestA.EnemyStart(ref s);
             if (Chal.Active(ref s.chal)) { int co = Chal.ChargeOpening(s.chal.bufT); if (co > 0) AxCharge.AddCharge(ref s, co, T); }   // 挑戦カード〈予備電源〉(CombatManager.cs:770)
@@ -223,7 +223,8 @@ namespace GpuSim
             }
             Tac.AfterBattleStart(ref s, T);   // [F-cmb2] 〈行商人の見本箱〉が貸した戦術の消耗品
             VescaFx.BattleStart(ref s, T, eb);
-            AxRole.AfterBattleStart(ref s, T, AxDie.SparkSupAmmo(T), Chal.Active(ref s.chal) ? Chal.SupportStartAmmo(s.chal.bufT) : 0);
+            bool supStrong = s.eBoss != 0 || rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle || rs.cmb.nodeType == (int)MapSystem.TileType.Boss;
+            AxRole.ApplyBattleStart(ref s, T, supStrong, AxDie.SparkSupAmmo(T), Chal.Active(ref s.chal) ? Chal.SupportStartAmmo(s.chal.bufT) : 0);
             CxFx.CombatStart(ref s, T);   // [F-cmb2] TimedEffectManager.OnCombatStart (CombatManager.cs:785)
             if (Chal.Active(ref s.chal) && rs.cmb.nodeType == (int)MapSystem.TileType.Boss && s.php > 1)
             {
@@ -235,7 +236,8 @@ namespace GpuSim
                     s.php = s.php - cut > 1 ? s.php - cut : 1;
                 }
             }
-            RestB.CombatStart(ref s, enemy, T);
+            AxRole.CheckBattleStartKill(ref s, T);
+            if (s.done == 0) RestB.CombatStart(ref s, enemy, T);
         }
 
         /// <summary>BeginTerminalDeck (ランの山札を写して切る・AxTerm.BeginBattle の写し)。 局所の番号 0..3 = 札の番号 0..3・ほかは出た順に 4 から。</summary>
@@ -408,7 +410,7 @@ namespace GpuSim
                 for (; g < SimKernel.MaxTrace && g < lim && s.done == 0; g++)
                 {
                     SimKernel.Turn(ref s, s.eIdx, T, K, mode, 1, lane, trace, traceOn >= 2 && g == traceOn - 2 ? (long)count * SimKernel.MaxTrace * TrW + (long)ii * T[TI.DbgStride] : -1, term);   // [F-run] 調べ: traceOn = ターン + 1 ならそのターンの候補ごとの効用を記録の後ろへ
-                    if (!farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }   // [F-run] shortcut: 被ダメ = 敵から受けた HP (ダウンの削りは数えない)
+                    if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }   // [F-run] shortcut: 被ダメ = 敵から受けた HP (ダウンの削りは数えない)
                     if (traceOn > 0 && lane == 0)
                     {
                         long tb = ((long)ii * SimKernel.MaxTrace + g) * TrW;
@@ -494,7 +496,7 @@ namespace GpuSim
                     while (g < SimKernel.MaxTrace && s.done == 0)
                     {
                         SimKernel.Turn(ref s, s.eIdx, T, K, 0, 1, lane, trace, -1, false);
-                        if (!farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
+                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
                         g++;
                         if (allowSave && (g & 3) == 0 && maxNs > 0 && canSave && s.done == 0 && g < SimKernel.MaxTrace)
                         {
@@ -594,7 +596,7 @@ namespace GpuSim
                     while (g < SimKernel.MaxTrace && s.done == 0)
                     {
                         SimKernel.TurnTermW(ref s, s.eIdx, T, K, 0, 1, lane, trace, -1, r, wc);
-                        if (!farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
+                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
                         g++;
                         if (allowSave && (g & 3) == 0 && maxNs > 0 && canSave && s.done == 0 && g < SimKernel.MaxTrace)
                         {

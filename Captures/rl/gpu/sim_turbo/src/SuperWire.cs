@@ -245,7 +245,7 @@ namespace GpuSim
             public int gPips;   // ws.gaugePips の端子の分 (GaugePips: 発動した攻撃の端子に挿した止まった面の和・基本の札は aPips と同じ・まとめ 3)
             public int disp, fnb;   // o.disposedNow・o.firedNonBasic (端子の流れだけ・山札の軸の BOT の見積もり)
             public int other;   // ws.otherDice (攻撃でない端子に挿した目の和・〈無我無心〉・第 3 波)
-            public int supAmmo0, supAmmo1, supShots, supDmg, supHold;   // 援護軸の見込み (o.supportAmmoBefore/After・supportForecastShots/Dmg・照準の歯車の温存)
+            public int supAmmo0, supAmmo1, supShots, supDmg, supSmoke, supHold;   // 援護軸の見込み (o.supportAmmoBefore/After・supportForecastShots/Dmg・煙幕%・照準の歯車の温存)
         }
 
         /// <summary>ターンごとの盤面のうち出目に依らない部分 (AxReroll の多重集合ループの外で 1 回だけ作る)。</summary>
@@ -253,7 +253,7 @@ namespace GpuSim
         public static BT PrepBase(ArrayView<int> T, int enemy, int turn, int enemyAtk, int eDef, int pen, bool berserkOn, ref St s, bool term)
         {
             var b = new BT();
-            b.atkFlat = s.atkBonus; b.fpct = s.finalPct + ItemSystem.PassiveSkills.Effects.BloodEdict.BurstPctFor(s.wBlood);
+            b.atkFlat = s.atkBonus; b.fpct = s.finalPct + AxRole.MarshalPct(ref s) + ItemSystem.PassiveSkills.Effects.BloodEdict.BurstPctFor(s.wBlood);
             RestB.BotFlat(ref s, ref b.atkFlat, ref b.fpct);   // [rest-b] consDiceRoll・〈痛覚遮断剤〉   // + 〈血令〉の発動ターン (BurstForecast・Combat.cs:856)
             b.outMul = FX.Add(s.outPool > 0f ? s.outPool : 1f, 0f);
             b.outMul = CxFx.BotMeta(ref s, b.outMul);   // OutgoingPoolNow の整備盤 (Combat.cs:788)   // [F-cx]
@@ -397,14 +397,22 @@ namespace GpuSim
         public static float EvalCore(ArrayView<int> T, ref BT b, ref St s, ref WS w, int nd, int enemyAtk, int eDef, bool ignoresGuard, int pen, int myHp, int enemyHp, int charge, int enemyMaxHp,
                                      bool term, float flat, float sightFlat, float sightHp, int extraDmg, float takenMul, out int gpOut, out float uNp)   // [F-tac] gpOut = gaugePips・uNp = 攻撃 0 本の抑止の前 (noAttackForced)
         {
-            int eAtk = enemyAtk;   // 端子〈大結界〉: このターンの敵の攻撃 ×N (OptimalUtilityCore の頭・JustGuardForecast の EnemyAttackAfter)
-            int twinAtk = s.chal.twinAtk != 0 ? s.sAtk : 0;
-            if (w.enemyAtkMul < 1f)
+            int jgEAtk = enemyAtk;
+            if (w.enemyAtkMul < 1f) { jgEAtk = FX.RoundEven(FX.Mul((float)jgEAtk, w.enemyAtkMul)); if (jgEAtk < 0) jgEAtk = 0; }
+            if (w.supSmoke > 0)
             {
-                eAtk = FX.RoundEven(FX.Mul((float)enemyAtk, w.enemyAtkMul)); if (eAtk < 0) eAtk = 0;
-                if (twinAtk > 0) { twinAtk = FX.RoundEven(FX.Mul((float)twinAtk, w.enemyAtkMul)); if (twinAtk < 0) twinAtk = 0; }
+                float sm = FX.Div((float)(100 - w.supSmoke), 100f);
+                jgEAtk = FX.RoundEven(FX.Mul((float)jgEAtk, sm)); if (jgEAtk < 0) jgEAtk = 0;
             }
-            AxShield.SightJg(ref s, T, w.aCount, w.blockRaw, w.guardShield, eAtk, ignoresGuard, enemyHp, b.dFull, ref sightFlat, ref extraDmg);
+            float wsAtkMul = w.supSmoke > 0 ? FX.Mul(w.enemyAtkMul, FX.Div((float)(100 - w.supSmoke), 100f)) : w.enemyAtkMul;
+            int eAtk = enemyAtk;   // 端子〈大結界〉×〈制圧の煙幕弾〉: OptimalUtilityCore は ws.enemyAtkMul で 1 回丸め、JustGuardForecast は 2 段階丸め
+            int twinAtk = s.chal.twinAtk != 0 ? s.sAtk : 0;
+            if (wsAtkMul < 1f)
+            {
+                eAtk = FX.RoundEven(FX.Mul((float)enemyAtk, wsAtkMul)); if (eAtk < 0) eAtk = 0;
+                if (twinAtk > 0) { twinAtk = FX.RoundEven(FX.Mul((float)twinAtk, wsAtkMul)); if (twinAtk < 0) twinAtk = 0; }
+            }
+            AxShield.SightJg(ref s, T, w.aCount, w.blockRaw, w.guardShield, jgEAtk, ignoresGuard, enemyHp, b.dFull, ref sightFlat, ref extraDmg);
             AxHeat.Sight(ref s, nd, w.aCount, w.blkFired, w.nonAtk, w.aHits, w.aPips, w.oheat, b.dFull, b.dw, b.gShare, ref flat, ref sightFlat, ref extraDmg);   // 臨界の BOT の規則 (:362-376)
             AxRole.SightSupport(ref s, w.aHits, w.blkFired, w.supAmmo0, w.supAmmo1, w.supShots, w.supDmg, ref sightFlat, ref extraDmg, out w.supHold);   // 援護の BOT の規則 (:396-460)
             // 武器の配線の後のブロック (DeckSums Terminals.cs:134-135): 〈無我無心〉撃 1 つなら防御の出目 1 個 +N・〈連刃〉追撃するターン +4。
@@ -776,16 +784,16 @@ namespace GpuSim
                     AxDie.Pure6b(dieK, nd, d0, d1, d2, dk0, dk1, dk2, s.rrTurn > 0, s.eMaxDie, dieHeavy, aCount, s.ts.emberC, out int dA, out int dB, out int dC, out int dS, out _);
                     aSum += dA; blockRaw += dB; chargeAdd += dC; wsShield += dS;
                 }
-                AxRole.Support6dBasic(ref s, dblr, aFired, bFired, cFired, cReb, nRbA, nd - (aCount + bCount + cCount), enemyHp, heavyNow,
+                AxRole.Support6dBasic(ref s, aFired, bFired, cFired, nRbA, nd - (aCount + bCount + cCount), enemyHp, heavyNow,
                                       out int supAmmo0, out int supAmmo1, out int supBlk, out int supDraw, out int supSmoke, out int supShots, out int supDmg);
                 blockRaw += supBlk;
                 var w = new WS();
                 w.aCount = aCount; w.aSum = aSum; w.aHits = aHits; w.bCount = bCount; w.nonAtk = bCount + cCount; w.blockRaw = blockRaw; w.chargeAdd = chargeAdd; w.maxBlockDie = maxBlockDie;
                 w.faceMax = faceMax; w.f0 = mx0; w.f1 = mx1; w.f2 = mx2; w.f3 = mx3; w.f4 = mx4; w.f5 = mx5; w.aPips = aPips; w.nRbA = nRbA; w.nReb = cReb; w.nPays = cPays; w.cSpend = cSpend; w.blkFired = blkFired;
                 w.pGain = pGain; w.pHeal = pHeal; w.pIgn = pIgn ? 1 : 0; w.wsShield = wsShield; w.guardShield = (s.shield > 0 ? s.shield : 0) + wsShield; w.g0 = g0; w.g1 = g1; w.g2 = g2; w.g3 = g3; w.g4 = g4; w.g5 = g5;   // [rest-d] (上の行の f4・f5 も)
-                w.takenMul = pMantle ? AxPoison.MantleMul(T) : 1f; w.damageMul = 1f; w.outPct = 0f; w.armorPen = 0; w.enemyAtkMul = supSmoke > 0 ? FX.Div((float)(100 - supSmoke), 100f) : 1f; w.other = otherDice; w.gPips = gPips;
+                w.takenMul = pMantle ? AxPoison.MantleMul(T) : 1f; w.damageMul = 1f; w.outPct = 0f; w.armorPen = 0; w.enemyAtkMul = 1f; w.other = otherDice; w.gPips = gPips;
                 if (supDraw > 0) w.flatPre = FX.Mul(FX.Mul((float)supDraw, 4f), b.dw);
-                w.supAmmo0 = supAmmo0; w.supAmmo1 = supAmmo1; w.supShots = supShots; w.supDmg = supDmg;
+                w.supAmmo0 = supAmmo0; w.supAmmo1 = supAmmo1; w.supShots = supShots; w.supDmg = supDmg; w.supSmoke = supSmoke;
                 float flat = EvalSights(T, ref b, ref s, ref w, out float sightFlat, out float sightHp, out int extraDmg, out float takenMul);
                 float u = EvalCore(T, ref b, ref s, ref w, nd, enemyAtk, eDef, ignoresGuard, pen, myHp, enemyHp, charge, enemyMaxHp, false, flat, sightFlat, sightHp, extraDmg, takenMul, out int gpw, out float unp);   // [F-tac]
                 if (dbgBase >= 0 && me < Lanes) dbg[dbgBase + me] = (int)Interop.FloatAsInt(u);

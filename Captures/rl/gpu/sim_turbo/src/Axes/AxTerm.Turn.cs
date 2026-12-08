@@ -37,9 +37,9 @@ namespace GpuSim
         }
         public static uint CardWord(ref St s, int w) => w == 0 ? s.tc0 : w == 1 ? s.tc1 : w == 2 ? s.tc2 : w == 3 ? s.tc3 : w == 4 ? s.tc4 : w == 5 ? s.tc5 : w == 6 ? s.tc6 : s.tc7;
 
-        /// <summary>配線から OnWired まで (SimKernel.Turn の 5. の段・term)。 atk = 予告の敵の攻撃 (〈大結界〉で書き換える)。 o = 端子の結果 (撃の輪と敵の攻撃が読む)。</summary>
+        /// <summary>配線から OnWired まで (SimKernel.Turn の 5. の段・term)。 atk = 予告の敵の攻撃 (〈大結界〉・〈制圧の煙幕弾〉で書き換える)。 o = 端子の結果 (撃の輪と敵の攻撃が読む)。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)] public static void Wire(ref St s, int enemy, ArrayView<int> T, ArrayView<ulong> K, int lane, ArrayView<int> dbg, long dbgBase,
-                                                                            int nd, int d0, int d1, int d2, ref int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+                                                                            int nd, int d0, int d1, int d2, ref int atk, ref int atkPreDef, bool ignoresGuard, int atkPenalty, bool berserkMul,
                                                                             out int blockSum, out int itemBlockAtWiring, out int guardPct)
         {
             int tb = T[TI.TermBase], fnd0 = s.ts.foundry;
@@ -60,11 +60,11 @@ namespace GpuSim
             var envB = env; if (RestB.ConsOn(T)) envB = Env(ref s, T, atk);
             int pick = Choose(T, enemy, s.turn, ref board, m, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, berserkMul, ref envB, lane, dbg, dbgBase, T[TI.DbgStride], ref s, out _);
             if (s.tmOn != 0 && lane == 0) s.tBot += GTimer.Now() - tb0;
-            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul, ref board, m, tb, ref env, ref envB, pick, out blockSum, out itemBlockAtWiring, out guardPct);
+            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul, ref board, m, tb, ref env, ref envB, pick, out blockSum, out itemBlockAtWiring, out guardPct);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)] public static void WireW(ref St s, int enemy, ArrayView<int> T, ArrayView<ulong> K, int lane, ArrayView<int> dbg, long dbgBase,
-                                                                            int nd, int d0, int d1, int d2, ref int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+                                                                            int nd, int d0, int d1, int d2, ref int atk, ref int atkPreDef, bool ignoresGuard, int atkPenalty, bool berserkMul,
                                                                             int runSlot, WireCtx wc,
                                                                             out int blockSum, out int itemBlockAtWiring, out int guardPct)
         {
@@ -98,10 +98,10 @@ namespace GpuSim
             if (useWire)
                 pick = UltraWireGpu.DecideTop6(T, enemy, s.turn, ref bPrep, ref board, m, hasTgt, gearPip, nd, d0, d1, d2, atk, s.enemyDef, ignoresGuard, atkPenalty, ref envB, lane, ref s, runSlot, wc, pick);
             if (s.tmOn != 0 && lane == 0) s.tBot += GTimer.Now() - tb0;
-            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul, ref board, m, tb, ref env, ref envB, pick, out blockSum, out itemBlockAtWiring, out guardPct);
+            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul, ref board, m, tb, ref env, ref envB, pick, out blockSum, out itemBlockAtWiring, out guardPct);
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)] static void WireApplyPick(ref St s, ArrayView<int> T, int lane, int nd, int d0, int d1, int d2, ref int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+        [MethodImpl(MethodImplOptions.NoInlining)] static void WireApplyPick(ref St s, ArrayView<int> T, int lane, int nd, int d0, int d1, int d2, ref int atk, ref int atkPreDef, bool ignoresGuard, int atkPenalty, bool berserkMul,
                                                                              ref Pk board, int m, int tb, ref TEnv env, ref TEnv envB, int pick,
                                                                              out int blockSum, out int itemBlockAtWiring, out int guardPct)
         {
@@ -172,7 +172,7 @@ namespace GpuSim
             if (o.shield > 0) AxShield.GainTop(ref s, o.shield, T);                   // 端子のシールド + 5e (1 回で足す・OnShieldGain)
             if (o.poison > 0) AxPoison.Wired(ref s, T, o.poison, 0, false);           // 端子の毒 + 5d (OnPoisonGain)
             AxHeat.Wired(ref s, T, nd, o.attackDice, o.blockTerminals, o.blockDice + o.chargeDice + o.supportDice, o.nHit, o.attackPips, o.heat);   // Kw.AddWiredHeat (:251)
-            ApplyWiredSupportTerm(T, ref s, ref board, nd, ref o);                    // ApplyWiredSupport (CombatManager.Terminals.cs:261)
+            bool wiredSmoke = ApplyWiredSupportTerm(T, ref s, ref board, nd, ref o);   // ApplyWiredSupport (CombatManager.Terminals.cs:270)
             for (int r = 0; r < o.retreat; r++) s.escDelay += RetreatOneStage(ref s, T);   // AddEscalationDelay(TurnsToRetreatOneStage)
             if (o.escClock > 0) s.escDelay += o.escClock;                             // [rest-c] 時計の賽 (Terminals.cs:253・AddEscalationDelay)
             if (o.stunNext != 0) s.nbStun = 1;
@@ -181,7 +181,8 @@ namespace GpuSim
             if (o.forceCrit != 0) s.forceCrit = 1;
             if (o.critAdd > 0f) s.crMul = FX.Add(s.crMul, o.critAdd);                   // ctx.criticalMultiplier += o.critMultAdd (このターンだけ・BeginTurn で戻る)
             if (o.outPct > 0f) AddOutgoing(ref s, o.outPct);
-            if (o.enemyAtkMul < 1f) { atk = FX.RoundEven(FX.Mul((float)atk, o.enemyAtkMul)); if (atk < 0) atk = 0; PairFx.AtkMul(ref s, o.enemyAtkMul); }   // [rest-a] 2 体目にも (Terminals.cs:268)
+            if (o.enemyAtkMul < 1f) { atk = FX.RoundEven(FX.Mul((float)atk, o.enemyAtkMul)); if (atk < 0) atk = 0; PairFx.AtkMul(ref s, o.enemyAtkMul); }   // [rest-a] 2 体目にも (Terminals.cs:280)
+            if (wiredSmoke) AxRole.ScaleEnemyAtkBySmoke(ref s, BossFx.IsHeavy(ref s, T, TI.EnemyBase + s.eIdx * TI.EnemyStride, s.turn), ref atk, ref atkPreDef);
             { int gp = GaugePips(T, ref s, ref o, ref board, nd); if (gp > 0) BossFx.AddGauge(ref s, T, s.bEb, gp, false); }   // NoteBossGaugeWired (Turn.cs:788・ApplyTerminalOutcome の直後・まとめ 3)
             // RaiseTerminalEvents (Terminals.cs:286-300・NoteBossGaugeWired の後・FinalBlockSum の前): 使い捨て 1 枚ごとに OnTerminalDispose 量 1 (〈焼き入れの挟み〉・ここはまだ解決中 = 預ける)。
             //   OnSupportTerminalUse・OnKeptTerminalUse・OnDeckShuffle を聞く品は移していない = AxTerm.Tables の見張り
@@ -192,19 +193,10 @@ namespace GpuSim
                 if (GameLoop.GateBoons.RelicKind(s.cx.boon) == GameLoop.GateBoons.KindDeck && shufEv + o.disposedNow > 0)
                     Fx.DamageEnemy(ref s, (shufEv + o.disposedNow) * GameLoop.GateBoons.DeckCycleDmg(GameLoop.GateBoons.RelicTier(s.cx.boon)), T);
             }
-            {
-                int rawB = o.blockAdd;
-                if (Chal.Active(ref s.chal) && rawB > 0)
-                {
-                    float pcut = Chal.SinPrideBlockCutPct(s.chal.sinMeta);
-                    if (pcut > 0f) rawB = FX.RoundEven(FX.Mul((float)rawB, FX.Sub(1f, FX.Div(pcut, 100f))));
-                }
-                int bsum = rawB + s.itemBlock;
-                if (s.vAwl != 0 && bsum > 0) { int cut = (atk > 0 ? atk : 0) * CombatManager.PierceAwlPerAttack; bsum = bsum - cut > 0 ? bsum - cut : 0; s.vFired2 |= VescaFx.F2Awl; }   // 第 4 波: 〈貫きの錐〉(CombatManager.Terminals.cs:182・〈大結界〉の後の攻撃)
-                blockSum = ignoresGuard ? 0 : bsum;   // FinalBlockSum
-                blockSum = CxFx.Pierce(ref s, blockSum, T);   // 〈不完全な転移〉   // [F-cx]
-            }
+            s.wiredBlkAdd = o.blockAdd;
+            blockSum = SimKernel.CalcFinalBlockSum(ref s, T, o.blockAdd, atk, ignoresGuard);
             itemBlockAtWiring = s.itemBlock;
+            s.supLateBlk = 0;
             AxCharge.AddCharge(ref s, o.chargeAdd, T);                 // ctx.AddCharge(chargeSum) (Turn.cs:801)
             s.blockTurn = blockSum;
             // ── 5b. 役 (ResolveRoles → AxRole・基本の札の道と同じ口。 立つ役は s.rlNow = AxRole.Decide) ──
@@ -262,7 +254,7 @@ namespace GpuSim
             return loss;
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)] static void ApplyWiredSupportTerm(ArrayView<int> T, ref St s, ref Pk board, int nd, ref TO o)
+        [MethodImpl(MethodImplOptions.NoInlining)] static bool ApplyWiredSupportTerm(ArrayView<int> T, ref St s, ref Pk board, int nd, ref TO o)
         {
             bool hasSupCard = false;
             for (int i = 0; i < o.nF && !hasSupCard; i++)
@@ -270,11 +262,10 @@ namespace GpuSim
                 int e = CFL(T, ref s, PG(ref board, FS(ref o, i)), CF_Eff);
                 if (e == E_ReloadStand || e == E_CommandArrow) hasSupCard = true;
             }
-            if (s.sup.items == 0 && s.sup.supplyBlk == 0 && !hasSupCard) return;
+            if (s.sup.items == 0 && s.sup.supplyBlk == 0 && !hasSupCard) return false;
 
             AxRole.LoadSup(ref s, out var sup);
             var liveFx = default(SupportCore.StepEffects);
-            bool doubler = o.supDbl != 0;
             int totalAct = 0, atkAct = 0, nonAtkAct = 0, blkAct = 0;
             for (int i = 0; i < o.nF; i++)
             {
@@ -284,30 +275,16 @@ namespace GpuSim
                 totalAct++;
                 if (kind == KAttack) atkAct++; else nonAtkAct++;
                 if (kind == KBlock) blkAct++;
-                int times = doubler && eff != E_Doubler ? 2 : 1;
                 int sum = i == 0 ? o.fsum0 : i == 1 ? o.fsum1 : o.fsum2;
                 int ck = eff == E_ReloadStand ? 1 : eff == E_CommandArrow ? 2 : 0;
-                AxRole.RunCardLive(ref s, ref sup, T, ck, up, sum, times, ref liveFx);
+                AxRole.RunCardLive(ref s, ref sup, T, ck, up, sum, ref liveFx);
             }
-            for (int r = 0; r < o.nReb; r++)
-            {
-                int f = (o.rebPack >> (2 * r)) & 3;
-                int sl = FS(ref o, f), g = Glob(ref s, PG(ref board, sl));
-                int eff = CF(T, g, CF_Eff);
-                bool up = (CF(T, g, CF_Flags) & FL_Up) != 0;
-                int sum = f == 0 ? o.fsum0 : f == 1 ? o.fsum1 : o.fsum2;
-                int ck = eff == E_ReloadStand ? 1 : eff == E_CommandArrow ? 2 : 0;
-                AxRole.RunCardLive(ref s, ref sup, T, ck, up, sum, 1, ref liveFx);
-            }
-            totalAct += o.nReb;
-            atkAct += o.nRbA;
-            nonAtkAct += o.nReb - o.nRbA;
-            blkAct += o.nRebBlk;
             int unalloc = 0;
             for (int i = 0; i < nd; i++) if (SD(ref o, i) < 0) unalloc++;
             AxRole.FinishWiredLive(ref s, ref sup, T, totalAct, atkAct, nonAtkAct, blkAct, unalloc,
-                o.supBlk, o.supDraw, o.supSmoke > 0, ref liveFx);
+                o.supBlk, o.supDraw, ref liveFx);
             AxRole.SaveSup(ref s, ref sup);
+            return liveFx.smokeTriggered;
         }
 
         /// <summary>[診断] 5c〜5g の旗の品の網羅 (本体の配線だけ・突き合わせの時だけ)。 基本の札の道 (SimKernel.Turn) と同じ数え方。</summary>

@@ -86,11 +86,11 @@ namespace GpuSim
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void SplitWireApplyPick(ref St s, ArrayView<int> T, int lane, int nd, int d0, int d1, int d2,
-            ref int atk, bool ignoresGuard, int atkPenalty, bool berserkMul,
+            ref int atk, ref int atkPreDef, bool ignoresGuard, int atkPenalty, bool berserkMul,
             ref Pk board, int m, int tb, ref TEnv env, ref TEnv envB, int pick,
             out int blockSum, out int itemBlockAtWiring, out int guardPct)
         {
-            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ignoresGuard, atkPenalty, berserkMul,
+            WireApplyPick(ref s, T, lane, nd, d0, d1, d2, ref atk, ref atkPreDef, ignoresGuard, atkPenalty, berserkMul,
                 ref board, m, tb, ref env, ref envB, pick, out blockSum, out itemBlockAtWiring, out guardPct);
         }
 
@@ -1157,7 +1157,7 @@ namespace GpuSim
                 meta.nOwned = nOwn;
                 meta.ownOver = over;
 
-                if (s.cmbStop != 0)
+                if (s.cmbStop != 0 || s.done != 0)
                 {
                     FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat);
                     shMeta[1] = 1;
@@ -1237,7 +1237,7 @@ namespace GpuSim
                     Group.Barrier();
                     if (lane == 0)
                     {
-                        if (meta.farm == 0)
+                        if (s.earlyWin == 0 && meta.farm == 0)
                         {
                             meta.aDmg += s.kHpLoss;
                             if (s.eBoss == 0)
@@ -3655,7 +3655,7 @@ namespace GpuSim
             int tb = T[TI.TermBase];
 
             AxTerm.SplitWireApplyPick(ref s, T, lane, meta.nd, meta.d0, meta.d1, meta.d2,
-                ref atk, meta.ignoresGuard != 0, meta.atkPenalty, meta.berserkMul != 0,
+                ref atk, ref meta.atkPreDef, meta.ignoresGuard != 0, meta.atkPenalty, meta.berserkMul != 0,
                 ref board, meta.m, tb, ref env, ref envB, meta.bestPick,
                 out int blockSum, out int itemBlockAtWiring, out int guardPct);
 

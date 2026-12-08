@@ -118,12 +118,12 @@ namespace GpuSim
         /// <summary>CombatManager.EnemyHeavyOrChargeNow (〈英雄の意志〉がターン開始時に読む・起点と HP の割合は前のターンの頭の値のまま)。</summary>
         public static bool HeavyOrChargeNow(ref St s, ArrayView<int> T, int eb, int turn)
         {
-            if (s.ehp <= 0 || (Enabled(ref s) && s.bPend > 0)) return false;   // PendingDownLandsAt (待ちは全部大ダウン = 来る)
+            if (VescaFx.CmHp(ref s) <= 0 || (Enabled(ref s) && s.bPend > 0)) return false;   // PendingDownLandsAt (待ちは全部大ダウン = 来る)
             return IsHeavy(ref s, T, eb, turn) || (PeriodNow(ref s, T, eb) >= 2 && ToHeavy(ref s, T, eb, turn) == 1);
         }
 
         /// <summary>CombatManager.PendingDownLandsAt (ターン頭の毒の〈骨溶かしの黒油〉× 2・BeginBossDownTurn より前に読む)。</summary>
-        public static bool PendingLands(ref St s) => s.ehp > 0 && Enabled(ref s) && s.bPend > 0;
+        public static bool PendingLands(ref St s) => VescaFx.CmHp(ref s) > 0 && Enabled(ref s) && s.bPend > 0;
 
         // ── 受けるダメージ (BossDown.ApplyTakenNow) ──
 
@@ -157,7 +157,7 @@ namespace GpuSim
             bool was = s.bActive != 0;
             s.bLate = 0;
             // BeginBossDownTurnCore
-            s.bHalf = 2 * s.ehp <= (s.emax > 1 ? s.emax : 1) ? 1 : 0;    // HeavyHpRatio = enemyHP / max(1, 最大 HP) ≤ 0.5 (HP < 2^24 なので float の割り算と同じ)
+            s.bHalf = 2 * VescaFx.CmHp(ref s) <= (s.emax > 1 ? s.emax : 1) ? 1 : 0;    // HeavyHpRatio = enemyHP / max(1, 最大 HP) ≤ 0.5 (HP < 2^24 なので float の割り算と同じ)
             s.bActive = 0; s.bBonusNow = 0; s.bExtra = 0;               // ActiveNow・TakenMulNow・TakenBonusPctNow・ExtraNotchesNow を戻す
             s.bInterrupt = 0;
             if (!Enabled(ref s)) { s.bDown = 0; }

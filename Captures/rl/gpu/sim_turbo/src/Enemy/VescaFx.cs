@@ -29,10 +29,12 @@ namespace GpuSim
         public int vRodDie;                         // このターン〈落雷の避雷針〉で最小面にした出目の番号 (−1 = なし・混乱ゲージの止まった面の数え)
         public int vCmHp, vCmOn;
         public int vCmPhp;                          // FinishTurnCommon の頭の CombatManager の playerHP (ターンの終わりの撃破のボーナスの〈諸刃の剣＋〉はこの値に足して ctx を上書きする)                    // CombatManager の enemyHP が ctx の HP と違う間 (〈裂け目〉の後・SyncHPFromContext まで)
+        public int vTurnStartFired, vDodgeChk, vDodged; // _enemyTurnStartFiredThisTurn / vescaDodgeCheckedThisTurn / vescaDodgedThisTurn
     }
 
     public static class VescaFx
     {
+        public const ulong FnvDodge = 0x998F462FEB04AAA8UL; // GameRng.Fnv1a64("combat.dodge") (VescaTables.Keys が起動時に検証)
         // E_VFlags のビット (VescaTables.Names と同じ並び)
         public const int RS = 1, ST = 2, AC = 4, Rift = 8, CE = 16, RT = 32, DT = 64;
         // [診断] vFired のビット: パッシブ (上と同じ 0〜6) / 遺物 7〜21 / 仕掛け
@@ -48,8 +50,8 @@ namespace GpuSim
         static int VF(ArrayView<int> T, int eb) => T[eb + TI.E_VFlags];
         public static bool IsVesca(ArrayView<int> T, int eb) => T[eb + TI.E_VStage] != 0;
 
-        /// <summary>CombatManager の enemyHP (ふだんは St.ehp = ctx の HP。 〈裂け目〉がヴェスカを削った直後の敵の OnTurnStart の間だけ前の値)。</summary>
-        public static int CmHp(ref St s) => s.vCmOn != 0 ? s.vCmHp : s.ehp;
+        /// <summary>CombatManager の enemyHP (ふだんは St.ehp = ctx の HP。 開幕の T1 SyncHPFromContext より前と〈裂け目〉・OnTurnEnd の間だけ CombatManager 側の値)。</summary>
+        public static int CmHp(ref St s) => s.vCmOn != 0 ? s.vCmHp : (s.cmEhp0 >= 0 ? s.cmEhp0 : s.ehp);
 
         /// <summary>CombatContext.CanExecuteEnemy: 〈回帰性真理〉の間は処刑が通らない (ダウン中は外れる)。</summary>
         public static bool CanExec(ref St s) => s.vRT == 0 || s.bActive != 0;
@@ -105,7 +107,7 @@ namespace GpuSim
                 // RiftHeldOpen: ヴェスカ −ceil(最大 HP × 2%)・プレイヤー −ceil(最大 HP × 1%) を軽減無視 (シールドは肩代わり)
                 //   ヴェスカの削りは ctx.enemyCurrentHP だけ (CombatManager の enemyHP は敵の OnTurnStart の後の SyncHPFromContext まで前の値・Turn.cs:487)。
                 //   プレイヤーの削りがシールドの出来事を配り、 品が混乱を足す時 (AddBossGauge は enemyHP > 0 を見る) は前の値で見る (CmHp)
-                int cmHp = s.ehp;
+                int cmHp = CmHp(ref s);
                 if (s.ehp > 0 && s.emax > 0)
                 {
                     int rl = s.emax != T[eb + TI.E_MaxHp] ? FX.Ceil(FX.Mul((float)s.emax, RiftHeldOpen.LossRate)) : T[eb + TI.E_VRift];
@@ -216,13 +218,31 @@ namespace GpuSim
             return SimKernel.Range(0, nd, SimKernel.Draw(s.salt, K[TI.K_Light], SimKernel.RngIdx(s.combatSeq, s.turn, 4)));
         }
 
-        /// <summary>ApplyVescaDefense (Turn.cs:269-315): 〈解析演算〉の回避 ("combat.dodge"・RngIdx(3)) → シールドの吸収 (主攻撃 → 固定ダメ)。 unabsorbable = 〈死相の面頬〉の会心した撃。 戻り値 = 回避したか。</summary>
+        /// <summary>RollOrCheckVescaDodgeThisTurn (Turn.cs:470-486): 1 ターン最大 1 回の共有〈解析演算〉回避判定。</summary>
+        public static bool RollOrCheckDodge(ref St s)
+        {
+            if (s.vDodged != 0) return true;
+            if (s.vDodgeChk != 0) return false;
+            bool preTurnStart = s.turn > 0 && s.vTurnStartFired == 0;
+            int effCd = preTurnStart ? (s.vDodgeCd - 1 > 0 ? s.vDodgeCd - 1 : 0) : s.vDodgeCd;
+            if (!(s.vDodge > 0f) || effCd > 0) return false;
+            s.vDodgeChk = 1;
+            if (FX.Mul((float)(uint)(SimKernel.Draw(s.salt, FnvDodge, SimKernel.RngIdx(s.combatSeq, s.turn, 3)) >> 40), 5.9604645E-08f) < s.vDodge)
+            {
+                s.vDodged = 1;
+                s.vDodgeCd = preTurnStart ? 3 : 2;
+                s.vFired |= FDodge;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>ApplyVescaDefense (Turn.cs:490-535): 〈解析演算〉の共有回避 → シールドの吸収 (主攻撃 → 固定ダメ)。 unabsorbable = 〈死相の面頬〉の会心した撃。 戻り値 = 回避したか。</summary>
         public static bool Defense(ref St s, ArrayView<ulong> K, ref int dealt, ref int dealtFixed, int unabsorbable)
         {
-            if (s.vDodge > 0f && s.vDodgeCd <= 0 && (dealt > 0 || dealtFixed > 0)
-                && FX.Mul((float)(uint)(SimKernel.Draw(s.salt, K[TI.K_Dodge], SimKernel.RngIdx(s.combatSeq, s.turn, 3)) >> 40), 5.9604645E-08f) < s.vDodge)
+            if ((dealt > 0 || dealtFixed > 0) && RollOrCheckDodge(ref s))
             {
-                dealt = 0; dealtFixed = 0; s.vDodgeCd = 2; s.vFired |= FDodge;
+                dealt = 0; dealtFixed = 0;
                 return true;
             }
             if (s.vShield <= 0) return false;
@@ -309,7 +329,7 @@ namespace GpuSim
         public static void TryAdvance(ref St s, ArrayView<int> T)
         {
             int eb = TI.EnemyBase + s.eIdx * TI.EnemyStride;
-            if (s.ehp <= 0 && s.php > 0 && IsVesca(T, eb) && T[eb + TI.E_VNext] >= 0) { Swap(ref s, T, T[eb + TI.E_VNext]); s.vFired2 |= F2Advance; }
+            if (CmHp(ref s) <= 0 && s.php > 0 && IsVesca(T, eb) && T[eb + TI.E_VNext] >= 0) { Swap(ref s, T, T[eb + TI.E_VNext]); s.vFired2 |= F2Advance; }
         }
 
         /// <summary>CombatManager.SwapEnemy: 敵の HP・毒 (〈腐蝕の王冠〉は半分)・攻撃 +N・防御・敵の鍵 (berserk_・extraDice)・混乱ゲージ (ResetBossDown(newCombat: false))・
@@ -327,6 +347,7 @@ namespace GpuSim
                 if (hpMul > 1.001f) { int h = FX.RoundEven(FX.Mul((float)s.emax, hpMul)); s.emax = h > 1 ? h : 1; }
             }
             s.ehp = s.emax;
+            if (s.cmEhp0 >= 0) s.cmEhp0 = s.emax;
             if (s.poison > 0)
             {
                 int keep = s.pCrown != 0 ? 50 : 0;

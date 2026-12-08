@@ -26,7 +26,7 @@ namespace GpuSim
         public const int DStride = 6, D_Raw = 0, D_Pow = 1, D_Fl = 2, D_SynAx = 3, D_RawRound = 4;
         // 旗
         public const int F_S = 1, F_A = 2, F_Learned = 4, F_NonCrit = 8, F_CanSell = 16, F_SellNothing = 32, F_Heal = 64, F_Shield = 128, F_Dance = 256, F_Weapon = 512,
-                         F_SupA = 1024, F_SupB = 2048, F_SupIron = 4096, F_SupNeedIron = 8192, F_SupQuiver = 16384, F_SupEngine = 32768;
+                         F_SupA = 1024, F_SupB = 2048, F_SupIron = 4096, F_SupNeedIron = 8192, F_SupQuiver = 16384, F_SupEngine = 32768, F_SupSiege = 65536;
     }
 
     public static class ShopBotTables
@@ -85,6 +85,7 @@ namespace GpuSim
             if (BuildSynergy.IsSupportNeedIron(name)) fl |= SBI.F_SupNeedIron;
             if (name == ItemIds.SupportBottomlessQuiver) fl |= SBI.F_SupQuiver;
             if (BuildSynergy.IsSupportEngine(name)) fl |= SBI.F_SupEngine;
+            if (name == ItemIds.SupportSiegeCannon) fl |= SBI.F_SupSiege;
             return fl;
         }
 
@@ -376,43 +377,56 @@ namespace GpuSim
             // SupportAffinity (BuildSynergy.cs と 1-bit 一致)
             if ((cfl & (SBI.F_SupA | SBI.F_SupB | SBI.F_SupEngine)) != 0)
             {
-                int aOwned = 0, bOwned = 0;
-                bool hasIron = false;
+                int cntA = 0, cntB = 0;
+                bool hasIron = false, skippedSelf = false;
                 int oi = ST[SBI.H_OItems];
                 for (int i = 0; i < s.nfx; i++)
                 {
                     int fid = RunStOps.GetFx(ref s, i);
-                    if (kind != ShopGpu.KindCons && kind != ShopGpu.KindDice && fid == id) continue;
+                    if (!skippedSelf && kind != ShopGpu.KindCons && kind != ShopGpu.KindDice && fid == id) { skippedSelf = true; continue; }
                     int ffl = ST[oi + fid * SBI.IStride + SBI.I_Fl];
-                    if ((ffl & SBI.F_SupA) != 0) aOwned++;
-                    if ((ffl & SBI.F_SupB) != 0) bOwned++;
+                    if ((ffl & SBI.F_SupA) != 0) cntA++;
+                    else if ((ffl & SBI.F_SupB) != 0) cntB++;
                     if ((ffl & SBI.F_SupIron) != 0) hasIron = true;
                 }
                 float sup = 0f;
                 if ((cfl & SBI.F_SupA) != 0)
                 {
-                    if ((cfl & SBI.F_SupQuiver) != 0)
-                        sup = aOwned >= 2 ? 0.14f : (aOwned == 1 ? 0.04f : -0.08f);
-                    else if (aOwned > 0)
-                    {
-                        float av = FX.Mul((float)aOwned, 0.05f);
-                        sup = av < 0.12f ? av : 0.12f;
-                    }
-                    if (bOwned >= 2 && aOwned == 0) sup = FX.Sub(sup, 0.05f);
+                    float bA = FX.Mul((float)cntA, 0.04f);
+                    if (bA > 0.16f) bA = 0.16f;
+                    sup = FX.Add(sup, bA);
+                    if ((cfl & SBI.F_SupQuiver) != 0 && cntA == 0 && supOwned < 2) sup = FX.Sub(sup, 0.06f);
+                    if (cntB >= 2 && cntA == 0) sup = FX.Sub(sup, 0.04f);
                 }
                 else if ((cfl & SBI.F_SupB) != 0)
                 {
                     if ((cfl & SBI.F_SupIron) != 0)
-                        sup = bOwned >= 1 ? 0.15f : (supOwned >= 2 ? 0.10f : 0.05f);
-                    else if ((cfl & SBI.F_SupNeedIron) != 0)
-                        sup = hasIron ? 0.12f : -0.12f;
+                    {
+                        if (cntB > 0) sup = FX.Add(sup, 0.10f);
+                        else if (supOwned >= 2) sup = FX.Add(sup, 0.04f);
+                    }
                     else
-                        sup = hasIron ? 0.08f : 0.02f;
-                    if (aOwned >= 2 && bOwned == 0 && (cfl & SBI.F_SupIron) == 0) sup = FX.Sub(sup, 0.05f);
+                    {
+                        if (hasIron)
+                        {
+                            float bB = FX.Mul((float)cntB, 0.05f);
+                            if (bB > 0.15f) bB = 0.15f;
+                            sup = FX.Add(sup, bB);
+                        }
+                        else if (supOwned >= 2)
+                        {
+                            if ((cfl & SBI.F_SupNeedIron) == 0) sup = FX.Add(sup, 0.04f);
+                        }
+                        else if ((cfl & SBI.F_SupNeedIron) == 0)
+                        {
+                            sup = FX.Sub(sup, 0.06f);
+                        }
+                    }
+                    if (cntA >= 2 && cntB == 0 && (cfl & SBI.F_SupSiege) == 0) sup = FX.Sub(sup, 0.04f);
                 }
-                else if ((cfl & SBI.F_SupEngine) != 0 && supOwned >= 2)
+                else if ((cfl & SBI.F_SupEngine) != 0)
                 {
-                    sup = 0.05f;
+                    if (supOwned >= 2) sup = FX.Add(sup, 0.04f);
                 }
                 adj = FX.Add(adj, sup);
             }

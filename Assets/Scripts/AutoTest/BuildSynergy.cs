@@ -126,12 +126,14 @@ namespace AutoTest
             ItemIds.SupportBugle,
             ItemIds.SupportMonocle,
             ItemIds.SupportWarFan,
+            ItemIds.SupportSpareSheaf,
+            ItemIds.SupportTuningFork,
         };
 
         public static bool IsSupportBranchA(string id) => !string.IsNullOrEmpty(id) && SupportBranchA.Contains(id);
         public static bool IsSupportBranchB(string id) => !string.IsNullOrEmpty(id) && SupportBranchB.Contains(id);
         public static bool IsSupportEngine(string id) => !string.IsNullOrEmpty(id) && SupportEngines.Contains(id);
-        public static bool IsSupportNeedIron(string id) => id == ItemIds.SupportSiegeCannon || id == ItemIds.SupportTwinMortar;
+        public static bool IsSupportNeedIron(string id) => id == ItemIds.SupportAimGear;
 
         /// <summary>購入スコアへの補正 (加算)。 噛み合わなければ負を返す。
         ///
@@ -148,8 +150,8 @@ namespace AutoTest
             return adj;
         }
 
-        /// <summary>援護軸内の分岐シナジー補正 (分岐A 弾幕 / 分岐B 重砲 / 共通基幹)。
-        /// 重砲専用の増幅品 (攻城の巨砲・二連の臼砲) は轟きの鉄球が未所持の間は不発のため減点し、揃った後は強く加点する。</summary>
+        /// <summary>援護軸内の分岐シナジー補正 (分岐A 多段リレー / 分岐B 重砲・累積中継 / 共通基幹)。
+        /// 攻城の巨砲(案C)・二連の臼砲・導火の火皿は援護枚数が揃えば轟きの鉄球なしでも機能し、鉄球所持時はさらに強く加点する。</summary>
         public static float SupportAffinity(string itemId, RunState run)
         {
             var data = ItemDatabase.Instance?.GetItem(itemId);
@@ -177,14 +179,15 @@ namespace AutoTest
                 float bA = cntA * 0.04f;
                 if (bA > 0.16f) bA = 0.16f;
                 supAdj += bA;
-                if (itemId == ItemIds.SupportBottomlessQuiver && cntA == 0 && supTotal < 3) supAdj -= 0.08f;
+                if (itemId == ItemIds.SupportBottomlessQuiver && cntA == 0 && supTotal < 2) supAdj -= 0.06f;
                 if (cntB >= 2 && cntA == 0) supAdj -= 0.04f;
             }
             else if (SupportBranchB.Contains(itemId))
             {
                 if (itemId == ItemIds.SupportIronBall)
                 {
-                    if (cntB > 0) supAdj += 0.08f;
+                    if (cntB > 0) supAdj += 0.10f;
+                    else if (supTotal >= 2) supAdj += 0.04f;
                 }
                 else
                 {
@@ -194,12 +197,16 @@ namespace AutoTest
                         if (bB > 0.15f) bB = 0.15f;
                         supAdj += bB;
                     }
-                    else if (IsSupportNeedIron(itemId))
+                    else if (supTotal >= 2)
                     {
-                        supAdj -= 0.12f;
+                        if (!IsSupportNeedIron(itemId)) supAdj += 0.04f;
+                    }
+                    else if (!IsSupportNeedIron(itemId))
+                    {
+                        supAdj -= 0.06f;
                     }
                 }
-                if (cntA >= 2 && cntB == 0) supAdj -= 0.04f;
+                if (cntA >= 2 && cntB == 0 && itemId != ItemIds.SupportSiegeCannon) supAdj -= 0.04f;
             }
             else if (SupportEngines.Contains(itemId))
             {

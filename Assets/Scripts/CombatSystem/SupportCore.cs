@@ -326,6 +326,7 @@ namespace CombatSystem
         private static bool IsSpendTag(byte tag)
             => tag == PktSpend || tag == PktHeavy;
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static uint GetSlot(in State s, int idx)
         {
             switch (idx & RingMask)
@@ -349,6 +350,7 @@ namespace CombatSystem
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static void SetSlot(ref State s, int idx, uint val)
         {
             switch (idx & RingMask)
@@ -372,6 +374,7 @@ namespace CombatSystem
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static void PushBack(ref State s, uint pkt)
         {
             int cnt = PktCount(pkt);
@@ -403,6 +406,7 @@ namespace CombatSystem
             s.qShots += cnt;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static void PushFront(ref State s, uint pkt)
         {
             int cnt = PktCount(pkt);
@@ -421,6 +425,7 @@ namespace CombatSystem
             s.qShots += cnt;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static uint PopFront(ref State s)
         {
             if (s.qCount <= 0) return 0u;
@@ -474,6 +479,7 @@ namespace CombatSystem
         public static int CalcShotDamage(in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy)
             => CalcShotDamageInternal(in s, basePower, kind, ammoConsumed, aimPctForHeavy, inFlightLanding: false, isPrimaryOrEcho: true);
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static int CalcShotDamageInternal(
             in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy,
             bool inFlightLanding, bool isPrimaryOrEcho)
@@ -552,6 +558,7 @@ namespace CombatSystem
         }
 
         /// <summary>保留中の発射リングバッファをクリアする (150 発ヒューズ・敵撃破・形態変化時の即時停止)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void ClearPending(ref State s)
         {
             while (s.qCount > 0)
@@ -583,6 +590,7 @@ namespace CombatSystem
         /// <item>〈無尽の矢筒〉: ターン中 (<c>turn &gt; 0</c>) に他の秘宝の効果 (<paramref name="fromOtherRelic"/> == true) で【装填】を得たとき、【装填】3 以上なら 3 消費して乱れ矢 5 発 (<see cref="PktSpend"/>) をキュー末尾へ追加。</item>
         /// </list>
         /// 戻り値 = 加算補正後の総獲得量 (余剰分を含む)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static int EnqueueGainAmmo(ref State s, int rawAmount, bool fromOtherRelic = false)
         {
             if (rawAmount <= 0) return 0;
@@ -634,6 +642,7 @@ namespace CombatSystem
         }
 
         /// <summary>重砲撃 (〈轟きの鉄球〉: 全【装填】4 以上を消費・<see cref="PktHeavy"/> = Spend 扱い) を消費してキュー末尾に積む。 戻り値 = 消費した【装填】(不発なら 0)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static int TryEnqueueHeavyCannon(ref State s, out int blockBonus)
         {
             blockBonus = 0;
@@ -661,6 +670,7 @@ namespace CombatSystem
 
         /// <summary>キューから次の 1 発を取り出し、発射時効果 (<see cref="StepEffects"/>) を進める。
         /// 1 ターン 150 発のハードヒューズに達していたらキューを破棄して false を返す。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static bool TryPopNextShot(ref State s, out Shot shot, ref StepEffects fx)
         {
             shot = default;
@@ -797,6 +807,7 @@ namespace CombatSystem
         /// <summary>1 発の着弾を確定させ、着弾数・一方向中継ゲージ・銀杯還流予約を進める。
         /// <paramref name="effectiveDamage"/> は敵防御および実戦の共通最終口を通った後の実効ダメージ (純シミュでは <c>shot.landed</c>)。
         /// <paramref name="targetAlive"/> が true かつ現在パケットの最終発射 (<c>curRem == 0</c>) を終えた直後に〈連射の銀杯〉の還流を実行する。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void CompleteShotLanding(ref State s, in Shot shot, int effectiveDamage, ref StepEffects fx, bool targetAlive = true)
         {
             int dmg = Math.Max(0, effectiveDamage);
@@ -922,6 +933,7 @@ namespace CombatSystem
         }
 
         /// <summary>純粋計算 (テスト・画面予告・BOT・GPU シミュ用): 保留中の全射撃を最後まで解決する。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static StepEffects DrainPure(ref State s, ref int simEnemyHp)
         {
             var fx = default(StepEffects);
@@ -952,6 +964,7 @@ namespace CombatSystem
 
         /// <summary>カード 1 枚の通常発動に対する【装填】・専用カード効果・〈斉射のメトロノーム〉の予約と解決を行う。
         /// ※【再起動】では呼ばず、〈残響〉等の倍化 (<paramref name="times"/>) も装填台・号令の一矢には適用しない (常に 1 回固定)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void QueueCardActivation(ref State s, string baseId, bool upgraded, int sum, int times, ref int simEnemyHp, ref StepEffects totalFx)
         {
             if (simEnemyHp <= 0 || s.turnShotsFired >= HardShotFusePerTurn) return;
@@ -998,6 +1011,7 @@ namespace CombatSystem
         }
 
         /// <summary>カード 1 枚通常発動時の〈斉射のメトロノーム〉予約 (実戦の CombatManager からも直接呼べる)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void QueueMetronomeOnCard(ref State s)
         {
             if (!Has(s.items, SupportItems.Metronome) || s.ammo < MetronomeAmmoCost || s.metronomeUsedTurn >= MetronomeMaxTurn)
@@ -1092,6 +1106,7 @@ namespace CombatSystem
         }
 
         /// <summary>配線確定後の条件達成秘宝 (#3 見張りの短弓・#4 合図の木札・#5 追撃の弾帯・#6 撃鉄の尾錠・#7 火薬の革袋) を純粋解決する。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void ResolvePostWiringConditionsPure(
             ref State s, int totalCardActivations, int attackCardActivations, int nonAttackCardActivations, int blockCardActivations,
             bool rerolledThisTurn, int unallocatedDice, ref int simEnemyHp, ref StepEffects totalFx)
@@ -1157,6 +1172,7 @@ namespace CombatSystem
         }
 
         /// <summary>このターン攻撃カードが当たる前提での〈腰だめの矢筒〉〈轟きの鉄球〉の見込み上乗せ (Forecast および純粋シミュ用)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void ForecastAttackHitTriggersPure(ref State s, int attackHitsCount, ref int simEnemyHp, ref StepEffects totalFx)
         {
             if (attackHitsCount <= 0 || simEnemyHp <= 0) return;

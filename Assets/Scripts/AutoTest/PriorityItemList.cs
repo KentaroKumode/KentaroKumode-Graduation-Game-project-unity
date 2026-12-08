@@ -42,11 +42,13 @@ namespace AutoTest
         /// <summary>アイテムS級: lift6F ≥ 0.07 かつ formΔ ≥ +0.4 の本物の貢献者。</summary>
         public static readonly HashSet<string> ItemSRank = new HashSet<string>
         {
-            // 援護軸 コアエンジン・フィニッシャー (統計蓄積前の初期優先度)
-            ItemIds.SupportBugle,            // 進軍の角笛: 8着弾ごと基礎+1成長・開幕装填+2
-            ItemIds.SupportWarFan,           // 総攻撃の軍配: 装填6以上で援護最終+50%・エリート/ボス開幕満タン
-            ItemIds.SupportBottomlessQuiver, // 無尽の矢筒: 1T16着弾で恒久弾幕連鎖
-            ItemIds.SupportTwinMortar,       // 二連の臼砲: 重砲が同威力で2連射
+            // 援護軸 コアエンジン・多段リレー中核・フィニッシャー (統計蓄積前の初期優先度)
+            ItemIds.SupportBugle,            // 進軍の角笛: 開幕装填+3・重み累計4着弾ごと基礎+1(最大+8)
+            ItemIds.SupportWarFan,           // 総攻撃の軍配: 重み累計12着弾ごと主攻撃・援護最終+8%(最大+40%)・エリート/ボス開幕満タン
+            ItemIds.SupportChalice,          // 連射の銀杯: ターン発射数に応じ最終+1.5%×発(最大+90%)・7着弾ごと装填+1還流
+            ItemIds.SupportBottomlessQuiver, // 無尽の矢筒: 毎T頭装填+1・他秘宝の装填獲得で3消費し乱れ矢5発再点火
+            ItemIds.SupportSiegeCannon,      // 攻城の巨砲(案C): 装填上限24・獲得2以上に+2・装填10以上重砲×1.75+混乱+4
+            ItemIds.SupportTwinMortar,       // 二連の臼砲: 主力/鏡矢累計220ダメごとまたは重砲着弾時に徹甲弾追撃
         };
 
         /// <summary>アイテムA級: lift6F ≥ 0.03 で正の formΔ。</summary>
@@ -59,21 +61,21 @@ namespace AutoTest
             ItemIds.PowerOil4,       // 攻撃強化 T4: その戦闘中 与ダメ+75%
             ItemIds.Talisman4,       // シールド T4: 80
             ItemIds.HealPotion4,      // 回復 T4: 完全回復
-            // 援護軸 主力トリガー・増幅器 (分岐A / 分岐B / 共通攻防)
-            ItemIds.SupportMetronome,   // 斉射のメトロノーム: カード発動時装填1消費で2連射
-            ItemIds.SupportIronBall,    // 轟きの鉄球: 装填4以上攻撃命中で全装填重砲
-            ItemIds.SupportMonocle,     // 観測手の単眼鏡: 防御無視+50%・4着弾ごと援護+8%
-            ItemIds.SupportArrowSlit,   // 防壁の矢狭間: 発射ごとブロック+2(重砲は装填×2)
-            ItemIds.SupportSmokeBomb,   // 制圧の煙幕弾: 3着弾または重砲着弾T敵攻撃-15%(-25%)
-            ItemIds.SupportTwinMirror,  // 双射の合わせ鏡: ターン最初・5発目の単射が2連射
-            ItemIds.SupportFletching,   // 風切りの矢羽根: 1T5着弾で斉射+次Tドロー+1
-            ItemIds.SupportChalice,     // 連射の銀杯: 連続着弾ごと最終+6%(最大+72%)
-            ItemIds.SupportAimGear,     // 照準の歯車: 重砲未発射T終了で装填+3・次回重砲+70%
-            ItemIds.SupportFlashPan,    // 導火の火皿: 単発35以上で体勢崩し+2・装填+2
-            ItemIds.SupportSiegeCannon, // 攻城の巨砲: 装填8以上の重砲に最大HP6%加算+体勢崩し+4
-            ItemIds.SupportHipQuiver,   // 追い打ちの腰矢筒: 毎T最初の攻撃命中で矢+装填1
-            ItemIds.SupportSignalTag,   // 合図の木札: 攻撃+非攻撃の連携で矢+装填2
-            ItemIds.SupportPowderPouch, // 火薬の革袋: リロール/廃棄で矢+装填2
+            // 援護軸 主力リレー中継・重砲トリガー・共通攻防
+            ItemIds.SupportMetronome,   // 斉射のメトロノーム: カード通常発動時装填1消費で速射矢3発(1T最大3回)
+            ItemIds.SupportIronBall,    // 轟きの鉄球: 装填4以上攻撃命中で全装填消費の重砲+ブロック+8
+            ItemIds.SupportMonocle,     // 観測手の単眼鏡: 防御無視+25%・5着弾ごと援護最終+4%(最大+32%)
+            ItemIds.SupportArrowSlit,   // 防壁の矢狭間: 発射ごとブロック+2(重砲は消費装填×2・1T最大+14)
+            ItemIds.SupportSmokeBomb,   // 制圧の煙幕弾: 1T3着弾または重砲着弾Tに敵攻撃-15%(大技-25%)
+            ItemIds.SupportTwinMirror,  // 双射の合わせ鏡: 装填消費発射パケットごとに鏡矢1発追撃
+            ItemIds.SupportFletching,   // 風切りの矢羽根: 主力/鏡矢6着弾ごと敵シールド貫通の風矢2発+初回基礎+2/次Tドロー+1
+            ItemIds.SupportSpareSheaf,  // 予備の矢束: 開幕矢1発+主力/鏡矢累計90ダメごと追撃矢1発+初回混乱+1/次Tドロー+1
+            ItemIds.SupportAimGear,     // 照準の歯車: 重砲未発射T終了で装填+3・次発重砲最終+70%(最大+140%)
+            ItemIds.SupportFlashPan,    // 導火の火皿: 主力/鏡矢累計185ダメごと焼夷散弾3発+初回混乱+2
+            ItemIds.SupportTuningFork,  // 残響の音叉: 前T援護30ダメ以上でT頭に前T援護25%(最大450)の固定ダメ
+            ItemIds.SupportHipQuiver,   // 腰だめの矢筒: 毎T最初の攻撃命中で矢1発(装填6以上で2発)
+            ItemIds.SupportSignalTag,   // 合図の木札: 攻撃+非攻撃カードの連携で矢2発+装填+1
+            ItemIds.SupportPowderPouch, // 火薬の革袋: 通常装填初回+1・リロール/余り目で矢1発+装填+2
         };
 
         // ============================================================

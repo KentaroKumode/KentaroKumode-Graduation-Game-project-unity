@@ -858,32 +858,16 @@ namespace GpuSim
                 totalAct++;
                 if (kind == KAttack) atkAct++; else nonAtkAct++;
                 if (kind == KBlock) blkAct++;
-                int times = doubler && eff != E_Doubler ? 2 : 1;
                 int sum = i == 0 ? o.fsum0 : i == 1 ? o.fsum1 : o.fsum2;
                 int ck = eff == E_ReloadStand ? 1 : eff == E_CommandArrow ? 2 : 0;
-                AxRole.QueueCardPure(ref sup, ck, up, sum, times, ref simHp, ref wiredFx);
+                AxRole.QueueCardPure(ref sup, ck, up, sum, ref simHp, ref wiredFx);
             }
-            for (int r = 0; r < o.nReb; r++)
-            {
-                int f = (o.rebPack >> (2 * r)) & 3;
-                int sl = FS(ref o, f), g = Glob(ref s, PG(ref board, sl));
-                int eff = CF(T, g, CF_Eff);
-                bool up = (CF(T, g, CF_Flags) & FL_Up) != 0;
-                int sum = f == 0 ? o.fsum0 : f == 1 ? o.fsum1 : o.fsum2;
-                int ck = eff == E_ReloadStand ? 1 : eff == E_CommandArrow ? 2 : 0;
-                AxRole.QueueCardPure(ref sup, ck, up, sum, 1, ref simHp, ref wiredFx);
-            }
-            totalAct += o.nReb;
-            atkAct += o.nRbA;
-            nonAtkAct += o.nReb - o.nRbA;
-            blkAct += o.nRebBlk;
             int unalloc = 0;
             for (int i = 0; i < nd; i++) if (SD(ref o, i) < 0) unalloc++;
             AxRole.FinishSupport6d(ref sup, totalAct, atkAct, nonAtkAct, blkAct, s.rrTurn > 0, unalloc, env.heavy != 0, o.nHit,
                 ref simHp, ref wiredFx, out o.supBlk, out o.supDraw, out o.supSmoke, out o.supAmmo1, out o.supShots, out o.supDmg);
             if (o.supBlk > 0) o.blockAdd += o.supBlk;
             if (o.supDraw > 0) st.extraNext += o.supDraw;
-            if (o.supSmoke > 0) o.enemyAtkMul = FX.Mul(o.enemyAtkMul, FX.Div((float)(100 - o.supSmoke), 100f));
         }
 
         /// <summary>[Snap] 溜まりの辞書 (入った順に 欄 + 1 と値)。 本物の側は AxTerm.GaugeHashOf で同じ式。</summary>

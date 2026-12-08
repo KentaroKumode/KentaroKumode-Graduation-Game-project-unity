@@ -87,7 +87,7 @@ namespace AutoTest
             bool heavy = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
             if (heavy && (si & SupportItems.SiegeCannon) != 0 && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed)
                 g += SupportCore.SiegeHeavyBossGauge;
-            if ((si & SupportItems.FlashPan) != 0 && !sup.flashPanUsedTurn && (heavy || sup.panDmgProgress + forecastDmg >= SupportCore.FlashPanDamageNeed))
+            if ((si & SupportItems.FlashPan) != 0 && !sup.flashPanUsedTurn && sup.panDmgProgress + forecastDmg >= SupportCore.FlashPanDamageNeed)
                 g += SupportCore.FlashPanBossGauge;
             return g;
         }
@@ -393,7 +393,7 @@ namespace AutoTest
                 }
             }
             // 援護の BOT の規則 (2026-12-08): 配線時発射 + 攻撃命中発射 (腰だめの矢筒・轟きの鉄球) の見込みダメージ o.supportForecastDmg を extraDmg に足し、
-            //   ターン終了発射 (見張りの短弓)、 装填の増減 (鉄球・メトロノーム・腰矢筒6・号令の一矢の原資)、 照準の歯車の未発射チャージ、 無尽の矢筒の16着弾到達を sightFlat で評価する。
+            //   ターン終了発射 (見張りの短弓)、 照準の歯車のT末装填(巨砲+2・無尽再点火を含む)&未発射チャージ、 装填の増減 (鉄球+巨砲/臼砲・メトロノーム/無尽+合わせ鏡・腰矢筒6・号令の一矢の原資) を sightFlat で評価する。
             if (env.support.items != SupportItems.None || o.supportForecastDmg > 0 || o.supportAmmoAfter != o.supportAmmoBefore)
             {
                 ws.extraDmg += o.supportForecastDmg;
@@ -410,8 +410,16 @@ namespace AutoTest
                 if ((si & SupportItems.AimGear) != 0 && !heavyFires && !sup.heavyFiredTurn)
                 {
                     int capA = SupportCore.AmmoCap(si);
-                    int gainA = endAmmo + SupportCore.AimGearAmmo > capA ? capA - endAmmo : SupportCore.AimGearAmmo;
+                    int rawGain = SupportCore.AimGearAmmo + ((si & SupportItems.SiegeCannon) != 0 ? SupportCore.SiegeAmmoBonusAdd : 0);
+                    int gainA = endAmmo + rawGain > capA ? capA - endAmmo : rawGain;
                     if (gainA > 0) endAmmo += gainA;
+                    if ((si & SupportItems.BottomlessQuiver) != 0 && endAmmo >= SupportCore.BottomlessAmmoCost)
+                    {
+                        endAmmo -= SupportCore.BottomlessAmmoCost;
+                        int bqRaw = SupportCore.CalcShotDamage(in sup, SupportCore.BottomlessBase, SupportShotKind.Arrow, 0, 0);
+                        int bqLand = SupportCore.VsDefense(bqRaw, sup.enemyDefense, si, SupportCore.BottomlessPenPct);
+                        sightFlat += (float)(bqLand * SupportCore.BottomlessShots);
+                    }
                     if ((si & SupportItems.IronBall) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !s.enemyDown && endAmmo >= SupportCore.IronBallMinAmmo)
                         sightFlat += 0.25f * (float)(SupportCore.IronBallBase + SupportCore.IronBallPerAmmo * endAmmo);
                 }
@@ -419,12 +427,15 @@ namespace AutoTest
                 if ((si & SupportItems.IronBall) != 0)
                 {
                     if (ammoDelta != 0)
-                        sightFlat += (float)ammoDelta * ((si & SupportItems.TwinMortar) != 0 ? 6.0f : 4.5f);
+                    {
+                        float perAmmo = (si & SupportItems.SiegeCannon) != 0 ? 6.5f : ((si & SupportItems.TwinMortar) != 0 ? 5.5f : 4.5f);
+                        sightFlat += (float)ammoDelta * perAmmo;
+                    }
                 }
-                else if ((si & SupportItems.Metronome) != 0)
+                else if ((si & (SupportItems.Metronome | SupportItems.BottomlessQuiver)) != 0)
                 {
                     if (ammoDelta != 0)
-                        sightFlat += (float)ammoDelta * 2.5f;
+                        sightFlat += (float)ammoDelta * ((si & SupportItems.TwinMirror) != 0 ? 3.25f : 2.5f);
                 }
                 else if ((si & SupportItems.HipQuiver) != 0)
                 {

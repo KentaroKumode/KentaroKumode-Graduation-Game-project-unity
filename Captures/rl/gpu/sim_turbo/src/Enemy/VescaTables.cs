@@ -31,7 +31,9 @@ namespace GpuSim
         /// <summary>乱数の鍵 (表 K の 5〜10・TI.K_VRelic〜K_Stop の順)。</summary>
         public static IEnumerable<ulong> Keys()
         {
-            yield return SimTables.Fnv("vesca.relic"); yield return SimTables.Fnv("vesca.relicNew"); yield return SimTables.Fnv("combat.dodge");
+            ulong fnvDodge = SimTables.Fnv("combat.dodge");
+            if (fnvDodge != VescaFx.FnvDodge) throw new Exception("VescaFx.FnvDodge が GameRng.Fnv1a64(\"combat.dodge\") と違う");
+            yield return SimTables.Fnv("vesca.relic"); yield return SimTables.Fnv("vesca.relicNew"); yield return fnvDodge;
             yield return SimTables.Fnv("vesca.tenyo"); yield return SimTables.Fnv("combat.lightning"); yield return SimTables.Fnv(TerminalDeckState.StopRngKey);
         }
 

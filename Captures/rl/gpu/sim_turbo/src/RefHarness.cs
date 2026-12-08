@@ -124,14 +124,17 @@ namespace GpuSim
             RefSuper.Log.Clear();
             RestBTables.RefCombatStart(_cm, run);   // [rest-b] RunCombatWithItems の戦闘の頭
             var ctx = PassiveSkillManager.Instance.Context;
-            CxTables.RefCheck(ctx);   // [F-cx]
-            if (ctx.activeModifiers.Count != 0) throw new Exception("戦闘の修飾 (〈血潮〉ほか・BattleModifierManager) は移していない");
-            AxCrit.RefCheck(_cm, ctx);   // 第 2 波 (会心): 移した会心の式の前提
-            AxRole.RefCheck(_cm, ctx, enemyId);   // 第 3 波 (役): 〈凶運〉・〈極〉のボスと面数
-            AxGeneric.RefCheck(_cm, ctx, run, Enemy(enemyId));   // 第 3 波 (汎用): 消耗品・嵐・チャージと大技・ヴェスカが無いこと
-            PairTables.RefCheck(_cm, ctx, codes);   // [rest-a] 2 体戦の見張り
-            AxWeapon.RefCheck(_cm, ctx, wpn, codes);   // 第 3 波 (武器): 技の並び・能力値・単体戦
-            AxDeck.RefCheck(Deck, run);   // 第 4 波 (山札): 旗・手札 +N・BOT の残す方策
+            if (ctx != null)
+            {
+                CxTables.RefCheck(ctx);   // [F-cx]
+                if (ctx.activeModifiers.Count != 0) throw new Exception("戦闘の修飾 (〈血潮〉ほか・BattleModifierManager) は移していない");
+                AxCrit.RefCheck(_cm, ctx);   // 第 2 波 (会心): 移した会心の式の前提
+                AxRole.RefCheck(_cm, ctx, enemyId);   // 第 3 波 (役): 〈凶運〉・〈極〉のボスと面数
+                AxGeneric.RefCheck(_cm, ctx, run, Enemy(enemyId));   // 第 3 波 (汎用): 消耗品・嵐・チャージと大技・ヴェスカが無いこと
+                PairTables.RefCheck(_cm, ctx, codes);   // [rest-a] 2 体戦の見張り
+                AxWeapon.RefCheck(_cm, ctx, wpn, codes);   // 第 3 波 (武器): 技の並び・能力値・単体戦
+                AxDeck.RefCheck(Deck, run);   // 第 4 波 (山札): 旗・手札 +N・BOT の残す方策
+            }
             ulong h = Snap.Seed;
             int turns = 0;
             bool foundryRerolled = false;
@@ -156,7 +159,7 @@ namespace GpuSim
             RestD.RefEnd(run.equippedWeaponId);   // [rest-d]
 
             // 見張り: GPU の出来事の積み上げは 4 段まで (Fx.Fire)。 外側の FireTrigger の上に RaiseKeyword が 3 段まで
-            AxGeneric.RefEnd(ctx);
+            if (ctx != null) AxGeneric.RefEnd(ctx);
             if (PassiveSkillManager.ChainMaxDepth > 3) throw new Exception("出来事の連鎖が 3 段を超えた (GPU の積み上げは 4 段まで): " + PassiveSkillManager.ChainDeepestPath);
             if (Debug.unityLogger.logEnabled) Headless.Engine.FlushLog();   // [診断] GPUSIM_LOG=1 の時
             return new CombatOut { win = _last.playerWon ? 1 : 0, turns = turns, playerHp = PlayerHpNow, enemyHp = _cm.EnemyHP, hash = h };
@@ -257,7 +260,8 @@ namespace GpuSim
                              Nb(ItemSystem.PassiveSkills.Effects.CounterStance.NextTurnKey), Nb(_curseKey), Nb(_trapKey), (int)ctx.GetAccumulated(_golemKey), decree,
                              // 第 3 波: 役・援護 (SimKernel.SnapField と同じ並び)
                              deck.state.roleStreak, deck.state.roleLastFace, ctx.supportState.ammo, ctx.supportState.landedBattle, ctx.supportState.turnDamage,
-                             Nb(YachtRoleEffects.BlockNextKey), Nb(YachtRoleEffects.EnemyStunKey), Nb(YachtRoleEffects.EnemyAtkCutKey), ctx.supportState.aimPct | (ctx.supportState.barrageComplete << 16),
+                             Nb(YachtRoleEffects.BlockNextKey), Nb(YachtRoleEffects.EnemyStunKey), Nb(YachtRoleEffects.EnemyAtkCutKey),
+                             ctx.supportState.aimPct | (ctx.supportState.windProgress << 8) | (ctx.supportState.chaliceProgress << 16) | (ctx.supportState.sheafDmgProgress << 24),
                              // 第 3 波: 汎用
                              AxGeneric.RefKensaki(_gm.Run),
                              // 第 3 波: 武器 (SimKernel.SnapField と同じ並び・70 番から)

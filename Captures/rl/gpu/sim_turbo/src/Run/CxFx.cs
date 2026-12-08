@@ -148,10 +148,6 @@ namespace GpuSim
                 int atk = (s.shield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkStep(rt);
                 if (atk > 0) s.atkBonus += atk;
             }
-            else if (rk == GameLoop.GateBoons.KindRole)
-            {
-                AxRole.GateTurnStart(ref s, T, GameLoop.GateBoons.SupportTurnAmmo(rt));
-            }
         }
 
         public static int BleedDot(int boon, int bleed)
