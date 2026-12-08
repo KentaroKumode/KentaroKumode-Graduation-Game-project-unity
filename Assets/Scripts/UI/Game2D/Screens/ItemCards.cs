@@ -75,7 +75,7 @@ namespace UI.Game2D
             var s = new List<List<ItemCardInfo>>();
             for (int i = 0; i < ItemCardInfo.KindCount; i++) s.Add(new List<ItemCardInfo>());
             if (run == null) return s;
-            Grouped(run.ownedPassiveItems, s[(int)ItemCardInfo.Kind.Relic], run);
+            Grouped(run.ownedPassiveItems, s[(int)ItemCardInfo.Kind.Relic], run, skipWeapons: true);
             if (!string.IsNullOrEmpty(run.equippedWeaponId)) s[(int)ItemCardInfo.Kind.Weapon].Add(Of(run.equippedWeaponId, 1, run));
             if (run.weaponMaterials > 0) s[(int)ItemCardInfo.Kind.Weapon].Add(Material(run.weaponMaterials));
             Grouped(run.ownedConsumables, s[(int)ItemCardInfo.Kind.Consumable], run);
@@ -86,13 +86,21 @@ namespace UI.Game2D
             return s;
         }
 
-        private static void Grouped(List<string> src, List<ItemCardInfo> dst, RunState run)
+        private static bool IsWeaponItem(string id, RunState run)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            if (run != null && id == run.equippedWeaponId) return true;
+            return ItemDatabase.Instance?.GetItem(id)?.category == ItemCategory.Weapon;
+        }
+
+        private static void Grouped(List<string> src, List<ItemCardInfo> dst, RunState run, bool skipWeapons = false)
         {
             if (src == null) return;
             var order = new List<string>(); var n = new Dictionary<string, int>();
             foreach (var id in src)
             {
                 if (string.IsNullOrEmpty(id)) continue;
+                if (skipWeapons && IsWeaponItem(id, run)) continue;
                 if (n.TryGetValue(id, out int k)) n[id] = k + 1; else { n[id] = 1; order.Add(id); }
             }
             foreach (var id in order) dst.Add(Of(id, n[id], run));

@@ -25,8 +25,8 @@ namespace UI.Game2D
         public static string KindShort(TerminalKind k)
             => k == TerminalKind.Attack ? "攻" : k == TerminalKind.Block ? "防" : k == TerminalKind.Charge ? "充" : "補";
 
-        /// <summary>印の並び (種類・条件・レア・使い捨て・常設・軸)。 例: 「攻撃・3以下・レア」。</summary>
-        public static string Marks(TerminalDef d, RunState run, bool withKind = true)
+        /// <summary>印の並び (種類・条件・レア・使い捨て・常設・軸)。 例: 「攻撃・3以下・レア」。 withAxis=false で軸表記を省く (カード報酬の上部軸バッジと重複させない)。</summary>
+        public static string Marks(TerminalDef d, RunState run, bool withKind = true, bool withAxis = true)
         {
             if (d == null) return "";
             var l = new List<string>();
@@ -36,7 +36,7 @@ namespace UI.Game2D
             if (d.rare) l.Add("レア");
             if (d.disposable) l.Add("使い捨て");
             if (d.permanent) l.Add("常設");
-            if (d.axis != null)
+            if (withAxis && d.axis != null)
             {
                 string word = ItemSystem.PassiveSkills.AxisRules.WordOf(d.axis);
                 l.Add("軸 " + d.axis + (string.IsNullOrEmpty(word) ? "" : " " + word + " " + ItemSystem.PassiveSkills.AxisRules.Count(run, d.axis)));

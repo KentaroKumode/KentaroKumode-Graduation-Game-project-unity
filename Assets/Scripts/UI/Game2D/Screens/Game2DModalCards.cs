@@ -51,10 +51,12 @@ namespace UI.Game2D
 
         private static void CardLayout(ScreenDef d, out int n, out int cw, out int sx, out int top, out int h)
         {
-            if (d.chest) { n = Mathf.Min(d.Items.Count, 1); cw = ChestIcon; sx = (d.w - cw) / 2; top = 96; h = ChestIcon; return; }      // 宝箱: 品の絵だけを箱の上に (枠・名前・説明は出さない。 指した時の吹き出し)
+            if (d.chest) { n = Mathf.Min(d.Items.Count, 1); cw = ChestIcon; sx = (d.w - cw) / 2; top = 96; h = ChestIcon; return; }      // 宝箱: 品の絵だけを箱の上に (静止後に品名を 1 行常設・詳細は吹き出し)
             n = Mathf.Min(d.Items.Count, 4); int iw = d.w - 2 * Inset;
             cw = Mathf.Min(CardWDots, (iw - (Mathf.Max(1, n) - 1) * CardGapDots) / Mathf.Max(1, n));
-            sx = Inset + (iw - (n * cw + (n - 1) * CardGapDots)) / 2; top = Inset - 2; h = d.h - Inset - 22 - 6 - top;
+            sx = Inset + (iw - (n * cw + (n - 1) * CardGapDots)) / 2;
+            top = Inset - 2 + (!string.IsNullOrEmpty(d.note) ? 16 : 0);
+            h = d.h - Inset - 22 - 6 - top;
         }
 
         /// <summary>窓のテクスチャの細かさ (カードの窓だけ <see cref="CardK"/>)。</summary>
@@ -71,6 +73,7 @@ namespace UI.Game2D
             string sig = sb.ToString();
             if (!fresh && sig == _cardSig) return;
             _cardSig = sig; _sparks.Clear(); _coins.Clear();
+            _chestSfxLand = _chestSfxUp = _chestSfxOpen = false;
             CardLayout(d, out int n, out int cw, out int sx, out int top, out int h);
             _cardRv = new int[n]; int end = 0; var rng = new System.Random(sig.GetHashCode());
             // 宝箱: 箱が落ちる (6) → タメ (レアリティで長さが変わる) → 少し開く (2) → 開いて札が上がる。 タメは箱が受け持つので、 札はすぐめくる
@@ -162,6 +165,7 @@ namespace UI.Game2D
 
         private Color32 _chestGlow;
         private int _cardLead, _chestHold;      // _chestHold = タメの見せ方 (0 = なし / 1 = 金 / 2 = 金から伝説へ化ける / 3 = 初めから紫)。 本当のレアリティより低いことがある
+        private bool _chestSfxLand, _chestSfxUp, _chestSfxOpen;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         /// <summary>目視の確認用: タメの見せ方を決め打ちする (-1 = くじ)。</summary>
         public static int QaChestHold = -1;
@@ -279,12 +283,26 @@ namespace UI.Game2D
             if (it.art18 != null) { int u = S / 18, o = (S - u * 18) / 2; for (int n = 0; n < 18 * 18; n++) hp.Rect(x0 + o + (n % 18) * u, y0 + o + (n / 18) * u, u, u, white ? FlashCol : it.art18[n]); }
             else if (ic != null && !white) hp.Sprite(ic, x0, y0, S, S);
             else if (ic != null) { int u = S / ic.w; for (int j = 0; j < ic.h; j++) for (int i = 0; i < ic.w; i++) if (ic.px[j * ic.w + i].a >= 128) hp.Rect(x0 + i * u, y0 + j * u, u, u, FlashCol); }
-            // 〈呪物の賽〉の呪い表示: 宝箱画面ではカード面を描かないため、品の上部に赤字の呪い警告を常時描画する（ホバー時の ItemTip でも併記）
+            // 品静止後: 品名 1 行をレアリティ色で常設表示 (呪いがある時はその直上に呪い警告を重ねずに配置)
+            bool settled = done || k >= RisePct.Length - 1;
+            int nameTopY = top - HaloR * ChestScale;
+            if (settled && !string.IsNullOrEmpty(it.name))
+            {
+                var lk = LookOf(it);
+                string ntxt = Game2DJpFont.Clip(it.name, d.w - 32);
+                int nw = Game2DJpFont.Width(ntxt), bw = nw + 12, bh = Game2DJpFont.Cell + 6;
+                int bx = (d.w - bw) / 2, by = Mathf.Max(32, top - HaloR * ChestScale - bh - 4);
+                hp.Rect(bx * K, by * K, bw * K, bh * K, Game2DKit.Dark);
+                Outline(hp, bx * K, by * K, bw * K, bh * K, lk.edge);
+                TextK(hp, ntxt, (bx + 6) * K, (by + 3) * K, K, lk.name);
+                nameTopY = by;
+            }
+            // 〈呪物の賽〉の呪い表示: 宝箱画面ではカード面を描かないため、品名の上部に赤字の呪い警告を常時描画する（ホバー時の ItemTip でも併記）
             if (!white && !string.IsNullOrEmpty(it.curse))
             {
                 string ctxt = Game2DJpFont.Clip(it.curse, d.w - 32);
                 int tw = Game2DJpFont.Width(ctxt), bw = tw + 12, bh = Game2DJpFont.Cell + 6;
-                int bx = (d.w - bw) / 2, by = Mathf.Max(32, top - HaloR * ChestScale - bh - 4);
+                int bx = (d.w - bw) / 2, by = Mathf.Max(30, nameTopY - bh - 3);
                 hp.Rect(bx * K, by * K, bw * K, bh * K, Game2DKit.Dark);
                 Outline(hp, bx * K, by * K, bw * K, bh * K, CurseRed);
                 TextK(hp, ctxt, (bx + 6) * K, (by + 3) * K, K, CurseRed);
@@ -370,6 +388,29 @@ namespace UI.Game2D
             bool press = Input.GetMouseButtonDown(0) || Input.anyKeyDown;
             if (space) GameLoop.GameManager.ScreenUsedSpaceFrame = Time.frameCount;      // Space 早送りが背後のマップ行動へ貫通しないように
             int tk = Mathf.FloorToInt((Time.unscaledTime - _cardT0) / CardTick);
+            if (_def.chest && _def.Items.Count > 0)
+            {
+                int tier = LookOf(_def.Items[0]).tier;
+                if (press)
+                {
+                    if (!_chestSfxOpen) { _chestSfxOpen = true; Game2DSfx.Play("pot_open", 0.9f, 1f); }
+                }
+                else
+                {
+                    if (!_chestSfxLand && tk >= 3) { _chestSfxLand = true; Game2DSfx.Play("pot_close", 0.9f, 0.9f); }
+                    if (!_chestSfxUp && ((_chestHold == 2 && tk >= ChestUp) || (_chestHold < tier && tk >= _cardLead - 2)))
+                    {
+                        _chestSfxUp = true;
+                        Game2DSfx.Play("flare_burst", 0.95f, 1.05f);
+                    }
+                    if (!_chestSfxOpen && tk >= _cardLead)
+                    {
+                        _chestSfxOpen = true;
+                        Game2DSfx.Play("pot_open", 1f, tier == 2 ? 1.12f : tier == 1 ? 1.05f : 1f);
+                        if (tier == 2) Game2DSfx.PlayDelayed("floor_up", 0.08f, 0.8f, 1.1f);
+                    }
+                }
+            }
             if (press || tk >= _cardEnd) { _cardAnim = false; _dirty = true; return press; }
             if (tk < 0) tk = -1;
             if (tk != _cardTick) { _cardTick = tk; _dirty = true; }
@@ -644,20 +685,35 @@ namespace UI.Game2D
                 TextK(f, val, (w - Game2DJpFont.Width(val) * 4) / 2, vy, 4, curse ? CurseRed : Game2DKit.Gold);
                 dy = vy + 17 * K;
             }
-            if (string.IsNullOrEmpty(it.desc)) return;
-            // 説明: 字の 1 ドット = 3 画素 (0.75 倍)・行の送り 14 ドット (括弧内の安全弁キャップ注記は自動で淡色化)
-            const int DK = 3; int mx = 7 * K, tw = (w - 2 * mx) / DK, pitch = 14 * DK, maxLines = Mathf.Max(1, (h - 3 * K - dy) / pitch);
-            var lines = Game2DJpFont.Lines(it.desc, tw);
-            if (lines.Count > maxLines) { pitch = 13 * DK; maxLines = Mathf.Max(1, (h - 2 * K - dy) / pitch); }      // 入り切らない時だけ行の間を 1 ドット詰める
-            int nl = Mathf.Min(lines.Count, maxLines);
-            var drawn = new List<string>(nl);
-            for (int i = 0; i < nl; i++)
-                drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i]);
-            var dimMask = BuildCapDimMask(drawn, nl);
-            var ink = it.disabled ? Game2DKit.Faint : Game2DKit.Ink;
-            var dimInk = it.disabled ? Game2DKit.Faint : Game2DKit.Dim;
-            for (int i = 0; i < nl; i++)
-                DrawTermLineDimmedHi(f, drawn[i], mx, dy + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, ox, oy, pitch, hits);
+            bool hasFoot = !string.IsNullOrEmpty(it.sub);
+            const int DK = 3; int mx = 7 * K, tw = (w - 2 * mx) / DK;
+            int footY = h - 4 * K - Game2DJpFont.Cell * DK;
+            int footRuleY = footY - 2 * K;
+            int descEnd = hasFoot ? footRuleY - 2 * K : h - 3 * K;
+            if (!string.IsNullOrEmpty(it.desc))
+            {
+                // 説明: 字の 1 ドット = 3 画素 (0.75 倍)・行の送り 14 ドット (括弧内の安全弁キャップ注記は自動で淡色化)
+                int pitch = 14 * DK, maxLines = Mathf.Max(1, (descEnd - dy) / pitch);
+                var lines = Game2DJpFont.Lines(it.desc, tw);
+                if (lines.Count > maxLines) { pitch = 13 * DK; maxLines = Mathf.Max(1, (descEnd + K - dy) / pitch); }      // 入り切らない時だけ行の間を 1 ドット詰める
+                int nl = Mathf.Min(lines.Count, maxLines);
+                var drawn = new List<string>(nl);
+                for (int i = 0; i < nl; i++)
+                    drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i]);
+                var dimMask = BuildCapDimMask(drawn, nl);
+                var ink = it.disabled ? Game2DKit.Faint : Game2DKit.Ink;
+                var dimInk = it.disabled ? Game2DKit.Faint : Game2DKit.Dim;
+                for (int i = 0; i < nl; i++)
+                    DrawTermLineDimmedHi(f, drawn[i], mx, dy + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, ox, oy, pitch, hits);
+            }
+            if (hasFoot)
+            {
+                f.Rect(mx, footRuleY, w - 2 * mx, K, Game2DKit.Off);
+                string subTxt = Game2DJpFont.Clip(it.sub, tw);
+                int subW = Game2DJpFont.Width(subTxt) * DK;
+                var subCol = it.disabled ? Game2DKit.Faint : !string.IsNullOrEmpty(it.axis) ? Mix(AxisColorOf(it.axis), FlashCol, 0.25f) : Game2DKit.Dim;
+                TextK(f, subTxt, (w - subW) / 2, footY, DK, subCol);
+            }
         }
 
         /// <summary>カードの絵 (既定 216 画素四方 = 枠の絵 18 の 12 倍・升目の窓はアイコン幅に合わせた整数倍): 端子の札 (artWide)・賽の面 (art18) か、 アイコン (16 → 16*U) + レアリティの枠。 地は枠の内側だけ塗る (枠の角は後ろの地が見える)。</summary>

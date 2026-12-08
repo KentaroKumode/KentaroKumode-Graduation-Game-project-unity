@@ -21,7 +21,38 @@ namespace UI.Game2D
         //   ② 字の周り 1 dot (8 方向) に地より暗い縁取り (Rim) を打ち、 にじみが字の間を埋めないようにする (<see cref="Text"/>)
         private static readonly Color32 Ink = new Color32(0xb4, 0xc8, 0xce, 255), Rim = new Color32(0x02, 0x05, 0x07, 255), Dim = new Color32(140, 156, 164, 255), Edge = new Color32(70, 84, 96, 255),
             PlateFill = new Color32(10, 14, 20, 255), SelFill = new Color32(52, 70, 90, 255), SelBar = new Color32(216, 228, 232, 255), ChipCol = new Color32(196, 206, 150, 255),
-            Warn = new Color32(236, 170, 90, 255), Bad = new Color32(214, 96, 86, 255), Off = new Color32(84, 94, 102, 255), NoBackdrop = new Color32(16, 20, 26, 255);
+            Gain = new Color32(132, 212, 148, 255), Warn = new Color32(236, 170, 90, 255), Bad = new Color32(214, 96, 86, 255), Off = new Color32(84, 94, 102, 255), NoBackdrop = new Color32(16, 20, 26, 255);
+
+        /// <summary>結果ログ 1 行の種別 (語順整理・色分け共通): 0=判定/分岐, 1=得 (緑), 2=失/危険 (赤), 3=コスト/時間 (黄), 4=中立/案内。</summary>
+        public static int ClassifyResultLog(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return 4;
+            string s = raw.StartsWith("・") ? raw.Substring(1) : raw;
+            if (s.StartsWith("確率分岐") || s.Contains("を振った:")) return s.EndsWith("→ 成功") ? 1 : s.EndsWith("→ 失敗") ? 2 : 0;
+            if (s.Contains("ターンを使う")) return 3;
+            if (s.Contains("戦闘発生") || s.Contains("デバフ獲得") || s.Contains("廃棄:") || s.Contains("失った")
+                || s.Contains("半分を支払った") || s.Contains("耐久値減少") || s.Contains("成り立たなかった")
+                || s.Contains("鍛えられなかった") || s.Contains("見つからなかった")) return 2;
+            if (s.StartsWith("HP-") || s.StartsWith("最大HP-") || s.StartsWith("ゴールド-") || s.StartsWith("物資-") || s.StartsWith("武器強化素材-")) return 2;
+            if (s.StartsWith("HP+") || s.StartsWith("HP全回復") || s.StartsWith("最大HP+") || s.StartsWith("ゴールド+") || s.StartsWith("物資+")
+                || s.StartsWith("武器強化素材+") || s.Contains("獲得:") || s.Contains("バフ獲得") || s.Contains("武器を 1 段鍛えた")
+                || s.Contains("次の店の値段") || s.Contains("次の休憩の回復") || s.Contains("に変わった") || s.Contains("に替えた")
+                || s.Contains("を受け取った") || s.Contains("獲得ボーナス") || s.Contains("持ち帰った") || s.Contains("確信が芽吹いた")) return 1;
+            return 4;
+        }
+
+        /// <summary>結果ログ種別に対応する表示色。</summary>
+        public static Color32 ResultColorForKind(int kind) => kind switch
+        {
+            1 => Gain,
+            2 => Bad,
+            3 => Warn,
+            0 => ChipCol,
+            _ => ChipCol,
+        };
+
+        /// <summary>通常の本文色 (フレーバー行)。</summary>
+        public static Color32 NarrativeColor => Ink;
 
         /// <summary><b>板と箱の濃さ</b> (0〜255・地の色 <see cref="PlateFill"/> を背景の絵へ重ねる割合)。 ここ 1 か所で決める。
         /// <b>140</b> (2026-11-16 作者の決定): 実機で 60 / 100 / 140 / 180 / 236 を撮り比べ、 板越しに背景の絵の形が分かり、 板の輪郭と箱の区切りも残る値を選んだ。
@@ -100,6 +131,8 @@ namespace UI.Game2D
         // ── 中身 (Game2DPhaseScreens が詰める) ──
         public string backdrop, title, pageMark, hint;
         public List<string> lines = new List<string>();
+        /// <summary>行ごとの色 (結果頁で得失を色分けする時に指定・null または範囲外は既定の本文色 Ink)。</summary>
+        public List<Color32> lineColors;
         /// <summary>上の帯の値 (航行の数値・左から HP・物資・ゴールド・素材・ターン・捕捉中)。 null か空なら帯を出さない。</summary>
         public List<EventLayout.BarItem> bar;
         /// <summary>選択肢 (null か空 = 右の列を出さず背景を見せる)。</summary>
@@ -129,7 +162,11 @@ namespace UI.Game2D
             Text(p, Game2DJpFont.Clip(title ?? "", EventLayout.BodyW - (markW > 0 ? markW + 8 : 0)), x0, py + EventLayout.TitleDy, Ink);
             p.Rect(x0, py + EventLayout.RuleDy, EventLayout.BodyW, 1, Edge);
             if (lines != null)
-                for (int i = 0; i < lines.Count && i < EventPaging.LinesPerPage(LH); i++) Text(p, lines[i], x0, py + EventLayout.BodyDy + i * LH, Ink);
+                for (int i = 0; i < lines.Count && i < EventPaging.LinesPerPage(LH); i++)
+                {
+                    var col = lineColors != null && i < lineColors.Count ? lineColors[i] : Ink;
+                    Text(p, lines[i], x0, py + EventLayout.BodyDy + i * LH, col);
+                }
             // 操作の行: 左に案内・右にボタン
             int oy = EventLayout.OpY, ty = oy + EventLayout.TextDy(EventLayout.OpH, cell);
             _btnR.Clear();

@@ -27,7 +27,7 @@ namespace UI.Game2D
             int d = System.Math.Max(0, System.Math.Min(st.challengeDifficulty, MaxSelectable(st)));
             var def = new ScreenDef
             {
-                id = "challenge_panel", jp = true, w = 420, cols = 1, sliders = true, sliderNameW = 64,
+                id = "challenge_panel", jp = true, w = 420, cols = 1, plate = true, sliders = true, sliderNameW = 64,
                 title = "挑戦",
                 sub = "記録 " + st.challengeBest,
             };
@@ -59,10 +59,13 @@ namespace UI.Game2D
                 {
                     case "close": Game2DMetaPanel.Close(); return;
                     case "back": Game2DMetaPanel.Show(); return;
+                    case "dec":
+                    case "inc":
                     case "slide":
                     {
                         if (sel != 0) break;
-                        int goal = System.Math.Max(0, System.Math.Min(Game2DModal.SlideTarget, ChallengeCards.MaxDifficulty));
+                        int raw = act == "slide" ? Game2DModal.SlideTarget : st.challengeDifficulty + (act == "inc" ? 1 : -1);
+                        int goal = System.Math.Max(0, System.Math.Min(raw, ChallengeCards.MaxDifficulty));
                         int cap = MaxSelectable(st);
                         if (goal > cap) { _modal.ShowError("難易度 " + goal + " は、 " + (goal - 1) + " を踏破すると選べる"); goal = cap; }
                         if (goal != st.challengeDifficulty)

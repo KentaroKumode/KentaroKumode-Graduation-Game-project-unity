@@ -58,24 +58,27 @@ namespace UI.Game2D
 
         private ScreenDef Build(RunState run)
         {
-            var d = new ScreenDef { id = "depot_panel", jp = true, w = 400, cols = 1, rowH = 15 };
-            d.title = "補給拠点"; d.sub = run != null ? run.currentFloor + " 層" : null;
-            d.body = "物資を安く買える拠点。 1 つ " + ProvisionSystem.DepotPrice + "G (数の限りは無い)。\n所持金 " + (run != null ? run.coins : 0) + "G";
+            var d = new ScreenDef { id = "depot_panel", jp = true, w = 420, cols = 1, rowH = 15, plate = true };
+            d.title = "補給拠点"; d.sub = run != null ? LayerTitles.FloorLabel(run.currentFloor) : null;
+            d.body = "物資を安く買える拠点。 1 つ " + ProvisionSystem.DepotPrice + "G（上限まで何度でも買える）。\n所持金 " + (run != null ? run.coins : 0) + "G";
             if (run != null)
             {
-                d.Items.Add(new ModalItem { name = "物資", value = run.provision + "/" + run.provisionCap, desc = "移動・戦闘の消耗で減る。 層の始めの前哨基地と、 ショップの「物資の包」で増える。" });
-                d.Items.Add(new ModalItem { name = ItemSystem.ItemDatabase.DisplayNameOf(ItemIds.Lure), value = CountLures(run) + " 個", desc = "航行で置くと、 追跡者を罠の方へ引きつける。 ショップで買える。" });
+                d.Items.Add(new ModalItem { name = "物資", value = run.provision + "/" + run.provisionCap, desc = "移動・戦闘の消耗で減る。 前哨基地・補給拠点・店の「物資の包」で増える。" });
+                d.Items.Add(new ModalItem { name = ItemSystem.ItemDatabase.DisplayNameOf(ItemIds.Lure), value = CountLures(run) + " 個", desc = "航行で置くと、 追跡者を罠の方へ引きつける。 店の「補給」で買える。" });
                 d.Items.Add(new ModalItem { name = "HP", value = run.playerHP + "/" + run.playerMaxHP, desc = "休憩・前哨基地・消耗品で回復する。" });
             }
-            bool canBuy = run != null && run.coins >= ProvisionSystem.DepotPrice && run.provision < run.provisionCap;
-            if (canBuy) d.buttons.Add(new ModalBtn { label = "物資を買う " + ProvisionSystem.DepotPrice + "G", action = "buy", primary = true });
+            bool full = run != null && run.provision >= run.provisionCap;
+            bool poor = run != null && run.coins < ProvisionSystem.DepotPrice;
+            bool canBuy = run != null && !full && !poor;
+            string why = full ? "物資は上限に達している" : "所持金が足りない（" + ProvisionSystem.DepotPrice + "G 必要）";
+            d.buttons.Add(new ModalBtn { label = "物資を買う", value = ProvisionSystem.DepotPrice + "G", action = "buy", primary = canBuy, disabled = !canBuy, tip = canBuy ? null : "購入不可: " + why });
             d.buttons.Add(new ModalBtn { label = "出発", action = "close", primary = !canBuy });
-            d.footer = "行を選ぶと説明が出る / " + KeyGlyph.Esc + " で閉じる";
+            d.footer = (canBuy ? "行を選ぶと説明が出る" : "購入不可: " + why) + " / " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, _) =>
             {
                 if (a == "close") { Close(); return; }
                 if (a == "buy" && ProvisionSystem.TryBuyAtDepot(GameManager.Instance?.Run)) { _def = Build(GameManager.Instance.Run); modal.Replace(_def); }   // 買ったら数字を描き直す (窓は開き直さない = ui_open を鳴らさない・#323)
-                else if (a == "buy") modal.ShowError("買えない");
+                else if (a == "buy") modal.ShowError(why);
             };
             return d;
         }

@@ -90,13 +90,20 @@ namespace UI.Game2D
             return e.EffectiveRollCount + " 個 × 1〜" + e.EffectiveRollMax;
         }
 
+        private static string NormalizePassiveDesc(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            return System.Text.RegularExpressions.Regex.Replace(s, "確定ダメ(?!ージ)", "確定ダメージ");
+        }
+
         private ScreenDef Build()
         {
             var cm = CombatManager.Instance; var e = cm.CurrentEnemy; var s = Sim; var ctx = Ctx;
-            var d = new ScreenDef { id = "enemy_panel", jp = true, w = 460, cols = 1, rowH = 15, bodyLines = 8 };
+            var d = new ScreenDef { id = "enemy_panel", jp = true, w = 460, cols = 1, rowH = 15, bodyLines = 8, plate = true };
             d.title = "敵の詳細";
             d.sub = (string.IsNullOrEmpty(e.displayName) ? e.id : e.displayName) + (e.elite ? " (エリート)" : "") + (BossIds.IsBoss(e.id) ? " (ボス)" : "");
             var sb = new System.Text.StringBuilder();
+            // 動的情報（HP・防御・貫通・攻撃・ターン/激化・現在状態・2 体目・行動予告）を先頭に集約し、 8 行枠で状態が切れないようにする
             int def = ctx != null ? ctx.enemyDefense : e.defense, pen = ctx != null ? ctx.enemyArmorPen : e.armorPen;
             sb.Append("HP ").Append(cm.EnemyHP).Append('/').Append(cm.EnemyMaxHP)
               .Append("   防御 ").Append(def).Append(def != e.defense ? " (元 " + e.defense + ")" : "")
@@ -105,46 +112,59 @@ namespace UI.Game2D
             bool known = s != null && s.phase != Game2DBattleSim.P.ERoll && s.phase != Game2DBattleSim.P.Won && s.phase != Game2DBattleSim.P.Lost;
             if (known) sb.Append("   このターンの攻撃 ").Append(s.eatk);
             sb.Append('\n');
+            int poison = ctx != null ? ctx.EnemyPoison : 0, bleed = ctx != null ? ctx.enemyBleedStacks : 0;
+            string statusTxt = poison > 0 || bleed > 0 ? (poison > 0 ? "毒 " + poison : "") + (poison > 0 && bleed > 0 ? "・" : "") + (bleed > 0 ? "出血 " + bleed : "") : "なし";
             if (s != null)
             {
-                sb.Append(s.turn).Append(" ターン目   激化の段階 ").Append(s.Stage).Append(s.NextStageIn >= 0 ? " (次の段階まで " + s.NextStageIn + " ターン)" : " (最大)").Append('\n');
+                sb.Append(s.turn).Append(" ターン目   激化の段階 ").Append(s.Stage)
+                  .Append(s.NextStageIn >= 0 ? " (次まで " + s.NextStageIn + " ターン)" : " (最大)")
+                  .Append("   状態: ").Append(statusTxt).Append('\n');
+            }
+            else
+            {
+                sb.Append("状態: ").Append(statusTxt).Append('\n');
+            }
+            var sec = cm.SecondaryEnemy;
+            if (sec != null && cm.SecondaryEnemyHP > 0)
+                sb.Append("2 体目: ").Append(string.IsNullOrEmpty(sec.displayName) ? sec.id : sec.displayName).Append("  HP ").Append(cm.SecondaryEnemyHP).Append('/').Append(sec.maxHP).Append('\n');
+            if (s != null)
+            {
                 var plan = new System.Collections.Generic.List<string>();
                 if (s.guardIn == 0) plan.Add("このターンは構え (防御が上がる)"); else if (s.guardIn > 0) plan.Add("構えまで " + s.guardIn + " ターン");
-                if (s.heavyIn == 0) plan.Add("このターンは大技" + (s.burst > 0 ? " (烈炎の分 " + s.burst + " は軽減無視)" : "")); else if (s.charging) plan.Add("このターンはチャージ (攻撃しない・次のターンが大技)"); else if (s.heavyIn > 0) plan.Add("大技まで " + s.heavyIn + " ターン");
+                if (s.heavyIn == 0) plan.Add("このターンは大技" + (s.burst > 0 ? " (烈炎の分 " + s.burst + " は軽減無視)" : "")); else if (s.charging) plan.Add("このターンはチャージ (攻撃しない・次が大技)"); else if (s.heavyIn > 0) plan.Add("大技まで " + s.heavyIn + " ターン");
                 // ボスのダウン (2026-11-13): ダウン中・後に続くダウン・次の目盛りまでの残り。 大技の取り消しはチャージか大技のターンに重なった時だけ (2026-11-14)
                 if (s.down) plan.Add((s.downWeak ? "このターンはよろめき (攻撃しない" : "このターンはダウン (攻撃しない")
                                      + (CombatSystem.BossDown.TakenMulNow ? "・受けるダメージ ×" + CombatSystem.BossDown.MulNow.ToString("0.0#") : "")
                                      + (e.heavyPeriod > 0 && cm.Down.heavyCanceledNow ? "・大技は取り消し" : "") + ")");
-                if (s.downPending > 0) plan.Add(s.downNextKind == (int)CombatSystem.DownKind.Resisted ? "次のダウンは溜めで無効 (溜め中は怯まない)"
+                if (s.downPending > 0) plan.Add(s.downNextKind == (int)CombatSystem.DownKind.Resisted ? "次のダウンは溜めで無効"
                                               : s.downNextKind == (int)CombatSystem.DownKind.Stagger ? "次のターンはよろめき" : "次のターンはダウン");
                 if (s.downGaugeMax > 0 && !s.down && s.downBreakNowKind >= 0)
-                    plan.Add(s.downBreakNowKind == (int)CombatSystem.DownKind.Big ? (s.heavyIn == 0 ? "今満たすと大技が止まり、 次のターンはダウン" : "今満たすとこのターンの攻撃が止まり、 次のターンはダウン")
-                             : s.downBreakNowKind == (int)CombatSystem.DownKind.Stagger ? "今満たすとこのターンの攻撃が止まる (よろめき)" : "溜め中は怯まない (今満たしても止まらず、 混乱は 0 に戻る)");
+                    plan.Add(s.downBreakNowKind == (int)CombatSystem.DownKind.Big ? (s.heavyIn == 0 ? "今満たすと大技が止まり、次ダウン" : "今満たすと攻撃が止まり、次ダウン")
+                             : s.downBreakNowKind == (int)CombatSystem.DownKind.Stagger ? "今満たすとこのターンの攻撃が止まる (よろめき)" : "溜め中は怯まない (満たしても混乱は 0 へ)");
                 if (plan.Count > 0) sb.Append(string.Join("・", plan)).Append('\n');
-                // 混乱ゲージ (2026-11-26・旧: HP の目盛り)
+                // 混乱ゲージ (現在値 + 1 行圧縮説明)
                 if (s.downGaugeMax > 0)
                 {
-                    sb.Append("混乱 ").Append(s.downGauge).Append('/').Append(s.downGaugeMax).Append(" (満ちるたびに満タンが +").Append(Mathf.RoundToInt(cm.Down.gaugeGrowth * 100f)).Append("%)").Append('\n');
-                    sb.Append("攻撃のカードに挿したダイスの目 (出目 +N などは足さない) が混乱に溜まる。 満ちた瞬間に効き、 混乱は 0 に戻る。").Append('\n');
+                    sb.Append("混乱 ").Append(s.downGauge).Append('/').Append(s.downGaugeMax).Append(" (満ちるたびに満タン +").Append(Mathf.RoundToInt(cm.Down.gaugeGrowth * 100f)).Append("%)").Append('\n');
                     if (e.heavyPeriod > 0 || s.guardIn >= 0)
-                        sb.Append("大技を持つ敵は、 大技のターンに満たすとその場で大技が止まり、 次のターンはダウンする。 チャージのターンは怯まない (満たしても止まらない)。 ほかのターンに満たすと、 そのターンの攻撃だけ止まる (よろめき)。 ダウン中は混乱が溜まらない。").Append('\n');
+                        sb.Append("混乱: 攻撃の出目で蓄積。大技時→中断＋次Tダウン／通常→よろめき（溜め中は無効）");
+                    else
+                        sb.Append("混乱: 攻撃の出目で蓄積し、満ちると行動を止める（満ちるたびに 0 に戻る）");
                 }
             }
-            int poison = ctx != null ? ctx.EnemyPoison : 0, bleed = ctx != null ? ctx.enemyBleedStacks : 0;
-            sb.Append("状態: ").Append(poison > 0 || bleed > 0 ? (poison > 0 ? "毒 " + poison : "") + (poison > 0 && bleed > 0 ? "・" : "") + (bleed > 0 ? "出血 " + bleed : "") : "なし");
-            var sec = cm.SecondaryEnemy;
-            if (sec != null && cm.SecondaryEnemyHP > 0) sb.Append("\n2 体目: ").Append(string.IsNullOrEmpty(sec.displayName) ? sec.id : sec.displayName).Append("  HP ").Append(cm.SecondaryEnemyHP).Append('/').Append(sec.maxHP);
-            d.body = sb.ToString();
+            d.body = sb.ToString().TrimEnd('\n');
             if (e.passiveSkills != null)
                 foreach (var ps in e.passiveSkills)
                     if (ps != null && !string.IsNullOrEmpty(ps.skillName))
-                        d.Items.Add(new ModalItem { name = "〈" + ps.skillName + "〉", desc = CombatSystem.BossParams.Describe(e.id, ps.description) });   // 数字の印 ({JudgmentDice} ほか) を今の値で埋める
+                        d.Items.Add(new ModalItem { name = "〈" + ps.skillName + "〉", desc = NormalizePassiveDesc(CombatSystem.BossParams.Describe(e.id, ps.description)) });   // 数字の印 ({JudgmentDice} ほか) を今の値で埋める
             // 博士の「止まらない時計」(2026-11-13): 預かったランのヴェスカの各段に付く不利な効果 (混乱は半分から始まる)
-            if (cm.VescaClockActive) d.Items.Add(new ModalItem { name = "〈" + GameLoop.VescaClock.Name + "〉", desc = GameLoop.VescaClock.Description });
+            if (cm.VescaClockActive) d.Items.Add(new ModalItem { name = "〈" + GameLoop.VescaClock.Name + "〉", desc = NormalizePassiveDesc(GameLoop.VescaClock.Description) });
             if (d.Items.Count == 0) d.Items.Add(new ModalItem { name = "パッシブなし", desc = "この敵は特別な力を持たない。", disabled = true });
             if (d.Items.Count > 3) d.cols = 2;      // 多い敵は 2 列 (窓の高さに収める)
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
-            d.footer = "パッシブを選ぶと説明が出る / Tab か " + KeyGlyph.Esc + " で閉じる";
+            d.footer = d.Items.Count > 1
+                ? "パッシブを選ぶと説明が出る / Tab か " + KeyGlyph.Esc + " で閉じる"
+                : "Tab か " + KeyGlyph.Esc + " で閉じる";
             d.onAction = (a, _) => { if (a == "close") Close(); };
             return d;
         }
