@@ -28,6 +28,8 @@ namespace UI.Game2D
         public int challengeTier; public string deb, buf, sub;
         /// <summary>カードの窓 (<see cref="ScreenDef.cards"/>) で、 アイコンの代わりに出す 18×18 の絵 (上の行から・賽の面)。 2 倍で描く。</summary>
         public Color32[] art18;
+        /// <summary>カードの窓で、 アイコンの代わりに出す端子の札の絵 (<see cref="Game2DBattleLcd.CardArt"/>・62×36・下の行から)。 戦闘の札と同じ絵をそのまま出し、 カードの縁は <see cref="tone"/> (種類の色) になる。</summary>
+        public Color32[] artWide;
         /// <summary>カードの窓で、 名前の下に赤い字で出す呪いの 1 行 (「呪い 最大HP−5」)。 付いているとカードの内側に赤い線も引く。 null = 呪いなし。</summary>
         public string curse;
         /// <summary>品の軸名 (報酬カードの上部に軸バッジとして表示・無軸は null)。</summary>
@@ -737,40 +739,6 @@ namespace UI.Game2D
 
         // カードの絵と提示の動きは Game2DModalCards.cs (細かい字のため、 窓のテクスチャを 1 dot = 4 画素で作る)
 
-        /// <summary>強化素材の専用アイコントークン (品の画像が無い強化素材を空枠にせず「素」シンボルで描く)。</summary>
-        public const string MaterialIconToken = "@material";
-
-        /// <summary>強化素材の専用アイコンを dot 単位で描く (18 × scale 四方・持ち物画面の「素」と同等の視認性)。</summary>
-        private static void DrawMaterialIcon(KitPix p, int ix, int iy, int scale, bool disabled)
-        {
-            int size = 18 * scale;
-            var outer = disabled ? Game2DKit.Faint : Game2DKit.Khaki;
-            var accent = disabled ? Game2DKit.Dim : Game2DKit.Amber;
-            var corner = disabled ? Game2DKit.Faint : Game2DKit.Gold;
-            var fill = disabled ? Game2DKit.OffBody : Game2DKit.Off;
-            var glyphCol = disabled ? Game2DKit.Dim : Game2DKit.Ivory;
-            p.Box(ix, iy, size, size, fill, outer);
-            if (scale >= 2)
-            {
-                int pad = 2 * scale, inner = size - 2 * pad;
-                p.Box(ix + pad, iy + pad, inner, inner, fill, accent);
-                p.Rect(ix + pad, iy + pad, scale, scale, corner);
-                p.Rect(ix + pad + inner - scale, iy + pad, scale, scale, corner);
-                p.Rect(ix + pad, iy + pad + inner - scale, scale, scale, corner);
-                p.Rect(ix + pad + inner - scale, iy + pad + inner - scale, scale, scale, corner);
-                int gw = Mathf.Max(1, Game2DJpFont.Width("素") - Game2DJpFont.CharGap) * scale;
-                int gh = Game2DJpFont.Cell * scale;
-                int gx = ix + (size - gw) / 2, gy = iy + (size - gh) / 2 + scale / 2;
-                Game2DJpFont.DrawLarge(p, "素", gx + 1, gy + 1, scale, 0, Game2DKit.Dark);
-                Game2DJpFont.DrawLarge(p, "素", gx, gy, scale, 0, glyphCol);
-            }
-            else
-            {
-                int gw = Mathf.Max(1, Game2DJpFont.Width("素") - Game2DJpFont.CharGap);
-                Game2DJpFont.Draw(p, "素", ix + (size - gw) / 2, iy + (size - Game2DJpFont.Cell) / 2 + 1, glyphCol);
-            }
-        }
-
         /// <summary>升目の大きな絵 (18 × scale 四方): 賽・端子の面 (art18) を scale 倍、 無ければアイコン (16) を scale 倍 + レアリティの枠 (18) を scale 倍。
         /// どれも整数倍なのでドットが潰れない。 描いたら true。</summary>
         private static bool DrawBigArt(KitPix p, ModalItem it, int ix, int iy, int scale)
@@ -782,7 +750,6 @@ namespace UI.Game2D
                 return true;
             }
             if (it.icon == null) return false;
-            if (it.icon == MaterialIconToken) { DrawMaterialIcon(p, ix, iy, scale, it.disabled); return true; }
             var fr = it.rarity.HasValue ? Game2DKit.RarityFrame(it.rarity.Value) : null;
             if (fr == null) p.Box(ix, iy, size, size, Game2DKit.Off, it.disabled ? Game2DKit.Faint : Game2DKit.Dim); else p.Rect(ix + scale, iy + scale, size - 2 * scale, size - 2 * scale, Game2DKit.Off);
             var ic = Game2DKit.ItemIcon(it.icon); if (ic != null) p.Sprite(ic, ix + scale, iy + scale, 16 * scale, 16 * scale);
@@ -1415,6 +1382,11 @@ namespace UI.Game2D
             var it = items[idx];
             int padX = 6, textW = iw - padX * 2, hy = detailY + 2;
             string price = it.soldOut ? "売切" : it.max > 0 ? it.count + "/" + it.max : (it.value ?? "");
+            if (!string.IsNullOrEmpty(it.name) && !string.IsNullOrEmpty(price))
+            {
+                if (price == it.name) price = "";
+                else if (price.StartsWith(it.name + " ", System.StringComparison.Ordinal)) price = price.Substring(it.name.Length + 1);
+            }
             int rightX = x0 + iw - padX;
             if (!string.IsNullOrEmpty(price))
             {
@@ -1507,7 +1479,7 @@ namespace UI.Game2D
                 HeadSegs(p, d, x0 + iw, y - 15);
                 if (coinSeg != null) { coinSeg.value = coinVal; coinSeg.tone = coinTone; }
                 if (flySeg != null) { flySeg.value = flyVal; flySeg.tone = flyTone; }
-                if (hasPortrait) { DrawPortraitStrip(p, d, x0, y + 2, iw); y += 26; }      // 24×24 行商人ポートレート + 1 行台詞帯 (棚・詳細を圧迫せず y=49 から開始)
+                if (hasPortrait) { DrawPortraitStrip(p, d, x0, y + 2, iw); y += d.tiles ? 27 : 26; }      // 24×24 行商人ポートレート + 1 行台詞帯 (升目時は 1 dot 空けて y=50 から開始)
                 else y += d.tiles ? 3 : 4;
                 if (!string.IsNullOrEmpty(d.body)) { int n = Game2DJpFont.Wrap(p, d.body, x0 + 2, y, ModalJpMetrics.BodyW(d.w), Game2DKit.Ink, d.bodyLines); y += n * LH + 4; }
             }
@@ -1529,7 +1501,7 @@ namespace UI.Game2D
             bool tileDetail = d.canvas == null && !d.cards && d.tiles;
             bool detail = d.canvas == null && !d.cards && !d.tiles && HasDetail(d);
             int tileDetailH = hasPortrait ? 56 : TileDetailH;
-            int detailY = tileDetail ? btnY - (hasPortrait ? 2 : 3) - tileDetailH : footY - (detail ? JDetail * LH + 6 : 0);
+            int detailY = tileDetail ? btnY - (hasPortrait ? 1 : 3) - tileDetailH : footY - (detail ? JDetail * LH + 6 : 0);
             int rowsBottom = detailY - (hasPortrait && tileDetail ? 1 : 2);
             // 中身を自分で描く部品 (持ち物の升目): 行の場所をまるごと渡す
             if (d.canvas != null && d.canvas.Draw(p, new RectInt(x0, y, iw, rowsBottom - y), _glintTick)) _glintOn = true;
@@ -1563,28 +1535,21 @@ namespace UI.Game2D
                 string val = it.max > 0 ? it.count + "/" + it.max : it.value;
                 int vw = string.IsNullOrEmpty(val) ? 0 : Game2DJpFont.Width(val), ty = r.y + TextDy(RH), nx = r.x + 6;
                 if (vw > 0) Game2DJpFont.Draw(p, val, r.x + r.width - 6 - vw, ty, it.disabled ? Game2DKit.Faint : Game2DKit.Gold);
-                if (it.icon != null)          // アイコンの枠 (icon = 品の id・"" は枠だけ・@material は専用シンボル)
+                if (it.icon != null)          // アイコンの枠 (icon = 品の id・"" は枠だけ)
                 {
                     int ix = r.x + 3, iy = r.y + (RH - 18) / 2;
-                    if (it.icon == MaterialIconToken)
+                    var fr = it.rarity.HasValue ? Game2DKit.RarityFrame(it.rarity.Value) : null;
+                    if (fr != null)           // レアリティの枠 (2026-11-08): 地 → アイコン → 枠の絵 (角は透けて行の地が見える)
                     {
-                        DrawMaterialIcon(p, ix, iy, 1, it.disabled);
+                        p.Rect(ix + 1, iy + 1, 16, 16, Game2DKit.Off);
+                        var ic = Game2DKit.ItemIcon(it.icon); if (ic != null) p.Sprite(ic, ix + 1, iy + 1, 16, 16);
+                        p.Sprite(fr, ix, iy, 18, 18);
+                        if (it.rarity.Value == ItemSystem.ItemRarity.LEGENDARY && !it.disabled) { Game2DKit.FrameGlint(p, fr, ix, iy, _glintTick); _glintOn = true; }
                     }
                     else
                     {
-                        var fr = it.rarity.HasValue ? Game2DKit.RarityFrame(it.rarity.Value) : null;
-                        if (fr != null)           // レアリティの枠 (2026-11-08): 地 → アイコン → 枠の絵 (角は透けて行の地が見える)
-                        {
-                            p.Rect(ix + 1, iy + 1, 16, 16, Game2DKit.Off);
-                            var ic = Game2DKit.ItemIcon(it.icon); if (ic != null) p.Sprite(ic, ix + 1, iy + 1, 16, 16);
-                            p.Sprite(fr, ix, iy, 18, 18);
-                            if (it.rarity.Value == ItemSystem.ItemRarity.LEGENDARY && !it.disabled) { Game2DKit.FrameGlint(p, fr, ix, iy, _glintTick); _glintOn = true; }
-                        }
-                        else
-                        {
-                            p.Box(ix, iy, 18, 18, Game2DKit.Off, it.disabled ? Game2DKit.Faint : Game2DKit.Dim);
-                            var ic = Game2DKit.ItemIcon(it.icon); if (ic != null) p.Sprite(ic, ix + 1, iy + 1, 16, 16);
-                        }
+                        p.Box(ix, iy, 18, 18, Game2DKit.Off, it.disabled ? Game2DKit.Faint : Game2DKit.Dim);
+                        var ic = Game2DKit.ItemIcon(it.icon); if (ic != null) p.Sprite(ic, ix + 1, iy + 1, 16, 16);
                     }
                     nx = ix + 18 + 5;
                 }

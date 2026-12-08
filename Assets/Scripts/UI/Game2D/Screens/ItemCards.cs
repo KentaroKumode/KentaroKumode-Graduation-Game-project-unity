@@ -33,7 +33,7 @@ namespace UI.Game2D
         public static ItemCardInfo Material(int n)
             => new ItemCardInfo
             {
-                kind = ItemCardInfo.Kind.Weapon, kindLabel = "強化素材", key = "#material", name = "強化素材", count = n, glyph = "素",
+                kind = ItemCardInfo.Kind.Weapon, kindLabel = "強化素材", key = "#material", iconId = ItemIds.IconMaterial, name = "強化素材", count = n, glyph = "素",
                 description = "休憩で武器を強化する時に払う。",
                 sell = ItemSystem.Shop.ShopManager.WeaponMaterialSellPrice + "G (1 つ)",
             };
@@ -45,7 +45,7 @@ namespace UI.Game2D
             string faces = string.Join("・", EquippedDie.FacesOf(id));
             return new ItemCardInfo
             {
-                kind = ItemCardInfo.Kind.Dice, kindLabel = "賽", key = id, name = EquippedDie.Label(id),
+                kind = ItemCardInfo.Kind.Dice, kindLabel = "賽", key = id, name = EquippedDie.Label(id), iconId = id,
                 description = (data != null && !string.IsNullOrEmpty(data.description) ? data.description + "\n" : "") + "面: " + faces,
                 flavor = data?.flavorText, rarity = data != null ? (int)data.rarity : -1, glyph = "賽",
             };

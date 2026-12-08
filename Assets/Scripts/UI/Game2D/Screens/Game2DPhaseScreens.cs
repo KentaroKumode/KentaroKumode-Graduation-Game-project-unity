@@ -507,7 +507,7 @@ namespace UI.Game2D
             if (run.ownedConsumables != null)
                 for (int i = 0; i < run.ownedConsumables.Count; i++) l.Add(Entry(ShopManager.SellSource.Consumable, i, run.ownedConsumables[i]));
             if (run.weaponMaterials > 0)
-                l.Add(new SellEntry { src = ShopManager.SellSource.WeaponMaterial, index = 0, name = "強化素材 (所持 " + run.weaponMaterials + ")", desc = "1 つ売る。", icon = Game2DModal.MaterialIconToken, price = ShopManager.WeaponMaterialSellPrice + "G" });
+                l.Add(new SellEntry { src = ShopManager.SellSource.WeaponMaterial, index = 0, name = "強化素材 (所持 " + run.weaponMaterials + ")", desc = "1 つ売る。", icon = ItemIds.IconMaterial, price = ShopManager.WeaponMaterialSellPrice + "G" });
             return l;
         }
 
@@ -718,7 +718,7 @@ namespace UI.Game2D
         }
 
         /// <summary>カード絵 (<see cref="Game2DBattleLcd.CardArt"/>・62×36) の中央 36×36 を 18×18 サムネに縮小して升目の絵にする。</summary>
-        private static Color32[] TerminalArt(string id, Color32 kind, bool dim)
+        internal static Color32[] TerminalArt(string id, Color32 kind, bool dim)
         {
             var art = Game2DBattleLcd.CardArt(id);
             if (art == null) return null;
@@ -766,11 +766,11 @@ namespace UI.Game2D
             int packs = sm != null ? sm.ProvisionPacksLeft : 0, packPrice = ShopManager.ProvisionPackPrice, lurePrice = MapSystem.FreeMove.FreeMapParams.ShopLurePrice;
             if (_shopSupply) d.Items.Add(new ModalItem
             {
-                name = "物資の包 (残り " + packs + ")", value = packPrice + "G", icon = "",
+                name = "物資の包 (残り " + packs + ")", value = packPrice + "G", icon = ItemIds.IconProvisionPack,
                 desc = "物資 +" + ShopManager.ProvisionPackAmount + "。 物資を補える売り物はこれだけ。 1 つの店で " + ShopManager.ProvisionPackStock + " 包まで。",
                 disabled = packs <= 0 || run.coins < packPrice || run.provision >= run.provisionCap,
             });
-            if (_shopSupply) d.Items.Add(new ModalItem { name = ItemDatabase.DisplayNameOf(ItemIds.Lure), value = lurePrice + "G", icon = "", desc = "航行で置くと、 追跡者を罠の方へ引きつける。 在庫に限りは無い。", disabled = run.coins < lurePrice });
+            if (_shopSupply) d.Items.Add(new ModalItem { name = ItemDatabase.DisplayNameOf(ItemIds.Lure), value = lurePrice + "G", icon = ItemIds.Lure, desc = "航行で置くと、 追跡者を罠の方へ引きつける。 在庫に限りは無い。", disabled = run.coins < lurePrice });
             int packRow = _shopSupply ? 0 : -1, lureRow = _shopSupply ? 1 : -1;
 
             bool robOk = sm != null && !run.shopRobberyDone && MetaProgression.MetaBuffApplicator.IsShopRobberyUnlocked();
@@ -847,7 +847,7 @@ namespace UI.Game2D
 
         private bool _termDeckView;
         private int _termDeckPage;
-        private const int TermDeckPerPage = 12;
+        private const int TermDeckPerPage = 10;      // 升目 5 列 × 2 段
 
         private ScreenDef TerminalReward(GameManager gm)
         {
@@ -865,6 +865,7 @@ namespace UI.Game2D
                     name = CombatSystem.TerminalCards.DisplayNameOf(id), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     value = t != null ? Game2DTerminalLook.Marks(t, run) : null,
                     desc = t != null ? t.description : null,
+                    artWide = Game2DBattleLcd.CardArt(id),
                 });
             }
             d.buttons.Add(B("山札に加える", "pick", true));
@@ -874,7 +875,13 @@ namespace UI.Game2D
             Advise(d, GameHooks.AdviceTerminal, offer, "skip");
             // 不安定化 (2026-11-13): 戦闘に勝った後の最初の窓はこれ (通常・エリート・番人・使い魔・イベントの戦闘)。 この戦闘で溜まった分を出す。
             //   本文の 2 行目に足す。 候補が多くて (〈剥ぎ取り〉の上乗せ) 窓の高さ (ModalJpMetrics.MaxH) を超えるなら、 題の右の副題へ回す
-            if (!fromEvent) AddInstabilityLine(gm, d, offer.Count);
+            d.cards = offer.Count <= 4;      // カードの窓 (秘宝の提示と同じ・4 枚まで)。 〈剥ぎ取り〉の上乗せで 5 枚以上なら行の一覧
+            if (d.cards)      // カードの窓は本文と足元の文を出さない。 不安定化はボタンの左の行 (副題) へ
+            {
+                d.footer = null; string inst = fromEvent ? null : gm.BattleInstabilityLine();
+                if (inst != null) d.sub += "・" + inst;
+            }
+            else if (!fromEvent) AddInstabilityLine(gm, d, offer.Count);
             d.onAction = (a, sel) =>
             {
                 switch (a)
@@ -906,15 +913,17 @@ namespace UI.Game2D
             foreach (var id in counts.Keys) if (!names.Contains(id)) names.Add(id);      // 定義に無い名前 (古いセーブなど) も落とさない
             if (upPick) names.RemoveAll(id => !CombatSystem.TerminalCards.CanUpgrade(id));      // 強化: 強化できる端子だけ
             int pages = SlicePage(names.Count, TermDeckPerPage, ref _termDeckPage, out int first, out int cnt);
-            var d = New("山札", "計 " + deck.Count + " 枚・" + names.Count + " 種", 460); d.cols = 2;
+            var d = New("山札", "計 " + deck.Count + " 枚・" + names.Count + " 種", 460);
+            d.tiles = true; d.plate = true; d.cols = 5;      // 店のカードの頁と同じ、 絵の升目 (説明は絵を指すと出る)
             for (int i = 0; i < cnt; i++)
             {
                 string id = names[first + i]; var t = CombatSystem.TerminalCards.Get(id);
                 var tu = upPick ? CombatSystem.TerminalCards.Get(CombatSystem.TerminalIds.Upgraded(id)) : null;
                 d.Items.Add(new ModalItem
                 {
-                    name = CombatSystem.TerminalCards.DisplayNameOf(id), value = "×" + counts[id], tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
+                    name = CombatSystem.TerminalCards.DisplayNameOf(id), value = CombatSystem.TerminalCards.DisplayNameOf(id) + (counts[id] > 1 ? " ×" + counts[id] : ""), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
                     desc = tu != null ? "強化すると: " + Game2DTerminalLook.Describe(tu, run) : t != null ? Game2DTerminalLook.Describe(t, run) : null,
+                    art18 = TerminalArt(id, Game2DKit.Dim, false),
                 });
             }
             if (names.Count == 0) d.body = "山札は空。";
@@ -932,8 +941,8 @@ namespace UI.Game2D
             }
             AddNextPageButton(d, _termDeckPage, pages);
             d.buttons.Add(B(evRemove ? "抜かない" : "戻る", "back", !pick));
-            d.footer = upPick ? "強化したカードは名前に「＋」が付く。 同じ名前が 2 枚あれば 1 枚だけ強化する"
-                     : pick ? "抜いたカードは、 このランの山札から消える" : "名前の色は種類 (赤 = 攻撃・青 = 防御・金 = 充電・緑 = 補助)";
+            // 升目の窓は足元の文の場所を 2 段目が使うので、 注意は決めるボタンの吹き出しで言う
+            if (pick) d.buttons[0].tip = upPick ? "強化したカードは名前に「＋」が付く。 同じ名前が 2 枚あれば 1 枚だけ強化する" : "抜いたカードは、 このランの山札から消える";
             d.onAction = (a, sel) =>
             {
                 if (a == "page") _termDeckPage = (_termDeckPage + 1) % pages;
@@ -1026,13 +1035,13 @@ namespace UI.Game2D
         private static CompleteItemData SlotItemData(ShopSlot s)
             => s.kind == ShopSlotKind.WeaponMaterial || string.IsNullOrEmpty(s.itemId) ? null : ItemDatabase.Instance?.GetItem(s.itemId);
 
-        /// <summary>行の左のアイコン: 品は id (Resources/Game2D/Icons/Items)、 強化素材は専用トークン、 空枠は ""。</summary>
+        /// <summary>行の左のアイコン: 品は id・強化素材は <see cref="ItemIds.IconMaterial"/> (Resources/Game2D/Icons/Items)、 空枠は ""。</summary>
         /// <summary>行の枠のレアリティ (2026-11-08)。 素材・品の無い枠は null (従来の灰色の枠)。</summary>
         private static ItemRarity? SlotRarity(ShopSlot s) => SlotItemData(s)?.rarity;
 
         private static string SlotIcon(ShopSlot s)
         {
-            if (s.kind == ShopSlotKind.WeaponMaterial) return Game2DModal.MaterialIconToken;
+            if (s.kind == ShopSlotKind.WeaponMaterial) return ItemIds.IconMaterial;
             if (string.IsNullOrEmpty(s.itemId)) return "";
             return SlotItemData(s)?.id ?? s.itemId;
         }

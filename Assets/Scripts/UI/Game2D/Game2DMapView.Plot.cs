@@ -596,7 +596,8 @@ namespace UI.Game2D
             if (sim.TreasureAvailable && !sim.IsSunk(sim.TreasureNode))
             {
                 var q = Sp(lay.pos[sim.TreasureNode]);
-                Text("宝", q.x, q.y - 6 * Pxs, ColWarn);
+                var tr = IconRows("cache");      // 絵 (Icons/Map/cache.png) が無ければ字
+                if (tr != null) Glyph(tr, q.x, q.y - 16, ColWarn); else Text("宝", q.x, q.y - 6 * Pxs, ColWarn);
             }
 
             foreach (var lure in sim.Lures)
@@ -609,7 +610,8 @@ namespace UI.Game2D
             {
                 var q = Sp(lay.pos[sim.Beacon]); float br = sim.Perks.beaconRange * _hopUnit * _ls;
                 Ellipse(q, br, br, 0, _lc.mid, new[] { 1, 3 });
-                Text("旗", q.x, q.y - 6 * Pxs, _lc.hi);
+                var fl = IconRows("flag");      // 絵 (Icons/Map/flag.png) が無ければ字
+                if (fl != null) Glyph(fl, q.x, q.y - 16, _lc.hi); else Text("旗", q.x, q.y - 6 * Pxs, _lc.hi);
             }
 
             if (sim.HasFoe && sim.FoeAlive && sim.FoeVisible)
@@ -623,7 +625,8 @@ namespace UI.Game2D
             foreach (var f in sim.VisibleFamiliars())
             {
                 var q = Sp(lay.pos[f.pos]);
-                Rect(Mathf.FloorToInt(q.x) - (Pxs - 1), Mathf.FloorToInt(q.y) - (Pxs - 1), 2 * Pxs - 1, 2 * Pxs - 1, ColBossHi);
+                var fm = IconRows("familiar");      // 絵 (Icons/Map/familiar.png) が無ければ四角
+                if (fm != null) Glyph(fm, q.x, q.y, ColBossHi); else Rect(Mathf.FloorToInt(q.x) - (Pxs - 1), Mathf.FloorToInt(q.y) - (Pxs - 1), 2 * Pxs - 1, 2 * Pxs - 1, ColBossHi);
             }
 
             // 8. 戦闘名ツールチップ (ホバー時)

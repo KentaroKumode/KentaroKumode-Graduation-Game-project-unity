@@ -46,7 +46,7 @@ namespace UI.Game2D
                     case ItemSystem.ItemRarity.GOLD: return new CardLook { edge = GoldEdge, edge2 = new Color32(134, 105, 38, 255), head = new Color32(74, 59, 24, 255), name = new Color32(242, 200, 80, 255), orn = 6, dbl = true, tier = 1 };
                     default: return new CardLook { edge = new Color32(216, 122, 240, 255), edge2 = new Color32(129, 73, 144, 255), head = new Color32(60, 33, 74, 255), name = new Color32(232, 156, 255, 255), orn = 6, dbl = true, stars = true, tier = 2 };
                 }
-            return new CardLook { edge = Game2DKit.Dim, head = Game2DKit.Off, name = it.tone ?? Game2DKit.Ink };
+            return new CardLook { edge = it.artWide != null && it.tone.HasValue ? it.tone.Value : Game2DKit.Dim, head = Game2DKit.Off, name = it.tone ?? Game2DKit.Ink };
         }
 
         private static void CardLayout(ScreenDef d, out int n, out int cw, out int sx, out int top, out int h)
@@ -660,13 +660,19 @@ namespace UI.Game2D
                 DrawTermLineDimmedHi(f, drawn[i], mx, dy + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, ox, oy, pitch, hits);
         }
 
-        /// <summary>カードの絵 (既定 216 画素四方 = 枠の絵 18 の 12 倍・升目の窓はアイコン幅に合わせた整数倍): 賽の面 (art18) か、 アイコン (16 → 16*U) + レアリティの枠。 地は枠の内側だけ塗る (枠の角は後ろの地が見える)。</summary>
+        /// <summary>カードの絵 (既定 216 画素四方 = 枠の絵 18 の 12 倍・升目の窓はアイコン幅に合わせた整数倍): 端子の札 (artWide)・賽の面 (art18) か、 アイコン (16 → 16*U) + レアリティの枠。 地は枠の内側だけ塗る (枠の角は後ろの地が見える)。</summary>
         private void ArtHi(KitPix f, ModalItem it, int ax, int ay, int sizePx = 216)
         {
             int S = sizePx, U = Mathf.Max(1, S / 18);
+            if (it.artWide != null)      // 端子の札の絵 62×36 を高さ S に合わせた整数倍 (既定 6 倍・横は真ん中寄せ)
+            {
+                const int AW = BattleLcdLayout.ArtW, AH = BattleLcdLayout.ArtH;
+                int wScale = Mathf.Max(1, S / AH), wx = ax + (S - AW * wScale) / 2 / K * K;
+                for (int y = 0; y < AH; y++) for (int x = 0; x < AW; x++) f.Rect(wx + x * wScale, ay + y * wScale, wScale, wScale, it.artWide[(AH - 1 - y) * AW + x]);
+                return;
+            }
             if (it.art18 != null) { for (int k = 0; k < 18 * 18; k++) f.Rect(ax + (k % 18) * U, ay + (k / 18) * U, U, U, it.art18[k]); return; }
             if (it.icon == null) return;
-            if (it.icon == MaterialIconToken) { DrawMaterialArtHi(f, ax, ay, S, U, it.disabled); return; }
             var fr = it.rarity.HasValue ? Game2DKit.RarityFrame(it.rarity.Value) : null;
             if (fr == null) f.Rect(ax, ay, S, S, it.disabled ? Game2DKit.Faint : Game2DKit.Dim);
             f.Rect(ax + U, ay + U, S - 2 * U, S - 2 * U, Game2DKit.Off);
@@ -679,38 +685,6 @@ namespace UI.Game2D
                 for (int y = 0; y < fr.h; y++) for (int x = 0; x < fr.w; x++) { var c = g.px[(fr.h - 1 - y) * fr.w + x]; if (c.a >= 128) f.Rect(ax + x * u, ay + y * u, u, u, c); }
                 _glintOn = true;
             }
-        }
-
-        /// <summary>強化素材の専用アイコン (高精細・持ち物画面の「素」と同等の明瞭なシンボル + 鍛冶風の装飾枠)。</summary>
-        private static void DrawMaterialArtHi(KitPix f, int ax, int ay, int S, int U, bool disabled)
-        {
-            var outer = disabled ? Game2DKit.Faint : Game2DKit.Khaki;
-            var accent = disabled ? Game2DKit.Dim : Game2DKit.Amber;
-            var corner = disabled ? Game2DKit.Faint : Game2DKit.Gold;
-            var fill = disabled ? Game2DKit.OffBody : Game2DKit.Off;
-            var glyphCol = disabled ? Game2DKit.Dim : Game2DKit.Ivory;
-            f.Rect(ax, ay, S, S, outer);
-            f.Rect(ax + U, ay + U, S - 2 * U, S - 2 * U, fill);
-            // 内側の装飾枠と四隅の鋲
-            int inX = ax + 2 * U, inY = ay + 2 * U, inS = S - 4 * U;
-            int lineT = Mathf.Max(1, U / 2);
-            f.Rect(inX, inY, inS, lineT, accent);
-            f.Rect(inX, inY + inS - lineT, inS, lineT, accent);
-            f.Rect(inX, inY, lineT, inS, accent);
-            f.Rect(inX + inS - lineT, inY, lineT, inS, accent);
-            f.Rect(inX, inY, U, U, corner);
-            f.Rect(inX + inS - U, inY, U, U, corner);
-            f.Rect(inX, inY + inS - U, U, U, corner);
-            f.Rect(inX + inS - U, inY + inS - U, U, U, corner);
-            // 中央に「素」を大きく描画 (暗い影 + 明るい本体)
-            int tk = Mathf.Max(1, U);
-            int gw = Mathf.Max(1, Game2DJpFont.Width("素") - Game2DJpFont.CharGap) * tk;
-            int gh = Game2DJpFont.Cell * tk;
-            int gx = ax + (S - gw) / 2;
-            int gy = ay + (S - gh) / 2 + tk / 2;
-            int sh = Mathf.Max(1, tk / 2);
-            TextK(f, "素", gx + sh, gy + sh, tk, Game2DKit.Dark);
-            TextK(f, "素", gx, gy, tk, glyphCol);
         }
     }
 }

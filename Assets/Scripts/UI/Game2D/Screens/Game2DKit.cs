@@ -67,6 +67,11 @@ namespace UI.Game2D
             if (string.IsNullOrEmpty(id)) return null;
             if (_itemIcons.TryGetValue(id, out var s)) return s;
             s = LoadReadable(Resources.Load<Texture2D>("Game2D/Icons/Items/" + id));
+            if (s == null && GameLoop.EquippedDie.IsDie(id))      // 賽は絵のファイルを持たない: 賽ごとの材質の面 (5 の目・18×18) の真ん中 16×16 をアイコンにする
+            {
+                var img = Game2DDiceSkins.Of(id).Img(5); s = new KitSrc { w = 16, h = 16, px = new Color32[256] };
+                for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) s.px[y * 16 + x] = img[(y + 1) * Game2DDiceRoll.Face + x + 1];
+            }
             _itemIcons[id] = s;
             return s;
         }

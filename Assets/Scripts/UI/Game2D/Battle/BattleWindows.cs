@@ -112,16 +112,15 @@ namespace UI.Game2D.Battle
         {
             var disc = sim.Discard ?? new List<string>();
             int cur = sim.RecallOf(s);
-            var d = new ScreenDef { id = "battle_recall", jp = true, title = "〈" + CombatSystem.TerminalCards.DisplayNameOf(sim.board[s]) + "〉: 戻す 1 枚", w = 460, cols = 2,
+            var d = new ScreenDef { id = "battle_recall", jp = true, title = "〈" + CombatSystem.TerminalCards.DisplayNameOf(sim.board[s]) + "〉: 戻す 1 枚", w = 460, cols = disc.Count > 10 ? 7 : 5, tiles = true, plate = true,      // shortcut: 升目は 14 枚まで (7 列 × 2 段)、 捨て札がそれを超える戦闘が出たら頁送りを足す
                 sub = "捨て札 " + disc.Count + " 枚から選ぶ (次のターンの手札に入る)", sel0 = Mathf.Max(0, cur) };
             for (int i = 0; i < disc.Count; i++)
             {
                 var td = CombatSystem.TerminalCards.Get(disc[i]);
-                d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(disc[i]), value = i == cur ? "戻す" : "", desc = td?.description });
+                d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(disc[i]), value = i == cur ? "戻す" : CombatSystem.TerminalCards.DisplayNameOf(disc[i]), desc = td?.description, tone = td != null ? Game2DTerminalLook.KindColor(td.kind) : (Color32?)null, art18 = Game2DPhaseScreens.TerminalArt(disc[i], Game2DKit.Dim, false) });
             }
             d.buttons.Add(new ModalBtn { label = "これを戻す", action = "pick", primary = true });
-            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.footer = "選ばずに閉じると、 最後に捨てた 1 枚が戻る";
+            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close", tip = "選ばずに閉じると、 最後に捨てた 1 枚が戻る" });
             d.onAction = (a, sel) =>
             {
                 if (a == "close") { _modal.Close(); return; }
@@ -137,7 +136,7 @@ namespace UI.Game2D.Battle
         private ScreenDef MercuryDef()
         {
             var dk = CombatSystem.CombatManager.Instance?.TerminalDeck;
-            var d = new ScreenDef { id = "battle_mercury", jp = true, title = "〈" + ItemIds.TacticMercury + "〉: 写すカード", w = 460, cols = 2,
+            var d = new ScreenDef { id = "battle_mercury", jp = true, title = "〈" + ItemIds.TacticMercury + "〉: 写すカード", w = 460, cols = 5, tiles = true, plate = true,
                 sub = "手札のカードを 1 枚選ぶ (写しを " + Consumables.MercuryCopies + " 枚、 この戦闘の間だけ手札に加える)" };
             var slots = new List<int>();
             if (dk != null)
@@ -145,8 +144,9 @@ namespace UI.Game2D.Battle
                 {
                     slots.Add(s);
                     var td = CombatSystem.TerminalCards.Get(dk.board[s]);
-                    d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(dk.board[s]), desc = td?.description });
+                    d.Items.Add(new ModalItem { name = CombatSystem.TerminalCards.DisplayNameOf(dk.board[s]), value = CombatSystem.TerminalCards.DisplayNameOf(dk.board[s]), desc = td?.description, tone = td != null ? Game2DTerminalLook.KindColor(td.kind) : (Color32?)null, art18 = Game2DPhaseScreens.TerminalArt(dk.board[s], Game2DKit.Dim, false) });
                 }
+            if (slots.Count > 5) d.cols = 7;
             d.buttons.Add(new ModalBtn { label = "写す", action = "pick", primary = true });
             d.buttons.Add(new ModalBtn { label = "やめる", action = "back" });
             d.onAction = (a, sel) =>

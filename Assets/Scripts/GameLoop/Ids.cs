@@ -256,6 +256,8 @@ namespace GameLoop
         public const string ConsLureFamily = "lure";   // 囮罠: 近くの追跡者の気を引き、 踏んだ追跡者を足止めする
         /// <summary>囮罠 (items.json の id ＝ 表示名)。 2026-10-18 に旧〈囮〉〈罠〉を統合 (旧 id の対応表は 2026-11-14 に削除)。</summary>
         public const string Lure = "囮罠";
+        /// <summary>品の id を持たない売り物・持ち物のアイコンの名前 (Resources/Game2D/Icons/Items/&lt;名前&gt;.png)。 強化素材 (RunState.weaponMaterials) と、 店の物資の包。</summary>
+        public const string IconMaterial = "強化素材", IconProvisionPack = "物資の包";
 
         // === 航行アイテム 10 品 (2026-11-11・docs/design/nav-items.md・2026-11-24 に〈魔石の欠片〉〈羅盤の針〉〈忍びの外套〉を削除 ── 魔石と痕跡が無くなり効果が成り立たない) ===
         //   どれもパッシブ (〈前哨の旗〉だけ層に 1 回「使う」)。 効果は GameLoop.NavItems が係数 (FreeMapPerks) にして航行の規則へ渡す。
