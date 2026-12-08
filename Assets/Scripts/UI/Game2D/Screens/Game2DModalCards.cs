@@ -625,9 +625,9 @@ namespace UI.Game2D
             ItemSystem.PassiveSkills.AxisRules.Bleed  => Game2DKit.Red,
             ItemSystem.PassiveSkills.AxisRules.Shield => new Color32(0xc4, 0xd8, 0xe8, 255),
             ItemSystem.PassiveSkills.AxisRules.Crit   => Game2DKit.Gold,
-            ItemSystem.PassiveSkills.AxisRules.Deck   => new Color32(0x78, 0xd0, 0xc4, 255),
-            ItemSystem.PassiveSkills.AxisRules.Role   => new Color32(0xd0, 0xa4, 0xe8, 255),
-            ItemSystem.PassiveSkills.AxisRules.Gold   => Game2DKit.Gold,
+            ItemSystem.PassiveSkills.AxisRules.Deck    => new Color32(0x78, 0xd0, 0xc4, 255),
+            ItemSystem.PassiveSkills.AxisRules.Support => new Color32(0xd0, 0xa4, 0xe8, 255),
+            ItemSystem.PassiveSkills.AxisRules.Gold    => Game2DKit.Gold,
             _ => Game2DKit.Dim,
         };
 

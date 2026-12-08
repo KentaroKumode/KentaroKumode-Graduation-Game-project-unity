@@ -39,6 +39,7 @@ namespace UI.Game2D
         public const string Bleed = "出血";
         public const string Charge = "充電";
         public const string Rinkai = "臨界";
+        public const string Support = "援護と装填";
         public const string Provision = "物資";
         public const string Flee = "逃げる";
         public const string Inventory = "持ち物";
@@ -201,6 +202,8 @@ namespace UI.Game2D
                 "**充電**はこちら側に蓄積し、**ダイスの全振り直し**や充電を払うカード・秘宝に使える。\n振り直し費用は戦闘中に増え続ける。また、一定量以上を保っている間だけ効く品（**過充電**）もある。"),
             new Topic(TutorialTopics.Rinkai, Scene.Battle, null,
                 "**臨界**メーターは臨界の秘宝を持つときだけ動き、攻撃カードに挿した**出目の合計（等倍）**で攻撃前に溜まる。\n上限に達するとその場で**爆発**して大ダメージを与え、メーターは戻る。"),
+            new Topic(TutorialTopics.Support, Scene.Battle, null,
+                "**援護**は武器の攻撃とは別枠で敵を射撃し、敵の防御を割合で無視してダメージを与える。\n援護の秘宝を持つ戦闘ではカード発動ごとに**装填**が貯まり、上限を超えた分は自動で援護矢を発射する。装填を消費して連射や重砲撃を放つカード・秘宝もある。"),
             new Topic(TutorialTopics.Provision, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.Flee, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Inventory, Scene.Any, ManualOnly),
@@ -372,6 +375,7 @@ namespace UI.Game2D
                     if (ctx.enemyBleedStacks > 0) Request(TutorialTopics.Bleed);
                     if (ctx.GetCharge() > 0) Request(TutorialTopics.Charge);
                     if (ctx.rinkaiMeter > 0) Request(TutorialTopics.Rinkai);
+                    if (ctx.supportState.ammo > 0 || ctx.supportState.battleShotsFired > 0) Request(TutorialTopics.Support);
                     if (ctx.firedRolesThisTurn.Count > 0) Request(TutorialTopics.Role);      // 「役」: 初めて役が成立した (CombatManager.ResolveRoles が積む・次のターンの頭で空になる)
                 }
             }

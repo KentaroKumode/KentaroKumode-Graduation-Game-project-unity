@@ -19,13 +19,27 @@ namespace UI.Game2D.Battle
     {
         public Game2DBattleFx fx;
 
-        public enum P { ERoll, Await, PRoll, Wire, PAttack, Dot, EAttack, Won, Lost }
+        public enum P { ERoll, Await, PRoll, Wire, Support, PAttack, Dot, EAttack, Won, Lost }
         public static bool Active { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Active = false; }
 
         private static ItemSystem.PassiveSkills.CombatContext Ctx => ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+        private ItemSystem.PassiveSkills.CombatContext _battleCtx;
+        private ItemSystem.PassiveSkills.CombatContext LiveCtx => Ctx ?? _battleCtx;
+
+        private enum SupNext { None, BeginTurn, WeaponOrAfter, AfterEnemy }
+        private SupNext _supNext;
+        private int _supPlayedIdx;
+        private int _pendingTsSupStart, _pendingTsSupCount;
+        private bool _hasEnemyAtDecision;
+        private int _enemyAtDecision;
+        private bool _turnCaptureActive, _atkHitSupFired, _powderPouchSupFired;
+        private int _wiredRelicSupEnd, _atkHitSupEnd, _preTurnEndSupEnd;
+        private int _postWeaponSupStart, _postWeaponSupCount;
+        private int _turnEndSupStart, _turnEndSupCount, _turnEndSupHp;
+        private int _queuedWeaponDealt;
 
         public P phase = P.ERoll;
         public float t;
@@ -100,7 +114,7 @@ namespace UI.Game2D.Battle
             bool known = phase != P.ERoll && phase != P.Won && phase != P.Lost;
             if (known && !down && !charging) { m.intent = heavyIn == 0 ? 2 : 1; m.atk = eatk; m.guard = guardIn == 0; }   // ダウンとチャージのターンは攻撃の予告を出さない (印は絵が要る・仮置きは右の枠の文字)
             else if (known && charging) m.guard = guardIn == 0;
-            var ctx = Ctx;
+            var ctx = LiveCtx;
             if (ctx != null) { m.poison = ctx.EnemyPoison; m.bleed = ctx.enemyBleedStacks; }
             m.notches = downNotches; m.notchBroken = downBroken; m.cracks = downCracks;      // 敵の HP の棒の目盛り (液晶の中・2026-11-15)
             return m;
@@ -129,12 +143,13 @@ namespace UI.Game2D.Battle
         /// <summary>[2026-11-26] 致死パリィオーバーレイが AnswerLethalParry を返した後に呼ばれる。</summary>
         public void OnLethalParryResolved(CombatManager cm)
         {
+            if (Ctx != null) _battleCtx = Ctx;
             if (cm != null && !cm.IsAwaitingDecision) Resolve(cm);
             Touch();
         }
 
         private CombatManager _subscribedCm;
-        private bool _dotSubscribed;
+        private bool _dotSubscribed, _cueSubscribed, _relicSubscribed;
         private int _lastButtonFrame = -1;
 
         private void Subscribe()
@@ -151,6 +166,16 @@ namespace UI.Game2D.Battle
                 CombatManager.OnDotDamage += OnDot;
                 _dotSubscribed = true;
             }
+            if (!_cueSubscribed)
+            {
+                CombatManager.OnCue += OnCombatCue;
+                _cueSubscribed = true;
+            }
+            if (!_relicSubscribed)
+            {
+                ItemSystem.PassiveSkills.RelicFireProbe.OnRelicFired += OnRelicFired;
+                _relicSubscribed = true;
+            }
         }
 
         private void Unsubscribe()
@@ -165,6 +190,77 @@ namespace UI.Game2D.Battle
                 CombatManager.OnDotDamage -= OnDot;
                 _dotSubscribed = false;
             }
+            if (_cueSubscribed)
+            {
+                CombatManager.OnCue -= OnCombatCue;
+                _cueSubscribed = false;
+            }
+            if (_relicSubscribed)
+            {
+                ItemSystem.PassiveSkills.RelicFireProbe.OnRelicFired -= OnRelicFired;
+                _relicSubscribed = false;
+            }
+        }
+
+        private void BeginTurnCapture()
+        {
+            if (Ctx != null) _battleCtx = Ctx;
+            if (_turnCaptureActive) return;
+            _turnCaptureActive = true;
+            _atkHitSupFired = false;
+            _powderPouchSupFired = false;
+            _wiredRelicSupEnd = _supPlayedIdx;
+            _atkHitSupEnd = _supPlayedIdx;
+            _preTurnEndSupEnd = -1;
+        }
+
+        private void OnCombatCue(CombatManager.CombatCue cue, string _)
+        {
+            if (!_turnCaptureActive || cue != CombatManager.CombatCue.TerminalFired) return;
+            var shots = LiveCtx?.supportShots;
+            if (shots != null) _preTurnEndSupEnd = shots.Count;
+        }
+
+        private void OnRelicFired(string id)
+        {
+            if (!_turnCaptureActive || string.IsNullOrEmpty(id)) return;
+            var shots = LiveCtx?.supportShots;
+            int cnt = shots != null ? shots.Count : _supPlayedIdx;
+            if (id == ItemIds.SupportHipQuiver || id == ItemIds.SupportIronBall)
+            {
+                _atkHitSupFired = true;
+                _atkHitSupEnd = cnt;
+            }
+            else if (id == ItemIds.SupportPowderPouch)
+            {
+                _powderPouchSupFired = true;
+                if (!_atkHitSupFired) _wiredRelicSupEnd = Mathf.Max(_wiredRelicSupEnd, cnt);
+            }
+            else if (!_atkHitSupFired && (id == ItemIds.SupportMetronome || id == ItemIds.SupportWatchBow
+                  || id == ItemIds.SupportSignalTag || id == ItemIds.SupportBandolier || id == ItemIds.SupportHammerBuckle))
+            {
+                _wiredRelicSupEnd = Mathf.Max(_wiredRelicSupEnd, cnt);
+            }
+        }
+
+        private static int SumSupportHp(IReadOnlyList<SupportShotRecord> shots, int start, int count)
+        {
+            if (shots == null || count <= 0 || start < 0 || start >= shots.Count) return 0;
+            int end = Mathf.Min(shots.Count, start + count), sum = 0;
+            for (int i = start; i < end; i++) sum += Mathf.Max(0, shots[i].hpDealt);
+            return sum;
+        }
+
+        private void ResetSupportTurnState()
+        {
+            _supNext = SupNext.None;
+            _pendingTsSupStart = _pendingTsSupCount = 0;
+            _hasEnemyAtDecision = false; _enemyAtDecision = 0;
+            _turnCaptureActive = _atkHitSupFired = _powderPouchSupFired = false;
+            _wiredRelicSupEnd = _atkHitSupEnd = 0; _preTurnEndSupEnd = -1;
+            _postWeaponSupStart = _postWeaponSupCount = 0;
+            _turnEndSupStart = _turnEndSupCount = _turnEndSupHp = 0;
+            _queuedWeaponDealt = 0;
         }
 
         private void OnEnable()
@@ -177,6 +273,7 @@ namespace UI.Game2D.Battle
             Unsubscribe();
             ClearDragHover();
             _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f;
+            ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0;
             if (fx != null) fx.ClearComboState();
             _lastButtonFrame = -1;
             Active = false; GameManager.CombatInputByScreen = false;
@@ -213,7 +310,7 @@ namespace UI.Game2D.Battle
             GameManager.BattleResultHeldByScreen = want && Active && phase != P.Won && phase != P.Lost;
             if (!want)
             {
-                if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
+                if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
                 return;
             }
             if (!Active)
@@ -228,19 +325,40 @@ namespace UI.Game2D.Battle
             }
             fx.marks = Marks();
             if (fx.IsIntro) { t = 0; return; }      // 切り替わり・出現の演出が終わるまで、 ターンを始めない
-            // 画面の外で戦闘が閉じた (逃走・強制決着など): 判断待ちのまま残らないよう、 決着の表示へ
-            if (!cm.IsCombatActive && !cm.IsAwaitingDecision && (phase == P.ERoll || phase == P.PRoll || phase == P.Wire))
+            // 画面の外で戦闘が閉じた (逃走・強制決着など): 判断待ちのまま残らないよう、 決着の表示へ (開幕援護がまだ残っている間は先に流す)
+            if (!cm.IsCombatActive && !cm.IsAwaitingDecision && (phase == P.ERoll || phase == P.PRoll || phase == P.Wire)
+                && !(phase == P.ERoll && LiveCtx?.supportShots != null && _supPlayedIdx < LiveCtx.supportShots.Count))
             {
                 if (cm.LastInteractiveResult.HasValue) _tr = cm.LastInteractiveResult.Value; else _tr.playerHPAfter = gm.Run != null ? gm.Run.playerHP : 0;
                 EndFight(cm);
+            }
+            if ((phase == P.PRoll || phase == P.Wire) && _pendingTsSupCount > 0 && fx.IsIdle)
+            {
+                var tsShots = LiveCtx?.supportShots;
+                int st = _pendingTsSupStart, cnt = _pendingTsSupCount;
+                _pendingTsSupCount = 0;
+                if (tsShots != null && cnt > 0) fx.PlaySupportVolley(tsShots, st, cnt);
             }
             Keys();
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime); t += dt;
             switch (phase)
             {
                 case P.ERoll:
+                {
+                    var openShots = LiveCtx?.supportShots;
+                    if (openShots != null && _supPlayedIdx < openShots.Count)
+                    {
+                        int st = _supPlayedIdx, cnt = openShots.Count - _supPlayedIdx;
+                        _supPlayedIdx = openShots.Count;
+                        _supNext = SupNext.BeginTurn;
+                        phase = P.Support; t = 0;
+                        fx.PlaySupportVolley(openShots, st, cnt);
+                        Touch();
+                        break;
+                    }
                     if (cm.IsCombatActive && gm.CurrentPhase == GameManager.GamePhase.Combat) BeginTurn(cm);
                     break;
+                }
                 case P.PRoll:
                 {
                     // 出目は平面で回り、 90 度ごとに目が替わる (Game2DDiceRoll・2026-11-15)。 値は最初から本当の出目を持ち、 回っている間は画面が回る板を重ねて描く
@@ -250,6 +368,37 @@ namespace UI.Game2D.Battle
                     SyncRoll();
                     if (t >= Game2DDiceRoll.DurOf(pd.Length - 1)) { SyncDecision(cm, false); phase = P.Wire; rolled = true; t = 0; TutorialOnWire(); }
                     Touch(); break;
+                }
+                case P.Support:
+                {
+                    if (t > 0.04f && (fx.IsIdle || fx.IsWon))
+                    {
+                        var next = _supNext;
+                        _supNext = SupNext.None;
+                        switch (next)
+                        {
+                            case SupNext.BeginTurn:
+                                if (!cm.IsCombatActive)
+                                {
+                                    if (cm.LastInteractiveResult.HasValue) _tr = cm.LastInteractiveResult.Value;
+                                    else _tr.playerHPAfter = gm.Run != null ? gm.Run.playerHP : playerHp;
+                                    EndFight(cm);
+                                }
+                                else { phase = P.ERoll; t = 0; }
+                                Touch();
+                                break;
+                            case SupNext.WeaponOrAfter:
+                                StartWeaponOrAfter(cm);
+                                break;
+                            case SupNext.AfterEnemy:
+                                FinishTurnEnd(cm);
+                                break;
+                            default:
+                                AfterPlayerAttack(cm);
+                                break;
+                        }
+                    }
+                    break;
                 }
                 case P.PAttack:
                 {
@@ -340,9 +489,21 @@ namespace UI.Game2D.Battle
                     if (t > 0.1f && fx.IsIdle)
                     {
                         playerHp = _tr.playerHPAfter;
-                        if (!cm.IsCombatActive) EndFight(cm);
-                        else { phase = P.ERoll; t = 0; }
-                        Touch();
+                        if (_turnEndSupCount > 0)
+                        {
+                            int st = _turnEndSupStart, cnt = _turnEndSupCount;
+                            _turnEndSupCount = 0; _turnEndSupHp = 0;
+                            var shots = LiveCtx?.supportShots;
+                            if (shots != null && fx.EnemyHp > 0)
+                            {
+                                _supNext = SupNext.AfterEnemy;
+                                phase = P.Support; t = 0;
+                                fx.PlaySupportVolley(shots, st, cnt);
+                                Touch();
+                                break;
+                            }
+                        }
+                        FinishTurnEnd(cm);
                     }
                     break;
             }
@@ -352,9 +513,15 @@ namespace UI.Game2D.Battle
         {
             phase = P.ERoll; t = 0; rolled = false;
             _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
+            ResetSupportTurnState();
+            _battleCtx = Ctx;
+            _supPlayedIdx = 0;
             _poisonShown = _bleedPending = _mistPending = 0; _countDots = false;
             playerHp = cm.PlayerHP; playerMax = Mathf.Max(1, cm.PlayerMaxHP); baseAtk = cm.PlayerAttackPower;
-            fx.SetEnemyHp(cm.EnemyHP, cm.EnemyMaxHP);
+            var openShots = _battleCtx?.supportShots;
+            int openHp = openShots != null ? SumSupportHp(openShots, 0, openShots.Count) : 0;
+            int initEnemyHp = openHp > 0 ? Mathf.Clamp(cm.EnemyHP + openHp, 1, Mathf.Max(1, cm.EnemyMaxHP)) : cm.EnemyHP;
+            fx.SetEnemyHp(initEnemyHp, cm.EnemyMaxHP);
             fx.SetEnemyArt(cm.CurrentEnemy?.id);
             fx.SetBackdrop(BattleBackdrops.NameForCurrent(cm.CurrentEnemy?.id));      // 層とボスの背景 (見せる層の番号 currentFloor で引く・2026-11-16)
             fx.WeaponIndex = WeaponIndexOf(GameManager.Instance?.Run?.equippedWeaponId);
@@ -407,18 +574,46 @@ namespace UI.Game2D.Battle
         /// <summary>ターンを始める: 敵の攻撃が予告され、 自分のダイスが出たところ (最初の判断) で止まる。</summary>
         private void BeginTurn(CombatManager cm)
         {
-            _hpBefore = cm.PlayerHP; _enemyBefore = cm.EnemyHP; _enemyMaxBefore = cm.EnemyMaxHP; _chipBefore = Ctx?.dbgChipToHp ?? 0;
+            if (Ctx != null) _battleCtx = Ctx;
+            ResetSupportTurnState();
+            int supBeforeTs = LiveCtx?.supportShots != null ? LiveCtx.supportShots.Count : 0;
+            _supPlayedIdx = supBeforeTs;
+            BeginTurnCapture();
+            _hpBefore = cm.PlayerHP; _enemyBefore = cm.EnemyHP; _enemyMaxBefore = cm.EnemyMaxHP; _chipBefore = LiveCtx?.dbgChipToHp ?? 0;
             rolled = false; _eHit = false; roles.Clear();
             _countDots = true; _poisonSeen = _bleedSeen = 0;
             bool paused = cm.BeginInteractiveTurn();
-            int regen = cm.EnemyHP - _enemyBefore + _poisonSeen;      // ターン頭に敵が回復した量 (毒で減った分を足し戻す・〈灰の再生〉の絵を出すか)
+            if (Ctx != null) _battleCtx = Ctx;
+            var tsShots = LiveCtx?.supportShots;
+            int tsSupCount = paused && tsShots != null ? Mathf.Max(0, tsShots.Count - supBeforeTs) : 0;
+            int tsSupHp = tsSupCount > 0 ? SumSupportHp(tsShots, supBeforeTs, tsSupCount) : 0;
+            int regen = cm.EnemyHP - _enemyBefore + _poisonSeen + tsSupHp;      // ターン頭に敵が回復した量 (毒・ターン開始援護で減った分を足し戻す・〈灰の再生〉の絵を出すか)
             // 端子の山札: このターンの場 (常設 + 手札) を写す。 判断なしで解決したターンも、 発動の表示はこの並びの添字で読む
             TakeBoard(cm);
             // ターンの頭の毒: ここで見せて HP の表示を先に減らす (本当の HP は攻撃と一緒に減るので、 尽きる分は残す)
-            _poisonShown = Mathf.Min(_poisonSeen, Mathf.Max(0, _enemyBefore - 1));
+            _poisonShown = Mathf.Min(_poisonSeen, Mathf.Max(0, _enemyBefore + Mathf.Max(0, regen) - 1));
             _poisonSeen = _bleedSeen = 0;      // ここから先は判断への答えで入った分 (Resolve で読む)
-            if (_poisonShown > 0) fx.DotTick(false, _poisonShown);
-            if (!paused) { Resolve(cm); return; }      // 判断なしで解決したターン (逃走・刻限など)
+            if (!paused)
+            {
+                if (_poisonShown > 0) fx.DotTick(false, _poisonShown);
+                Resolve(cm);
+                return;
+            }
+            _turnCaptureActive = false;
+            _hasEnemyAtDecision = true;
+            _enemyAtDecision = cm.EnemyHP;
+            _supPlayedIdx = supBeforeTs + tsSupCount;
+            if (_poisonShown > 0 || tsSupHp > 0 || regen > 0)
+                fx.SetEnemyHp(Mathf.Clamp(cm.EnemyHP + _poisonShown + tsSupHp, 1, Mathf.Max(1, cm.EnemyMaxHP)), cm.EnemyMaxHP);
+            if (_poisonShown > 0)
+            {
+                fx.DotTick(false, _poisonShown);
+                if (tsSupCount > 0) { _pendingTsSupStart = supBeforeTs; _pendingTsSupCount = tsSupCount; }
+            }
+            else if (tsSupCount > 0 && tsShots != null)
+            {
+                fx.PlaySupportVolley(tsShots, supBeforeTs, tsSupCount);
+            }
             if (board.Count > 0) Game2DTutorial.Request(TutorialTopics.Deck);      // 手引き「端子の山札」: 最初の手札 (issue #86)
             SyncDecision(cm, true);
             TurnStartFx(cm, regen);
@@ -429,6 +624,7 @@ namespace UI.Game2D.Battle
         /// <summary>止まっている判断の中身を表示へ写す。 turnStart = ターンの頭 (挿し方を空から始める。 振り直しでは手元の挿し方を残す)。</summary>
         private void SyncDecision(CombatManager cm, bool turnStart)
         {
+            if (Ctx != null) _battleCtx = Ctx;
             var p = cm.PendingDecision; if (p == null) return;
             var tele = p.tele;
             turn = tele.turn; eatk = tele.enemyAttackValue; stage = tele.escalationStage; edef = tele.enemyDefense; guardIn = tele.turnsToGuard; heavyIn = tele.turnsToHeavy;
@@ -498,8 +694,10 @@ namespace UI.Game2D.Battle
                     {
                         // 振り直さない → 配線の判断へ。 出目が変わっていなければ (ふつうはそのまま) 続けて配線を渡す
                         int atkShown = eatk; bool downShown = down;
+                        BeginTurnCapture();
                         cm.AnswerReroll(false);
                         if (!cm.IsAwaitingDecision) { Resolve(cm); break; }
+                        if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
                         if (!SameDice(cm.PendingDecision.playerDice)) { SyncDecision(cm, false); Game2DSfx.Play("ui_tab"); Touch(); break; }
                         // 振り直しから配線へ進む時は必ず予告を写し直す (振り直しの判断の予告は仮組みで、 配線の予告と数字が違うことがある)。
                         //   攻撃の数字かダウンが変わったら、 人が見ないまま決めないよう、 写し直した所で止まる (もう一度押すと決まる)。
@@ -512,8 +710,10 @@ namespace UI.Game2D.Battle
                         Game2DSfx.Play("decide");
                         if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
                         int n = p.playerDice != null ? p.playerDice.Length : 0;
+                        BeginTurnCapture();
                         cm.AnswerWiringSlots(BuildSlots(n), (int[])target.Clone(), (bool[])keepMark.Clone(), rebootSel, overclockOn, PlugRank(n));   // 残す印は本体が KeepFromMarks で直す (挿した端子には効かない)
                         if (!cm.IsAwaitingDecision) Resolve(cm);
+                        else if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
                     }
                     break;
                 }
@@ -536,8 +736,10 @@ namespace UI.Game2D.Battle
             int keep = -1;
             if (EquippedDie.IdOf(GameManager.Instance?.Run) == DieIds.Appraiser)
                 for (int i = 0; i < slot.Length; i++) if (slot[i] >= 0) { keep = i; break; }
+            BeginTurnCapture();
             cm.AnswerReroll(true, keep);
             if (!cm.IsAwaitingDecision) { Resolve(cm); return; }
+            if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
             phase = P.PRoll; t = 0; rolled = false; rollSeq = null; SyncDecision(cm, false); Touch();
         }
 
@@ -967,31 +1169,207 @@ namespace UI.Game2D.Battle
             }
         }
 
-        // ── 援護の軸の最小表示ブリッジ (Wave 2 が専用 HUD/VFX を担当するまでの互換プロパティ) ──
-        public bool HasRoleItems
+        // ── 援護の軸 (SupportCore): 装填ゲージ・弾幕完成・配線見込み・ツールチップ ──
+        private bool HasDedicatedSupportCard()
         {
-            get
+            for (int i = 0; i < board.Count; i++)
             {
-                var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
-                return DeckSt != null && ((ctx != null && (ctx.supportState.items != SupportItems.None || ctx.supportState.ammo > 0))
-                    || ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Support) > 0);
+                string b = TerminalCards.BaseOf(board[i]);
+                if (b == TerminalIds.ReloadStand || b == TerminalIds.CommandArrow) return true;
             }
+            var deck = GameLoop.GameManager.Instance?.Run?.terminalDeck;
+            if (deck != null)
+            {
+                for (int i = 0; i < deck.Count; i++)
+                {
+                    string b = TerminalCards.BaseOf(deck[i]);
+                    if (b == TerminalIds.ReloadStand || b == TerminalIds.CommandArrow) return true;
+                }
+            }
+            return false;
         }
-        public bool RoleLive { get { var o = ActivePreview; return HasRoleItems && o != null && o.supportForecastShots > 0; } }
-        public string RoleLabel
+
+        public bool HasSupport
         {
             get
             {
-                if (!HasRoleItems) return "";
-                var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
-                int ammo = ctx != null ? ctx.supportState.ammo : 0;
-                int cap = SupportCore.AmmoCap(ctx != null ? ctx.supportState.items : SupportItems.None);
+                if (DeckSt == null) return false;
+                var ctx = LiveCtx;
+                if (ctx != null && (ctx.supportState.items != SupportItems.None || ctx.supportState.ammo > 0 || ctx.supportState.battleShotsFired > 0))
+                    return true;
+                if (ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Support) > 0)
+                    return true;
+                if (HasDedicatedSupportCard()) return true;
                 var o = ActivePreview;
-                string delta = o != null && o.supportAmmoDelta != 0 ? (o.supportAmmoDelta > 0 ? "+" + o.supportAmmoDelta : o.supportAmmoDelta.ToString()) : "";
-                string shots = o != null && o.supportForecastShots > 0 ? $" 援護{o.supportForecastDmg}" : "";
-                return $"装填 {ammo}/{cap}{delta}{shots}";
+                return o != null && (o.supportForecastShots > 0 || o.supportAmmoDelta != 0);
             }
         }
+
+        private bool IsHeavyCannonForecast(in SupportCore.State s, TerminalOutcome o)
+            => !ShowingResult && o != null
+               && SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn
+               && o.attackHits.Count > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
+
+        public void GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap, out bool barrageActive)
+        {
+            var s = LiveCtx?.supportState ?? default;
+            cap = SupportCore.AmmoCap(s.items);
+            ammo = s.ammo;
+            var o = ActivePreview;
+            if (!ShowingResult && o != null)
+                ammoAfter = IsHeavyCannonForecast(in s, o) ? 0 : o.supportAmmoAfter;
+            else
+                ammoAfter = ammo;
+            barrageActive = SupportCore.BarrageActive(in s);
+        }
+
+        public bool SupportAmmoLive
+        {
+            get
+            {
+                if (!HasSupport) return false;
+                var s = LiveCtx?.supportState ?? default;
+                int cap = SupportCore.AmmoCap(s.items);
+                var o = ActivePreview;
+                return SupportCore.BarrageActive(in s)
+                    || s.ammo >= cap
+                    || (!ShowingResult && o != null && (o.supportAmmoDelta != 0 || IsHeavyCannonForecast(in s, o)))
+                    || (SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn && s.ammo >= SupportCore.IronBallMinAmmo);
+            }
+        }
+
+        public bool HasSupportForecast
+        {
+            get
+            {
+                var o = ActivePreview;
+                return HasSupport && o != null && o.supportForecastShots > 0;
+            }
+        }
+
+        public bool SupportForecastLive => HasSupportForecast;
+        public bool SupportLive => SupportForecastLive || SupportAmmoLive;
+
+        public string SupportLabel
+        {
+            get
+            {
+                if (!HasSupport) return "";
+                var s = LiveCtx?.supportState ?? default;
+                int cap = SupportCore.AmmoCap(s.items);
+                var o = ActivePreview;
+                int delta = !ShowingResult && o != null ? o.supportAmmoDelta : 0;
+                string dStr = delta != 0 ? (delta > 0 ? "+" + delta : delta.ToString()) : "";
+                string aimStr = s.aimPct > 0 ? " 照+" + s.aimPct + "%" : "";
+                string barStr = "";
+                if (SupportCore.BarrageActive(in s))
+                    barStr = " 【弾幕完成】";
+                else if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) || s.barrageComplete > 0)
+                    barStr = " 弾幕 " + s.barrageComplete + "/" + SupportCore.BottomlessBarrageNeed;
+                return "装填 " + s.ammo + "/" + cap + dStr + aimStr + barStr;
+            }
+        }
+
+        public string SupportForecastLabel
+        {
+            get
+            {
+                var o = ActivePreview;
+                if (!HasSupport || o == null || o.supportForecastShots <= 0) return "";
+                var s = LiveCtx?.supportState ?? default;
+                bool heavy = IsHeavyCannonForecast(in s, o);
+                return (heavy ? "重砲・援護 " : "援護 ") + o.supportForecastShots + "発 / +" + o.supportForecastDmg;
+            }
+        }
+
+        public List<string> SupportTipLines()
+        {
+            var l = new List<string>(7);
+            if (!HasSupport) return l;
+            var s = LiveCtx?.supportState ?? default;
+            int cap = SupportCore.AmmoCap(s.items);
+            int iw = BattleLcdLayout.TipMaxW - 10;
+            l.Add("援護・装填 " + s.ammo + "/" + cap + (SupportCore.Has(s.items, SupportItems.SiegeCannon) ? " (獲得1.5倍)" : ""));
+
+            int bugle = SupportCore.BugleFlat(in s);
+            int fletch = s.fletchingActiveTurn && SupportCore.Has(s.items, SupportItems.Fletching) ? SupportCore.FletchingFlatAdd : 0;
+            int flat = bugle + s.sparkFlat + fletch;
+            int heavyFlat = bugle * SupportCore.BugleHeavyMul + s.sparkFlat + fletch;
+            int dmgPct = SupportCore.CombatPct(in s) + SupportCore.TurnPct(in s) + s.gatePct;
+            int marshalPct = SupportCore.MarshalPct(in s);
+            string pwrLine = "援護威力 +" + flat
+                           + (SupportCore.Has(s.items, SupportItems.Bugle) && SupportCore.Has(s.items, SupportItems.IronBall) && bugle > 0 ? " (重砲+" + heavyFlat + ")" : "")
+                           + "  援護与ダメ +" + dmgPct + "%"
+                           + (marshalPct > 0 ? "  最終+" + marshalPct + "%" : "");
+            l.AddRange(Game2DJpFont.Lines(pwrLine, iw));
+
+            bool mono = SupportCore.Has(s.items, SupportItems.Monocle);
+            bool pierceSh = SupportCore.PiercesShieldAndMitigation(in s);
+            string penLine = (mono ? "貫通補正 +50% (防御完全無視)" : "貫通補正 +0% (基本50%・重砲100%)")
+                           + (pierceSh ? "・軽減貫通" : "");
+            l.AddRange(Game2DJpFont.Lines(penLine, iw));
+
+            if (SupportCore.Has(s.items, SupportItems.AimGear) || s.aimPct > 0)
+            {
+                int nextAim = Mathf.Min(SupportCore.AimGearPctMax, s.aimPct + SupportCore.AimGearPctAdd);
+                string aimLine = "照準の歯車: 次重砲倍率 +" + s.aimPct + "%"
+                               + (s.aimPct < SupportCore.AimGearPctMax ? " (温存で+" + nextAim + "%)" : " (最大)");
+                l.AddRange(Game2DJpFont.Lines(aimLine, iw));
+            }
+
+            if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) || s.barrageComplete > 0)
+            {
+                string barLine = SupportCore.BarrageActive(in s)
+                    ? "【弾幕完成】" + s.barrageComplete + "/2 解禁済 (連続斉射有効・今T " + s.landedTurn + "発)"
+                    : "弾幕完成 " + s.barrageComplete + "/2 (1T16着弾で+1・今T " + s.landedTurn + "/" + SupportCore.BottomlessLandingsNeed + ")";
+                l.AddRange(Game2DJpFont.Lines(barLine, iw));
+            }
+
+            var o = ActivePreview;
+            if (!ShowingResult && o != null && (o.supportForecastShots > 0 || o.supportAmmoDelta != 0))
+            {
+                bool heavy = IsHeavyCannonForecast(in s, o);
+                string ammoStep = "装填 " + o.supportAmmoBefore + "→" + (heavy ? o.supportAmmoAfter + "→0(重砲)" : o.supportAmmoAfter.ToString());
+                string fcLine = "配線見込み: " + ammoStep
+                              + (o.supportForecastShots > 0 ? " / 援護 " + o.supportForecastShots + "発 +" + o.supportForecastDmg : "");
+                l.AddRange(Game2DJpFont.Lines(fcLine, iw));
+            }
+            return l;
+        }
+
+        public string SupportCardHint(int slotIdx, TerminalDef d)
+        {
+            if (d == null) return null;
+            var s = LiveCtx?.supportState ?? default;
+            int cap = SupportCore.AmmoCap(s.items);
+            int sum = 0; bool plugged = false;
+            for (int i = 0; i < slot.Length && i < pd.Length; i++)
+                if (slot[i] == slotIdx) { sum += pd[i]; plugged = true; }
+            if (d.baseId == TerminalIds.ReloadStand)
+            {
+                if (plugged)
+                {
+                    int halfUp = (sum + 1) / 2;
+                    int rawGain = d.upgraded ? Mathf.Min(SupportCore.ReloadStandMaxUp, halfUp + SupportCore.ReloadStandUpBonus) : Mathf.Min(SupportCore.ReloadStandMax, halfUp);
+                    int scaled = SupportCore.Has(s.items, SupportItems.SiegeCannon) ? SupportCore.ScaleAmmoGain(rawGain) : rawGain;
+                    return "現在 装填 " + s.ammo + "/" + cap + " (この出目で 装填+" + scaled + ")";
+                }
+                return "現在 装填 " + s.ammo + "/" + cap + " (上限超過分は自動で援護矢を発射)";
+            }
+            if (d.baseId == TerminalIds.CommandArrow)
+            {
+                int maxSpend = d.upgraded ? SupportCore.CommandArrowMaxSpendUp : SupportCore.CommandArrowMaxSpend;
+                int curAmmo = !ShowingResult && ActivePreview != null && !plugged ? ActivePreview.supportAmmoAfter : s.ammo;
+                int spend = Mathf.Min(maxSpend, curAmmo);
+                return "現在 装填 " + s.ammo + "/" + cap + " (消費 " + spend + " → 援護矢 " + (spend * SupportCore.CommandArrowShotsPerAmmo) + "発)";
+            }
+            return null;
+        }
+
+        // 旧互換エイリアス
+        public bool HasRoleItems => HasSupport;
+        public bool RoleLive => SupportLive;
+        public string RoleLabel => SupportLabel;
 
         /// <summary>出目 i を端子 s に挿せるか (挿せる数・払う充電・出目の条件)。 他の出目との関係を見る条件は、 そろう見込みがあれば通す
         /// (〈十字斬り〉の 1 個目を挿せるように)。 本当に発動するかは見込み (Resolve) が決める。</summary>
@@ -1280,15 +1658,18 @@ namespace UI.Game2D.Battle
             return true;
         }
 
-        /// <summary>ターンが解決した: 自分の攻撃の演出から見せる。</summary>
+        /// <summary>ターンが解決した: 配線援護 → 自分の攻撃 → 攻撃命中援護 → 出血/霧毒 → 敵の攻撃 → ターン終了援護 の順に見せる。</summary>
         private void Resolve(CombatManager cm)
         {
             ClearDragHover();
+            if (Ctx != null) _battleCtx = Ctx;
+            _turnCaptureActive = false;
+            _pendingTsSupCount = 0;
             if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
             _tr = cm.LastInteractiveResult ?? default;
             // 端子の山札: 解決した結果を残す (発動した端子を光らせる・見込みの数字を結果に置き換える)
             if (cm.LastTerminalOutcome != null) { lastOutcome = cm.LastTerminalOutcome; preview = lastOutcome; }
-            var ctx = Ctx;
+            var ctx = LiveCtx;
             charge = ctx != null ? ctx.GetCharge() : charge;
             canReroll = false;
             // 役: 解決の後は、 本体が実際に適用した役 (CombatManager.ResolveRoles が積む) に置き換える。
@@ -1302,26 +1683,95 @@ namespace UI.Game2D.Battle
                 Game2DTutorial.Request(TutorialTopics.Crit);
                 if (ctx != null && ctx.forceCritical) Game2DTutorial.Request(TutorialTopics.ForceCrit);
             }
-            // 与ダメージは HP の差で見せる (固定ダメを含む)。 ターンの頭に見せた毒は差し引き、 出血・〈廃庭の霧吹き〉の毒は別の演出で見せる。
+
+            var shots = ctx?.supportShots;
+            int totalSup = shots != null ? shots.Count : _supPlayedIdx;
+            int s0 = Mathf.Clamp(_supPlayedIdx, 0, totalSup), s1 = s0, s2 = s0, s3 = totalSup;
+            int firedCards = lastOutcome != null ? lastOutcome.fired.Count : 0;
+            if (_atkHitSupFired)
+            {
+                s2 = Mathf.Clamp(_atkHitSupEnd, s0, s3);
+                int forecastWired = s0 + (lastOutcome != null ? Mathf.Max(0, lastOutcome.supportWiredShots) : 0);
+                s1 = Mathf.Clamp(Mathf.Max(forecastWired, _wiredRelicSupEnd), s0, s2);
+                if (shots != null)
+                    for (int i = s0; i < s1; i++)
+                        if (shots[i].kind == SupportShotKind.HeavyCannon) { s1 = i; break; }
+            }
+            else if (_preTurnEndSupEnd >= s0)
+            {
+                s1 = Mathf.Clamp(_preTurnEndSupEnd, s0, s3);
+                s2 = s1;
+            }
+            else if (firedCards == 0)
+            {
+                s1 = _powderPouchSupFired ? Mathf.Clamp(_wiredRelicSupEnd, s0, s3) : s0;
+                s2 = s1;
+            }
+            else
+            {
+                int forecastWired = s0 + (lastOutcome != null ? Mathf.Max(0, lastOutcome.supportWiredShots) : 0);
+                s1 = Mathf.Clamp(Mathf.Max(forecastWired, _wiredRelicSupEnd), s0, s3);
+                s2 = s1;
+            }
+            _supPlayedIdx = s3;
+
+            int supWiredHp = SumSupportHp(shots, s0, s1 - s0);
+            int supAtkHitHp = SumSupportHp(shots, s1, s2 - s1);
+            int supTurnEndHp = SumSupportHp(shots, s2, s3 - s2);
+            int supTotalHp = supWiredHp + supAtkHitHp + supTurnEndHp;
+
+            // 与ダメージは HP の差で見せる (固定ダメを含む)。 ターンの頭に見せた毒・ターン開始援護は差し引き、 出血・〈廃庭の霧吹き〉の毒・各段の援護射撃は別の演出で見せる。
             // 形態が変わって HP が戻った時は結果の値で (出血・毒も分けない)
-            int before = _enemyBefore - _poisonShown;
+            int before = _hasEnemyAtDecision ? _enemyAtDecision : (_enemyBefore - _poisonShown);
+            _hasEnemyAtDecision = false;
             int dealt = before - _tr.enemyHPAfter;
             _bleedPending = _bleedSeen; _mistPending = _poisonSeen;
-            if (dealt < 0 || (cm.IsCombatActive && cm.EnemyMaxHP != _enemyMaxBefore)) { dealt = _tr.totalDamage + _tr.fixedDamage; _bleedPending = _mistPending = 0; }
-            if (!cm.IsCombatActive && _tr.playerHPAfter <= 0 && _tr.totalDamage + _tr.fixedDamage == 0) { dealt = 0; _bleedPending = _mistPending = 0; }      // ターンの頭で力尽きた (刻限など): 攻撃は出ていない
+            if (dealt < 0 || (cm.IsCombatActive && cm.EnemyMaxHP != _enemyMaxBefore))
+            {
+                dealt = _tr.totalDamage + _tr.fixedDamage + supTotalHp;
+                _bleedPending = _mistPending = 0;
+            }
+            if (!cm.IsCombatActive && _tr.playerHPAfter <= 0 && _tr.totalDamage + _tr.fixedDamage == 0 && supTotalHp == 0)
+            {
+                dealt = 0; _bleedPending = _mistPending = 0;      // ターンの頭で力尽きた (刻限など): 攻撃は出ていない
+            }
             _bleedPending = Mathf.Clamp(_bleedPending, 0, dealt); dealt -= _bleedPending;
             _mistPending = Mathf.Clamp(_mistPending, 0, dealt); dealt -= _mistPending;
-            fx.FlushDot(); fx.SetEnemyHp(before, _enemyMaxBefore);
+            int weaponDealt = Mathf.Max(0, dealt - supTotalHp);
+
+            _queuedWeaponDealt = weaponDealt;
+            _postWeaponSupStart = s1; _postWeaponSupCount = s2 - s1;
+            _turnEndSupStart = s2; _turnEndSupCount = s3 - s2; _turnEndSupHp = supTurnEndHp;
+
+            fx.FlushDot(); fx.FlushSupportVolley(); fx.SetEnemyHp(before, _enemyMaxBefore);
             _hitQ.Clear(); _combo.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
-            if (dealt > 0)
+            if (s1 > s0 && shots != null)
             {
+                _supNext = SupNext.WeaponOrAfter;
+                phase = P.Support; t = 0;
+                fx.PlaySupportVolley(shots, s0, s1 - s0);
+            }
+            else StartWeaponOrAfter(cm);
+            Touch();
+        }
+
+        private void StartWeaponOrAfter(CombatManager cm)
+        {
+            if (_queuedWeaponDealt > 0 && fx.EnemyHp > 0)
+            {
+                int wd = _queuedWeaponDealt;
+                _queuedWeaponDealt = 0;
                 fx.HitMultPct = cm.LastHitMultPct;
-                QueueHits(cm, dealt);
+                QueueHits(cm, wd);
                 var first = _hitQ.Dequeue();
                 phase = P.PAttack;
                 LaunchStrike(first, isContinuation: false);
             }
-            else AfterPlayerAttack(cm);
+            else
+            {
+                _queuedWeaponDealt = 0;
+                AfterPlayerAttack(cm);
+            }
             Touch();
         }
 
@@ -1525,16 +1975,56 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>自分の攻撃の後: 出血 → 〈廃庭の霧吹き〉の毒 (敵が攻撃に出る瞬間) を 1 つずつ見せてから、 敵の攻撃か決着へ。</summary>
+        /// <summary>自分の攻撃の後: 攻撃命中時の援護 (〈腰だめの矢筒〉〈轟きの鉄球〉重砲撃) → 出血 → 〈廃庭の霧吹き〉の毒 を順に見せてから、 敵の攻撃か決着へ。</summary>
         private void AfterPlayerAttack(CombatManager cm)
         {
+            if (_postWeaponSupCount > 0)
+            {
+                int st = _postWeaponSupStart, cnt = _postWeaponSupCount;
+                _postWeaponSupCount = 0;
+                var shots = LiveCtx?.supportShots;
+                if (shots != null && fx.EnemyHp > 0)
+                {
+                    _supNext = SupNext.None;
+                    phase = P.Support; t = 0;
+                    fx.PlaySupportVolley(shots, st, cnt);
+                    Touch();
+                    return;
+                }
+            }
             if (_bleedPending > 0) { fx.DotTick(true, _bleedPending); _bleedPending = 0; phase = P.Dot; t = 0; Touch(); return; }
             if (_mistPending > 0) { fx.DotTick(false, _mistPending); _mistPending = 0; phase = P.Dot; t = 0; Touch(); return; }
-            fx.SetEnemyHp(_tr.enemyHPAfter, cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore);
-            // ヴェスカの段が移った (〈連続実験〉・2026-11-15): 形態移行の演出 (ダメージ無し) を流して、 終わってから敵の行動へ (この関数へ戻ってくる)
-            if (cm.IsCombatActive && VescaStageMoved(cm)) { phase = P.PAttack; t = 0; Touch(); return; }
-            if (!cm.IsCombatActive) EndFight(cm);
+            bool swappedNow = _tr.enemyHPAfter > _enemyMaxBefore || (cm.IsCombatActive && cm.EnemyMaxHP != _enemyMaxBefore);
+            int maxNow = _turnEndSupCount > 0 && swappedNow ? _enemyMaxBefore : (cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore);
+            int preTurnEndHp = _turnEndSupCount > 0
+                ? (swappedNow ? Mathf.Clamp(_turnEndSupHp, 1, Mathf.Max(1, maxNow)) : Mathf.Clamp(_tr.enemyHPAfter + _turnEndSupHp, 1, Mathf.Max(1, maxNow)))
+                : _tr.enemyHPAfter;
+            fx.SetEnemyHp(preTurnEndHp, maxNow);
+            // ヴェスカの段が移った (〈連続実験〉・2026-11-15): ターン終了援護が無い時はここで形態移行の演出を流す (ターン終了援護で倒した場合は FinishTurnEnd へ送る)
+            if (_turnEndSupCount <= 0 && cm.IsCombatActive && VescaStageMoved(cm)) { phase = P.PAttack; t = 0; Touch(); return; }
+            if (!cm.IsCombatActive && (_turnEndSupCount <= 0 || _tr.playerHPAfter <= 0))
+            {
+                _turnEndSupCount = 0; _turnEndSupHp = 0;
+                EndFight(cm);
+            }
             else StartEnemyAttack(cm);
+        }
+
+        private void FinishTurnEnd(CombatManager cm)
+        {
+            _turnEndSupCount = 0; _turnEndSupHp = 0;
+            playerHp = _tr.playerHPAfter;
+            fx.SetEnemyHp(_tr.enemyHPAfter, cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore);
+            if (cm.IsCombatActive && VescaStageMoved(cm))
+            {
+                _supNext = SupNext.AfterEnemy;
+                phase = P.Support; t = 0;
+                Touch();
+                return;
+            }
+            if (!cm.IsCombatActive) EndFight(cm);
+            else { phase = P.ERoll; t = 0; }
+            Touch();
         }
 
         private void StartEnemyAttack(CombatManager cm)
@@ -1544,7 +2034,7 @@ namespace UI.Game2D.Battle
             // ボスの演出 (2026-11-14・#350〜#354): チャージのターン = チャージ (攻撃しない) / 大技のターン = 大技 / それ以外 = 通常攻撃 (王・シュヴァリエは技の絵)
             var kind = BossFx.KindOf(cm.CurrentEnemy?.id);
             // 審判官: このターンの軽減無視で減った HP (= 〈審判の炎〉) は攻撃の数字から外し、 炎の絵で出す (尽きたターンは炎を流さないので外さない)
-            _flameHp = kind == BossFx.Kind.Judge && cm.IsCombatActive ? Mathf.Clamp((Ctx?.dbgChipToHp ?? 0) - _chipBefore, 0, lastTaken) : 0;
+            _flameHp = kind == BossFx.Kind.Judge && cm.IsCombatActive ? Mathf.Clamp((LiveCtx?.dbgChipToHp ?? 0) - _chipBefore, 0, lastTaken) : 0;
             lastTaken -= _flameHp;
             if (kind != BossFx.Kind.None && charging) fx.BossCharge(kind, _blazeStacks, lastTaken, tenyo);
             else if (kind != BossFx.Kind.None && heavyIn == 0 && !down) fx.BossHeavy(kind, _blazeStacks, lastTaken, tenyo);      // ヴェスカ 3・4 段目は天与 (tenyo)

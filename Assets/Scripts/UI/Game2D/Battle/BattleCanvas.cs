@@ -89,6 +89,18 @@ namespace UI.Game2D.Battle
             }
         }
 
+        /// <summary>塗りつぶしの円 (整数の dot だけ・重砲弾や閃光芯の描画用)。</summary>
+        public void FillCircle(float fcx, float fcy, int r, Col c, float a = 1f, bool add = false)
+        {
+            int cx = Mathf.RoundToInt(fcx), cy = Mathf.RoundToInt(fcy);
+            if (r <= 0) { Put(cx, cy, c, a, add); return; }
+            int r2 = r * r + r;
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++)
+                    if (dx * dx + dy * dy <= r2)
+                        PutRgb(cx + dx, cy + dy, c.r, c.g, c.b, a, add);
+        }
+
         /// <summary>輪郭 (整数の dot だけ)。</summary>
         public void Ellipse(float cx, float cy, float rx, float ry, Col c, float a = 1f, bool add = false)
         {

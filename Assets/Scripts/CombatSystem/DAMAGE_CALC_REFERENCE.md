@@ -1,4 +1,4 @@
-﻿# ダメージ計算リファレンス（最重要・実コード準拠／憶測禁止）
+# ダメージ計算リファレンス（最重要・実コード準拠／憶測禁止）
 
 > このファイルは実コードから直接抽出した事実のみを記載する。
 > 仕様変更時は**必ず**コードと突き合わせて更新すること。推測で書かない。
@@ -69,11 +69,9 @@ OnTurnEnd の 4 か所。これ以外の位置で敵パッシブが ctx の HP �
   時限デバフ〈無力感〉（2026-11-16）を持っている間は毎回 **+1**（3 個なら 4・7・10）。式は `CombatManager.RerollCostNow` → `TimedDebuffRule.RerollCost` の 1 か所
   （本体の支払い・画面の費用の表示 `TurnPause.rerollCost`・BOT の `AutoRunner.MutualRerollPolicy` が同じ値を読む）。
 - 〈特別・対〉の無料分（`YachtRoleEffects.FreeRerollKey`）は費用 0 で、回目に数えない。〈無力感〉の +1 も足さない。
-- 整備パネルの種火・役（2026-11-21）: 各戦闘の最初の振り直し 1 回（`MetaPanel.RoleFreeRerolls`）も同じ無料分に足す（`CombatManager.FreeRerollsLeft`）。〈特別・対〉の分と重なった時は〈特別・対〉の分（ターンの終わりで消える）から先に使い、種火の分はその戦闘の間残る（`ctx.accumulatedValues[SparkRoleFreeUsedKey]`）。
-- 無料の回数は `CombatManager.FreeRerollsLeft` の 1 か所（2026-11-21・段 1-f）= currentBuffs `roleFreeReroll`（〈特別・対〉+2・〈曇りの合わせ鏡〉の 1 の 2 個そろい +1・〈揃いのメトロノーム〉+1 ── 次のターンへ足し合わせる `YachtRoleEffects.AddNextTurn`）
-  + 〈擦り切れた賽袋〉（この戦闘でまだ 1 回も振り直していなければ 1・`role.rerolled`）+ 種火・役の残り。 使う順は 賽袋 → currentBuffs → 種火（`NoteRerollPaid`・currentBuffs から減らす）。
-- 〈賽振り台〉（端子・2026-11-21）: 挿した次のターンの最初の振り直し（`rerollsThisTurn = 0`）の費用 −min(6, この戦闘で役が成立した回数〔このターンの役を含む・`roleCount`〕)（強化 8・下限 0・複数挿せば足す）。
-  `TerminalOutcome.rerollDiscountNext` → nextTurnBuffs `roleRerollDiscount` → `RerollCostNow(ctx, 個数, 回目)` が引く（本体・画面・BOT の同じ関数・〈過負荷チューナー〉の −1 の後）。
+- 無料の回数は `CombatManager.FreeRerollsLeft` の 1 か所（2026-12-08 更新）= currentBuffs `roleFreeReroll`（〈特別・対〉+2・枠外汎用〈負け越しの賽〉の役なし次ターン +1 ── 次のターンへ足し合わせる `YachtRoleEffects.AddNextTurn`）
+  + 〈火薬の革袋〉（援護軸・この戦闘でまだ 1 回も振り直していなければ 1・`RerolledKey`）+ `MetaBuffApplicator.GetSparkRoleFreeRerolls()` の残り。 使う順は 〈火薬の革袋〉 → currentBuffs → メタ無料枠（`NoteRerollPaid`）。
+  （※旧・役軸の〈擦り切れた賽袋〉と端子〈賽振り台〉は 2026-12-08 の援護軸への置換で廃止。整備盤 `SparkRole` は「オーバーロード・援護」= 開幕【装填】+3・【援護】基礎威力 +1 に刷新。）
 - 振るかどうかは `RerollPolicy`（BOT / UI が差す）。人が操作するターンは `TurnPauseKind.Reroll` で止まって答えを待つ。
 - 〈過負荷チューナー〉（2026-11-21〜）: 過充電（充電 10 以上・`ChargeCore.OverchargeAt`）の間、費用 −2（2 以上の物だけ・最低 1・`ChargeCore.CostNow` を `CombatContext.ChargeCostNow` 経由で `RerollCostNow` が最後に通す）。
   同じ口を充電を払う端子（`TerminalEnv.chargeCostCut`・「全部払う」端子は除く）と【再起動】・【オーバークロック】・〈逆さ避雷針〉（Resolve の 5c）も通す。
@@ -675,7 +673,7 @@ s = `SwordDanceSet.SoloScale`（2026-11-20）: 持っている[剣の舞]（昇�
 端子の 4 つの出来事は OnWired の前に配るので、 ここで品が足す「攻撃 +N」は撃ごとの口 (ADR-0016) に乗るが、 BOT の配線の判断からは見えない。
 端子の出力を変える品 (山札の軸の多く) は出来事でなく `TerminalCards.Resolve` の中で効かせる (`TerminalBattleState.deckItems`・BOT と自動で一致・§3-O)。
 
-役の軸の品は §3-P。
+援護の軸の品は §3-P。
 軸なし汎用の戦術の品 (〈隙突きの短槍〉〈崩しの一手〉〈構え崩しの鉄杭〉〈背水の錨〉) は §3-Q。
 
 **敵への軽減不可ダメージ (Kw.DamageEnemy)。** ターンの解決中 (`ExecuteTurnMutual` の頭〜最後の HP 同期) は
@@ -811,33 +809,75 @@ sup = 発動した補助の端子 (基本を除く)・perm = 場の常設 (基�
 
 個々の品の数値は `TerminalCards.cs` の山札の定数と `DeckEffects.cs` の XML コメントが正本。
 
-### 3-P. 役の軸 (2026-11-21・`RoleEffects.cs`・`TerminalCards.cs` の `RoleItems`・full-item-rework-ledger §⑧)
+### 3-P. 援護の軸 (2026-12-08・`SupportCore.cs`・`SupportEffects.cs`・全 26 品 + 専用カード 2 枚)
 
-分岐 A〈低目ロール連打〉/ 分岐 B〈リロール＆格上げ爆発〉。 軸の数 (賽目) を読む品は無い。 C = この戦闘で役が成立した回数 (`TerminalBattleState.roleCount`・Resolve の中ではこのターンの役を足した C + 1)・
-F = 役の目 (`TerminalCards.FaceOfRole`・2 個そろいとゾロ目の目・連なりは 0)・L = 直前のターンに立った役の目 (`roleLastFace`・0 = なしか連なり)・
-S = 直前のターンまで同じ目の役が続いたターン数 (`roleStreak`・表示だけ)。 どれも `CombatManager.ResolveRoles` がターンの役の後に書く (〈宿命の音叉〉のもう 1 回・〈曇りの合わせ鏡〉の重ねた効果は数えない)。
-big = ゾロ目か連なり。 品が働く目 (2026-11-22〜・前はどの役でも / 1・2・3 の目を含む役) は `TerminalCards.*Face` の定数。
+旧「役」サブ軸 12 品（枠外汎用へ移籍した〈負け越しの賽〉を除く）を全面置換した第 8 のフルサイズ軸（呼称「号令」・26 品：BRONZE 8 / SILVER 6 / GOLD 6 / LEGENDARY 6）。
+分岐 A〈速射・矢の雨 → 弾幕完成・無限斉射ループ〉 / 分岐 B〈装填圧縮 → 防御完全無視・超口径重砲撃〉。
+基本のダイス役（2 個そろい・ゾロ目・連なり = `YachtRoleEffects.cs`）自体は全ラン共通システムとして不変。
 
-| 計算の位置 | 式 |
+#### コア規則（`SupportCore`）
+
+| 項目 | 実コード準拠仕様 |
 |---|---|
-| 6d 撃ごとの攻撃 +N (`ApplyRoleItems`) | 〈潮目の木札〉F ∈ {4, 5} なら +1 / 〈追撃の弾帯〉振り直したターン (`env.diceRerolled`) のどの役でも +8 (answer15: 旧 +7) (F = 3 かゾロ目なら +10・answer12: 旧 +5・answer9: 旧 F = 3 だけ +6) / 〈進軍の角笛〉F ∈ {3, 4} なら +min(6, 1 × (C + 1)) × (ゾロ目 ? 2 : 1) (C はどの役も数える) |
-| 6d ブロック | 〈潮目の木札〉F ∈ {4, 5} なら +2 / 〈轟きの鉄球〉big なら +10 (answer9: 旧 +4)・big でない役で振り直したターン (`env.diceRerolled`) なら +10 (answer14: 旧 +8) / 〈擦り切れた賽袋〉振り直したターンは役が無くても +5 (`RoleItems.Pouch`・answer12) |
-| 6d 掛け算 | 〈轟きの鉄球〉big なら `damageMul ×= 1.45` (answer9: 旧 1.2)・big でない役で振り直したターンなら ×1.35 (answer14: 旧 ×1.30・answer12) / 〈連勝の銀杯〉どの役でも (ゾロ目・連なりも・`TerminalCards.BloodmarkFires`・answer9: 旧 2 個そろいだけ) `damageMul ×= 1 + 0.08 × (C + 1)` (answer12: 旧 0.07・上限なし・final5: final4 min(0.5, 0.10 × (C + 1))・旧 すべての役・0.08) / 〈揃いのメトロノーム〉F ≠ 0 かつ F = L なら `outgoingPctAdd += 0.25` (answer14: 旧 0.12) |
-| 6d その他 | 〈欠け目の見立て〉F ∈ {1, 2} なら `armorPen += 12` (6d の目の集合は `TerminalCards.*Faces`・2026-11-22 neon 収束で広げた) |
-| 出来事 (`RoleEffects.cs`) | 〈欠け目の見立て〉1・2 の役のターン、 当たった撃のダメージ × 25% だけ `RaiseBossNextNotch` / 〈揃いのメトロノーム〉OnRoleFired で F ≠ 0 かつ F = L なら次のターン 手札 +1・無料の振り直し +1 / 〈小口の錠前〉OnRoleFired で F ∈ {1, 2, 3} なら次のターン 手札 +1・ブロック +4 / 〈負け越しの賽〉OnTurnEnd で役なしなら次のターン 無料の振り直し +1・ブロック +6・このターン振り直していれば (rerollsThisTurn > 0) 手札 +1 (answer13) |
-| 次のターンのブロック | nextTurnBuffs `roleBlockNext` (`YachtRoleEffects.BlockNextKey`) → BeginNewTurn の Phase B で `itemBlockBonus` の初期値 (〈負け越しの賽〉〈小口の錠前〉〈曇りの合わせ鏡〉) |
-| 役の適用 (`ResolveRoles` / `DecideOmniPair`) | 〈擦り切れた賽袋〉戦闘の最初の振り直しが無料 / 〈曇りの合わせ鏡〉〈宿命の音叉〉〈万象の賽盆〉は §9.2 の役の段 |
-| BOT | 6d は Resolve と同じ関数なので配線の見積もりに自動で入る。 振り直すかの線 (`RoleRerollPips`) は TerminalCards の定数で 6d を面の出方ごとに数え、 掛け算は振った目の和に掛けた量。 次のターンへ持ち越す分は見ない。 乱数は引かない |
-| 計装 | `CombatManager.RoleFormedFired` (役の成立) / `RoleOmniFired` (万象の格上げ) → ランの記録 `roleFormedFired` / `roleOmniFired` |
+| 【装填】(`State.ammo`) | 基本上限 `DefaultCap = 12`（〈攻城の巨砲〉所持時 `SiegeCap = 24`）。戦闘開始時は 0 から開幕効果を適用。援護軸の秘宝を **1 つ以上**所持中（`items != SupportItems.None`）は、カードが 1 回発動するたび（〈残響〉の 2 回目・【再起動】を含む）基本 `【装填】+1` |
+| 装填獲得補正 (`EnqueueGainAmmo`) | すべての `rawAmount > 0` の獲得に対し、①〈火薬の革袋〉所持かつ `turn > 0` の各ターン初回獲得に `+1` → ②〈攻城の巨砲〉所持時に `ScaleAmmoGain(n) = (n * 3 + 1) / 2`（`ceil(n × 1.5)`）を適用（※〈総攻撃の軍配〉の開幕上限充填 `FillAmmoToCap` は獲得倍化や余剰射撃を起こさない） |
+| 余剰装填の自動射撃 | `ammo + n > cap` の超過分 `overflow` 1 につき、即座に保留キュー `pendingOverflow` へ援護矢 1 発（基礎 `8`・敵防御 `50%` 無視）を積んで自動発射し、`ammo = cap` に保つ |
+| 独立ダメージ式 (`CalcShotDamage` → `VsDefense`) | 通常攻撃の会心・`outgoingDamageMultiplier`（与ダメ%の池）・他軸の `OnHit` / `OnPreDealDamage` / `OnPostDealDamage` は**一切乗らず発火もしない**。<br>1. `d = basePower + flat`（`flat = (kind == HeavyCannon ? BugleFlat × 3 : BugleFlat) + sparkFlat + (風切り6着弾達成中 ? 4 : 0)`）<br>2. 援護与ダメ%池: `d = d × (100 + CombatPct + TurnPct) / 100`（`CombatPct` = 〈観測手の単眼鏡〉`min(80, 8 × ⌊landedBattle / 4⌋)`、`TurnPct` = 〈連射の銀杯〉`min(240, 4 × landedTurn)`）<br>3. 5 層〈門〉号令: `gatePct > 0` なら `d = d × (100 + gatePct) / 100`<br>4. 〈総攻撃の軍配〉: `MarshalPct = min(72, 12 × ⌊weightedLandedBattle / 10⌋)` が正なら `d = d × (100 + MarshalPct) / 100`<br>5. 重砲撃専用乗算 (`kind == HeavyCannon`): `aimPct > 0` なら `d = d × (100 + aimPct) / 100`（発射時に `aimPct` を 0 に消費）→ 〈攻城の巨砲〉所持かつ `ammoConsumed ≥ 10` なら `d = d × 175 / 100`<br>6. 敵防御貫通 (`VsDefense`): `effPen = min(100, penPct + (観測手の単眼鏡 ? 50 : 0))`、`effDef = enemyDef − ⌊enemyDef × effPen / 100⌋`、`DefenseFormula.Apply(d, effDef)`（固定値派生弾である〈二連の臼砲〉〈残響の音叉〉は `CalcShotDamage` を通さず固定値を直接 `penPct = 100` で通す） |
+| 共通最終口 (`DrainSupportQueueRaw`) | `EnemyDamage.ProbePassive(shot.landed)` → 外部 `finalDamagePct`（`ctx.finalDamagePct − ctx.supportMarshalAppliedPct` で軍配の二重適用を除外）→ `MetaDebuffApplicator.ApplyOutgoingCut`（徒労）→ `BossDown.ApplyTakenNow`（ダウン `×2.0`）→ `LethalParry.ApplyDesperateNow`（決死）→ 敵 `OnPreReceiveDamage`・`vescaHalvesDamageThisTurn`・`vescaShield`（ただし〈風切りの矢羽根〉今T 6 着弾到達後は `piercedShield = true` ですべて貫通）→ `DamageChannel.SupportAttack` で敵 HP 減算 |
+| 非再帰キューと 150 発安全ヒューズ | 保留キュー優先順位: `pendingTwin` → `pendingFlashPan` → `pendingMortar` → `pendingPrimary` → `pendingOverflow` → 【弾幕完成】中の〈斉射のメトロノーム〉自動再起動。二次派生弾（`isSecondary = true`: 〈双射の合わせ鏡〉・〈導火の火皿〉・〈二連の臼砲〉・〈残響の音叉〉）はさらなる二次派生を起こさない。1 ターンの発射数が **`HardMaxShotsPerTurn = 150` 発**に達するか、敵 HP ≤ 0 または形態変化予約（`pendingEnemySwapId` / `_swapSeq` 変化）に入った瞬間に `ClearPending` で即時停止する |
 
-個々の品の数値は `TerminalCards.cs` の役の定数と `RoleEffects.cs` の XML コメントが正本。 役そのものの効果の表 (`YachtRoleEffects.cs`) は変えていない。
+#### 専用カード 2 枚（旧〈役落とし〉〈賽振り台〉を置換）
+
+| カード | 種類・レア | 通常 / 強化（＋）の実コード式 |
+|---|---|---|
+| 装填台 | 防御・COMMON | ブロック `+ceil(sum / 2)`、さらに【装填】`+min(4, ceil(sum / 2))`（強化: `min(6, ceil(sum / 2) + 1)`）を獲得（上限超過分は余剰自動射撃） |
+| 号令の一矢 | 攻撃・UNCOMMON | 攻撃 `+sum`。現在の【装填】を最大 `3`（強化 `4`）まで消費し、`消費数 × 2` 発の援護矢（基礎 `9` / 強化 `11`・敵防御 `50%` 無視）を即座に発射 |
+
+#### 秘宝全 26 品（`SupportItems` ビットマスク）
+
+| # | レア | 分岐 | 品名 | 実コード準拠の効果と数値 |
+|---|---|---|---|---|
+| 1 | 銅 | 共通 | 先陣の狼煙 | 開幕: 先制援護弾 1 発（基礎 `18`・防御 `100%` 無視）→ 【装填】`+3` |
+| 2 | 銅 | A | 腰だめの矢筒 | 各T最初の攻撃カード命中時: 援護矢 `1` 発（その時点で【装填】`6` 以上なら `2` 発、基礎 `10`・防御 `50%` 無視） |
+| 3 | 銅 | B | 見張りの短弓 | 防御カード発動ターン: 配線時にブロック `+3`、ターン終了時に援護矢 `1` 発（基礎 `9`・防御 `50%` 無視） |
+| 4 | 銅 | 共通 | 合図の木札 | 同一Tに攻撃カードと攻撃以外のカードを各 1 枚以上発動時（1T1回）: 援護矢 `2` 発（基礎 `7`・防御 `50%` 無視）＋【装填】`+1` |
+| 5 | 銅 | A | 追撃の弾帯 | 同一Tに攻撃カードを `2` 枚以上発動時（1T1回）: 援護矢 `1` 発（基礎 `10`・防御 `50%` 無視）＋【装填】`+2` |
+| 6 | 銅 | A | 撃鉄の尾錠 | 同一Tにカードを合計 `3` 枚以上発動時（1T1回）: 援護矢 `2` 発（基礎 `7`・防御 `50%` 無視） |
+| 7 | 銅 | B | 火薬の革袋 | 各戦闘最初の振り直し無料。各T最初の【装填】獲得量 `+1`。振り直したか未配分ダイスが 1 個以上あるT（1T1回）: 援護弾 `1` 発（基礎 `11`・防御 `50%` 無視）＋【装填】`+2` |
+| 8 | 銅 | B | 鉄鋲の肩盾 | 開幕: 次T（=1T目）ブロック `+6`・【装填】`+2`。敵の攻撃を受けたT終了時（ブロック完封を含む・`EnemyAtkPreDefense > 0`）: 援護弾 `1` 発（基礎 `9`・防御 `50%` 無視） |
+| 9 | 銀 | A | 斥候の歩測器 | マップ移動 1 歩ごとに蓄積 +1（最大 `6`・戦闘終了でリセット）。開幕: 蓄積数ぶん援護矢連射（基礎 `8`・防御 `50%` 無視）＋同数の【装填】獲得 |
+| 10 | 銀 | 共通 | 進軍の角笛 | 開幕: 【装填】`+4`。【援護】着弾換算 `3` 発ごとに戦闘中すべての【援護】基礎威力 `+2`（最大 `+24`）。重砲撃は着弾換算を `消費【装填】×2` 発とし、基礎威力加算を **3 倍**（最大 `+72`）で受ける |
+| 11 | 銀 | 共通 | 観測手の単眼鏡 | すべての【援護】の敵防御無視率 `+50%`（基本 50% の矢が防御完全無視に到達）。着弾 `4` 発ごとに戦闘中【援護】与ダメ `+8%`（最大 `+80%`） |
+| 12 | 銀 | 共通 | 防壁の矢狭間 | 【援護】発射ごとにブロック `+2`（重砲撃は `消費【装填】× 2`、1 ターン最大 `+14`） |
+| 13 | 銀 | B | 予備の矢束 | 開幕: 援護矢 `1` 発（基礎 `10`・防御 `50%` 無視）。1Tに【援護】合計 `25` ダメージ以上達成時（1T1回）: ボス混乱 `+2`・次T手札 `+1` |
+| 14 | 銀 | 共通 | 制圧の煙幕弾 | 1Tに【援護】`3` 発以上（または重砲撃 `1` 発）着弾時（1T1回）: そのTの敵直接攻撃 `−15%`（ボスの大技ターンは `−25%`） |
+| 15 | 金 | A | 斉射のメトロノーム | カード発動ごとに【装填】`1` あれば消費して速射矢 `2` 発（基礎 `9`・防御 `50%` 無視、1T最大 `5` 回）。**【弾幕完成】2 スタック以上で回数上限解除**＆カード解決中および【装填】が 1 以上ある限り連続斉射 |
+| 16 | 金 | A | 双射の合わせ鏡 | 二次派生以外の各【援護】発射（`!isSecondary && kind != HeavyCannon`）に追随して追撃矢 `1` 発（基礎 `6`・防御 `50%` 無視・`isSecondary = true` で再連鎖なし） |
+| 17 | 金 | A | 風切りの矢羽根 | 1Tに【援護】`6` 発以上着弾達成時（1T1回）: 以降そのTの【援護】基礎威力 `+4`・敵シールド＆被ダメ軽減パッシブ全貫通・次T手札 `+1` |
+| 18 | 金 | B | 轟きの鉄球 | 攻撃カード命中時に【装填】`4` 以上あれば全消費して **重砲撃 1 発**（基礎 `40 + 消費【装填】× 20`・防御 `100%` 無視）＋ブロック `+8`（1T1回） |
+| 19 | 金 | B | 照準の歯車 | 重砲撃を撃たずにT終了時: 【装填】`+3`・次発の重砲撃の最終与ダメ `+70%`（最大 `+140%`・重砲撃発射で消費） |
+| 20 | 金 | B | 導火の火皿 | 単発 `35` ダメージ以上の【援護】（二次派生を除く）着弾時（1T最大 `2` 回）: 焼夷散弾 `3` 発（基礎 `12`・防御 `100%` 無視・`isSecondary = true`）＋ボス混乱 `+2` |
+| 21 | 虹 | A | 連射の銀杯 | 着弾 1 発ごとにこのTの【援護】与ダメ `+4%`（最大 `+240%`）。さらに `5` 着弾ごと（**【弾幕完成】2 以上なら `3` 着弾ごと**）に【装填】`+1` 還流 |
+| 22 | 虹 | A | 無尽の矢筒 | 1Tに `16` 発以上着弾させたT終了時に **【弾幕完成】+1**。2 スタック到達で〈斉射のメトロノーム〉上限解除＆〈連射の銀杯〉3 発ごと還流が同時解禁され、`1 装填 → 速射 2 + 双射 2 = 4 着弾 → 銀杯 +1.33 装填` の無限斉射ループが成立 |
+| 23 | 虹 | B | 攻城の巨砲 | 【装填】上限 `12 → 24`、すべての【装填】獲得量 `ceil(×1.5)`。消費【装填】`10` 以上の重砲撃は最終ダメージ `×1.75` ＋着弾時ボス混乱 `+4` |
+| 24 | 虹 | B | 二連の臼砲 | 単発 `60` ダメージ以上の一次【援護】着弾時: その実ダメージの `70%`（最低 1・防御 `100%` 無視・`isSecondary = true`）の追撃徹甲弾 `1` 発 |
+| 25 | 虹 | 共通 | 残響の音叉 | 前Tに【援護】合計 `30` ダメージ以上与えていたとき、T開始時にその `25%`（最大 `450`・防御 `100%` 無視・`isSecondary = true`）の支援砲火 `1` 発 |
+| 26 | 虹 | 共通 | 総攻撃の軍配 | エリート・ボス戦の開始時に【装填】を上限まで充填。着弾換算 `10` 発ごとに通常攻撃と【援護】双方の最終与ダメ `+12%`（最大 `+72%`） |
+
+#### 周辺 3 系の接続
+
+- **整備盤 `SparkRole`（オーバーロード・援護）**: 援護が最初から出現 4 枠の 1 つ目に登録・開幕【装填】`+3`・すべての【援護】基礎威力 `+1`（`State.sparkFlat`）。
+- **5 層〈門〉`KindRole = 8`（号令）**: 銅/銀/金/虹で【援護】与ダメ `+15 / +25 / +40 / +65%`（`State.gatePct`）＋毎ターン開始時【装填】`+1 / +1 / +2 / +3`（`GateBoons.SupportDmgPct` / `SupportTurnAmmo`）。
+- **挑戦カード裏 `ChallengeCards.Role`（補給線）**: Tier I/II/III で開幕【装填】`+2 / +3 / +4`（`CardRules.SupportStartAmmo`）、v2 で【援護】を 1 発以上発射したターンにブロック `+0 / +3 / +5`（1T1回・`CardRules.SupportFireBlock`）。
+- **BOT / GPU SimTurbo**: `TerminalCards.Resolve` の 6d (`ApplySupportWiringAndForecast`) が純粋値型 `SupportCore.State` で配線発射分 (`supportWiredShots/Dmg`) と攻撃命中見込み (`supportForecastShots/Dmg`)・副次ブロック/次Tドロー/煙幕減衰を一括見積もりし、実戦の `CombatManager.ApplyWiredSupport` が差分整合を取る。
 
 ### 3-Q. 金・軸なし汎用 (2026-11-21・`GoldEffects.cs` / `GeneralEffects.cs`・full-item-rework-ledger §⑨ §⑩)
 
-枠外 (動的 4 枠ロックの対象外)。 金は戦闘の外の経済だけで、 与ダメに入る金の品は〈研ぎ代の領収書〉〈相場師の算盤〉〈溶金の領主剣〉の 3 品。
+枠外 (動的 4 枠ロックの対象外)。 金は戦闘の外の経済だけで、 与ダメに入る金の品は〈研ぎ代の領収書〉〈相場師の算盤〉〈溶金の領主剣〉の 3 品。 旧・役軸のうち〈負け越しの賽〉1 品のみ枠外汎用 (`axis: ""`) として維持。
 
 | 品 | 式・適用点 |
 |---|---|
+| 負け越しの賽 | OnTurnEnd: このターンに役が成立していなければ、次のターンは最初の振り直し無料 (`roleFreeReroll +1`)・ブロック `+6` (`roleBlockNext`)。さらにこのターン振り直していれば (`rerollsThisTurn > 0`) 次のターンの手札 `+1` |
 | 加重の拳套 | OnPreDealDamage: 本物の撃で `hitIndex ≥ 1` なら `hitFinalDamagePct += 25` (その撃だけ・別枠の最終与ダメ・answer15: 旧 hitOutgoingPct += 20 の池) |
 | 隙突きの短槍 | OnWired: 敵がチャージ中かダウン中 (`CombatManager.EnemyChargingOrDownNow`) なら `AddOutgoingPct(0.40)` |
 | 崩しの一手 | OnBossDown (ターン 1 回): 次のターンの手札 +2 (`extraDrawNext`)。 次のターンの OnPostRoll で `AddPlayerAttackOrDiceBonus(12)` (answer15: 旧 6) (攻撃 +N = 全撃) |
@@ -1011,10 +1051,7 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
          (回目はターンでは戻らず戦闘の中で上がる)。 振るかどうかは RerollPolicy が決める (null なら振り直さない)。
          予告は配線の予告と同じ式 (EnemyDiceTotalFrom → EnemyAttackTelegraphValue) で組んで渡すので、 **完全情報のまま**判断できる (ADR-0009 柱3)。
          〈特別・対〉が前ターンに成立していれば次の N 回 (既定 2) が無料 (currentBuffs["roleFreeReroll"] = 回数)。
-         無料の回数と費用は CombatManager.FreeRerollsLeft / RerollCostNow(ctx, 個数, 回目) の 1 か所 (〈擦り切れた賽袋〉〈賽振り台〉・上の ⓪)。
-         〈万象の賽盆〉(2026-11-21): 出目が決まった所 (OnPostRoll の後・配線の前・CombatManager.DecideOmniPair) で、 立つ役が 2 個そろいなら
-           確率 OmniPairChance(この戦闘の役の回数) = 3 回以上 50% (GameRng "role.omni")・5 回以上 100% (乱数を引かない・answer14・answer9 2 / 4・final6 4 / 7) でこのターンそれをゾロ目として扱う
-           (TerminalEnv.pairAsTriple・ResolveRoles の TerminalCards.UpgradePair)。
+         無料の回数と費用は CombatManager.FreeRerollsLeft / RerollCostNow(ctx, 個数, 回目) の 1 か所 (〈火薬の革袋〉〈負け越しの賽〉・上の ⓪)。
 
 配線 (端子の山札・ADR-0014・2026-11-11〜 これだけ)
          式の正本は TerminalCards.Resolve (盤面を書き換えない純粋な計算・BOT も同じ関数を写しの状態で呼ぶ)。
@@ -1076,9 +1113,7 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
               6c. ApplyDeckItems (§3-O の表)。 撃ごとの攻撃 +N は attackHits の 1 つずつに足し、 attackAdd にも 撃の数 × N を足す (攻撃しないターンは入らない)
            山札の出し入れ: §3-O (BeforeShuffle / DisposeFired・本体と BOT の SampleNextBoard が同じ関数)
            立つ役 (2026-11-21・段 1-f): 5. の頭で o.roleNow = TerminalCards.RoleOf(振った目, env) (0 = 立たない / 1 = 2 個そろい / 2 = ゾロ目か連なり)。
-              判定は ResolveRoles と同じ (YachtRoles.Evaluate・〈凶運〉で封じた役は立たない env.sealedRoleMask・〈万象の賽盆〉の格上げ env.pairAsTriple)。
-              BOT の先読みの次のターンは引いた出目で決まる (格上げは見込まない)。
-              〈役落とし〉: 出目 + (役が立てば この戦闘の役の回数 (このターンを含む) × 3 (強化 × 4)・ゾロ目か連なりなら 2 倍) を攻撃に / 〈賽振り台〉: 充電 +出目・rerollDiscountNext += min(6 (強化 8), 役の回数)
+              判定は ResolveRoles と同じ (YachtRoles.Evaluate・〈凶運〉で封じた役は立たない env.sealedRoleMask)。
            5c. 充電のコアアクション (2026-11-21・ChargeCore・旗は TerminalBattleState.chargeItems・Resolve の引数 reboot / overclock = 人の画面 / BOT の方策):
               控え = 5. で各端子に入れた sum / raw / num と、 その端子が足した攻撃 atkD・ブロック blkD。 支払いは Pay (o.chargePays に 1 回ずつ・合計 chargeSpend)
               【再起動】〈二股の導線〉: reboot ≠ RebootNone・このターン発動した攻撃か防御の端子 (〈裁きの雷〉〈残響〉は除く)・充電 ≥ CostNow(6) (answer14: 旧 7・answer13: 旧 5) → 払って、 その端子の効果を控えの量で 1 回走らせる
@@ -1090,7 +1125,11 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
               〈緑染みの小刀〉poison += 3 × min(3, 攻撃の撃の数) / 〈蛇血瓶〉4 以上の目を挿した攻撃の端子 1 枚につき poison += 4 (最大 3 枚・振った目そのもので見る) /
               〈毒見役の小匙〉攻撃と防御の両方に挿したら poison += 3・heal += 1 / 〈毒棘の小盾〉防御に挿したら blockAdd += 6 (2026-11-22 旧 4) /
               〈瘴気の外套〉env.enemyPoison ≥ 15 なら takenMul ×= 0.65 / 〈麻痺の吹き矢〉env.enemyPoison ≥ 12 なら ignoreDefense (毒 2 ごとに防御 1 無視・Phase 4 較正: 旧 3 ごと・18)
-           6d. 役の軸の品 (旗は TerminalBattleState.roleItems・役が立ったターンだけ・攻撃 +N は 6c と同じく撃 1 つずつ・式は §3-P)
+           6d. 援護の軸の配線解決と攻撃命中見込み (2026-12-08・ApplySupportWiringAndForecast・式は §3-P):
+              〈装填台〉ブロック +ceil(sum/2) & 【装填】+min(4, ceil(sum/2)) (強化 min(6, ceil(sum/2)+1)) / 〈号令の一矢〉攻撃 +sum & 【装填】最大 3 (強化 4) 消費で消費×2 発 (基礎 9/11・防御 50% 無視)。
+              カード発動ごとの基本【装填】+1・〈斉射のメトロノーム〉・配線条件秘宝 (〈見張りの短弓〉〈合図の木札〉〈追撃の弾帯〉〈撃鉄の尾錠〉〈火薬の革袋〉) を SupportCore で純粋解決し、
+              副次ブロック・次Tドロー・〈制圧の煙幕弾〉敵攻撃減衰と supportWiredShots/Dmg・supportForecastShots/Dmg (攻撃命中時の〈腰だめの矢筒〉〈轟きの鉄球〉重砲撃見込み込み) を書き込む。
+              実戦では ApplyTerminalOutcome 内の ApplyWiredSupport と、 撃命中ループ内の〈腰だめの矢筒〉〈轟きの鉄球〉が DrainSupportQueue(Raw) で敵 HP を直接減算する。
          〈影写し〉〈火葬の剣〉〈保持器〉の対象: Resolve の wantTarget (人 = 画面で選んだ端子 / BOT = WiringPlan.targets)。
            候補 = 自分でない・常設でない・止まっていない・挿し方を直した後に出目が 1 個も無い手札の端子 (TerminalCards.IsCandidate)。 選ばない・候補でない時は左端の候補
          結果 (TerminalOutcome) の行き先:
@@ -1149,11 +1188,8 @@ ProcessDamage の中の OnPreDealDamage は「その陣営が攻撃している�
          旧 T4 の固有効果のうち、 攻め=防御無視・守り=軽減分をシールド・時間=段階を攻撃・充電=超過を攻撃・癒し=超過をシールド・富=所持金を攻撃 は 2026-11-18 に無くなった。
          同じターンに役の効果が 2 回働く時 (2026-11-21): 追撃は割合を足す (確定はどちらかがゾロ目なら)・守りは掛け合わせる (−40% を 2 回で −64%)・
            特別・対の無料の振り直しは足す。 ほかはもともと足し算 (攻め・極・癒し・富・時間) か、 2 回でも同じ (封じ・充電のゾロ目)。
-         賽目の【規則】と締め (2026-11-21・段 1-f・所持は AxisRules.Owns):
-           〈万象の賽盆〉: 格上げだけ (上の振り直しの段)。 「ゾロ目の効果を 2 回 Apply」は answer13 で削除
-           〈曇りの合わせ鏡〉: 2 個そろい (目 f) なら Pair(f − 1) の効果も Apply (役は立っていない ── firedRolesThisTurn・OnRoleFired・計装に数えない)。 f = 1 なら次のターンの無料の振り直し +1・次のターンのブロック +6
-           〈宿命の音叉〉: 立った役がゾロ目・連なり (格上げも)、 または前のターンにも役が立った (role.fateLast・2026-11-22 neon 収束: 旧 ゾロ目だけ) なら ctx.accumulatedValues["role.fate"] に控え、 次のターンの ResolveRoles の頭でその効果を 1 回 Apply (数えない・鏡は掛けない)
          役を適用した直後に出来事 OnRoleFired (量 = YachtRoles.Strength・2 個そろい 1 / ゾロ目・連なり 2)。 OnWired の前 = 品の攻撃 +N (mutualAttackBonus) と貫通は撃ごとに乗る。
+         (旧・役軸の〈万象の賽盆〉〈曇りの合わせ鏡〉〈宿命の音叉〉は 2026-12-08 の援護軸への置換で廃止。)
 
 攻撃しないターン (攻撃端子 0 本 / 逃げる・2026-11-04 修正)
          atkBase = 0・追撃 0 に加えて、 ApplyWinDamageModifiers の後で **主攻撃 dealtDmg = 0・会心なし**。
@@ -1426,7 +1462,7 @@ ADR-0009 パイプラインでのパッシブ挙動のリワーク記録 (2026-0
 | カイロスの傲慢 | 防御の端子の合計 `round(× 0.4)`・シールドの獲得の増えた分 `round(× 0.75)` |
 | 見切り | ジャスト防御の時、 `HpLossDiag.Lose(…, "見切り")` で 6/12/18 (敵の防御を通さない・最終与ダメ倍率・ダウンの倍率は掛かる)。 III は許容幅 +1 (`ShieldCore.Width`) |
 | 刃研ぎ / 追い打ち | 撃ごとの攻撃 +1/2/4 / ダウン中のターン +0/4/8 (Resolve の 6e・会心・与ダメ%・防御は他の攻撃 +N と同じに掛かる) |
-| 手捌き / 手馴染み | 使い捨てを使うたびブロック +3/5 / 役が立ったターン ブロック +3/5 (Resolve の 6e) |
+| 手捌き / 補給線 | 手捌き: 戦闘 1T 目の手札 +1/1/2・使い捨てを使うたびブロック +0/3/5 (Resolve の 6e) / 補給線 (2026-12-08 旧・手馴染みを置換): 開幕【装填】+2/3/4 (`CardRules.SupportStartAmmo`)・【援護】を発射したターン ブロック +0/3/5 (`CardRules.SupportFireBlock`・1T1回・Resolve の 6d / SupportCore) |
 | 初太刀 | 戦闘の 1 ターン目、 撃ごとの出血 +2/3/5 (`attackHitBleed` に足す・撃が当たった直後に入る) |
 | 予備電源 III | 【再起動】【オーバークロック】の充電 −1 (最低 1・`CardRules.RebootCost`) |
 

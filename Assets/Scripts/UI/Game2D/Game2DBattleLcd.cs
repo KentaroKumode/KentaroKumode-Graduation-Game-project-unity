@@ -57,7 +57,8 @@ namespace UI.Game2D
             WellC = new Color32(0x14, 0x10, 0x0c, 255), Ink = Game2DKit.Dark, AmberLo = new Color32(0x8a, 0x5a, 0x14, 255),
             GreenLo = new Color32(70, 124, 78, 255), RedLo = new Color32(120, 40, 30, 255), ChgMid = new Color32(176, 128, 40, 255);
         private static readonly Color32 CandEdge = Game2DTerminalLook.Mix(Game2DKit.Ivory, Game2DKit.Off, 0.45f), ChosenEdge = Game2DKit.Ivory,
-            KeepMark = Game2DTerminalLook.Mix(Game2DKit.Amber, Game2DKit.Ivory, 0.3f), StopMark = Game2DTerminalLook.Mix(Game2DKit.Blue, Game2DKit.Ivory, 0.45f);
+            KeepMark = Game2DTerminalLook.Mix(Game2DKit.Amber, Game2DKit.Ivory, 0.3f), StopMark = Game2DTerminalLook.Mix(Game2DKit.Blue, Game2DKit.Ivory, 0.45f),
+            SupportHudCol = new Color32(0xd0, 0xa4, 0xe8, 255);
 
         // ── 状態 ──
         private Game2DSpring _spHand, _spStow, _spExtra; private bool _spInit;
@@ -65,14 +66,14 @@ namespace UI.Game2D
         private int _handOff = BattleLcdLayout.HandHide, _peekOff = BattleLcdLayout.HandPeek, _leftOff, _rightOff, _topOff, _goOff;
         private const int LeftHide = 100, RightHide = 70, TopHide = 30;
         private Vector2 _mouse; private bool _hasMouse;
-        private int _hoverCard = -1, _hoverRelic = -1; private Zone _hoverZone;
+        private int _hoverCard = -1, _hoverRelic = -1, _hoverSupportRow = -9; private Zone _hoverZone;
         /// <summary>出目を画面の中央へ集める割合 (1 = 振っている間・0 = 床)。 振り終わったら <see cref="GatherBack"/> 秒で床へ戻る。</summary>
         private float _gather; private const float GatherBack = 0.25f;
         private int _dragDie = -1, _pressDie = -1, _pressCard = -1, _dragCard = -1; private bool _moved; private Vector2 _pressDot;
         private bool _fleeArmed;
         private CombatManager.HudStats _hs; private bool _hsKnown;
         private static int _releaseFrame = -10;
-        private enum Zone { None, Head, Hp, Orb, Deck }
+        private enum Zone { None, Head, Hp, Orb, Deck, Support }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -184,7 +185,9 @@ namespace UI.Game2D
             }
             _hoverCard = HandUp ? CardAt(d, -1) : -1;
             _hoverRelic = ExtrasUp ? RelicAt(d) : -1;
-            _hoverZone = In(d, HeadRect()) ? Zone.Head : ShowCharge && (In(d, ChargeRect()) || In(d, RerollRect())) ? Zone.Orb : In(d, HpRect()) ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
+            int supRow = ExtrasUp && sim.CanOperate ? (SideOn(-10) && In(d, SideRect(-10)) ? -10 : SideOn(-9) && In(d, SideRect(-9)) ? -9 : 0) : 0;
+            _hoverSupportRow = supRow != 0 ? supRow : -9;
+            _hoverZone = supRow != 0 ? Zone.Support : In(d, HeadRect()) ? Zone.Head : ShowCharge && (In(d, ChargeRect()) || In(d, RerollRect())) ? Zone.Orb : In(d, HpRect()) ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
             if (Input.GetMouseButtonDown(0))
             {
                 int die = HandUp ? DieAt(d) : -1;
@@ -328,23 +331,24 @@ namespace UI.Game2D
         /// <summary>k = 0・1: おまかせ・逃げる (消耗品は持ち物の画面から使う) / −1: 【再起動】(〈二股の導線〉) / −2: 【オーバークロック】(〈雷鳴の太鼓〉)・仮置き (2026-11-21)。
         /// −3: 【起爆】の見込み (〈蓋付きの毒指輪〉〈劇毒の火薬庫〉・押す札ではない・2026-11-21)。 −4: 【ジャスト防御】の見込み (防御/予告+許容幅・押す札ではない・2026-11-21)。
         /// −4 は数を出さず、 左の印をランプにする (成立の見込みで点く・2026-12-06 作者の決定)。 −5: 出血の見込み (今の出血 + この配線の撃ごとの出血・押す札ではない・2026-11-21)。 −6: 臨界の爆発の見込み (今の臨界/閾値 + この配線の爆発の回数・押す札ではない・2026-11-21)。</summary>
-        private string SideLabel(int k) => k == -1 ? _sim.RebootLabel : k == -2 ? _sim.OverclockLabel : k == -3 ? _sim.DetonateLabel : k == -4 ? "ジャスト防御" : k == -5 ? _sim.BleedLabel : k == -6 ? _sim.HeatLabel : k == -7 ? _sim.CritLabel : k == -8 ? _sim.DeckLabel : k == -9 ? _sim.RoleLabel : k == 1 && _fleeArmed ? "本当に?" : SideLabels[k];
+        private string SideLabel(int k) => k == -1 ? _sim.RebootLabel : k == -2 ? _sim.OverclockLabel : k == -3 ? _sim.DetonateLabel : k == -4 ? "ジャスト防御" : k == -5 ? _sim.BleedLabel : k == -6 ? _sim.HeatLabel : k == -7 ? _sim.CritLabel : k == -8 ? _sim.DeckLabel : k == -9 ? _sim.SupportLabel : k == -10 ? _sim.SupportForecastLabel : k == 1 && _fleeArmed ? "本当に?" : SideLabels[k];
         /// <summary>k &gt;= 0: 同じ幅の板のボタン。 k &lt; 0: 見込みの行 ── 出ている物だけを、 ボタンの上へ下から詰めて積む (幅は字に合わせて右寄せ)。</summary>
         private RectInt SideRect(int k)
         {
             if (k >= 0) return new RectInt(BattleLcdLayout.SideX + RightOff, BattleLcdLayout.SideY + k * BattleLcdLayout.SideStep, BattleLcdLayout.SideW, BattleLcdLayout.SideH);
-            int w = Game2DJpFont.Width(SideLabel(k)) + (k == -4 ? 12 : 10), row = 0;
+            int pad = k == -9 ? 34 : k == -4 ? 12 : 10;
+            int w = Game2DJpFont.Width(SideLabel(k)) + pad, row = 0;
             for (int j = -1; j > k; j--) if (SideOn(j)) row++;
             return new RectInt(BattleLcdLayout.SideRight - w + RightOff, BattleLcdLayout.ReadY - row * BattleLcdLayout.ReadStep, w, BattleLcdLayout.ReadH);
         }
-        /// <summary>見込みの行 k (−1〜−9) を出すか。</summary>
+        /// <summary>見込みの行 k (−1〜−10) を出すか。</summary>
         private bool SideOn(int k)
         {
             var s = _sim;
             switch (k)
             {
                 case -1: return s.HasReboot; case -2: return s.HasOverclock; case -3: return s.HasDetonate; case -4: return s.HasJustGuard; case -5: return s.HasBleedHits;
-                case -6: return s.HasHeat; case -7: return s.HasCrit; case -8: return s.HasDeckItems; default: return s.HasRoleItems;
+                case -6: return s.HasHeat; case -7: return s.HasCrit; case -8: return s.HasDeckItems; case -9: return s.HasSupport; default: return s.HasSupportForecast;
             }
         }
         /// <summary>見込みの行 k が、 この配線で成り立つか (金で出す)。</summary>
@@ -354,7 +358,7 @@ namespace UI.Game2D
             switch (k)
             {
                 case -1: return s.RebootLive; case -2: return s.OverclockLive; case -3: return s.DetonateLive; case -4: return s.JustGuardLive; case -5: return s.BleedLive;
-                case -6: return s.HeatLive; case -7: return s.CritLive; case -8: return s.DeckLive; default: return s.RoleLive;
+                case -6: return s.HeatLive; case -7: return s.CritLive; case -8: return s.DeckLive; case -9: return s.SupportAmmoLive; default: return s.SupportForecastLive;
             }
         }
         private bool GoVisible => _sim.phase == Game2DBattleSim.P.Wire || _sim.phase == Game2DBattleSim.P.Won || _sim.phase == Game2DBattleSim.P.Lost;
@@ -796,10 +800,59 @@ namespace UI.Game2D
         {
             var r = SideRect(k);
             if (k >= 0) { Plate(r, PlateBody, on ? PlateHi : PlateFaint, PlateLo); Txt(SideLabel(k), r.x + 5, r.y + 2, col, false); return; }
-            Plate(r, k >= -2 ? PlateBody : WellC, k >= -2 ? PlateHi : PlateFaint, PlateLo, 1);
+            bool supHover = (k == -9 || k == -10) && _hoverZone == Zone.Support;
+            Plate(r, k >= -2 ? PlateBody : WellC, supHover ? Bone : (k >= -2 ? PlateHi : (on ? Gold : PlateFaint)), PlateLo, 1);
+            if (k == -9)
+            {
+                DrawSupportAmmoBar(r.x + 3, r.y + 4);
+                string lbl = SideLabel(k);
+                const string barrageTag = " 【弾幕完成】";
+                if (lbl.EndsWith(barrageTag, System.StringComparison.Ordinal))
+                {
+                    string headStr = lbl.Substring(0, lbl.Length - barrageTag.Length);
+                    Txt(headStr, r.x + 31, r.y + 1, col, false);
+                    Txt(barrageTag, r.x + 31 + Game2DJpFont.Width(headStr), r.y + 1, BlueC, false);
+                }
+                else
+                {
+                    Txt(lbl, r.x + 31, r.y + 1, col, false);
+                }
+                return;
+            }
             if (k == -4) { Rect(r.x + 2, r.y + 4, 4, 6, Edge); Rect(r.x + 3, r.y + 5, 2, 4, on ? Gold2 : ChgDark); if (on) Px(r.x + 3, r.y + 5, Bone); }      // ランプ
             else Rect(r.x + 2, r.y + 2, 2, r.height - 4, on ? Gold2 : PlateFaint);
             Txt(SideLabel(k), r.x + (k == -4 ? 8 : 6), r.y + 1, col, false);
+        }
+
+        /// <summary>援護の【装填】24dot ゲージ (上限 12 なら 1 装填 = 2dot、〈攻城の巨砲〉上限 24 なら 1 装填 = 1dot)。 配線見込みの増減も色分けして重ねる。</summary>
+        private void DrawSupportAmmoBar(int gx, int gy)
+        {
+            _sim.GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap, out bool barrageActive);
+            const int inner = 24;
+            Well(gx, gy, inner + 2, 6, BarEmpty);
+            if (cap <= 0) return;
+            int curW = Mathf.Clamp(Mathf.RoundToInt(inner * ammo / (float)cap), ammo > 0 ? 1 : 0, inner);
+            int aftW = Mathf.Clamp(Mathf.RoundToInt(inner * ammoAfter / (float)cap), ammoAfter > 0 ? 1 : 0, inner);
+            int baseW = Mathf.Min(curW, aftW);
+            var fillCol = barrageActive ? BlueC : (ammo >= cap ? Gold2 : Chg);
+            if (baseW > 0)
+            {
+                Rect(gx + 1, gy + 1, baseW, 4, fillCol);
+                Rect(gx + 1, gy + 1, baseW, 1, barrageActive ? Bone : Gold2);
+            }
+            if (aftW > curW)
+            {
+                Rect(gx + 1 + curW, gy + 1, aftW - curW, 4, GreenHi);
+            }
+            else if (curW > aftW)
+            {
+                Rect(gx + 1 + aftW, gy + 1, curW - aftW, 4, RedHi);
+            }
+            if (cap > CombatSystem.SupportCore.DefaultCap)
+            {
+                Px(gx + 1 + inner / 2, gy, PlateHi);
+                Px(gx + 1 + inner / 2, gy + 5, PlateHi);
+            }
         }
 
         /// <summary>右: 操作のボタン (おまかせ・逃げる)・その上の見込みの行・「決める」(主のボタン)。</summary>
@@ -811,7 +864,7 @@ namespace UI.Game2D
                 DrawSideItem(0, Bone, true);
                 DrawSideItem(1, _fleeArmed ? RedC : s.CanFlee ? Bone : DimC, s.CanFlee);
                 // 見込みの行: 成り立つ時は金。 成り立たない時 ── 再起動・オーバークロックは選んでいれば白・選んでいなければ暗く / 起爆・ジャスト防御は暗く / ほかは白
-                for (int k = -1; k >= -9; k--)
+                for (int k = -1; k >= -10; k--)
                 {
                     if (!SideOn(k)) continue;
                     bool live = SideLive(k);
@@ -923,7 +976,7 @@ namespace UI.Game2D
             const string text3 = "3/3 「決める」を押す";
             int w3 = Game2DJpFont.Width(text3) + 10;
             int topY = BattleLcdLayout.SideY;
-            for (int k = -1; k >= -9; k--) if (SideOn(k)) topY = Mathf.Min(topY, SideRect(k).y);
+            for (int k = -1; k >= -10; k--) if (SideOn(k)) topY = Mathf.Min(topY, SideRect(k).y);
             DrawHintBanner(text3, BattleLcdLayout.SafeX1 + 1 - w3, topY - h - 5);
         }
 
@@ -1199,6 +1252,13 @@ namespace UI.Game2D
             else if (_hoverZone == Zone.Hp) { lines = HpTipLines(); edge = GreenC; headCol = Bone; anchor = HpRect(); }
             else if (_hoverZone == Zone.Orb && ExtrasUp) { lines = OrbTipLines(); edge = headCol = Chg; anchor = ChargeRect(); }
             else if (_hoverZone == Zone.Deck && ExtrasUp) { lines = DeckTipLines(); edge = DimC; anchor = DeckRect(); above = false; }
+            else if (_hoverZone == Zone.Support && ExtrasUp)
+            {
+                lines = _sim.SupportTipLines();
+                edge = headCol = _sim.SupportLive ? Gold2 : SupportHudCol;
+                anchor = SideRect(_hoverSupportRow == -10 && SideOn(-10) ? -10 : -9);
+                above = true;
+            }
             if (lines == null || lines.Count == 0) return;
             int n = Mathf.Min(BattleLcdLayout.TipLinesMax, lines.Count), lh = Game2DJpFont.LineH;
             int tw = 0; for (int i = 0; i < n; i++) tw = Mathf.Max(tw, Game2DJpFont.Width(lines[i]));
@@ -1239,6 +1299,11 @@ namespace UI.Game2D
             else if (sim.CanKeep(f) && !sim.ShowingResult && sim.Remaining(f) > 0) extra.AddRange(Game2DJpFont.Lines("[押] 次のターンへ残す", iw));
             string tgt = _win != null ? _win.TargetLine(f) : null;
             if (tgt != null) extra.AddRange(Game2DJpFont.Lines(tgt, iw));
+            if (!sim.ShowingResult && (d.baseId == TerminalIds.ReloadStand || d.baseId == TerminalIds.CommandArrow))
+            {
+                string supHint = sim.SupportCardHint(f, d);
+                if (!string.IsNullOrEmpty(supHint)) extra.AddRange(Game2DJpFont.Lines(supHint, iw));
+            }
             if (sim.IsTargetCandidate(f, out _)) extra.AddRange(Game2DJpFont.Lines("つかんで、 対象を取る札の上へ落とすと対象に決まる", iw));
             for (int q = 0; q < sim.board.Count && !sim.ShowingResult; q++)
                 if (q != f && sim.IsPicker(q) && sim.TargetOf(q) == f) extra.AddRange(Game2DJpFont.Lines("〈" + TerminalCards.DisplayNameOf(sim.board[q]) + "〉の対象", iw));
