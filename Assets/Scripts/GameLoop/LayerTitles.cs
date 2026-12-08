@@ -40,6 +40,12 @@ namespace GameLoop
         /// <summary>UI バナー配線用フック（ビジュアルは後付け）。引数 = (title, subtitle)。</summary>
         public static event Action<string, string> OnShow;
 
+        /// <summary>層の表示名（0 層は「序層」、1 層以上は「第 N 層」）。</summary>
+        public static string FloorLabel(int floor) => floor <= 0 ? "序層" : $"第 {floor} 層";
+
+        /// <summary>スペース無しの層表示名（0 層は「序層」、1 層以上は「第N層」）。</summary>
+        public static string FloorLabelCompact(int floor) => floor <= 0 ? "序層" : $"第{floor}層";
+
         public static Entry ForFloor(int floor)
         {
             if (floor == 0) return new Entry("序層　古い倉庫", "潜る前に、なまった手足の感覚を確かめておく");   // 題は仮置き (2026-11-05)

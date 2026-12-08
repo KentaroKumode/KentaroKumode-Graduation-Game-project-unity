@@ -332,6 +332,22 @@ namespace UI.Game2D
             for (int j = 0; j < rows.Length; j++) for (int i = 0; i < rows[j].Length; i++) if (rows[j][i] == '1') Rect(x + i * scale, y + j * scale, scale, scale, col);
         }
 
+        /// <summary>出現キーワード 4 枠ロック用の 7x8 ピクセル錠前アイコンを描く。</summary>
+        private static readonly string[] LockGlyphRows =
+        {
+            "..111..",
+            ".1...1.",
+            ".1...1.",
+            "1111111",
+            "111.111",
+            "111.111",
+            "1111111",
+            "1111111",
+        };
+
+        /// <summary>7x8 ピクセル錠前アイコンを描く（鍵穴部は背景色を保つ）。</summary>
+        public void LockIcon(int x, int y, Color32 col) => Glyph(LockGlyphRows, x, y, col, 1);
+
         /// <summary>小さい絵 (文字列の行) を col で塗る。</summary>
         public void Glyph(string[] rows, int x, int y, Color32 col, int scale = 1)
         {

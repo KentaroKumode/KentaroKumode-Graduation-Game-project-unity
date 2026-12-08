@@ -363,6 +363,8 @@ namespace GameLoop
         /// <summary>ラン敗北時の死因 1 行サマリー（未設定時は空文字）。
         /// public フィールドにしないことで RunSave.Schema() の既存セーブ互換を保ち、中断セーブでは RunSave.Data 側へ明示保存する。</summary>
         [System.NonSerialized] internal string runDeathSummary = "";
+        /// <summary>商店ダブルクリック購入の確認ダイアログをこのラン中は省略するか（RunSave.Schema 不変のため NonSerialized）。</summary>
+        [System.NonSerialized] internal bool shopDoubleClickSkipConfirm;
         /// <summary>ラン敗北時の死因 1 行サマリー（UI 参照用・null 非返却）。</summary>
         public string DeathSummary => runDeathSummary ?? "";
         /// <summary>カードを受けた後に呼ぶ (種類ごとの値を作り直させる)。</summary>

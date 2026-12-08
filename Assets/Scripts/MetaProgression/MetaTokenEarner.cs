@@ -17,6 +17,15 @@ namespace MetaProgression
         public const int TokensPerEnemy = 2;
         public const int TokensPerEvent = 3;
 
+        /// <summary>現在のランで獲得したトークン累計（リザルト表示用）。</summary>
+        public static int RunEarnedTokens { get; private set; }
+
+        /// <summary>新規ラン開始時に当ラン獲得トークン累計を 0 へ戻す。</summary>
+        public static void ResetRunEarned() => RunEarnedTokens = 0;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => RunEarnedTokens = 0;
+
         public static void OnFloorReached(int floor)
         {
             // フロア到達は currentFloor を渡すので、毎フロア +10 (ファーム層 = 0 は数えない・2026-11-05)
@@ -44,6 +53,7 @@ namespace MetaProgression
         {
             var mgr = MetaProgressManager.Instance;
             if (mgr == null || GameLoop.RunSpec.NoRewards) return;   // ラン指定の「報酬なし」(チュートリアル) はトークンも出さない
+            RunEarnedTokens += amount;
             mgr.AddTokens(amount);
             Debug.Log($"[MetaToken] +{amount} ({reason})  累計={mgr.State.tokens}");
         }
