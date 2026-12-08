@@ -298,7 +298,7 @@ namespace GameLoop
             if (string.IsNullOrEmpty(rawText)) return null;
             string body = TrimHighlightBody(rawText.Trim(), MaxHighlightBodyChars);
             if (string.IsNullOrEmpty(body)) return null;
-            string prefix = dispFloor <= 0 ? "序層" : $"第 {dispFloor} 層";
+            string prefix = LayerTitles.FloorLabel(dispFloor);
             return $"{prefix} — {body}";
         }
 

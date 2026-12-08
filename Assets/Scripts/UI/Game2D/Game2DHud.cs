@@ -17,6 +17,7 @@ namespace UI.Game2D
         public GameObject root;
 
         private bool _battle;
+        private bool _hideNav = true;
         private Game2DSpring _spNav;      // 航行用の GUI の引っ込み具合 (0 = 出ている / 1 = 画面の外)
         /// <summary>会心の衝撃で GUI 全体を揺らす量 (dot)。 戦闘演出 (Game2DBattleFx) が毎フレーム入れる。</summary>
         public static Vector2 ShakeDots;
@@ -24,7 +25,7 @@ namespace UI.Game2D
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { ShakeDots = Vector2.zero; }
         private int _lastShownPhase = -1;
-        private bool _wasLoading;
+        private bool _wasShown;
 
         /// <summary>旧い筐体の部品の GameObject の名前 (2026-11-24 に削除)。 builder で作り直していないシーンに残っていれば、 起動時に消す
         /// (スクリプトの外れた絵 = 錆びた GOLD の箱・金属のボタン・HP の計器が出たままにならないように)。</summary>
@@ -32,6 +33,7 @@ namespace UI.Game2D
 
         private void Awake()
         {
+            _spNav.Set(1f);
             if (root == null) return;
             foreach (var n in LegacyParts) { var t = root.transform.Find(n); if (t != null) Destroy(t.gameObject); }
         }
@@ -74,29 +76,49 @@ namespace UI.Game2D
             var gm = GameManager.Instance;
             if (gm == null) return;
             var phase = gm.CurrentPhase;
-            bool loading = Game2DLoadingScreen.Blocking || Game2DEndingScreen.Blocking || Game2DEventScreen.Showing;      // エンディングの画面 (#328)・イベントの画面 (2026-11-16) も液晶の全面を使う
-            bool show = phase != GameManager.GamePhase.Title && phase != GameManager.GamePhase.GameOver && !loading;      // ロード画面は液晶の全面を使う
+            var run = gm.Run;
+            bool fullScreen = Game2DLoadingScreen.Blocking || Game2DEndingScreen.Blocking || Game2DEventScreen.Showing;      // エンディングの画面 (#328)・イベントの画面 (2026-11-16) も液晶の全面を使う
+            bool show = phase != GameManager.GamePhase.Title && phase != GameManager.GamePhase.GameOver && !fullScreen;      // ロード画面は液晶の全面を使う
+            bool battle = phase == GameManager.GamePhase.Combat || Battle.Game2DBattleFx.Showing;
+            // 戦闘中・モーダル窓表示中・非航行フェーズは航行計器を収納する（手引きの板は WindowActive=false のため収納されない）
+            bool hideNav = battle || Game2DModal.WindowActive || phase != GameManager.GamePhase.MapNavigation;
+
+            // イベント中・非航行中でも所持金増減を同期し、地図復帰後の遅延暴発を防ぐ
+            if (run != null && extras != null)
+            {
+                bool inActiveRun = phase != GameManager.GamePhase.Title && phase != GameManager.GamePhase.GameOver
+                                   && !Game2DLoadingScreen.Blocking && !Game2DEndingScreen.Blocking;
+                extras.NoteGold(run, allowVisual: show && !hideNav, playSfx: inActiveRun);
+            }
+
             if (root != null && root.activeSelf != show) root.SetActive(show);
-            // ロード画面が抜けた直後: 計器盤を引っ込めた位置から、 戦闘から戻る時と同じばねで滑り込ませる (ぱっと出さない)
-            if (_wasLoading && !loading) { _spNav.Set(1f); Game2DSfx.Play("gui_in"); }
-            _wasLoading = loading;
+            // ロード・イベント等から復帰した直後: 計器盤を引っ込めた位置から、 戦闘から戻る時と同じばねで滑り込ませる (ぱっと出さない)
+            if (!_wasShown && show) { _spNav.Set(1f); _hideNav = true; }
+            _wasShown = show;
             if (!show) return;
 
-            bool battle = phase == GameManager.GamePhase.Combat || Battle.Game2DBattleFx.Showing;
-            if (battle != _battle || (int)phase != _lastShownPhase) { if (battle != _battle) Game2DSfx.Play(battle ? "gui_out" : "gui_in"); _battle = battle; _lastShownPhase = (int)phase; }
+            if (battle != _battle || hideNav != _hideNav || (int)phase != _lastShownPhase)
+            {
+                if (hideNav != _hideNav)
+                {
+                    if (!hideNav) Game2DSfx.Play("gui_in");
+                    else if (battle && !_battle) Game2DSfx.Play("gui_out");
+                }
+                _battle = battle;
+                _hideNav = hideNav;
+                _lastShownPhase = (int)phase;
+            }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             DebugGold(gm);
 #endif
             Animate();
-            var run = gm.Run;
-            if (run != null && extras != null) extras.NoteGold(run);      // 所持金の増減の手応え (点滅・粒・硬貨の音)。 戦闘中も数える (表示は戦闘の後)
         }
 
-        /// <summary>航行の計器は戦闘中は画面の外へ引っ込む (ばね)。 会心の衝撃では GUI 全体を揺らす。 引っ込んでいる間はボタンを受けない。</summary>
+        /// <summary>航行の計器は戦闘中・モーダル表示中・非航行フェーズでは画面の外へ引っ込む (ばね)。 会心の衝撃では GUI 全体を揺らす。 引っ込んでいる間はボタンを受けない。</summary>
         private void Animate()
         {
-            float target = _battle ? 1f : 0f, dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+            float target = _hideNav ? 1f : 0f, dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             // 出し入れはばね: 引っ込む時は少し遅れて勢いよく出ていき、 戻る時は行き過ぎて弾んで収まる
             _spNav.Go(target, 0f); _spNav.Step(dt);
             if (extras != null) extras.Drive(_spNav.Value(100f));

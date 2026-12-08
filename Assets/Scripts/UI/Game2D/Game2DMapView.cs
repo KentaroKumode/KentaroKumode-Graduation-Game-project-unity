@@ -148,6 +148,9 @@ namespace UI.Game2D
         private Vector2 Sp(double x, double y) => new Vector2(Mathf.Floor(_lox + (float)x * _ls + 0.5f) + 0.5f, Mathf.Floor(_loy + (float)y * _ls + 0.5f) + 0.5f);
         private Vector2 Sp(Vec2 p) => Sp(p.x, p.y);
 
+        /// <summary>右列計器 (x 416〜464) との干渉を抑えるため地図の表示中心を左へ寄せる量 (dot)。</summary>
+        private const float ViewBiasX = -16f;
+
         private void SetScreen(FreeMapSim sim, float dt)
         {
             float mapW = (float)FreeMapParams.Width, mapH = (float)FreeMapParams.Height;
@@ -166,7 +169,7 @@ namespace UI.Game2D
             float cy = spanY <= ih ? Mathf.Clamp(_camPos.y, mapH / 2f - slackY, mapH / 2f + slackY) : Mathf.Max(hy - padV, Mathf.Min(mapH - hy + padV, _camPos.y));
             if (!_camManual) { if (spanX <= iw) cx = mapW / 2f; if (spanY <= ih) cy = mapH / 2f; }
             _camPos = new Vector2(cx, cy);                      // 視点の中心を、 実際に映せる範囲へ丸めて保存する (端で押した分を溜めない)
-            _lox = Mathf.Round(spanX <= iw ? (iw - spanX) / 2f + padU * _ls - (cx - mapW / 2f) * _ls : Fit(0, iw, spanX, cx + padU) + padU * _ls);
+            _lox = Mathf.Round(spanX <= iw ? (iw - spanX) / 2f + ViewBiasX + padU * _ls - (cx - mapW / 2f) * _ls : Fit(ViewBiasX, iw, spanX, cx + padU) + padU * _ls);
             _loy = Mathf.Round(spanY <= ih ? (ih - spanY) / 2f + padV * _ls - (cy - mapH / 2f) * _ls : Fit(0, ih, spanY, cy + padV) + padV * _ls);
             _me = Sp(_meP.x, _meP.y);
         }

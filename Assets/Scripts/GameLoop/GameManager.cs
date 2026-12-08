@@ -272,8 +272,9 @@ namespace GameLoop
                 Log($"職業: {Run.playerClass} → スターター消耗品「{starterConsumable}」を配布");
             }
 
-            // ラン跨ぎで永続するスキル状態 (Nightfall の蓄積過剰ダメ等) をリセット
+            // ラン跨ぎで永続するスキル状態 (Nightfall の蓄積過剰ダメ等) と当ラン獲得トークン累計をリセット
             ItemSystem.PassiveSkills.PassiveSkillRegistry.ResetAllRunState();
+            MetaProgression.MetaTokenEarner.ResetRunEarned();
 
             // **戦闘乱数の通し番号をラン単位に戻す (2026-08-10)。**
             //   CombatManager はシングルトンなので、 リセットしないとバッチ全体で
@@ -464,7 +465,7 @@ namespace GameLoop
         private string FormatDisplayFloorLabel()
         {
             int f = Run != null ? Run.currentFloor : 0;
-            return f <= 0 ? "序層" : $"第 {f} 層";
+            return LayerTitles.FloorLabel(f);
         }
 
         private string BuildCombatDeathSummary(CombatResult result)

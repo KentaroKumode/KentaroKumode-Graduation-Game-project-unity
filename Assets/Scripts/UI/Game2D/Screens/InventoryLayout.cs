@@ -77,8 +77,11 @@ namespace UI.Game2D
         /// <summary>1 段に並ぶ升目の数 (送りの棒と 2 dot の間を除いた幅に入る数)。</summary>
         public static int Cols(int lineH) => Math.Max(1, (Grid(lineH).w - BarW - 2 + (Pitch - Cell)) / Pitch);
 
+        /// <summary>見出し行の上余白 (上端吸着を防ぐため 1 → 5 dot へ +4 dot 拡張)。</summary>
+        public const int HeadPadTop = 5;
+
         /// <summary>見出しの行の高さ。</summary>
-        public static int HeadH(int lineH) => lineH + 2;
+        public static int HeadH(int lineH) => lineH + 6;
 
         // ── 行 (見出しと升目の段) ──
 

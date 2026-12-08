@@ -30,12 +30,12 @@ namespace UI.Game2D
         private const int BandH = 112, CoreH = 64;
         /// <summary>大きい字の倍率 (1 ドット → Big×Big の点) と字の間。</summary>
         private const int Big = 2, Track = 3;
-        /// <summary>帯のいちばん濃い所の暗さ (0〜1)。 少し暗くするだけ。</summary>
-        private const float BandAlpha = 0.7f;
+        /// <summary>帯のいちばん濃い所の暗さ (0〜1)。</summary>
+        private const float BandAlpha = 0.88f;
 
         // 色: 落ち着いた象牙色 (名前)・灰褐色 (横線・小さい字)。 原色・彩度の高い色は使わない
         private static readonly Color32 NameCol = new Color32(0xd8, 0xcd, 0xb2, 255), LineCol = new Color32(0x9a, 0x8c, 0x72, 255),
-            SmallCol = new Color32(0xa8, 0x9c, 0x84, 255), SubCol = new Color32(0x84, 0x7a, 0x68, 255), Shade = new Color32(0x04, 0x03, 0x02, 255);
+            SmallCol = new Color32(0xa8, 0x9c, 0x84, 255), SubCol = new Color32(0xb6, 0xaa, 0x92, 255), Shade = new Color32(0x04, 0x03, 0x02, 255);
 
         /// <summary>シーンに無ければ付ける (シーンは git 管理外なので、 builder を回していない環境でも動くように)。 窓 (Game2DModal) と同じ格子に、 窓より奥へ置く。</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

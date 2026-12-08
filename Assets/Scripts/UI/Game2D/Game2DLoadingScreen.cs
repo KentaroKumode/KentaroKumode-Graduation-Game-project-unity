@@ -43,7 +43,7 @@ namespace UI.Game2D
 
         private static readonly Color32 Bg = new Color32(0x07, 0x10, 0x15, 255), Grid = new Color32(0x16, 0x23, 0x2a, 255),
             Ink = new Color32(0xd8, 0xec, 0xf2, 255), Dim = new Color32(0x4d, 0x6a, 0x76, 255),
-            Amber = new Color32(0xf0, 0xb0, 0x50, 255), Red = new Color32(0xe0, 0x60, 0x50, 255);
+            Amber = new Color32(0xf0, 0xb0, 0x50, 255), Gold = new Color32(0xf4, 0xc8, 0x5c, 255), Red = new Color32(0xe0, 0x60, 0x50, 255);
 
         /// <summary>遊び方のひとこと。 実装で確かめた規則だけ・数字はコードの定数から (変えたらここも追う)。</summary>
         private static string[] Tips => new[]
@@ -103,7 +103,7 @@ namespace UI.Game2D
         private RenderTexture _snap; private MaterialPropertyBlock _mpb;
         private enum Stage { Off, Enter, Show, Exit }
         private Stage _stage = Stage.Off; private float _stageT;
-        private bool _active; private float _t; private int _drawnStep = -1;
+        private bool _active; private float _t, _readyAt = -1f; private int _drawnStep = -1;
         private int _lastFloor = int.MinValue; private RunState _lastRun;
         private string _title, _tip, _stormLine;
 
@@ -172,7 +172,7 @@ namespace UI.Game2D
             {
                 _lastRun = run; _lastFloor = run.currentFloor;
                 Battle.FxLayerPreload.BeginLayer(run);                         // この層の演出の絵を読み始める (止まらない・読み終わるまでクリックを受けない)
-                Play(gm.FreeMap, "第 " + run.currentFloor + " 層");
+                Play(gm.FreeMap, LayerTitles.FloorLabel(run.currentFloor));
             }
             if (gm.CurrentPhase == GameManager.GamePhase.Title) { _lastRun = null; _lastFloor = int.MinValue; }
         }
@@ -226,7 +226,7 @@ namespace UI.Game2D
             if (sim == null || !EnsureQuad()) return;                         // 航行の地図を持たない層 (ボス戦だけの層) は出さない
             CopyMap(sim);
             var tips = Tips; _tip = tips[Random.Range(0, tips.Length)];       // 演出なので GameRng は使わない (ランの乱数を動かさない)
-            _title = title; _t = 0f; _drawnStep = -1; _active = true; _instanceActive = true;
+            _title = title; _t = 0f; _readyAt = -1f; _drawnStep = -1; _active = true; _instanceActive = true;
             _stage = Stage.Enter; _stageT = 0f;
             Game2DModal.LockScreenInput(this);
             if (_tex == null)
@@ -349,7 +349,7 @@ namespace UI.Game2D
             string head = _title + (done ? " 測量完了" : " 測量中" + new string('・', 1 + (int)(tt * 3f) % 3));
             Jp(head, MapBox.x, HeadY, done ? Amber : Ink);
             int total = 0; foreach (var s in _skip) if (!s) total++;
-            string count = "PLOT " + seen.ToString("00") + "/" + total.ToString("00");
+            string count = "測点 " + seen + "/" + total;
             Jp(count, MapBox.xMax - Game2DJpFont.Width(count), HeadY, Dim);
             if (!string.IsNullOrEmpty(_stormLine)) Jp(_stormLine, TipBox.x, HeadY, Amber);      // 嵐の種類と時計 (2026-11-13)
 
@@ -358,9 +358,10 @@ namespace UI.Game2D
             for (int x = TipBox.x; x < TipBox.xMax; x += 2) Set(x, TipBox.y + 24, Dim);
             int tipLines = (TipBox.height - 32 - Game2DJpFont.Cell - 4) / Game2DJpFont.LineH;
             JpWrap(_tip, TipBox.x, TipBox.y + 32, TipBox.width, Ink, tipLines);
-            // 進む合図: 測り終えたら明滅 (クリックを待っている)
-            bool ready = done && !Battle.FxLayerPreload.Busy;                // 演出の絵を読み終わるまでは、 測り終えても暗いまま (押せない)
-            if (!ready || (int)(tt * 2.5f) % 2 == 0) Jp("クリックで進む", TipBox.x, TipBox.yMax - Game2DJpFont.Cell, ready ? Ink : Dim);
+            // 進む合図: ロード完了前は非表示、完了後に金色明滅で表示する
+            bool ready = done && !Battle.FxLayerPreload.Busy;
+            if (ready && _readyAt < 0f) _readyAt = tt;
+            if (ready && (int)((tt - _readyAt) * 2.5f) % 2 == 0) Jp("クリックで進む", TipBox.x, TipBox.yMax - Game2DJpFont.Cell, Gold);
 
             _tex.SetPixels32(_out); _tex.Apply(false);
         }

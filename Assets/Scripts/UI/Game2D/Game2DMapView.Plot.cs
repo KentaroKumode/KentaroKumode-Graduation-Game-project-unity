@@ -700,7 +700,7 @@ namespace UI.Game2D
             }
         }
 
-        // ── 読み出し (8 方位コンパスローズ + 出口・縮尺・現在位置 + 宝の知らせ) ──
+        // ── 読み出し (8 方位コンパスローズ + 出口・縮尺 + 宝の知らせ) ──
         private static readonly string[] Compass = { "北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西" };
 
         private const int TreasureNoteX = 64, TreasureNoteTop = 50;
@@ -754,13 +754,10 @@ namespace UI.Game2D
             int sec = Mathf.RoundToInt(b / (Mathf.PI * 2f / 16f)) % 16;
             float ang = sec * Mathf.PI * 2f / 16f - Mathf.PI / 2f;
 
-            DrawCompassRose(ReadoutX + 122, H - 19, ang, !exitHidden);
+            DrawCompassRose(ReadoutX + 122, H - 22, ang, !exitHidden);
 
-            Text("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 35, _lc.hi, Align.Left);
-            Text("縮尺 " + _zoom + "倍", ReadoutX, H - 22, _lc.dim, Align.Left);
-            char col = (char)('A' + Mathf.Clamp(Mathf.FloorToInt((float)me.x / 2f), 0, 25));
-            int row = Mathf.FloorToInt((float)me.y / 2f) + 1;
-            Text("現在 " + col + row, ReadoutX, H - 9, _lc.dim, Align.Left);
+            Text("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 32, _lc.hi, Align.Left);
+            Text("縮尺 " + _zoom + "倍", ReadoutX, H - 19, _lc.dim, Align.Left);
 
             if (sim.TreasureTaken)
             {

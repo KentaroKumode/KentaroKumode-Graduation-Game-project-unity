@@ -18,6 +18,7 @@ namespace UI.Game2D
         private List<InventoryLayout.Line> _lines = new List<InventoryLayout.Line>();
         private readonly List<KeyValuePair<int, InventoryLayout.Box>> _cells = new List<KeyValuePair<int, InventoryLayout.Box>>();
         private int _top, _focus = -1, _hover = -1;
+        private bool _preferFirst = true;
         private string _term; private RectInt _termAt;   // ポインタの下の用語 (詳細の欄の説明文の中)
         private readonly ItemDetailPane _pane = new ItemDetailPane();
 
@@ -34,24 +35,27 @@ namespace UI.Game2D
         public ItemCardInfo Focused => _focus >= 0 && _focus < _flat.Count ? _flat[_focus] : null;
         public int Count => _flat.Count;
 
-        /// <summary>並べる物を差し替える (区切り = <see cref="ItemCardInfo.Kind"/> の順)。 フォーカスは同じ品 (key) に残す。 無くなったら同じ位置の品へ。</summary>
+        /// <summary>並べる物を差し替える (区切り = <see cref="ItemCardInfo.Kind"/> の順)。 フォーカスは同じ品 (key) に残す。 開いた直後は先頭アイテムを自動選択する。</summary>
         public void SetItems(List<List<ItemCardInfo>> sections)
         {
             string keep = Focused?.key; int keepIdx = _focus;
+            bool wantFirst = _preferFirst;
+            _preferFirst = false;
             _sections = sections ?? new List<List<ItemCardInfo>>();
             _flat.Clear(); var counts = new List<int>();
             foreach (var s in _sections) { _flat.AddRange(s); counts.Add(s.Count); }
             _lines = InventoryLayout.BuildLines(counts, InventoryLayout.Cols(LH));
             _focus = -1;
             if (keep != null) { for (int i = 0; i < _flat.Count; i++) if (_flat[i].key == keep) { _focus = i; break; } if (_focus < 0 && _flat.Count > 0) _focus = Mathf.Clamp(keepIdx, 0, _flat.Count - 1); }
+            else if (wantFirst && _flat.Count > 0) _focus = 0;
             if (_hover >= _flat.Count) _hover = -1;      // ポインタの下の升目は残す (押すたびに吹き出しと音をやり直さない)
             var g = InventoryLayout.Grid(LH);
             _top = _focus >= 0 ? InventoryLayout.EnsureVisible(_lines, _top, _focus, g.h, LH) : InventoryLayout.ClampTop(_lines, _top, g.h, LH);
             _pane.Show(Focused);
         }
 
-        /// <summary>フォーカスと送りを最初に戻す (開き直した時)。</summary>
-        public void ResetView() { _focus = -1; _hover = -1; _top = 0; _pane.Show(null); }
+        /// <summary>フォーカスと送りを最初に戻す (開き直した時)。 次の SetItems で先頭品があれば自動フォーカスする。</summary>
+        public void ResetView() { _focus = -1; _hover = -1; _top = 0; _preferFirst = true; _pane.Show(null); }
 
         private void SetFocus(int f)
         {
@@ -79,8 +83,9 @@ namespace UI.Game2D
                     if (ln.heading)
                     {
                         string h = ItemCardInfo.KindNames[ln.section] + " " + ln.count;
-                        int hw = Game2DJpFont.Draw(p, h, g.x + 1, y + 1, Game2DKit.Dim);
-                        p.Rect(g.x + 1 + hw + 4, y + 1 + Game2DJpFont.Cell / 2, g.w - InventoryLayout.BarW - 2 - hw - 6, 1, Game2DKit.Faint);
+                        int hy = y + InventoryLayout.HeadPadTop;
+                        int hw = Game2DJpFont.Draw(p, h, g.x + 1, hy, Game2DKit.Ink);
+                        p.Rect(g.x + 1 + hw + 4, hy + Game2DJpFont.Cell / 2, g.w - InventoryLayout.BarW - 2 - hw - 6, 1, Game2DKit.Dim);
                     }
                     y += ln.Height(LH);
                 }

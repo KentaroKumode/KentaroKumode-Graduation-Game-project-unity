@@ -50,6 +50,7 @@ namespace UI.Game2D
             BlueC = new Color32(110, 170, 236, 255), GreenC = new Color32(104, 170, 108, 255), GreenHi = new Color32(160, 214, 160, 255), Chg = new Color32(232, 190, 80, 255),
             ChgDark = new Color32(92, 70, 24, 255), BarEmpty = new Color32(38, 30, 30, 255), CardBg = new Color32(26, 22, 24, 255), ArtBg = new Color32(20, 17, 19, 255),
             SockBg = new Color32(14, 12, 13, 255), TipBg = new Color32(30, 26, 28, 255), Heavy = new Color32(0xff, 0xb3, 0x47, 255), Faint = new Color32(80, 60, 56, 255),
+            PipEmpty = new Color32(114, 96, 88, 255),
             NotchDone = new Color32(0x6a, 0x5a, 0x48, 255), Amber = Game2DKit.Amber,
             // 板 (Plate) の色: 面・明るい帯・暗い帯・押せない時の帯・くぼみ・琥珀の面の上の字
             PlateBody = Game2DKit.Off, PlateHi = Game2DKit.Dim, PlateLo = new Color32(0x1a, 0x15, 0x0f, 255), PlateFaint = Game2DKit.Faint,
@@ -610,30 +611,43 @@ namespace UI.Game2D
             {
                 int px = xr + i * BattleLcdLayout.PipStep, py = yI + 4;
                 Rect(px - 1, py - 1, BattleLcdLayout.PipSize + 2, BattleLcdLayout.PipSize + 2, Edge);
-                Rect(px, py, BattleLcdLayout.PipSize, BattleLcdLayout.PipSize, i < s.Stage ? RedC : Faint);
+                Rect(px, py, BattleLcdLayout.PipSize, BattleLcdLayout.PipSize, i < s.Stage ? RedC : PipEmpty);
             }
-            // 前触れの行 (2026-12-06・作者: 文は要らない・記号 + 数字): 絵 (無ければ短い名) と数だけを並べる。 いつ満たすと何が起きるか、 の説明は頭上に触った時の板 (EnemyTipLines)
-            var parts = new List<KeyValuePair<string, string>>(4); bool hot = false;      // Key = 絵の名前 (Resources/Game2D/Icons・null なら字だけ)・Value = 字
-            if (s.downPending > 0) { parts.Add(Tok(null, s.downNextKind == (int)CombatSystem.DownKind.Resisted ? "次 無効" : s.downNextKind == (int)CombatSystem.DownKind.Stagger || (s.downNextKind < 0 && s.downNextWeak) ? "次 よろめき" : "次 ダウン")); hot = true; }
+            // 前触れの行 (2026-12-06・作者: 文は要らない・記号 + 数字): 絵 (無ければ短い名) と数だけを並べる。 大技前触れは琥珀色＋T で通常攻撃の剣・数値と明確に分離する。
+            var parts = new List<HeadTok>(4);
+            if (s.downPending > 0) parts.Add(new HeadTok(null, s.downNextKind == (int)CombatSystem.DownKind.Resisted ? "次 無効" : s.downNextKind == (int)CombatSystem.DownKind.Stagger || (s.downNextKind < 0 && s.downNextWeak) ? "次 よろめき" : "次 ダウン", Heavy));
             else
             {
-                if (s.guardIn == 1) parts.Add(Tok("guard", "1"));
-                if (s.heavyIn >= 1 && (s.heavyIn == 1 || s.HasDown)) { parts.Add(Tok("heavy", s.heavyIn.ToString())); hot |= s.heavyIn == 1; }      // 大技まで何ターンか (次のターン = 1)
+                if (s.guardIn == 1) parts.Add(new HeadTok("guard", "1T", BlueC));
+                if (s.heavyIn >= 1 && (s.heavyIn == 1 || s.HasDown))
+                {
+                    var hc = s.heavyIn == 1 ? Heavy : Amber;
+                    parts.Add(new HeadTok("heavy", s.heavyIn + "T", hc, hc));      // 大技まで何ターンか (琥珀アイコン + 単位 T)
+                }
             }
-            if (LethalParry.DesperateCountNow > 0) { parts.Add(Tok(null, "決死+" + LethalParry.DesperateBonusPctNow + "%")); hot = true; }
-            if (s.down && (!s.downWeak || BossDown.TakenMulNow)) { parts.Add(Tok(null, "×" + BossDown.MulNow.ToString("0.0#"))); hot = true; }
-            else if (s.crackBreakTurn >= 0) { parts.Add(Tok(null, "亀裂" + Mathf.Max(0, s.crackBreakTurn - s.turn + 1))); hot = true; }      // 割れるまでのターン (0 = このターン)
-            else if (s.downNotchHp >= 0 && s.downCracks != null && s.downBroken < s.downCracks.Length && s.downCracks[s.downBroken] >= 0) { parts.Add(Tok(null, "亀裂")); hot = true; }
+            if (LethalParry.DesperateCountNow > 0) parts.Add(new HeadTok(null, "決死+" + LethalParry.DesperateBonusPctNow + "%", Heavy));
+            if (s.down && (!s.downWeak || BossDown.TakenMulNow)) parts.Add(new HeadTok(null, "×" + BossDown.MulNow.ToString("0.0#"), Heavy));
+            else if (s.crackBreakTurn >= 0) parts.Add(new HeadTok(null, "亀裂" + Mathf.Max(0, s.crackBreakTurn - s.turn + 1), Heavy));      // 割れるまでのターン (0 = このターン)
+            else if (s.downNotchHp >= 0 && s.downCracks != null && s.downBroken < s.downCracks.Length && s.downCracks[s.downBroken] >= 0) parts.Add(new HeadTok(null, "亀裂", Heavy));
             const int gap = 6, iconW = 12 + 2;
-            int total = -gap; foreach (var p in parts) total += gap + (p.Key != null ? iconW : 0) + Game2DJpFont.Width(p.Value);
+            int total = -gap; foreach (var p in parts) total += gap + (p.icon != null ? iconW : 0) + Game2DJpFont.Width(p.text);
             int x = cx - total / 2;
             foreach (var p in parts)
             {
-                if (p.Key != null) { _fx.StampIcon(p.Key, x, yN); x += iconW; }
-                Txt(p.Value, x, yN, hot ? Heavy : DimC); x += Game2DJpFont.Width(p.Value) + gap;
+                if (p.icon != null) { _fx.StampIcon(p.icon, x, yN, p.iconTint); x += iconW; }
+                Txt(p.text, x, yN, p.textCol); x += Game2DJpFont.Width(p.text) + gap;
             }
         }
-        private static KeyValuePair<string, string> Tok(string icon, string text) => new KeyValuePair<string, string>(icon, text);
+        private readonly struct HeadTok
+        {
+            public readonly string icon, text;
+            public readonly Color32 textCol;
+            public readonly Color32? iconTint;
+            public HeadTok(string icon, string text, Color32 textCol, Color32? iconTint = null)
+            {
+                this.icon = icon; this.text = text; this.textCol = textCol; this.iconTint = iconTint;
+            }
+        }
 
         // ── 敵の頭上の棒 ──
 
@@ -1181,7 +1195,7 @@ namespace UI.Game2D
             {
                 lines = RelicTipLines(_relics[_hoverRelic], out head); edge = headCol = Chg; anchor = RelicRect(_hoverRelic); above = false; dimCaps = true;
             }
-            else if (_hoverZone == Zone.Head) { lines = EnemyTipLines(); edge = RedC; headCol = Bone; anchor = HeadRect(); above = false; }
+            else if (_hoverZone == Zone.Head) { lines = EnemyTipLines(out bool hasEnemyName); edge = RedC; headCol = hasEnemyName ? Gold2 : Bone; anchor = HeadRect(); above = false; }
             else if (_hoverZone == Zone.Hp) { lines = HpTipLines(); edge = GreenC; headCol = Bone; anchor = HpRect(); }
             else if (_hoverZone == Zone.Orb && ExtrasUp) { lines = OrbTipLines(); edge = headCol = Chg; anchor = ChargeRect(); }
             else if (_hoverZone == Zone.Deck && ExtrasUp) { lines = DeckTipLines(); edge = DimC; anchor = DeckRect(); above = false; }
@@ -1234,11 +1248,14 @@ namespace UI.Game2D
             return l;
         }
 
-        /// <summary>敵の頭上に触った時: 常設しない数 (敵の出目・攻撃・防御・ターン・激化の段と次の段まで・目盛りまで・不安定)。</summary>
-        private List<string> EnemyTipLines()
+        /// <summary>敵の頭上に触った時: 先頭に敵名、続けて常設しない数 (敵の出目・攻撃・防御・ターン・激化の段と次の段まで・目盛りまで・不安定)。</summary>
+        private List<string> EnemyTipLines(out bool hasEnemyName)
         {
+            hasEnemyName = false;
             var s = _sim; var l = new List<string>();
             if (s.phase == Game2DBattleSim.P.ERoll) return l;
+            var enemy = CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy;
+            if (enemy != null && !string.IsNullOrEmpty(enemy.displayName)) { l.Add(enemy.displayName); hasEnemyName = true; }
             var dice = new List<string>(); for (int i = 0; i < s.enemyDiceCount; i++) dice.Add(s.ed[i].ToString());
             l.Add("敵の出目 " + string.Join("・", dice) + " (計 " + s.EnemyDiceSum + ")");
             l.Add("攻撃 " + s.eatk + (s.burst > 0 ? " + 烈炎 " + s.burst : "") + "  防御 " + s.edef);

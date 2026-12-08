@@ -96,13 +96,13 @@ namespace UI.Game2D
 
         private ScreenDef Build()
         {
-            var d = new ScreenDef { id = "resume_panel", jp = true, w = 360 };
+            var d = new ScreenDef { id = "resume_panel", jp = true, plate = true, w = 360 };
             var s = _data;
             if (!_confirmNew)
             {
                 d.title = "中断したラン";
                 d.sub = "保存 " + SavedAt(s.savedAtUtc);
-                d.body = "第 " + s.sumFloor + " 層 ／ " + ClassName(s.sumClass) + " ／ HP " + s.sumHp + "/" + s.sumMaxHp + " ／ 所持金 " + s.sumCoins + "G"
+                d.body = LayerTitles.FloorLabel(s.sumFloor) + " ／ " + ClassName(s.sumClass) + " ／ HP " + s.sumHp + "/" + s.sumMaxHp + " ／ 所持金 " + s.sumCoins + "G"
                        + (s.sumDifficulty > 0 ? " ／ 難易度 " + s.sumDifficulty : "")
                        + "\n\n続きから再開すると、 この記録は消える。";
                 d.bodyLines = 4;
@@ -142,7 +142,7 @@ namespace UI.Game2D
                         if (gm != null && gm.ResumeFromSave(out why)) { Close(); return; }
                         Debug.LogWarning($"[Game2DResumePanel] 再開できない: {why}");
                         // 読めなかった記録は消えている。 理由だけ見せて閉じる (「はじめる」をもう一度押せば新しく始まる)
-                        var err = new ScreenDef { id = "resume_panel", jp = true, w = 360, title = "再開できない", body = why + (RunSave.Exists ? "" : "\n記録は消えた。"), bodyLines = 3 };
+                        var err = new ScreenDef { id = "resume_panel", jp = true, plate = true, w = 360, title = "再開できない", body = why + (RunSave.Exists ? "" : "\n記録は消えた。"), bodyLines = 3 };
                         err.buttons.Add(new ModalBtn { label = "閉じる", action = "close", primary = true });
                         err.onAction = (a2, __) => Close();
                         _def = err; modal.Replace(err);

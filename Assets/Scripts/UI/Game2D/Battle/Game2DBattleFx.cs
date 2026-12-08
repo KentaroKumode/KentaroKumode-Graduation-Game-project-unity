@@ -1622,8 +1622,14 @@ namespace UI.Game2D.Battle
             return _icons[name] = s;
         }
 
-        /// <summary>頭上の印の絵を 1 つ打つ (液晶の中の戦闘の画面 Game2DBattleLcd.DrawHead が、 前触れの行に使う)。</summary>
-        public void StampIcon(string name, int x, int y) { var s = Icon(name); if (BattleReadability.Outline) StampRim(s, x, y); Stamp(s, x, y); }
+        /// <summary>頭上の印の絵を 1 つ打つ (液晶の中の戦闘の画面 Game2DBattleLcd.DrawHead が、 前触れの行に使う)。 tint 指定時は明度を保って着色する。</summary>
+        public void StampIcon(string name, int x, int y, Color32? tint = null)
+        {
+            var s = Icon(name);
+            if (BattleReadability.Outline) StampRim(s, x, y);
+            if (tint.HasValue) StampTint(s, x, y, new Col(tint.Value.r, tint.Value.g, tint.Value.b));
+            else Stamp(s, x, y);
+        }
 
         /// <summary>1 dot ずつ写す (拡縮・回転なし)。</summary>
         private void Stamp(BSprite s, int x, int y)
@@ -1633,6 +1639,19 @@ namespace UI.Game2D.Battle
                 {
                     int k = (j * s.w + i) * 4; if (s.d[k + 3] < 128) continue;
                     _c.Put(x + i, y + j, new Col(s.d[k], s.d[k + 1], s.d[k + 2]));
+                }
+        }
+
+        /// <summary>元絵の明度階調を保ちつつ指定色へ着色して打つ (大技アイコンを通常攻撃の鋼色から明確に色分けする)。</summary>
+        private void StampTint(BSprite s, int x, int y, Col tint)
+        {
+            if (s == null) return;
+            for (int j = 0; j < s.h; j++) for (int i = 0; i < s.w; i++)
+                {
+                    int k = (j * s.w + i) * 4; if (s.d[k + 3] < 128) continue;
+                    float lum = (s.d[k] * 0.299f + s.d[k + 1] * 0.587f + s.d[k + 2] * 0.114f) / 255f;
+                    float m = Mathf.Clamp01(lum * 1.15f);
+                    _c.Put(x + i, y + j, new Col(tint.r * m, tint.g * m, tint.b * m));
                 }
         }
 
@@ -1646,8 +1665,9 @@ namespace UI.Game2D.Battle
             if (m.intent > 0)
             {
                 string v = m.atk.ToString(); int tw = Game2DJpFont.Width(v), w = 12 + 3 + tw, x = x0 - w / 2, y = HeadFeet(fe) + BattleLcdLayout.HeadIntentDy;
-                if (BattleReadability.Outline) { StampRim(Icon(m.intent == 2 ? "heavy" : "attack"), x, y); TextRim(v, x + 15, y); }
-                Stamp(Icon(m.intent == 2 ? "heavy" : "attack"), x, y);
+                var ic = Icon(m.intent == 2 ? "heavy" : "attack");
+                if (BattleReadability.Outline) { StampRim(ic, x, y); TextRim(v, x + 15, y); }
+                if (m.intent == 2) StampTint(ic, x, y, MarkHeavy); else Stamp(ic, x, y);
                 Text35(v, x + 15, y, 1, m.intent == 2 ? MarkHeavy : MarkAtk, 0);
             }
             // 足もとの下と体の下の端は筐体の計器 (HP・物資・丸い窓) に隠れるので、 体の脇の計器より上に、 下から上へ積む (2026-11-11)
