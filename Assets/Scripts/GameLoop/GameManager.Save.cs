@@ -54,6 +54,7 @@ namespace GameLoop
                     hasMetaBoardSnapshot = true,
                     metaBoardOpenMask = boardSnap.OpenMask,
                     metaBoardPlacements = boardSnap.ClonePlacements(),
+                    runDeathSummary = Run.runDeathSummary ?? "",
                 };
                 ItemSystem.PassiveSkills.PassiveSkillRegistry.CaptureAllRunState(data.skillIds, data.skillStates);
             }
@@ -107,6 +108,8 @@ namespace GameLoop
                 run.metaBoardSnapshot = data.hasMetaBoardSnapshot
                     ? MetaProgression.MetaBoardSnapshot.Restore(data.metaBoardOpenMask, data.metaBoardPlacements)
                     : MetaProgression.MetaBoardSnapshot.Capture(MetaProgression.MetaProgressManager.Instance?.State);
+                run.runDeathSummary = data.runDeathSummary ?? "";
+                if (run.chronicle == null) run.chronicle = new System.Collections.Generic.List<string>();
                 map = RunSave.RestoreMap(data.map);
             }
             catch (Exception e)

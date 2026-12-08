@@ -205,8 +205,9 @@ namespace GameLoop
 
             if ((ev & FreeMapEvent.Died) != 0)
             {
-                Log(sim.HpPayReason == FreeMapSim.HpReasonStorm ? "嵐の中で力尽きた" : "物資が尽き、歩き続けた末に倒れた");
-                EndRunAsGameOver();
+                string hpReason = sim.HpPayReason;
+                Log(hpReason == FreeMapSim.HpReasonStorm ? "嵐の中で力尽きた" : "物資が尽き、歩き続けた末に倒れた");
+                EndRunAsGameOver(BuildFreeMapDeathSummary(hpReason));
                 return;
             }
             if (NavOnly)

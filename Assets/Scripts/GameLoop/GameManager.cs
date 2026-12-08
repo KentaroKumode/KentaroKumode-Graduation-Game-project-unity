@@ -454,14 +454,79 @@ namespace GameLoop
             if (ProvisionSystem.ApplyArrival(Run))
             {
                 Log("燃え尽き: 佯狂者の冠で最大HPが尽きてラン終了");
-                EndRunAsGameOver();
+                EndRunAsGameOver($"{FormatDisplayFloorLabel()} — 佯狂者の冠に燃え尽きた");
                 return;
             }
 
             ActivateTile(mm.CurrentNode);
         }
 
-        private void EndRunAsGameOver()
+        private string FormatDisplayFloorLabel()
+        {
+            int f = Run != null ? Run.currentFloor : 0;
+            return f <= 0 ? "序層" : $"第 {f} 層";
+        }
+
+        private string BuildCombatDeathSummary(CombatResult result)
+        {
+            string floor = FormatDisplayFloorLabel();
+            string enemyName = !string.IsNullOrEmpty(result.enemyDisplayName)
+                ? result.enemyDisplayName
+                : (CurrentEnemy?.displayName ?? "");
+            string enemyId = !string.IsNullOrEmpty(result.enemyId)
+                ? result.enemyId
+                : (CurrentEnemy?.id ?? "");
+            if (string.IsNullOrEmpty(enemyName))
+                return $"{floor} — 戦闘で倒れた";
+
+            switch (result.deathCause)
+            {
+                case ItemSystem.PassiveSkills.DeathCause.Judgment:
+                    return $"{floor} — {enemyName}の業火に倒れた";
+                case ItemSystem.PassiveSkills.DeathCause.Reflect:
+                    return $"{floor} — {enemyName}の反射で倒れた";
+                case ItemSystem.PassiveSkills.DeathCause.Burst:
+                    return $"{floor} — {enemyName}の爆ぜ火に倒れた";
+                case ItemSystem.PassiveSkills.DeathCause.Chip:
+                    if (enemyId == BossIds.Layer5Judgment)
+                        return $"{floor} — {enemyName}の審判の炎に倒れた";
+                    if (enemyId == BossIds.Layer3Marsh)
+                        return $"{floor} — {enemyName}の毒に倒れた";
+                    return $"{floor} — {enemyName}の継続ダメージで倒れた";
+                case ItemSystem.PassiveSkills.DeathCause.MassiveBleed:
+                    return $"{floor} — {enemyName}の大出血で倒れた";
+                case ItemSystem.PassiveSkills.DeathCause.Rift:
+                    return $"{floor} — {enemyName}の裂け目に呑まれた";
+                case ItemSystem.PassiveSkills.DeathCause.Erosion:
+                    return $"{floor} — 蝕みで倒れた（{enemyName}戦）";
+                case ItemSystem.PassiveSkills.DeathCause.Other:
+                    if (BossIds.IsVesca(enemyId))
+                        return $"{floor} — {enemyName}の処刑に倒れた";
+                    return $"{floor} — {enemyName}に倒れた";
+                default:
+                    return $"{floor} — {enemyName}に倒れた";
+            }
+        }
+
+        private string BuildEventDeathSummary(string eventName)
+        {
+            string floor = FormatDisplayFloorLabel();
+            return !string.IsNullOrEmpty(eventName)
+                ? $"{floor} — 〈{eventName}〉の代償で倒れた"
+                : $"{floor} — イベントの代償で倒れた";
+        }
+
+        private string BuildFreeMapDeathSummary(string hpPayReason)
+        {
+            string floor = FormatDisplayFloorLabel();
+            if (hpPayReason == MapSystem.FreeMove.FreeMapSim.HpReasonStorm)
+                return $"{floor} — 嵐に呑まれた";
+            if (hpPayReason == "雹")
+                return $"{floor} — 雹に打たれて倒れた";
+            return $"{floor} — 物資が尽きて倒れた";
+        }
+
+        private void EndRunAsGameOver(string deathSummary = null, string fatalEnemyId = null)
         {
             // 敗北終了時は未解決の選択キューを破棄し、GameOver 画面の上に選択窓が割り込むのを防ぐ
             Run?.pendingWeaponIds?.Clear();
@@ -473,7 +538,15 @@ namespace GameLoop
             PendingChallengeTiers.Clear();
             _challengeOffer = null;
             _entryHealPending = false;
-            Run.EndRun();
+            if (Run != null)
+            {
+                if (!string.IsNullOrEmpty(deathSummary))
+                    Run.runDeathSummary = deathSummary;
+                else if (string.IsNullOrEmpty(Run.runDeathSummary))
+                    Run.runDeathSummary = $"{FormatDisplayFloorLabel()} — 力尽きた";
+                RunChronicle.End(Run, RunChronicle.EndDeath, fatalEnemyId);
+                Run.EndRun();
+            }
             SetPhase(GamePhase.GameOver);
             OnGameOver?.Invoke(Run);
         }

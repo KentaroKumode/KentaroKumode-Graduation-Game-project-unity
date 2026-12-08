@@ -138,7 +138,8 @@ namespace GameLoop
                 }
 
                 if (InPursuerCombat) NavDiag.End(NavDiag.Died, Run);   // [計装 2026-11-12・#35]
-                EndRunAsGameOver();
+                string fatalEnemyId = !string.IsNullOrEmpty(result.enemyId) ? result.enemyId : CurrentEnemy?.id;
+                EndRunAsGameOver(BuildCombatDeathSummary(result), fatalEnemyId);
                 return;
             }
 
@@ -147,6 +148,7 @@ namespace GameLoop
             {
                 returnToMapAfterEventCombat = false;
                 AddBattleWinInstability(elite: false, pursuer: false);   // 不安定化: イベントの戦闘も通常の戦闘と同じ +1 (2026-11-13)
+                string eventName = EventEncounter.Instance?.Current?.name;
                 EventEncounter.Instance?.ApplyPostCombatEffects();
                 EventEncounter.Instance?.Clear();
                 if (Run != null && Run.playerHP <= 0)
@@ -154,7 +156,7 @@ namespace GameLoop
                     EventEncounter.Instance?.TakePendingTurns();
                     EventEncounter.Instance?.TakePendingNav();
                     Log("イベント戦闘後の代償により力尽きた");
-                    EndRunAsGameOver();
+                    EndRunAsGameOver(BuildEventDeathSummary(eventName));
                     return;
                 }
                 SetPhase(GamePhase.MapNavigation);

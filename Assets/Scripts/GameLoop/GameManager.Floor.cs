@@ -399,7 +399,12 @@ namespace GameLoop
         private void CompleteRunClear(string clearLog)
         {
             MetaProgression.Achievements.AchievementService.CompleteRun(Run);
-            Run.EndRun();
+            if (Run != null)
+            {
+                Run.runDeathSummary = "";
+                RunChronicle.End(Run, RunChronicle.EndClear, Run.lastBossId);
+                Run.EndRun();
+            }
             SetPhase(GamePhase.RunClear);
             OnRunCleared?.Invoke(Run);
             Log(clearLog);

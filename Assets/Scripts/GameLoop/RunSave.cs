@@ -127,6 +127,8 @@ namespace GameLoop
             public int metaBoardOpenMask;
             /// <summary>ラン開始時の整備盤の有効配置パネル一覧。</summary>
             public List<MetaProgression.BoardPlacement> metaBoardPlacements = new List<MetaProgression.BoardPlacement>();
+            /// <summary>ラン敗北時の死因 1 行サマリー（旧セーブでは未保存のため空文字へフォールバック）。</summary>
+            public string runDeathSummary = "";
         }
 
         // ============================================================

@@ -28,6 +28,323 @@ namespace GameLoop
         /// 圧倒・順当だけを落とす形になる。</summary>
         public const int MaxBeats = 20;
 
+        /// <summary>リザルト画面（480×270 のミニマル戦歴カード）向けの抜粋既定行数。</summary>
+        public const int DefaultHighlightLines = 2;
+
+        /// <summary>ハイライト 1 行の本文最大文字数（"第 N 層 — " を含め 480×270 の安全域 400dot 内に収まる上限）。</summary>
+        public const int MaxHighlightBodyChars = 36;
+
+        // ─────────────────────────────────────────────────────────
+        //  リザルト向け抜粋（1〜2 行のハイライト）
+        // ─────────────────────────────────────────────────────────
+
+        /// <summary>リザルト画面（480×270 のミニマル戦歴カード）向けの戦記ハイライトを 1〜2 行抜粋する。
+        /// イベントの <c>@@</c> 記録文やボス撃破・重大な転機を優先選抜し、階層表記は表示層（1〜5）に揃える。
+        /// 記録が空・null の場合は空リストを返す。</summary>
+        public static List<string> RenderHighlights(RunState run, int maxLines = DefaultHighlightLines)
+            => RenderHighlights(run?.chronicle, maxLines);
+
+        /// <summary>行動台帳のコード列からリザルト向けハイライトを抜粋するオーバーロード。</summary>
+        public static List<string> RenderHighlights(IReadOnlyList<string> chronicle, int maxLines = DefaultHighlightLines)
+        {
+            var result = new List<string>();
+            if (chronicle == null || chronicle.Count == 0 || maxLines <= 0) return result;
+
+            var candidates = new List<HighlightCandidate>();
+            for (int i = 0; i < chronicle.Count; i++)
+            {
+                var b = Parse(chronicle[i], i);
+                if (TryBuildHighlightCandidate(b, out var cand))
+                    candidates.Add(cand);
+            }
+            if (candidates.Count == 0) return result;
+
+            var picked = new List<HighlightCandidate>(Math.Min(maxLines, candidates.Count));
+            var usedKeys = new HashSet<string>(StringComparer.Ordinal);
+            var usedTexts = new HashSet<string>(StringComparer.Ordinal);
+            var usedKinds = new HashSet<HighlightKind>();
+
+            while (picked.Count < maxLines)
+            {
+                int bestIdx = -1;
+                int bestEff = int.MinValue;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var c = candidates[i];
+                    if (usedKeys.Contains(c.dedupKey) || usedTexts.Contains(c.text)) continue;
+                    // 同種カテゴリが並ぶより「重大イベント＋ボス撃破」のように異種で組む方が物語性が高い
+                    int eff = c.score - (usedKinds.Contains(c.kind) ? 20 : 0);
+                    if (bestIdx < 0 || eff > bestEff
+                        || (eff == bestEff && c.beat.index > candidates[bestIdx].beat.index))
+                    {
+                        bestIdx = i;
+                        bestEff = eff;
+                    }
+                }
+                if (bestIdx < 0) break;
+
+                var chosen = candidates[bestIdx];
+                picked.Add(chosen);
+                usedKeys.Add(chosen.dedupKey);
+                usedTexts.Add(chosen.text);
+                usedKinds.Add(chosen.kind);
+            }
+
+            // 選んだ 1〜2 行は出来事の時系列順に並べ直す
+            picked.Sort((a, b) => a.beat.index.CompareTo(b.beat.index));
+            for (int i = 0; i < picked.Count; i++)
+                result.Add(picked[i].text);
+            return result;
+        }
+
+        private enum HighlightKind { Event, BossWin, Combat, Milestone }
+
+        private struct HighlightCandidate
+        {
+            public Beat beat;
+            public HighlightKind kind;
+            public int score;
+            public string text;
+            public string dedupKey;
+        }
+
+        private static bool TryBuildHighlightCandidate(Beat b, out HighlightCandidate cand)
+        {
+            cand = default;
+            if (string.IsNullOrEmpty(b.code)) return false;
+
+            // 序層（ファーム層: 深さ 0）の箱壊し・ラン終端（タイトル/死因行と重複するコード）は抜粋対象外
+            int dispFloor = DisplayFloorOf(b.floor);
+            if (dispFloor <= 0) return false;
+
+            string rawText = null;
+            HighlightKind kind;
+            int score;
+            string dedupKey;
+
+            switch (b.code)
+            {
+                case RunChronicle.EventPrice:
+                case RunChronicle.EventTake:
+                case RunChronicle.EventRefuse:
+                {
+                    var ev = LookupEvent(b.item);
+                    rawText = EventDigest(ev, b.item, b.choice, b.branch);
+                    if (string.IsNullOrEmpty(rawText)) return false;
+                    kind = HighlightKind.Event;
+                    score = (b.code == RunChronicle.EventPrice ? 120 : 95)
+                          + EventTurningPointBonus(ev, b.choice, b.branch)
+                          + dispFloor * 3;
+                    dedupKey = "ev:" + (b.item ?? "");
+                    break;
+                }
+
+                case RunChronicle.CombatCrush:
+                case RunChronicle.CombatClean:
+                case RunChronicle.CombatGrind:
+                case RunChronicle.CombatNarrow:
+                {
+                    bool realBoss = IsRealBoss(b);
+                    if (realBoss)
+                    {
+                        rawText = HighlightCombatText(b, realBoss: true);
+                        if (string.IsNullOrEmpty(rawText)) return false;
+                        kind = HighlightKind.BossWin;
+                        int baseScore = b.code == RunChronicle.CombatNarrow
+                            ? 135 + Math.Max(0, 30 - Math.Max(0, b.hp)) / 3
+                            : b.code == RunChronicle.CombatGrind ? 115 : 105;
+                        score = baseScore + BossTierBonus(b.item, dispFloor);
+                        dedupKey = "boss:" + (b.item ?? "");
+                    }
+                    else if (b.code == RunChronicle.CombatNarrow)
+                    {
+                        rawText = HighlightCombatText(b, realBoss: false);
+                        if (string.IsNullOrEmpty(rawText)) return false;
+                        kind = HighlightKind.Combat;
+                        score = 85 + Math.Max(0, 30 - Math.Max(0, b.hp)) / 3;
+                        dedupKey = "combat:" + (b.item ?? "") + ":" + dispFloor;
+                    }
+                    else if (b.code == RunChronicle.CombatGrind)
+                    {
+                        rawText = HighlightCombatText(b, realBoss: false);
+                        if (string.IsNullOrEmpty(rawText)) return false;
+                        kind = HighlightKind.Combat;
+                        score = 55 + Math.Min(30, Math.Max(0, b.dmg) / 2);
+                        dedupKey = "combat:" + (b.item ?? "") + ":" + dispFloor;
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                    break;
+                }
+
+                case RunChronicle.ForgeApex:
+                    rawText = TextOf(b);
+                    if (string.IsNullOrEmpty(rawText)) return false;
+                    kind = HighlightKind.Milestone;
+                    score = 80 + dispFloor * 2;
+                    dedupKey = "forge:" + (b.item ?? "");
+                    break;
+
+                case RunChronicle.BuyWeapon:
+                case RunChronicle.BuyDice:
+                    rawText = TextOf(b);
+                    if (string.IsNullOrEmpty(rawText)) return false;
+                    kind = HighlightKind.Milestone;
+                    score = b.code == RunChronicle.BuyWeapon ? 45 : 40;
+                    dedupKey = "buy:" + b.code + ":" + (b.item ?? "");
+                    break;
+
+                default:
+                    return false;
+            }
+
+            string formatted = FormatHighlightLine(dispFloor, rawText);
+            if (string.IsNullOrEmpty(formatted)) return false;
+
+            cand = new HighlightCandidate
+            {
+                beat = b,
+                kind = kind,
+                score = score,
+                text = formatted,
+                dedupKey = dedupKey,
+            };
+            return true;
+        }
+
+        /// <summary>ハイライト 1 行用の簡潔な戦闘文（第三者視点・数値なし・1 文完結で勝敗と激しさが欠けない形）。</summary>
+        private static string HighlightCombatText(Beat b, bool realBoss)
+        {
+            string e = EnemyName(b.item);
+            switch (b.code)
+            {
+                case RunChronicle.CombatCrush:
+                    return realBoss ? $"{e}は抵抗らしい抵抗を見せないまま倒れた。" : null;
+                case RunChronicle.CombatClean:
+                    return realBoss ? $"{e}を退けた。危ういところはなかった。" : null;
+                case RunChronicle.CombatGrind:
+                    return realBoss
+                        ? $"{e}との長い打ち合いの末、傷を残しながらも倒した。"
+                        : $"{e}との戦いは長引き、深い傷を負いながらも抜けた。";
+                case RunChronicle.CombatNarrow:
+                    return $"{e}を倒したとき、立っているのがやっとだった。";
+                default:
+                    return null;
+            }
+        }
+
+        private static int BossTierBonus(string enemyId, int dispFloor)
+        {
+            if (BossIds.IsVesca(enemyId)) return 45;
+            if (enemyId == BossIds.Layer6Ash || enemyId == BossIds.Layer5Hidden) return 30;
+            if (enemyId == BossIds.Layer5Judgment) return 20;
+            return dispFloor * 4;
+        }
+
+        private static int EventTurningPointBonus(EventSystem.EventDefinition ev, int choiceIndex, int branch)
+        {
+            if (ev == null) return 0;
+            int bonus = 0;
+            if (ev.condition != null && (ev.condition.priority || ev.condition.onceOnly || ev.condition.rare))
+                bonus += 20;
+
+            if (ev.choices != null && choiceIndex >= 0 && choiceIndex < ev.choices.Count)
+            {
+                var choice = ev.choices[choiceIndex];
+                if (choice?.effects != null)
+                    bonus += MaxEffectBonus(choice.effects, branch);
+            }
+            return bonus;
+        }
+
+        private static int MaxEffectBonus(List<EventSystem.EventEffect> effects, int branch)
+        {
+            int best = 0;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var e = effects[i];
+                if (e == null) continue;
+                int v = 0;
+                switch (e.type)
+                {
+                    case EventSystem.EventEffectType.GainTruth:
+                    case EventSystem.EventEffectType.VescaClockTake:
+                    case EventSystem.EventEffectType.ObservatoryTakeCopy:
+                        v = 60;
+                        break;
+                    case EventSystem.EventEffectType.HpHalve:
+                    case EventSystem.EventEffectType.PermanentDebuff:
+                    case EventSystem.EventEffectType.TimedDebuff:
+                        v = 40;
+                        break;
+                    case EventSystem.EventEffectType.GainFlag:
+                        v = 35;
+                        break;
+                    case EventSystem.EventEffectType.Probability:
+                    case EventSystem.EventEffectType.DieRoll:
+                        if (e.branches != null && branch >= 0 && branch < e.branches.Count && e.branches[branch] != null)
+                            v = MaxEffectBonus(e.branches[branch], -1);
+                        break;
+                }
+                if (v > best) best = v;
+            }
+            return best;
+        }
+
+        private static string FormatHighlightLine(int dispFloor, string rawText)
+        {
+            if (string.IsNullOrEmpty(rawText)) return null;
+            string body = TrimHighlightBody(rawText.Trim(), MaxHighlightBodyChars);
+            if (string.IsNullOrEmpty(body)) return null;
+            string prefix = dispFloor <= 0 ? "序層" : $"第 {dispFloor} 層";
+            return $"{prefix} — {body}";
+        }
+
+        private static string TrimHighlightBody(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text) || maxChars <= 0) return "";
+            if (text.Length <= maxChars) return text;
+
+            // 鉤括弧外の最初の句点で 1 文目を抜き出す
+            int depth = 0;
+            int cut = -1;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '「') depth++;
+                else if (ch == '」') depth = Math.Max(0, depth - 1);
+                else if (ch == '。' && depth == 0)
+                {
+                    cut = i + 1;
+                    break;
+                }
+            }
+            string cand = cut > 0 ? text.Substring(0, cut) : text;
+            if (cand.Length <= maxChars) return cand;
+
+            int lim = Math.Max(1, maxChars - 1);
+            string s = cand.Substring(0, lim);
+            // 閉じられていない鉤括弧が残る場合は自然に切り直す
+            int openQ = 0, closeQ = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '「') openQ++;
+                else if (s[i] == '」') closeQ++;
+            }
+            if (openQ > closeQ)
+            {
+                int qIdx = s.LastIndexOf('「');
+                if (qIdx >= 14)
+                    s = s.Substring(0, qIdx).TrimEnd('、', '・', ' ');
+                else
+                    return s.Substring(0, Math.Max(1, maxChars - 2)) + "」…";
+            }
+            s = s.TrimEnd('、', '・', ' ');
+            return s + "…";
+        }
+
         // ─────────────────────────────────────────────────────────
         //  組み立て
         // ─────────────────────────────────────────────────────────
@@ -37,9 +354,9 @@ namespace GameLoop
             if (chronicle == null || chronicle.Count == 0) return "(記録なし)";
 
             var beats = new List<Beat>();
-            foreach (var line in chronicle)
+            for (int i = 0; i < chronicle.Count; i++)
             {
-                var b = Parse(line);
+                var b = Parse(chronicle[i], i);
                 if (b.code == null) continue;
                 b.weight = WeightOf(b);
                 if (b.weight > 0) beats.Add(b);
@@ -63,11 +380,12 @@ namespace GameLoop
                 if (!isCombat[i]) continue;
 
                 bool loss = b.code == RunChronicle.CombatFall || b.code == RunChronicle.CombatRout;
-                if (b.boss || loss) { chosen.Add(i); continue; }              // ①②
+                if (IsRealBoss(b) || loss) { chosen.Add(i); continue; }      // ①②
 
-                if (!bestZakoPerFloor.TryGetValue(b.floor, out int j)         // ③
+                int dispFloor = DisplayFloorOf(b.floor);
+                if (!bestZakoPerFloor.TryGetValue(dispFloor, out int j)      // ③
                     || b.weight > beats[j].weight)
-                    bestZakoPerFloor[b.floor] = i;
+                    bestZakoPerFloor[dispFloor] = i;
             }
             foreach (var kv in bestZakoPerFloor) chosen.Add(kv.Value);
 
@@ -95,9 +413,10 @@ namespace GameLoop
             {
                 var b = beats[i];
                 if (b.code[0] == 'G') continue;             // 決着は層に属さない
-                if (chosen.Contains(i)) floorHasPick.Add(b.floor);
-                if (!bestPerFloor.TryGetValue(b.floor, out int j) || b.weight > beats[j].weight)
-                    bestPerFloor[b.floor] = i;
+                int dispFloor = DisplayFloorOf(b.floor);
+                if (chosen.Contains(i)) floorHasPick.Add(dispFloor);
+                if (!bestPerFloor.TryGetValue(dispFloor, out int j) || b.weight > beats[j].weight)
+                    bestPerFloor[dispFloor] = i;
             }
             foreach (var kv in bestPerFloor)
                 if (!floorHasPick.Contains(kv.Key)) chosen.Add(kv.Value);
@@ -121,11 +440,12 @@ namespace GameLoop
                 if (text == lastText) continue;
                 lastText = text;
 
-                if (b.floor != lastFloor && b.code[0] != 'G')
+                int dispFloor = DisplayFloorOf(b.floor);
+                if (dispFloor != lastFloor && b.code[0] != 'G')
                 {
                     if (lastFloor >= 0) sb.AppendLine();
-                    sb.AppendLine($"── {Kanji(b.floor)}層 ──");
-                    lastFloor = b.floor;
+                    sb.AppendLine($"── {FloorKanji(b.floor)} ──");
+                    lastFloor = dispFloor;
                 }
                 if (b.code[0] == 'G') sb.AppendLine();      // 決着の前は一行空ける
                 sb.AppendLine("　" + text);
@@ -133,12 +453,16 @@ namespace GameLoop
             return sb.ToString().TrimEnd();
         }
 
+        private static bool IsRealBoss(Beat b)
+            => b.boss && b.floor > 0 && b.item != BossIds.FarmBoss;
+
         // ─────────────────────────────────────────────────────────
         //  選抜 — 重み 0 は本文に出さない
         // ─────────────────────────────────────────────────────────
 
         private static int WeightOf(Beat b)
         {
+            bool realBoss = IsRealBoss(b);
             switch (b.code)
             {
                 // 圧倒・順当は「山」ではない。 87% がここに入るので**雑魚なら捨てる**。
@@ -146,12 +470,12 @@ namespace GameLoop
                 //   危なげなく勝った層だけボスが記録から消えるのは記録として歪む
                 //   （実測では一〜四層のボスが全部この理由で落ちていた）。
                 case RunChronicle.CombatCrush:
-                case RunChronicle.CombatClean:  return b.boss ? 60 : 0;
+                case RunChronicle.CombatClean:  return realBoss ? 60 : 0;
 
                 case RunChronicle.CombatNarrow: return 100 + (30 - b.hp);   // 残 HP が薄いほど重い
                 case RunChronicle.CombatRout:   return 95;
                 case RunChronicle.CombatFall:   return 90;
-                case RunChronicle.CombatGrind:  return 40 + b.dmg + (b.boss ? 25 : 0);
+                case RunChronicle.CombatGrind:  return 40 + b.dmg + (realBoss ? 25 : 0);
 
                 case RunChronicle.EndDeath:     return 1000;
                 case RunChronicle.EndClear:     return 1000;
@@ -177,15 +501,16 @@ namespace GameLoop
 
         private static string TextOf(Beat b)
         {
+            bool realBoss = IsRealBoss(b);
             switch (b.code)
             {
                 // 圧倒・順当に文があるのは**ボスのときだけ**。 雑魚は重み 0 でここへ来ない。
                 case RunChronicle.CombatCrush:
-                    return b.boss ? Pick(b, CrushBoss) : null;
+                    return realBoss ? Pick(b, CrushBoss) : null;
                 case RunChronicle.CombatClean:
-                    return b.boss ? Pick(b, CleanBoss) : null;
+                    return realBoss ? Pick(b, CleanBoss) : null;
                 case RunChronicle.CombatGrind:
-                    return Pick(b, b.boss ? GrindBoss : Grind);
+                    return Pick(b, realBoss ? GrindBoss : Grind);
                 case RunChronicle.CombatNarrow:
                     return Pick(b, Narrow);
                 case RunChronicle.CombatFall:
@@ -203,12 +528,17 @@ namespace GameLoop
                 case RunChronicle.EventTake:
                 case RunChronicle.EventRefuse:
                 case RunChronicle.EventPrice:
-                    return EventDigest(b.item, b.choice, b.branch);
+                    return EventDigest(LookupEvent(b.item), b.item, b.choice, b.branch);
 
                 case RunChronicle.EndDeath:
-                    return $"{Kanji(b.floor)}層で、記録はそこで途切れている。";
+                    return $"{FloorKanji(b.floor)}で、記録はそこで途切れている。";
                 case RunChronicle.EndClear:
-                    return "七層を抜けた。戻ってきた者の数は、記録に残っていない。";
+                {
+                    int clearOrd = DisplayFloorOf(b.floor);
+                    return clearOrd >= MapSystem.FreeMove.FloorPlan.LastOrdinal
+                        ? "五層を抜けた。戻ってきた者の数は、記録に残っていない。"
+                        : $"{FloorKanji(b.floor)}を抜けた。戻ってきた者の数は、記録に残っていない。";
+                }
                 default:
                     return null;
             }
@@ -319,15 +649,32 @@ namespace GameLoop
             return id;
         }
 
+        private static EventSystem.EventDefinition LookupEvent(string evId)
+        {
+            if (string.IsNullOrEmpty(evId)) return null;
+            try
+            {
+                return EventSystem.EventDatabase.GetById(evId);
+            }
+            catch (System.Exception ex)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (!GameHooks.BotDriving) UnityEngine.Debug.LogWarning($"[RunDigest] LookupEvent({evId}) 例外: {ex.Message}");
+#else
+                _ = ex;
+#endif
+                return null;
+            }
+        }
+
         /// <param name="branch">引いた確率分岐 (戦記の b=・無ければ -1)。 記録の文を分岐ごとに分けた選択肢は、 その分岐の文を出す。</param>
-        private static string EventDigest(string evId, int choice, int branch)
+        private static string EventDigest(EventSystem.EventDefinition ev, string evId, int choice, int branch)
         {
             try
             {
-                var ev = EventSystem.EventDatabase.GetById(evId);
-                if (ev != null && choice >= 0 && choice < ev.choices.Count)
+                if (ev != null && ev.choices != null && choice >= 0 && choice < ev.choices.Count)
                 {
-                    string d = ev.choices[choice].DigestFor(branch);
+                    string d = ev.choices[choice]?.DigestFor(branch);
                     // **未記入なら沈黙する。** postFlavor で埋めない（独白調が混じる）。
                     if (!string.IsNullOrEmpty(d)) return d;
                 }
@@ -341,6 +688,15 @@ namespace GameLoop
 #endif
             }
             return null;
+        }
+
+        private static int DisplayFloorOf(int depth)
+            => MapSystem.FreeMove.FloorPlan.OrdinalOf(depth);
+
+        private static string FloorKanji(int depth)
+        {
+            int ord = DisplayFloorOf(depth);
+            return ord <= 0 ? "序層" : Kanji(ord) + "層";
         }
 
         private static string Kanji(int n)
@@ -364,11 +720,9 @@ namespace GameLoop
             public bool boss;
         }
 
-        private static int _seq;
-
-        private static Beat Parse(string line)
+        private static Beat Parse(string line, int index)
         {
-            var b = new Beat { index = _seq++, raw = line, choice = -1, branch = -1 };
+            var b = new Beat { index = index, raw = line, choice = -1, branch = -1 };
             if (string.IsNullOrEmpty(line)) return b;
 
             var parts = line.Split('|');

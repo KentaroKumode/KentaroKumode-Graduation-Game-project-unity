@@ -119,6 +119,7 @@ namespace GameLoop
             CombatsSeen++;
             DamageTakenPct += takenPct;
 
+            if (!ShouldRecord) return;
             string code = ClassifyCombat(won, turns, startHpPct, endHpPct, takenPct);
             var sb = Begin(run, code);
             if (sb == null) return;
@@ -438,6 +439,16 @@ namespace GameLoop
 
         public static void End(RunState run, string code, string enemyId)
         {
+            if (!ShouldRecord) return;
+            // ラン終了コード (EndDeath / EndClear) の二重積みを防ぐ（GameManager と外部計測の重複呼出対策）。
+            if ((code == EndDeath || code == EndClear) && run?.chronicle != null && run.chronicle.Count > 0)
+            {
+                string last = run.chronicle[run.chronicle.Count - 1];
+                if (!string.IsNullOrEmpty(last) && (last == EndDeath || last == EndClear
+                    || last.StartsWith(EndDeath + "|") || last.StartsWith(EndClear + "|")))
+                    return;
+            }
+
             var sb = Begin(run, code);
             if (sb == null) return;
             if (!string.IsNullOrEmpty(enemyId)) Arg(sb, "e", enemyId);
@@ -447,7 +458,7 @@ namespace GameLoop
             //   バッチのあとから 1 本を読み返す手段がこれしか無い。
             if (code == EndDeath || code == EndClear)
             {
-                if (Enabled) LastRun = new List<string>(run.chronicle);
+                LastRun = new List<string>(run.chronicle);
                 RunsSeen++;
             }
         }
@@ -459,18 +470,46 @@ namespace GameLoop
         //  組み立て
         // ─────────────────────────────────────────────────────────
 
-        /// <summary>台帳の記録そのものを止めるスイッチ。 **性能の切り分け用**。
-        /// false にすると 1 行も積まれず、 文字列生成もアロケーションも起きない
-        /// （集計カウンタは軽いので別扱い）。 ダイジェスト機能は台帳が空なら
-        /// 「(記録なし)」を返すだけで壊れない。</summary>
-        /// <remarks>Play モード開始時にドメインリロードで既定値へ戻るので、
-        /// 切り分けのときは**この既定値を直接書き換える**（実行時に外から設定しても間に合わない）。</remarks>
-        public static bool Enabled = false;   // ← 2026-08-15 性能切り分け中。 確認後 true へ戻すこと
+        /// <summary>台帳の記録スイッチ（既定 true）。
+        /// 通常プレイ（人間プレイ）時のみ <see cref="ShouldRecord"/> が true となり記録する。
+        /// HEADLESS / バッチ / AutoRunner 計測時は <see cref="ShouldRecord"/> が false を返し、
+        /// 文字列生成もアロケーションも一切起きない（集計カウンタは軽いので別扱い）。</summary>
+        public static bool Enabled = true;
+
+        /// <summary>テスト・診断用: バッチ / BOT 判定を無視して強制記録するスイッチ（既定 false）。</summary>
+        public static bool ForceRecord = false;
+
+        [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Enabled = true;
+            ForceRecord = false;
+            LastRun = null;
+        }
+
+        /// <summary>現在、行動台帳の行を記録するか。
+        /// 通常プレイ時のみ true。HEADLESS ビルド・バッチモード・BOT 駆動中・計測抑止中は 0 アロケーションで false。</summary>
+        public static bool ShouldRecord
+        {
+            get
+            {
+                if (!Enabled) return false;
+                if (ForceRecord) return true;
+#if HEADLESS
+                return false;
+#else
+                return !GameHooks.BotDriving
+                    && !UnityEngine.Application.isBatchMode
+                    && !MetaProgression.MetaBuffApplicator.SuppressMetaRewards
+                    && !CombatSystem.CombatDiag.DiagnosticsEnabled;
+#endif
+            }
+        }
 
         /// <summary>行の頭 (コード + 層) を作る。 上限到達なら null を返す。</summary>
         private static StringBuilder Begin(RunState run, string code)
         {
-            if (!Enabled) return null;
+            if (!ShouldRecord) return null;
             if (run == null || string.IsNullOrEmpty(code)) return null;
             if (run.chronicle == null) run.chronicle = new List<string>();
             if (run.chronicle.Count >= MaxEntries) return null;

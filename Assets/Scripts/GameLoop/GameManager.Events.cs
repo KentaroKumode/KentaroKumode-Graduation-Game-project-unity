@@ -158,6 +158,7 @@ namespace GameLoop
             // 非戦闘イベント・イベント戦闘突入前効果で HP <= 0 になったら即座に敗北終了（0 HP ゾンビ状態防止）
             if (Run != null && (result.playerDied || Run.playerHP <= 0))
             {
+                string eventName = ee.Current?.name;
                 returnToMapAfterEventCombat = false;
                 _bossAfterAshBase = false;
                 ee.TakePendingTurns();
@@ -165,7 +166,7 @@ namespace GameLoop
                 ee.PendingPostCombatEffects.Clear();
                 ee.Clear();
                 Log("イベントの代償により力尽きた");
-                EndRunAsGameOver();
+                EndRunAsGameOver(BuildEventDeathSummary(eventName));
                 return;
             }
 
@@ -212,6 +213,7 @@ namespace GameLoop
             // ソフトロック回避のため未確定でも強制的にマップへ戻す。
             bool curNull = EventEncounter.Instance == null || EventEncounter.Instance.Current == null;
             if (!eventChoiceResolved && !curNull) return;
+            string eventName = EventEncounter.Instance?.Current?.name;
             EventEncounter.Instance?.Clear();
             if (Run != null && Run.playerHP <= 0)
             {
@@ -219,7 +221,7 @@ namespace GameLoop
                 EventEncounter.Instance?.TakePendingTurns();
                 EventEncounter.Instance?.TakePendingNav();
                 EventEncounter.Instance?.PendingPostCombatEffects.Clear();
-                EndRunAsGameOver();
+                EndRunAsGameOver(BuildEventDeathSummary(eventName));
                 return;
             }
             if (_bossAfterAshBase)

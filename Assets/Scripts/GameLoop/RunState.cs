@@ -360,6 +360,11 @@ namespace GameLoop
         /// <summary>ラン開始時に固定した整備盤スナップショット（中断→タイトル整備盤組替→再開による 3×3 予算突破を防ぐ）。
         /// public フィールドにしないことで RunSave.Schema() の既存セーブ互換を保ち、中断セーブでは RunSave.Data 側へ明示保存する。</summary>
         [System.NonSerialized] internal MetaProgression.MetaBoardSnapshot metaBoardSnapshot;
+        /// <summary>ラン敗北時の死因 1 行サマリー（未設定時は空文字）。
+        /// public フィールドにしないことで RunSave.Schema() の既存セーブ互換を保ち、中断セーブでは RunSave.Data 側へ明示保存する。</summary>
+        [System.NonSerialized] internal string runDeathSummary = "";
+        /// <summary>ラン敗北時の死因 1 行サマリー（UI 参照用・null 非返却）。</summary>
+        public string DeathSummary => runDeathSummary ?? "";
         /// <summary>カードを受けた後に呼ぶ (種類ごとの値を作り直させる)。</summary>
         public void InvalidateCardChallenge() => _cardMap = null;
         /// <summary>カードのランなら受けたカード (種類 → カード)、 そうでなければ null。</summary>
@@ -572,6 +577,7 @@ namespace GameLoop
             challengeDifficulty = 0;
             if (challengePicks == null) challengePicks = new List<string>(); else challengePicks.Clear();
             _cardMap = null;
+            runDeathSummary = "";
             if (chronicle == null) chronicle = new List<string>(); else chronicle.Clear();
             roleGoldBonusPct = 0;
             swordShopSpent = 0;
