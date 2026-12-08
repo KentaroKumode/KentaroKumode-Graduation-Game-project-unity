@@ -33,6 +33,9 @@ namespace UI.Game2D
                             DensMin = 0.05f, DensMax = 1.0f;
         private const int Lines = 130, Variants = 6;
         private static readonly float[] Levels = { 0.15f, 0.55f, 1.0f, 1.6f };
+        // シーン既定の gain (0.55) や GameSettings のノイズ設定スライダー倍率 (0〜2 倍) を保ったまま、
+        // 通常時の横線ノイズ実効強度を約 38% 抑えて地図・文字の判読性を確保する基準係数。
+        private const float GainScale = 0.62f;
 
         private const int TW = 960, TH = 540;      // RT と同じ大きさ
         private const int Sx = 2;                   // 縦の揺れ (HTML の dot) をこの画素数に直す
@@ -146,7 +149,7 @@ namespace UI.Game2D
                 int hopsDone = 0; foreach (float h in l.hops) if (u >= h) hopsDone++;
                 int y = Mathf.Clamp(Mathf.FloorToInt(l.u * TH + l.off * Sx) + hopsDone * Sx, 0, TH - 1);       // 同じ行にとどまる。 動く時は下へ
                 float boost = 1f + Game2DBoot.Settle * (bootNoise - 1f);       // 点灯直後だけ濃く
-                byte v = (byte)Mathf.Clamp(env * aMul * gain * boost * 255f, 0, 255);
+                byte v = (byte)Mathf.Clamp(env * aMul * (gain * GainScale) * boost * 255f, 0, 255);
                 if (v == 0) continue;
                 var segs = l.segs[Mathf.FloorToInt(age / TexMs) % l.segs.Length];       // 33ms ごとに断片の並びが入れ替わる
                 int row = (TH - 1 - y) * TW;

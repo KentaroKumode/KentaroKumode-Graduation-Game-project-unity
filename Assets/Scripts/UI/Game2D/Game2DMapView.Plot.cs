@@ -41,9 +41,9 @@ namespace UI.Game2D
                 {
                     float rx = (x - W * 0.5f) / (W * 0.62f);
                     float vig = Mathf.Clamp01(Mathf.Pow(rx * rx * 0.7f + ry2, 0.85f));
-                    // 画面外周だけ穏やかに落とす (中央 = 255、四隅付近 = 175)
-                    float k = 1f - vig * 0.31f;
-                    _vigLut[row + x] = (byte)Mathf.Clamp(Mathf.RoundToInt(k * 255f), 140, 255);
+                    // シェーダ側 _Vignette との二重減光を避けるため、地図バッファ側は極薄の陰影に留める (中央 = 255、四隅付近 = 230・約 10% 減光)
+                    float k = 1f - vig * 0.10f;
+                    _vigLut[row + x] = (byte)Mathf.Clamp(Mathf.RoundToInt(k * 255f), 220, 255);
                 }
             }
         }
@@ -174,8 +174,8 @@ namespace UI.Game2D
                     int ix = (int)tx;
                     if (ix < 0) ix = 0; else if (ix > maxX) ix = maxX;
                     var c = _worldBg[srcRow + ix];
-                    int v = _vigLut[vigRow + x];
-                    _bg[dstRow + x] = new Color32((byte)((c.r * v) >> 8), (byte)((c.g * v) >> 8), (byte)((c.b * v) >> 8), 255);
+                    int s = _vigLut[vigRow + x] + 1;
+                    _bg[dstRow + x] = new Color32((byte)((c.r * s) >> 8), (byte)((c.g * s) >> 8), (byte)((c.b * s) >> 8), 255);
                     tx += dtx;
                 }
                 ty += dty;
