@@ -30,6 +30,8 @@ namespace UI.Game2D
         public Color32[] art18;
         /// <summary>カードの窓で、 名前の下に赤い字で出す呪いの 1 行 (「呪い 最大HP−5」)。 付いているとカードの内側に赤い線も引く。 null = 呪いなし。</summary>
         public string curse;
+        /// <summary>品の軸名 (報酬カードの上部に軸バッジとして表示・無軸は null)。</summary>
+        public string axis;
         /// <summary>棚の束の名前 (板の窓の升目・「秘宝」「消耗品」など)。 同じ段で名前が変わる所に小さく出し、 束ごとに棚板を引く。</summary>
         public string group;
     }
@@ -125,6 +127,9 @@ namespace UI.Game2D
         public List<HeadSeg> head = new List<HeadSeg>();
         /// <summary>カードの窓 (1 枚) を宝箱の演出で出す: 箱が落ちる → タメ → 開く → 札が箱から上がってめくれる。 chestGold = 箱の右に出す字 (「+12G」・null は出さない)。</summary>
         public bool chest; public string chestGold;
+        /// <summary>板の窓のヘッダ下に添える小型ポートレート (Resources/Game2D/EnemyArt/&lt;name&gt;.png.bytes) とクロップ矩形・1 行台詞。</summary>
+        public string portrait, portraitSpeaker, portraitLine;
+        public RectInt portraitCrop;
     }
 
     /// <summary>
@@ -179,7 +184,66 @@ namespace UI.Game2D
             _active = false;
             _screenBlockOwners.Clear();
             _haloCache.Clear();
+            _portraitCache.Clear();
             GameLoop.GameManager.InputBlockedByScreen = false;
+        }
+
+        private static readonly Dictionary<string, KitSrc> _portraitCache = new Dictionary<string, KitSrc>();
+
+        /// <summary>Resources/Game2D/EnemyArt/&lt;name&gt;.png.bytes を読みキャッシュする (無ければ null)。</summary>
+        private static KitSrc LoadEnemyPortrait(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (_portraitCache.TryGetValue(name, out var cached)) return cached;
+            KitSrc s = null;
+            var ta = Resources.Load<TextAsset>("Game2D/EnemyArt/" + name + ".png");
+            if (ta != null)
+            {
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+                if (t.LoadImage(ta.bytes) && t.width > 0 && t.height > 0) s = KitSrc.From(t);
+                Destroy(t);
+                Resources.UnloadAsset(ta);
+            }
+            _portraitCache[name] = s;
+            return s;
+        }
+
+        /// <summary>ヘッダ下の行商人ポートレート (24×24) と 1 行台詞帯を描く (高さ 24 dot)。</summary>
+        private static void DrawPortraitStrip(KitPix p, ScreenDef d, int x0, int y, int iw)
+        {
+            const int BoxS = 24;
+            p.Box(x0, y, BoxS, BoxS, Game2DKit.Dark, Game2DKit.Khaki);
+            var src = LoadEnemyPortrait(d.portrait);
+            if (src != null)
+            {
+                int cw = d.portraitCrop.width > 0 ? d.portraitCrop.width : src.w;
+                int ch = d.portraitCrop.height > 0 ? d.portraitCrop.height : src.h;
+                int cx0 = Mathf.Clamp(d.portraitCrop.x, 0, Mathf.Max(0, src.w - 1));
+                int cy0 = Mathf.Clamp(d.portraitCrop.y, 0, Mathf.Max(0, src.h - 1));
+                int inner = BoxS - 2;
+                for (int j = 0; j < inner; j++)
+                {
+                    int sy = Mathf.Clamp(cy0 + j * ch / inner, 0, src.h - 1);
+                    for (int i = 0; i < inner; i++)
+                    {
+                        int sx = Mathf.Clamp(cx0 + i * cw / inner, 0, src.w - 1);
+                        var c = src.px[sy * src.w + sx];
+                        if (c.a >= 128) p.Set(x0 + 1 + i, y + 1 + j, new Color32(c.r, c.g, c.b, 255));
+                    }
+                }
+            }
+            int bx = x0 + BoxS + 4, bw = iw - BoxS - 4, bh = 20, by = y + (BoxS - bh) / 2;
+            p.Box(bx, by, bw, bh, Game2DKit.OffBody, Game2DKit.Faint);
+            int tx = bx + 6, ty = by + TextDy(bh);
+            if (!string.IsNullOrEmpty(d.portraitSpeaker))
+            {
+                tx += Game2DJpFont.Draw(p, d.portraitSpeaker, tx, ty, Game2DKit.Dim) + 6;
+            }
+            if (!string.IsNullOrEmpty(d.portraitLine))
+            {
+                int maxW = Mathf.Max(16, bx + bw - 6 - tx);
+                Game2DJpFont.Draw(p, Game2DJpFont.Clip(d.portraitLine, maxW), tx, ty, Game2DKit.Ivory);
+            }
         }
 
         /// <summary>GameManager のキー入力 (<see cref="GameLoop.GameManager.InputBlockedByScreen"/>) をオーナー集合でロックする（複数画面の開閉競合を防止）。</summary>
@@ -733,7 +797,7 @@ namespace UI.Game2D
         private const int TileDetailH = 58;
         private string _tileDetailHiDesc;
         private RectInt _tileDetailHiRect;
-        private Color32 _tileDetailHiCol;
+        private Color32 _tileDetailHiCol, _tileDetailHiDimCol;
 
         /// <summary>升目 1 つの高さ: 上の余白 3 + 絵 + 2 + 値 1 行 + 下の余白 2。</summary>
         public static int TileHOf(ScreenDef d) => 3 + TileArt + 2 + Game2DJpFont.LineH + 2;
@@ -742,8 +806,8 @@ namespace UI.Game2D
         private static int TileScaleFor(int rows, int availH, bool hasGroup)
         {
             int cell = Game2DJpFont.Cell;
-            int labelH = hasGroup ? cell + 2 : 4;
-            int priceH = cell + 5;
+            int labelH = hasGroup ? cell + 1 : 4;
+            int priceH = cell + 4;
             int maxArt = (availH - Mathf.Max(0, rows - 1) * 2) / Mathf.Max(1, rows) - labelH - priceH;
             return Mathf.Clamp(maxArt / 18, 1, TileScale);
         }
@@ -910,6 +974,136 @@ namespace UI.Game2D
             _hi.Apply(_tex);
         }
 
+        private static readonly string[] CapNoteKeys =
+        {
+            "最大", "上限", "下限", "1 ターン", "1ターン", "1 戦闘", "1戦闘",
+            "回まで", "ターンに 1 回", "ターンに1回", "各層", "最小",
+        };
+
+        /// <summary>折り返し済み行一覧から、 安全弁キャップ注記 (最大/上限/下限/1 ターン/1 戦闘/回まで/ターンに 1 回/各層/最小 を含む全角・半角括弧内) の位置マスクを作る。
+        /// 括弧が無い時は null (0 割り当て)。 入れ子括弧・折り返し跨ぎ・末尾「…」で閉じ括弧が切れた場合にも対応する。</summary>
+        private static bool[][] BuildCapDimMask(List<string> lines, int count)
+        {
+            if (lines == null || count <= 0) return null;
+            bool anyParen = false;
+            int total = 0;
+            for (int i = 0; i < count; i++)
+            {
+                string l = lines[i] ?? "";
+                total += l.Length;
+                if (!anyParen && (l.IndexOf('（') >= 0 || l.IndexOf('(') >= 0)) anyParen = true;
+            }
+            if (!anyParen || total == 0) return null;
+
+            var sb = new System.Text.StringBuilder(total);
+            var lineOf = new int[total];
+            var colOf = new int[total];
+            int pos = 0;
+            for (int i = 0; i < count; i++)
+            {
+                string l = lines[i] ?? "";
+                for (int j = 0; j < l.Length; j++) { sb.Append(l[j]); lineOf[pos] = i; colOf[pos] = j; pos++; }
+            }
+            string flat = sb.ToString();
+            bool[][] mask = null;
+            void Mark(int from, int to)
+            {
+                if (mask == null)
+                {
+                    mask = new bool[count][];
+                    for (int r = 0; r < count; r++) mask[r] = new bool[(lines[r] ?? "").Length];
+                }
+                for (int k = from; k <= to && k < total; k++) mask[lineOf[k]][colOf[k]] = true;
+            }
+            bool IsCap(int from, int len)
+            {
+                for (int k = 0; k < CapNoteKeys.Length; k++)
+                    if (flat.IndexOf(CapNoteKeys[k], from, len, System.StringComparison.Ordinal) >= 0) return true;
+                return false;
+            }
+
+            int depth = 0, start = -1;
+            for (int i = 0; i < flat.Length; i++)
+            {
+                char ch = flat[i];
+                if (ch == '（' || ch == '(')
+                {
+                    if (depth == 0) start = i;
+                    depth++;
+                }
+                else if (ch == '）' || ch == ')')
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                        if (depth == 0 && start >= 0)
+                        {
+                            if (IsCap(start, i - start + 1)) Mark(start, i);
+                            start = -1;
+                        }
+                    }
+                }
+            }
+            if (depth > 0 && start >= 0 && IsCap(start, flat.Length - start)) Mark(start, flat.Length - 1);
+            return mask;
+        }
+
+        /// <summary>1 行を用語強調 + 括弧内キャップ淡色化つきで描く (dot 単位)。</summary>
+        private static void DrawTermLineDimmed(KitPix p, string s, int x, int y, Color32 baseCol, Color32 dimCol, bool[] dimRow, List<TermText.Hit> hits)
+        {
+            int cx = x, offset = 0;
+            foreach (var (text, term) in KeywordGlossary.Spans(s))
+            {
+                int spanStartX = cx;
+                var normalCol = term != null ? TermText.Col : baseCol;
+                if (dimRow == null)
+                {
+                    cx += Game2DJpFont.Draw(p, text, cx, y, normalCol);
+                }
+                else
+                {
+                    int k = 0;
+                    while (k < text.Length)
+                    {
+                        bool d = offset + k < dimRow.Length && dimRow[offset + k];
+                        int k0 = k;
+                        while (k < text.Length && (offset + k < dimRow.Length && dimRow[offset + k]) == d) k++;
+                        cx += Game2DJpFont.Draw(p, text.Substring(k0, k - k0), cx, y, d ? dimCol : normalCol);
+                    }
+                }
+                if (term != null && hits != null) hits.Add(new TermText.Hit { r = new RectInt(spanStartX, y, cx - spanStartX, Game2DJpFont.LineH), term = term });
+                offset += text.Length;
+            }
+        }
+
+        /// <summary>1 行を用語強調 + 括弧内キャップ淡色化つきで高精細 (DK 画素/dot) に描く。</summary>
+        private static void DrawTermLineDimmedHi(KitPix f, string s, int x, int y, int dk, Color32 baseCol, Color32 dimCol, bool[] dimRow, int ox, int oy, int pitchPx, List<TermText.Hit> hits)
+        {
+            int cx = x, offset = 0;
+            foreach (var (text, term) in KeywordGlossary.Spans(s))
+            {
+                int spanStartX = cx;
+                var normalCol = term != null ? TermText.Col : baseCol;
+                if (dimRow == null)
+                {
+                    cx += TextK(f, text, cx, y, dk, normalCol);
+                }
+                else
+                {
+                    int k = 0;
+                    while (k < text.Length)
+                    {
+                        bool d = offset + k < dimRow.Length && dimRow[offset + k];
+                        int k0 = k;
+                        while (k < text.Length && (offset + k < dimRow.Length && dimRow[offset + k]) == d) k++;
+                        cx += TextK(f, text.Substring(k0, k - k0), cx, y, dk, d ? dimCol : normalCol);
+                    }
+                }
+                if (term != null && hits != null) hits.Add(new TermText.Hit { r = new RectInt((ox + spanStartX) / K, (oy + y) / K, (cx - spanStartX + K - 1) / K, (pitchPx + K - 1) / K), term = term });
+                offset += text.Length;
+            }
+        }
+
         /// <summary>升目の常設詳細欄で 3 行に収まらない長文説明 (賽など) を高精細 0.75 倍 (DK = 3) で描く。</summary>
         private void DrawTileDetailHi(KitPix hp)
         {
@@ -921,25 +1115,23 @@ namespace UI.Game2D
             int pitch = (Game2DJpFont.Cell + 1) * DK;
             int maxLines = Mathf.Max(1, (hPx - Game2DJpFont.Cell * DK) / pitch + 1);
             var lines = Game2DJpFont.Lines(_tileDetailHiDesc, tw);
+            if (lines.Count > maxLines) { pitch = Game2DJpFont.Cell * DK + 2; maxLines = Mathf.Max(1, (hPx - Game2DJpFont.Cell * DK) / pitch + 1); }
             int nl = Mathf.Min(lines.Count, maxLines);
+            var drawn = new List<string>(nl);
             for (int i = 0; i < nl; i++)
-            {
-                string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i];
-                int cx = x0, y = y0 + i * pitch;
-                foreach (var (text, term) in KeywordGlossary.Spans(s))
-                {
-                    int tw2 = TextK(hp, text, cx, y, DK, term != null ? TermText.Col : _tileDetailHiCol);
-                    if (term != null) _termR.Add(new TermText.Hit { r = new RectInt(cx / K, y / K, (tw2 + K - 1) / K, (pitch + K - 1) / K), term = term });
-                    cx += tw2;
-                }
-            }
+                drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i]);
+            var dimMask = BuildCapDimMask(drawn, nl);
+            var dimCol = _tileDetailHiDimCol;
+            for (int i = 0; i < nl; i++)
+                DrawTermLineDimmedHi(hp, drawn[i], x0, y0 + i * pitch, DK, _tileDetailHiCol, dimCol, dimMask != null ? dimMask[i] : null, 0, 0, pitch, _termR);
         }
 
         /// <summary>升目の窓のトースト・注意書き (強盗確認など): ボタンの直上に重ねて表示し、 常設詳細と干渉しないようにする。</summary>
         private static void DrawTileFootBanner(KitPix ov, string foot, bool isToast, ScreenDef d)
         {
             if (d == null || string.IsNullOrEmpty(foot)) return;
-            int btnY = d.plate ? d.h - 8 - 23 : d.h - Inset - 22;
+            bool hasPortrait = d.plate && d.topTabs != null && !string.IsNullOrEmpty(d.portrait);
+            int btnY = hasPortrait ? d.h - 3 - 23 : d.plate ? d.h - 8 - 23 : d.h - Inset - 22;
             int x0 = Inset, iw = d.w - 2 * Inset, maxW = iw - 12, LH = Game2DJpFont.LineH;
             var lines = Game2DJpFont.Lines(foot, maxW);
             int nl = Mathf.Clamp(lines.Count, 1, 2);
@@ -1156,7 +1348,7 @@ namespace UI.Game2D
             bool hasGroup = false; foreach (var it0 in items) if (!string.IsNullOrEmpty(it0.group)) { hasGroup = true; break; }
             int cols = Mathf.Max(1, d.cols), rows = (n + cols - 1) / cols, fontH = Game2DJpFont.Cell;
             int scale = TileScaleFor(rows, h, hasGroup), art = 18 * scale;
-            int tw = (iw - (cols - 1) * TileGap) / cols, labelH = hasGroup ? fontH + 2 : 4, cell = labelH + art + 5 + fontH;
+            int tw = (iw - (cols - 1) * TileGap) / cols, labelH = hasGroup ? fontH + 1 : 4, cell = labelH + art + 4 + fontH;
             int gap = rows > 1 ? Mathf.Clamp((h - rows * cell) / (rows - 1), 0, 6) : 0;
             int totalH = rows * cell + (rows - 1) * gap;
             int sy = y + Mathf.Max(0, (h - totalH) / 2);
@@ -1178,7 +1370,7 @@ namespace UI.Game2D
                     }
                     int last = i; while (last + 1 < n && (last + 1) % cols != 0 && items[last + 1].group == it.group) last++;
                     int px0 = Mathf.Max(x0, ix - 8), px1 = Mathf.Min(x0 + iw, ix + (last - i) * (tw + TileGap) + art + 8), py = ay + art;
-                    p.Rect(px0, py, px1 - px0, 1, Game2DKit.Dim); p.Rect(px0, py + 1, px1 - px0, 2, Game2DKit.Khaki); p.Rect(px0, py + 3, px1 - px0, 1, Game2DKit.PlateEdge);
+                    p.Rect(px0, py, px1 - px0, 1, Game2DKit.Dim); p.Rect(px0, py + 1, px1 - px0, 1, Game2DKit.Khaki); p.Rect(px0, py + 2, px1 - px0, 1, Game2DKit.PlateEdge);
                 }
                 bool sel = i == _sel, active = i == focusIdx;
                 if (it.soldOut)      // 売れた品: 空き枠と「SOLD OUT」/「売切」。 値札は出さない
@@ -1202,18 +1394,17 @@ namespace UI.Game2D
                 if (!DrawBigArt(p, it, ix, ay, scale)) p.Box(ix, ay, art, art, Game2DKit.Off, Game2DKit.Faint);
                 if (active) p.Ticks(ix - tickPad, ay - tickPad, art + 2 * tickPad, art + 2 * tickPad, Game2DKit.Gold);
                 string val = it.max > 0 ? it.count + "/" + it.max : it.value; if (string.IsNullOrEmpty(val)) continue;
-                val = Game2DJpFont.Clip(val, tw - 2); int vw = Game2DJpFont.Width(val), vy = ay + art + 5;
+                val = Game2DJpFont.Clip(val, tw - 2); int vw = Game2DJpFont.Width(val), vy = ay + art + 4;
                 if (sel) { p.Rect(ix + art / 2 - vw / 2 - 4, vy - 1, vw + 8, fontH + 1, it.disabled ? Game2DKit.Faint : Game2DKit.Gold); Game2DJpFont.Draw(p, val, ix + art / 2 - vw / 2, vy, Game2DKit.Dark); }
                 else Game2DJpFont.Draw(p, val, ix + art / 2 - vw / 2, vy, it.disabled ? Game2DKit.Faint : Game2DKit.Gold);
             }
         }
 
         /// <summary>升目の窓 (棚・カードタブ) の常設詳細ペイン: フォーカス中 (ホバー優先・非ホバー時は選択中) の品名・種別・価格・効果説明を常時描画する。</summary>
-        private void DrawTileDetail(KitPix p, ScreenDef d, List<ModalItem> items, int x0, int detailY, int iw)
+        private void DrawTileDetail(KitPix p, ScreenDef d, List<ModalItem> items, int x0, int detailY, int iw, int h)
         {
             _termR.Clear();
             _tileDetailHiDesc = null;
-            int h = TileDetailH;
             p.Box(x0, detailY, iw, h, Game2DKit.OffBody, Game2DKit.Khaki);
             int idx = TileFocusIndex(items.Count);
             if (idx < 0 || idx >= items.Count)
@@ -1245,8 +1436,9 @@ namespace UI.Game2D
             p.Rect(x0 + padX, detailY + 15, textW, 1, Game2DKit.Faint);
             string desc = !string.IsNullOrEmpty(it.desc) ? it.desc : it.soldOut ? "売り切れ。" : "";
             if (string.IsNullOrEmpty(desc)) return;
-            int descY = detailY + 17, descH = h - 19;
+            int descY = detailY + 17, descH = h - 18;
             var descCol = it.soldOut ? Game2DKit.Dim : Game2DKit.Ink;
+            var dimCol = it.soldOut ? Game2DKit.Faint : Game2DKit.Dim;
             var lines = Game2DJpFont.Lines(desc, textW);
             int fontH = Game2DJpFont.Cell, pitch = Game2DJpFont.LineH;
             int maxLines = Mathf.Max(1, (descH - fontH) / pitch + 1);
@@ -1257,14 +1449,16 @@ namespace UI.Game2D
             }
             if (lines.Count <= maxLines)
             {
+                var dimMask = BuildCapDimMask(lines, lines.Count);
                 for (int i = 0; i < lines.Count; i++)
-                    TermText.Draw(p, lines[i], x0 + padX, descY + i * pitch, descCol, _termR);
+                    DrawTermLineDimmed(p, lines[i], x0 + padX, descY + i * pitch, descCol, dimCol, dimMask != null ? dimMask[i] : null, _termR);
             }
             else
             {
                 _tileDetailHiDesc = desc;
                 _tileDetailHiRect = new RectInt(x0 + padX, descY, textW, descH);
                 _tileDetailHiCol = descCol;
+                _tileDetailHiDimCol = dimCol;
             }
         }
 
@@ -1298,19 +1492,23 @@ namespace UI.Game2D
                 p.Apply(_tex); return;
             }
             int x0 = Inset, y = Inset - 4, iw = d.w - 2 * Inset, LH = Game2DJpFont.LineH, RH = RowHOf(d), RG = GapOf(d);
+            bool hasPortrait = d.plate && d.topTabs != null && !string.IsNullOrEmpty(d.portrait);
             // カードの窓は、 題・副題・本文を出さない (2026-12-06・作者「アイテムの見た目と説明文のスペースを確保」)。 副題は下のボタンの左に小さく出す
             if (d.cards) { y = Inset - 2; if (d.bare && !string.IsNullOrEmpty(d.title)) { var tr = new RectInt(16, 9, Game2DJpFont.Width(d.title) + 18, 19); p.PlateB(tr); Game2DJpFont.Draw(p, d.title, tr.x + 9, tr.y + TextDy(19), Game2DKit.Ink); } }
             else if (d.plate && d.topTabs != null)
             {
-                y += 20; p.Rect(x0, y, iw, 1, Game2DKit.Faint); TopTabs(p, d, x0, y);
+                y = hasPortrait ? 23 : y + 20;
+                p.Rect(x0, y, iw, 1, Game2DKit.Faint); TopTabs(p, d, x0, y);
                 HeadSeg coinSeg = null; string coinVal = null; Color32? coinTone = null;      // 買った直後: 所持金は一度に変わらず、 赤い字で減っていく
                 HeadSeg flySeg = null; string flyVal = null; Color32? flyTone = null;         // 山札へ飛ぶ間: 枚数は着くまで前の値・着いたら緑
                 if (_buyRow >= 0 && _buySegBefore != null && d.head.Count > 0) { flySeg = d.head[0]; flyVal = flySeg.value; flyTone = flySeg.tone; if (BuyTick < FlyFrom + FlyLen) flySeg.value = _buySegBefore; else flySeg.tone = Game2DKit.Green; }
                 if (_sellT0 >= 0f) foreach (var sg in d.head) if (sg.coin) { coinSeg = sg; coinVal = sg.value; coinTone = sg.tone; int got = SellArrived(out bool now); sg.value = (_sellGold + (_sellCoins > 0 ? _sellGain * got / _sellCoins : _sellGain)) + "G"; if (now) sg.tone = FlashCol; }
                 if (_buyRow >= 0 && BuyTick < BuyFxLen) foreach (var sg in d.head) if (sg.coin) { coinSeg = sg; coinVal = sg.value; coinTone = sg.tone; sg.value = (_buyGold - Mathf.Min(_buySpent, (BuyTick + 1) * Mathf.Max(1, (_buySpent + 7) / 8))) + "G"; sg.tone = Game2DKit.Red; }
-                HeadSegs(p, d, x0 + iw, y - 15); y += d.tiles ? 3 : 4;
+                HeadSegs(p, d, x0 + iw, y - 15);
                 if (coinSeg != null) { coinSeg.value = coinVal; coinSeg.tone = coinTone; }
                 if (flySeg != null) { flySeg.value = flyVal; flySeg.tone = flyTone; }
+                if (hasPortrait) { DrawPortraitStrip(p, d, x0, y + 2, iw); y += 26; }      // 24×24 行商人ポートレート + 1 行台詞帯 (棚・詳細を圧迫せず y=49 から開始)
+                else y += d.tiles ? 3 : 4;
                 if (!string.IsNullOrEmpty(d.body)) { int n = Game2DJpFont.Wrap(p, d.body, x0 + 2, y, ModalJpMetrics.BodyW(d.w), Game2DKit.Ink, d.bodyLines); y += n * LH + 4; }
             }
             else
@@ -1326,11 +1524,13 @@ namespace UI.Game2D
                 if (!string.IsNullOrEmpty(d.body)) { int n = Game2DJpFont.Wrap(p, d.body, x0 + 2, y, ModalJpMetrics.BodyW(d.w), Game2DKit.Ink, d.bodyLines); y += n * LH + 4; }
             }
             // 下から順に: ボタン → 足元 → 詳細 (升目の窓はボタン直上に常設詳細を固定配置し、 トースト等はオーバーレイ帯へ)
-            int btnY = d.plate ? d.h - 8 - 23 : d.h - Inset - 22, footY = btnY - (d.plate ? 2 : 4) - LH;
+            int btnY = hasPortrait ? d.h - 3 - 23 : d.plate ? d.h - 8 - 23 : d.h - Inset - 22;
+            int footY = btnY - (d.plate ? 2 : 4) - LH;
             bool tileDetail = d.canvas == null && !d.cards && d.tiles;
             bool detail = d.canvas == null && !d.cards && !d.tiles && HasDetail(d);
-            int detailY = tileDetail ? btnY - 3 - TileDetailH : footY - (detail ? JDetail * LH + 6 : 0);
-            int rowsBottom = detailY - 2;
+            int tileDetailH = hasPortrait ? 56 : TileDetailH;
+            int detailY = tileDetail ? btnY - (hasPortrait ? 2 : 3) - tileDetailH : footY - (detail ? JDetail * LH + 6 : 0);
+            int rowsBottom = detailY - (hasPortrait && tileDetail ? 1 : 2);
             // 中身を自分で描く部品 (持ち物の升目): 行の場所をまるごと渡す
             if (d.canvas != null && d.canvas.Draw(p, new RectInt(x0, y, iw, rowsBottom - y), _glintTick)) _glintOn = true;
             // 行
@@ -1391,13 +1591,20 @@ namespace UI.Game2D
                 var nameCol = it.disabled ? Game2DKit.Faint : (it.tone ?? Game2DKit.Ink);
                 Game2DJpFont.Draw(p, Game2DJpFont.Clip(it.name ?? "", r.x + r.width - nx - 6 - (vw > 0 ? vw + 8 : 0)), nx, ty, nameCol);
             }
-            // 詳細 (選んだ行 / フォーカス中タイルの説明)
-            if (tileDetail) DrawTileDetail(p, d, items, x0, detailY, iw);
+            // 詳細 (選んだ行 / フォーカス中タイルの説明。 括弧内キャップ注記は自動で淡色化)
+            if (tileDetail) DrawTileDetail(p, d, items, x0, detailY, iw, tileDetailH);
             else if (detail)
             {
                 p.Rect(x0, detailY - 3, iw, 1, Game2DKit.Faint);
                 _termR.Clear();
-                if (_sel >= 0 && _sel < items.Count && !string.IsNullOrEmpty(items[_sel].desc)) TermText.Wrap(p, items[_sel].desc, x0 + 2, detailY, iw - 4, Game2DKit.Ink, _termR, JDetail);
+                if (_sel >= 0 && _sel < items.Count && !string.IsNullOrEmpty(items[_sel].desc))
+                {
+                    var dlines = Game2DJpFont.Lines(items[_sel].desc, iw - 4);
+                    int dcnt = Mathf.Min(dlines.Count, JDetail);
+                    var dmask = BuildCapDimMask(dlines, dcnt);
+                    for (int i = 0; i < dcnt; i++)
+                        DrawTermLineDimmed(p, dlines[i], x0 + 2, detailY + i * LH, Game2DKit.Ink, Game2DKit.Dim, dmask != null ? dmask[i] : null, _termR);
+                }
             }
             if (d.plate) PlateButtons(p, d, btnY);
             // ボタン (右寄せ)

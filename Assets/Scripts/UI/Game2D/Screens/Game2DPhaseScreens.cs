@@ -84,7 +84,7 @@ namespace UI.Game2D
             bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evPlan != null && Game2DEventScreen.Showing && !modal.IsOpen;
             GameManager.EventKeysByScreen = evKeys;
             if (evKeys && !Game2DLoadingScreen.Blocking) EventKeys(gm);
-            if (ph != _shown) { _shown = ph; _dirty = true; _shopSell = false; _shopSupply = false; _robArmed = false; _sellPage = 0; _shopTerm = false; _shopAxis = false; _termPick = TermPick.None; _termDeckPage = 0; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph != GameManager.GamePhase.EventEncounter) _eventResult = null; if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
+            if (ph != _shown) { _shown = ph; _dirty = true; _shopSell = false; _shopSupply = false; _robArmed = false; _sellPage = 0; _shopTerm = false; _shopAxis = false; _termPick = TermPick.None; _termDeckPage = 0; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) _eventResult = null; if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
             if (coins != _lastCoins || hp != _lastHp) { _lastCoins = coins; _lastHp = hp; if (_open || Game2DEventScreen.Showing) _dirty = true; }
@@ -281,6 +281,7 @@ namespace UI.Game2D
                         {
                             clear = clear,
                             title = clear ? "踏破" : "力尽きた",
+                            backdropArt = clear ? (run != null ? Game2DEndingScreen.ArtNameFor(Endings.Resolve(run).id) ?? "cross" : "cross") : null,
                             onRetry = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); gm.StartNewRun(); Refresh(); },
                             onBoard = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DMetaPanel.Open(); Refresh(); },
                             onDone  = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DBoot.Replay(); Refresh(); },
@@ -303,7 +304,14 @@ namespace UI.Game2D
         private static ModalItem OfferRow(string id)
         {
             var data = ItemDatabase.Instance?.GetItem(id);
-            var it = new ModalItem { name = ItemDatabase.DisplayNameOf(data, id), desc = data?.description, icon = data != null ? data.id : id, rarity = data != null ? data.rarity : (ItemRarity?)null };
+            var it = new ModalItem
+            {
+                name = ItemDatabase.DisplayNameOf(data, id),
+                desc = data?.description,
+                icon = data != null ? data.id : id,
+                rarity = data != null ? data.rarity : (ItemRarity?)null,
+                axis = !string.IsNullOrEmpty(data?.axis) ? data.axis : null,
+            };
             // 呪い (2026-12-06・作者の指定): 説明の頭に足さず、 名前の下の赤い 1 行と、 カードの内側の赤い線で示す
             if (CombatSystem.DiePassives.IsCursedOffer(GameManager.Instance?.Run, id))
                 it.curse = CombatSystem.DiePassives.CurseMark + " 最大HP−" + CombatSystem.DiePassives.CursedMaxHp;
@@ -516,13 +524,38 @@ namespace UI.Game2D
             return _shopSell ? ShopSell(gm) : ShopBuy(gm);
         }
 
-        // ── 店の窓の上の帯 (2026-12-07): 行き先は上の札 (棚・補給・カード・売る)、 右に手持ち。 どの頁でも同じ ──
+        // ── 店の窓の上の帯 (2026-12-07): 行き先は上の札 (棚・補給・カード・売る)、 右に手持ち。 下に行商人の顔と 1 行台詞。 どの頁でも同じ ──
         private static readonly string[] ShopTabs = { "棚", "補給", "カード", "売る" }, ShopTabActs = { "tab_shelf", "tab_supply", "tab_term", "tab_sell" };
+        private static readonly RectInt MerchantFaceCrop = new RectInt(23, 0, 22, 22);
+        private static readonly string[] MerchantEnterLines =
+        {
+            "「……品物は揃っている」",
+            "「足元に、影は無い。」",
+            "「金があるなら、見せてみろ」",
+            "「掘り出し物なら、棚にある」",
+        };
+        private string _shopLine;
+        private int _shopBuyCount;
+
+        private static string MerchantWelcome(RunState run)
+        {
+            if (run != null && run.shopRobberyDone) return "「……前のツケは乗せてある」";
+            int idx = run != null ? Mathf.Abs(run.currentFloor + run.totalBattles) % MerchantEnterLines.Length : 0;
+            return MerchantEnterLines[idx];
+        }
+
+        private string MerchantBuyLine() => (++_shopBuyCount % 2 == 1) ? "「いい目利きだ」" : "「毎度あり。大事に使え」";
 
         private ScreenDef ShopDef(GameManager gm, int tab, string extraLabel = null, string extraValue = null)
         {
             var run = gm.Run;
-            var d = new ScreenDef { id = "phase", jp = true, w = 460, plate = true, topTabs = ShopTabs, topTabActs = ShopTabActs, topTab = tab };
+            var d = new ScreenDef
+            {
+                id = "phase", jp = true, w = 460, plate = true,
+                topTabs = ShopTabs, topTabActs = ShopTabActs, topTab = tab,
+                portrait = "shady_merchant", portraitCrop = MerchantFaceCrop, portraitSpeaker = "行商人",
+                portraitLine = string.IsNullOrEmpty(_shopLine) ? MerchantWelcome(run) : _shopLine,
+            };
             if (extraLabel != null) d.head.Add(new HeadSeg { label = extraLabel, value = extraValue });
             else d.head.Add(new HeadSeg { label = "出現", value = ItemSystem.AxisPool.SlotsLabel(run) + (ItemSystem.AxisPool.IsLocked(run) ? " ロック" : "") });
             d.head.Add(new HeadSeg { label = "物資", value = run.provision + "/" + run.provisionCap });
@@ -608,8 +641,8 @@ namespace UI.Game2D
                 {
                     case "axisroll":
                         if (sel < 0 || sel >= axes.Length) modal.ShowError("軸を選ぶ");
-                        else if (gm.ShopReroll(axes[sel])) { Game2DSfx.Play("ui_confirm"); _shopAxis = false; }
-                        else modal.ShowError("振り直せない (所持金が足りない)");
+                        else if (gm.ShopReroll(axes[sel])) { Game2DSfx.Play("ui_confirm"); _shopAxis = false; _shopLine = "「棚を入れ替えた。よく見ろ」"; }
+                        else { modal.ShowError("振り直せない (所持金が足りない)"); _shopLine = "「……金が足りないな」"; }
                         break;
                     case "back": _shopAxis = false; break;
                 }
@@ -656,12 +689,13 @@ namespace UI.Game2D
                         if (sel >= 0 && sel < shelf.Count)
                         {
                             int before = run.coins;
-                            if (gm.ShopBuyTerminal(sel)) { Game2DSfx.Play("ui_confirm"); modal.BuyFx(sel, before, before - run.coins, deckN + " 枚"); } else modal.ShowError("買えない (所持金が足りない・売り切れ)");
+                            if (gm.ShopBuyTerminal(sel)) { Game2DSfx.Play("ui_confirm"); _shopLine = MerchantBuyLine(); modal.BuyFx(sel, before, before - run.coins, deckN + " 枚"); }
+                            else { modal.ShowError("買えない (所持金が足りない・売り切れ)"); _shopLine = shelf[sel].sold ? "「それはもう無い」" : "「……金が足りないな」"; }
                         }
                         break;
                     case "remove":
                         if (canRemove && price <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
-                        else modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない");
+                        else { modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない"); _shopLine = canRemove ? "「……金が足りないな」" : "「それはもう無い」"; }
                         break;
                     case "deck": _termPick = TermPick.View; _termDeckPage = 0; break;
                     case "back": _shopTerm = false; break;
@@ -754,25 +788,29 @@ namespace UI.Game2D
                 {
                     case "buy":
                     {
-                        if (sel == packRow) { if (sm != null && sm.TryBuyProvisionPack(run)) Game2DSfx.Play("ui_confirm"); else modal.ShowError(run.provision >= run.provisionCap ? "物資は満タン" : "買えない (所持金が足りない・品切れ)"); break; }
-                        if (sel == lureRow) { if (sm != null && sm.TryBuyLure(run)) Game2DSfx.Play("ui_confirm"); else modal.ShowError("買えない (所持金が足りない・持ちきれない)"); break; }
+                        if (sel == packRow) { if (sm != null && sm.TryBuyProvisionPack(run)) { Game2DSfx.Play("ui_confirm"); _shopLine = MerchantBuyLine(); } else { modal.ShowError(run.provision >= run.provisionCap ? "物資は満タン" : "買えない (所持金が足りない・品切れ)"); _shopLine = run.provision >= run.provisionCap ? "「それ以上は持てまい」" : packs <= 0 ? "「それはもう無い」" : "「……金が足りないな」"; } break; }
+                        if (sel == lureRow) { if (sm != null && sm.TryBuyLure(run)) { Game2DSfx.Play("ui_confirm"); _shopLine = MerchantBuyLine(); } else { modal.ShowError("買えない (所持金が足りない・持ちきれない)"); _shopLine = run.coins < lurePrice ? "「……金が足りないな」" : "「それ以上は持てまい」"; } break; }
                         if (_shopSupply) break;
                         // 武器は 1 本だけ: 別の武器を持っている時は、 1 度目の「買う」で入れ替えの警告を出し、 2 度目で買う
                         if (inv != null && sel >= 0 && sel < inv.slots.Count && inv.slots[sel].kind == ShopSlotKind.Weapon && !inv.slots[sel].sold
                             && HoldsOtherWeapon(run, inv.slots[sel].itemId) && armed != sel)
                         { _weaponArmed = sel; modal.ShowToast("「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出して乗り換える"); break; }
                         _weaponArmed = -1;
-                        int before = run.coins; gm.ShopBuy(sel);
-                        if (run.coins == before && sel >= 0 && inv != null && sel < inv.slots.Count && !inv.slots[sel].sold) modal.ShowError("買えない (所持金が足りない・売り切れ)");
-                        else { Game2DSfx.Play("ui_confirm"); if (run.coins < before) modal.BuyFx(sel, before, before - run.coins); }
+                        bool validSlot = inv != null && sel >= 0 && sel < inv.slots.Count;
+                        bool wasSold = validSlot && inv.slots[sel].kind != ShopSlotKind.WeaponMaterial && inv.slots[sel].sold;
+                        int before = run.coins, matBefore = run.weaponMaterials; gm.ShopBuy(sel);
+                        bool bought = run.coins < before || run.weaponMaterials > matBefore || (validSlot && !wasSold && inv.slots[sel].sold);
+                        if (wasSold) { modal.ShowError("売り切れ"); _shopLine = "「それはもう無い」"; }
+                        else if (!bought && validSlot) { modal.ShowError("買えない (所持金が足りない・売り切れ)"); _shopLine = "「……金が足りないな」"; }
+                        else if (bought) { Game2DSfx.Play("ui_confirm"); _shopLine = MerchantBuyLine(); if (run.coins < before) modal.BuyFx(sel, before, before - run.coins); }
                         break;
                     }
                     case "supply": _shopSupply = !_shopSupply; break;
                     case "term": _shopTerm = true; _shopSupply = false; break;
-                    case "reroll": if (!gm.ShopReroll()) modal.ShowError("振り直せない (所持金が足りない)"); break;
+                    case "reroll": if (gm.ShopReroll()) _shopLine = "「棚を入れ替えた。よく見ろ」"; else { modal.ShowError("振り直せない (所持金が足りない)"); _shopLine = "「……金が足りないな」"; } break;
                     case "axis": _shopAxis = true; break;
                     case "sellmode": _shopSell = true; _sellPage = 0; if (!gm.ShopSellMode) gm.ToggleShopSellMode(); break;
-                    case "rob": if (!_robArmed) _robArmed = true; else { _robArmed = false; gm.ShopRobbery(); } break;
+                    case "rob": if (!_robArmed) { _robArmed = true; _shopLine = "「……本気か？ ただでは済まんぞ」"; } else { _robArmed = false; gm.ShopRobbery(); } break;
                     case "leave": gm.ExitShop(); break;
                 }
                 Refresh();
@@ -959,7 +997,7 @@ namespace UI.Game2D
                         for (int k = 0; k < 3 && gm.ShopSellSource != e.src; k++) gm.CycleSellSource();      // 種類は 3 つ (パッシブ・消耗品・素材) を回る
                         if (gm.ShopSellSource != e.src) { modal.ShowError("売れない"); break; }
                         gm.ShopSell(e.index);
-                        if (HeldSellableTotal(run) < held) { Game2DSfx.Play("ui_confirm"); modal.ShowToast(e.name + " を売った +" + (run.coins - before) + "G"); modal.SellFx(sel, before, run.coins - before); }
+                        if (HeldSellableTotal(run) < held) { Game2DSfx.Play("ui_confirm"); _shopLine = "「確かに受け取った」"; modal.ShowToast(e.name + " を売った +" + (run.coins - before) + "G"); modal.SellFx(sel, before, run.coins - before); }
                         else modal.ShowError("売れない");
                         break;
                     }

@@ -11,18 +11,34 @@ namespace UI.Game2D
     public sealed class Game2DRunEndView : IModalCanvas
     {
         public bool clear; public string title, sub;
+        /// <summary>踏破 (<see cref="clear"/> == true) 時に背面に暗調化して敷く結びの絵の名前 (<see cref="Game2DEndingScreen.ArtDir"/> 下)。 未指定・読込不可時は "cross" → "day" へフォールバック。</summary>
+        public string backdropArt;
         /// <summary>記録の行 (見出し・値の前後の字・値)。 値は 0 から数え上がる。</summary>
         public readonly List<(string label, string pre, int value, string post)> rows = new List<(string, string, int, string)>();
+        /// <summary>この回の戦記ハイライト (最大 2 行・空でも破綻しないミニマル受け口)。</summary>
+        public readonly List<string> chronicleLines = new List<string>();
         /// <summary>その回の秘宝 (品の id)。</summary>
         public List<string> relics = new List<string>();
         public System.Action onRetry, onBoard, onDone;
 
-        private const float Tick = 0.04f;
-        private const int TitleAt = 6, RowAt = 18, RowStep = 7, CountLen = 5, IconStep = 2, IconPitch = 22, PerRow = 16, MaxIcons = PerRow * 2;
+        private const float Tick = 0.04f, BackdropDim = 0.30f;
+        private const int TitleAt = 6, RowAt = 18, RowStep = 7, CountLen = 5, ChronStep = 6, MaxChronLines = 2, IconStep = 2, IconPitch = 22, PerRow = 16, MaxIcons = PerRow * 2;
         private const int BtnY = 236, BtnW = 96, BtnH = 21, BtnGap = 10;
         private static readonly string[] BtnLabels = { "もう一度潜る", "整備盤へ", "タイトルへ" };
         private float _t0 = -1f; private int _seen = -1, _sel, _hover = -1;
-        private int IconAt => RowAt + rows.Count * RowStep + 4;
+        private Color32[] _bgPx; private bool _bgTried;
+        private int ChronCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < chronicleLines.Count && c < MaxChronLines; i++)
+                    if (!string.IsNullOrWhiteSpace(chronicleLines[i])) c++;
+                return c;
+            }
+        }
+        private int ChronAt => RowAt + rows.Count * RowStep + 4;
+        private int IconAt => ChronAt + (ChronCount > 0 ? ChronCount * ChronStep + 4 : 0);
         private int Shown => Mathf.Min(relics.Count, MaxIcons);
         private int BtnAt => IconAt + Shown * IconStep + 8;
         private int Now => _t0 < 0f ? 0 : Mathf.FloorToInt((Time.unscaledTime - _t0) / Tick);
@@ -32,38 +48,182 @@ namespace UI.Game2D
             int x0 = (screenW - total) / 2;
             return new RectInt(x0 + index * (BtnW + BtnGap), BtnY, BtnW, BtnH);
         }
-        private static readonly Color32 TitleFall = new Color32(0xd9, 0xcf, 0xc0, 255), Flash = new Color32(255, 255, 235, 255);
+        private static readonly Color32 TitleFall = new Color32(0xd9, 0xcf, 0xc0, 255), Flash = new Color32(255, 255, 235, 255),
+            LabelOnArt = new Color32(0xb8, 0xa8, 0x8a, 255);
+
+        private string GetChronicleLine(int slot)
+        {
+            int c = 0;
+            for (int i = 0; i < chronicleLines.Count; i++)
+            {
+                var s = chronicleLines[i];
+                if (string.IsNullOrWhiteSpace(s)) continue;
+                if (c == slot) return s.Trim();
+                c++;
+            }
+            return null;
+        }
+
+        private bool EnsureBackdrop(int w, int h)
+        {
+            if (!clear) return false;
+            if (!_bgTried)
+            {
+                _bgTried = true;
+                _bgPx = LoadBackdropArt(backdropArt, w, h)
+                    ?? (backdropArt != "cross" ? LoadBackdropArt("cross", w, h) : null)
+                    ?? (backdropArt != "day" ? LoadBackdropArt("day", w, h) : null);
+            }
+            return _bgPx != null && _bgPx.Length == w * h;
+        }
+
+        private static Color32[] LoadBackdropArt(string name, int w, int h)
+        {
+            if (string.IsNullOrEmpty(name) || w <= 0 || h <= 0) return null;
+            var a = Resources.Load<TextAsset>(Game2DEndingScreen.ArtDir + name + ".png");
+            if (a == null) return null;
+            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            bool ok = t.LoadImage(a.bytes);
+            int sw = t.width, sh = t.height;
+            Color32[] src = ok && sw > 0 && sh > 0 ? t.GetPixels32() : null;
+            Object.Destroy(t);
+            Resources.UnloadAsset(a);
+            if (src == null) return null;
+            int s = Mathf.Max(1, Mathf.Max(Mathf.CeilToInt((float)w / sw), Mathf.CeilToInt((float)h / sh)));
+            int ox = (w - sw * s) / 2, oy = (h - sh * s) / 2;
+            var dst = new Color32[w * h];
+            var black = new Color32(0, 0, 0, 255);
+            for (int y = 0; y < h; y++)
+            {
+                int ry = y - oy;
+                for (int x = 0; x < w; x++)
+                {
+                    int rx = x - ox;
+                    Color32 c = black;
+                    if (rx >= 0 && ry >= 0 && rx < sw * s && ry < sh * s)
+                    {
+                        var sp = src[(sh - 1 - ry / s) * sw + rx / s];
+                        c = new Color32(
+                            (byte)(sp.r * BackdropDim + 0.5f),
+                            (byte)(sp.g * BackdropDim + 0.5f),
+                            (byte)(sp.b * BackdropDim + 0.5f),
+                            255);
+                    }
+                    dst[(h - 1 - y) * w + x] = c;
+                }
+            }
+            return dst;
+        }
+
+        private static void DrawText(KitPix p, string s, int x, int y, Color32 col, bool shadow)
+        {
+            if (shadow) p.Text(s, x + 1, y + 1, Game2DKit.Dark);
+            p.Text(s, x, y, col);
+        }
+
+        private static void DrawRule(KitPix p, int cx, int y, int half, Color32 col)
+        {
+            int solid = half / 2, mid = half * 4 / 5;
+            for (int dx = -half; dx <= half; dx++)
+            {
+                int adx = Mathf.Abs(dx);
+                if (adx < solid || (adx < mid ? (dx & 1) == 0 : (dx & 3) == 0))
+                    p.Set(cx + dx, y, col);
+            }
+        }
+
+        private static void DimStrip(KitPix p, int x0, int y0, int w, int h, float mul)
+        {
+            int x1 = Mathf.Min(p.w, x0 + w), y1 = Mathf.Min(p.h, y0 + h);
+            int xs = Mathf.Max(0, x0), ys = Mathf.Max(0, y0);
+            for (int y = ys; y < y1; y++)
+            {
+                int row = (p.h - 1 - y) * p.w;
+                for (int x = xs; x < x1; x++)
+                {
+                    var c = p.px[row + x];
+                    p.px[row + x] = new Color32((byte)(c.r * mul), (byte)(c.g * mul), (byte)(c.b * mul), 255);
+                }
+            }
+        }
 
         public bool Draw(KitPix p, RectInt area, int glintTick)
         {
             if (_t0 < 0f) _t0 = Time.unscaledTime;
+            bool hasBg = EnsureBackdrop(p.w, p.h);
+            if (hasBg) System.Array.Copy(_bgPx, p.px, _bgPx.Length);
+
             int t = Now, cx = p.w / 2;
+            int chronCount = ChronCount;
+            bool hasChron = chronCount > 0;
+            bool hasSub = !string.IsNullOrEmpty(sub);
+            int titleY = hasChron ? 12 : 30;
+            int lineY = hasChron ? 41 : 62;
+            int subY = hasChron ? 45 : 67;
+            int rowY0 = hasChron ? (hasSub ? 60 : 52) : 92;
+            int rowPitch = hasChron ? 13 : 16;
+            int relicCapY = hasChron ? 170 : 178;
+            int relicY0 = hasChron ? 186 : 192;
+
             if (t >= TitleAt)      // 題: 上から 4 dot 降りて止まる・細い線が左右へ伸びる (端は網点で薄く)
             {
                 int n = t - TitleAt, dy = n == 0 ? 4 : n == 1 ? 2 : n == 2 ? 1 : 0, half = Mathf.Min(120, (n + 1) * 24);
-                Game2DJpFont.DrawLarge(p, title, cx - Game2DJpFont.WidthLarge(title, 2, 1) / 2, 30 - dy, 2, 1, clear ? Game2DKit.Gold : TitleFall);
-                for (int dx = -half; dx <= half; dx++) if (Mathf.Abs(dx) < 60 || (Mathf.Abs(dx) < 96 ? (dx & 1) == 0 : (dx & 3) == 0)) p.Set(cx + dx, 62, Game2DKit.Faint);
-                if (n >= 5 && !string.IsNullOrEmpty(sub)) p.Text(sub, cx - Game2DJpFont.Width(sub) / 2, 67, Game2DKit.Dim);
+                int tx = cx - Game2DJpFont.WidthLarge(title, 2, 1) / 2;
+                if (hasBg) Game2DJpFont.DrawLarge(p, title, tx + 1, titleY - dy + 1, 2, 1, Game2DKit.Dark);
+                Game2DJpFont.DrawLarge(p, title, tx, titleY - dy, 2, 1, clear ? Game2DKit.Gold : TitleFall);
+                DrawRule(p, cx, lineY, half, hasBg ? Game2DKit.Dim : Game2DKit.Faint);
+                if (n >= 5 && hasSub)
+                {
+                    string subClip = Game2DJpFont.Clip(sub, p.w - 40);
+                    DrawText(p, subClip, cx - Game2DJpFont.Width(subClip) / 2, subY, hasBg ? Game2DKit.Ink : Game2DKit.Dim, hasBg);
+                }
             }
             for (int i = 0; i < rows.Count; i++)      // 記録: 1 行ずつ・数字は数え上がる
             {
                 int n = t - (RowAt + i * RowStep); if (n < 0) continue;
-                var r = rows[i]; int y = 92 + i * 16, v = n >= CountLen ? r.value : r.value * (n + 1) / (CountLen + 1);
+                var r = rows[i]; int y = rowY0 + i * rowPitch, v = n >= CountLen ? r.value : r.value * (n + 1) / (CountLen + 1);
                 string s = r.pre + v + r.post;
-                p.Text(r.label, cx - 64, y, Game2DKit.Dim); p.Text(s, cx + 64 - Game2DJpFont.Width(s), y, n < CountLen ? Flash : Game2DKit.Ink);
+                DrawText(p, r.label, cx - 64, y, hasBg ? LabelOnArt : Game2DKit.Dim, hasBg);
+                DrawText(p, s, cx + 64 - Game2DJpFont.Width(s), y, n < CountLen ? Flash : (hasBg ? Game2DKit.Ivory : Game2DKit.Ink), hasBg);
+            }
+            if (hasChron && t >= ChronAt)      // 戦記ハイライト (最大 2 行・余白を保って中央揃え)
+            {
+                int rowEnd = rowY0 + rows.Count * rowPitch;
+                int padY = chronCount == 1 ? 4 : 3;
+                int linePitch = Game2DJpFont.Cell + 1;
+                int bandH = 1 + padY + (chronCount - 1) * linePitch + Game2DJpFont.Cell + padY + 1;
+                int slotH = relicCapY - rowEnd;
+                int chronTop = Mathf.Max(rowEnd + 2, rowEnd + (slotH - bandH) / 2);
+                int chronBot = chronTop + bandH - 1;
+                if (hasBg) DimStrip(p, cx - 200, chronTop + 1, 400, bandH - 2, 0.55f);
+                var ruleCol = hasBg ? Game2DKit.Dim : Game2DKit.Faint;
+                DrawRule(p, cx, chronTop, 170, ruleCol);
+                DrawRule(p, cx, chronBot, 170, ruleCol);
+                int maxW = Mathf.Min(420, p.w - 40);
+                int textY0 = chronTop + 1 + padY;
+                for (int i = 0; i < chronCount; i++)
+                {
+                    int n = t - (ChronAt + i * ChronStep);
+                    if (n < 0) break;
+                    string line = GetChronicleLine(i);
+                    if (string.IsNullOrEmpty(line)) continue;
+                    string clipped = Game2DJpFont.Clip(line, maxW);
+                    DrawText(p, clipped, cx - Game2DJpFont.Width(clipped) / 2, textY0 + i * linePitch, n == 0 ? Flash : Game2DKit.Ivory, hasBg);
+                }
             }
             if (Shown > 0 && t >= IconAt - 4)      // その回の秘宝: 1 つずつ並ぶ (置いた瞬間だけ白い)
             {
-                const string cap = "この回の秘宝"; p.Text(cap, cx - Game2DJpFont.Width(cap) / 2, 178, Game2DKit.Faint);
+                const string cap = "この回の秘宝";
+                DrawText(p, cap, cx - Game2DJpFont.Width(cap) / 2, relicCapY, hasBg ? Game2DKit.Dim : Game2DKit.Faint, hasBg);
                 for (int i = 0; i < Shown; i++)
                 {
                     int n = t - (IconAt + i * IconStep); if (n < 0) break;
-                    int inRow = Mathf.Min(PerRow, Shown - i / PerRow * PerRow), x = cx - (inRow * IconPitch - 4) / 2 + i % PerRow * IconPitch, y = 192 + i / PerRow * IconPitch - (n == 0 ? 2 : 0);
+                    int inRow = Mathf.Min(PerRow, Shown - i / PerRow * PerRow), x = cx - (inRow * IconPitch - 4) / 2 + i % PerRow * IconPitch, y = relicY0 + i / PerRow * IconPitch - (n == 0 ? 2 : 0);
                     p.Rect(x - 1, y - 1, 20, 20, Game2DKit.Dark); p.Rect(x, y, 18, 18, n < 2 ? Flash : Game2DKit.Off);
                     var ic = n >= 1 ? Game2DKit.ItemIcon(relics[i]) : null;      // 絵の無い品 (賽など) は板だけ
                     if (ic != null) for (int j = 0; j < ic.h && j < 16; j++) for (int k = 0; k < ic.w && k < 16; k++) { var c = ic.px[j * ic.w + k]; if (c.a >= 128) p.Set(x + 1 + k, y + 1 + j, new Color32(c.r, c.g, c.b, 255)); }
                 }
-                if (relics.Count > MaxIcons && t >= BtnAt - 8) { string more = "+" + (relics.Count - MaxIcons); p.Text(more, cx + (PerRow * IconPitch - 4) / 2 + 4, 216, Game2DKit.Dim); }
+                if (relics.Count > MaxIcons && t >= BtnAt - 8) { string more = "+" + (relics.Count - MaxIcons); DrawText(p, more, cx + (PerRow * IconPitch - 4) / 2 + 4, relicY0 + 24, Game2DKit.Dim, hasBg); }
             }
             if (t >= BtnAt)
             {

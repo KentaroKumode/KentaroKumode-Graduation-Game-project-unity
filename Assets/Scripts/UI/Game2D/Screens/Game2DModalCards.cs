@@ -575,7 +575,22 @@ namespace UI.Game2D
         private static int TextK(KitPix f, string s, int x, int y, int k, Color32 c)
             => Game2DJpFont.Draw((px, py) => f.Rect(x + px * k, y + py * k, k, k, c), s, 0, 0) * k;
 
-        /// <summary>表: 絵 → 名前 (レアリティの色) → 呪い・印 → 説明 (用語つき)。 (ox, oy) = 窓の中のカードの位置 (画素・用語の当たりを窓の dot へ直すのに使う)。</summary>
+        /// <summary>軸バッジの色 (整備盤の種火配色と整合しつつ暗いカード面で読みやすい彩度に保つ)。</summary>
+        private static Color32 AxisColorOf(string axis) => axis switch
+        {
+            ItemSystem.PassiveSkills.AxisRules.Charge => new Color32(0x6c, 0xac, 0xf0, 255),
+            ItemSystem.PassiveSkills.AxisRules.Heat   => Game2DKit.Amber,
+            ItemSystem.PassiveSkills.AxisRules.Poison => Game2DKit.Green,
+            ItemSystem.PassiveSkills.AxisRules.Bleed  => Game2DKit.Red,
+            ItemSystem.PassiveSkills.AxisRules.Shield => new Color32(0xc4, 0xd8, 0xe8, 255),
+            ItemSystem.PassiveSkills.AxisRules.Crit   => Game2DKit.Gold,
+            ItemSystem.PassiveSkills.AxisRules.Deck   => new Color32(0x78, 0xd0, 0xc4, 255),
+            ItemSystem.PassiveSkills.AxisRules.Role   => new Color32(0xd0, 0xa4, 0xe8, 255),
+            ItemSystem.PassiveSkills.AxisRules.Gold   => Game2DKit.Gold,
+            _ => Game2DKit.Dim,
+        };
+
+        /// <summary>表: 絵 → 名前 (レアリティの色) → 軸バッジ → 呪い・印 → 説明 (用語強調 + 括弧キャップ淡色化)。 (ox, oy) = 窓の中のカードの位置 (画素・用語の当たりを窓の dot へ直すのに使う)。</summary>
         private void Face(KitPix f, ModalItem it, CardLook lk, bool sel, int ox, int oy, List<TermText.Hit> hits)
         {
             int w = f.w, h = f.h; bool curse = !string.IsNullOrEmpty(it.curse);
@@ -608,30 +623,41 @@ namespace UI.Game2D
             if (nk == 4) name = Game2DJpFont.Clip(name, (w - 8 * K) / 4);
             TextK(f, name, (w - Game2DJpFont.Width(name) * nk) / 2, 68 * K + (nk == 6 ? 0 : 12), nk, it.disabled ? Game2DKit.Faint : lk.name);
             int dy = 93 * K;
+            if (!string.IsNullOrEmpty(it.axis))      // 軸バッジ (無軸は非表示・1 dot 格子 K に揃えて内余白を確保)
+            {
+                const int AK = 3;
+                string axLab = Game2DJpFont.Clip(it.axis, (w - 16 * K) / AK);
+                int twAx = Game2DJpFont.Width(axLab) * AK;
+                int bw = ((twAx + 8 * K + K - 1) / K) * K, bh = 12 * K;
+                int bx = (w - bw) / 2 / K * K, by = 87 * K;
+                var ac = it.disabled ? Game2DKit.Faint : AxisColorOf(it.axis);
+                f.Rect(bx, by, bw, bh, Mix(sel ? CardBodySel : CardBody, ac, 0.22f));
+                Outline(f, bx, by, bw, bh, ac);
+                TextK(f, axLab, bx + (bw - twAx) / 2, by + (bh - Game2DJpFont.Cell * AK) / 2, AK, it.disabled ? Game2DKit.Dim : Mix(ac, FlashCol, 0.25f));
+                dy = by + bh + 3 * K;
+            }
             string val = curse ? it.curse : it.max > 0 ? it.count + "/" + it.max : it.value;
             if (!string.IsNullOrEmpty(val))
             {
                 val = Game2DJpFont.Clip(val, (w - 8 * K) / 4);
-                TextK(f, val, (w - Game2DJpFont.Width(val) * 4) / 2, 89 * K, 4, curse ? CurseRed : Game2DKit.Gold); dy = 107 * K;
+                int vy = !string.IsNullOrEmpty(it.axis) ? dy - 2 * K : 89 * K;
+                TextK(f, val, (w - Game2DJpFont.Width(val) * 4) / 2, vy, 4, curse ? CurseRed : Game2DKit.Gold);
+                dy = vy + 17 * K;
             }
             if (string.IsNullOrEmpty(it.desc)) return;
-            // 説明: 字の 1 ドット = 3 画素 (0.75 倍)・行の送り 14 ドット
+            // 説明: 字の 1 ドット = 3 画素 (0.75 倍)・行の送り 14 ドット (括弧内の安全弁キャップ注記は自動で淡色化)
             const int DK = 3; int mx = 7 * K, tw = (w - 2 * mx) / DK, pitch = 14 * DK, maxLines = Mathf.Max(1, (h - 3 * K - dy) / pitch);
             var lines = Game2DJpFont.Lines(it.desc, tw);
             if (lines.Count > maxLines) { pitch = 13 * DK; maxLines = Mathf.Max(1, (h - 2 * K - dy) / pitch); }      // 入り切らない時だけ行の間を 1 ドット詰める
             int nl = Mathf.Min(lines.Count, maxLines);
-            var ink = it.disabled ? Game2DKit.Faint : Game2DKit.Ink;
+            var drawn = new List<string>(nl);
             for (int i = 0; i < nl; i++)
-            {
-                string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i];
-                int cx = mx, y = dy + i * pitch;
-                foreach (var (text, term) in KeywordGlossary.Spans(s))
-                {
-                    int tw2 = TextK(f, text, cx, y, DK, term != null ? TermText.Col : ink);
-                    if (term != null && hits != null) hits.Add(new TermText.Hit { r = new RectInt((ox + cx) / K, (oy + y) / K, (tw2 + K - 1) / K, (pitch + K - 1) / K), term = term });
-                    cx += tw2;
-                }
-            }
+                drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i]);
+            var dimMask = BuildCapDimMask(drawn, nl);
+            var ink = it.disabled ? Game2DKit.Faint : Game2DKit.Ink;
+            var dimInk = it.disabled ? Game2DKit.Faint : Game2DKit.Dim;
+            for (int i = 0; i < nl; i++)
+                DrawTermLineDimmedHi(f, drawn[i], mx, dy + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, ox, oy, pitch, hits);
         }
 
         /// <summary>カードの絵 (既定 216 画素四方 = 枠の絵 18 の 12 倍・升目の窓はアイコン幅に合わせた整数倍): 賽の面 (art18) か、 アイコン (16 → 16*U) + レアリティの枠。 地は枠の内側だけ塗る (枠の角は後ろの地が見える)。</summary>
