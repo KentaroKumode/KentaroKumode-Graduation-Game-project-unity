@@ -9,12 +9,15 @@ using UnityEngine;
 namespace UI.Game2D.Battle
 {
     /// <summary>
-    /// 完全版コンボ演出 Layer 2（v4 モック準拠）:
-    /// 480×270 整数ドット・回転拡縮なしで、右下バッグからの展開 → 指数加速ホップ → 固定幅 2 スロット計算式 →
-    /// 確定溜め（金枠光）→ 武器 FX 着弾同期＆余韻 → 一斉回収までを単一状態機械で管理・描画する。
+    /// 完全版コンボ演出 Layer 2（v8 最終モック準拠）:
+    /// 480×270 整数ドット・回転拡縮なしで、右下バッグからの展開 → 指数加速ホップ＆無遮蔽の直接粒子転送 →
+    /// 最初から <c>= [R]</c> まで表示する完全固定 3 スロット計算式 (<c>[剣 N] × [M%] [-防K/-減K] = [R]</c>・0px 移動) →
+    /// スロット直上のコンパクト増分ポップ → 確定溜め（金枠フラッシュ＋角グレア）→ 武器 FX 着弾同期＆余韻 → 一斉回収までを
+    /// 単一状態機械で管理・描画する。
     ///
     /// <para>同ターン多段・【再起動】の 2 撃目以降は展開済み青帯を維持したまま短縮加速ホップ
-    /// (<c>dt_0 = 0.09s, r = 0.70, dt_min = 0.020s</c>) へ切り替え、ターン最終撃完了後に一斉回収する。</para>
+    /// (<c>dt_0 = 0.09s, r = 0.70, dt_min = 0.020s</c>・粒子飛翔 <c>55..75ms</c>) へ切り替え、
+    /// ターン最終撃完了後に一斉回収する。</para>
     /// </summary>
     public sealed class BattleComboDock
     {
@@ -30,14 +33,18 @@ namespace UI.Game2D.Battle
             Return,
         }
 
-        // ── タイミング定数（v4 確定仕様） ──
+        // ── タイミング定数（v8 確定仕様） ──
         private const float Dt0First = 0.200f;
         private const float Dt0Cont = 0.090f;
         private const float DtMin = 0.020f;
         private const float ExpRFirst = 0.72f;
         private const float ExpRCont = 0.70f;
+        private const float NonIconFlightDur = 0.040f;
+        private const float MinArriveGap = 0.016f;
+        private const float LockSettleAfterLastArrive = 0.030f;
+        private const float SfxMinInterval = 0.038f;
 
-        // ── パレット（gen_combo_mock_v4.py 準拠） ──
+        // ── パレット（gen_combo_mock_v8_final.py / v7 / v6 / v4 準拠） ──
         private static readonly Color32 CEdge      = new Color32(10, 8, 10, 255);
         private static readonly Color32 CBone      = new Color32(242, 236, 216, 255);
         private static readonly Color32 CBoneSoft  = new Color32(202, 194, 178, 255);
@@ -45,6 +52,7 @@ namespace UI.Game2D.Battle
         private static readonly Color32 CGold2     = new Color32(255, 232, 160, 255);
         private static readonly Color32 CAmber     = new Color32(224, 160, 48, 255);
         private static readonly Color32 CAmberLo   = new Color32(138, 90, 20, 255);
+        private static readonly Color32 CHeavy     = new Color32(255, 179, 71, 255);
         private static readonly Color32 CWhite     = new Color32(255, 255, 255, 255);
         private static readonly Color32 CCream     = new Color32(255, 246, 216, 255);
         private static readonly Color32 CPlateBg   = new Color32(42, 34, 24, 255);
@@ -65,9 +73,9 @@ namespace UI.Game2D.Battle
         private static readonly Color32 CFormBg    = new Color32(18, 16, 24, 255);
         private static readonly Color32 CFormHi    = new Color32(112, 104, 118, 255);
         private static readonly Color32 CFormLo    = new Color32(12, 10, 14, 255);
-        private static readonly Color32 CCallBg    = new Color32(14, 20, 34, 255);
-        private static readonly Color32 CCallLo    = new Color32(10, 14, 24, 255);
+        private static readonly Color32 CMitDim    = new Color32(156, 110, 108, 255);
         private static readonly Color32 CMitRed    = new Color32(236, 140, 124, 255);
+        private static readonly Color32 CMitFlash  = new Color32(255, 198, 184, 255);
 
         // 演算種別アクセント（deltaCol, glowCol）
         private static readonly Color32 CAddADelta = new Color32(136, 234, 255, 255);
@@ -81,23 +89,41 @@ namespace UI.Game2D.Battle
         private static readonly Color32 CCritDelta = new Color32(255, 246, 198, 255);
         private static readonly Color32 CCritGlow  = new Color32(255, 176, 82, 255);
 
-        // ── 内部データ構造（StartStrike 時に確定・Draw 中は 0 GC） ──
+        // Kenney onebit_mono (34,6) 剣アイコンの 10×10 タイトビットマスク（Resources 未読込時のフォールバック用）
+        private static readonly ushort[] SwordFallbackMask =
+        {
+            0x003, // ........##
+            0x007, // .......###
+            0x00E, // ......###.
+            0x01C, // .....###..
+            0x038, // ....###...
+            0x170, // .#.###....
+            0x0A0, // ..#.#.....
+            0x0C0, // ..##......
+            0x320, // ##..#.....
+            0x300, // ##........
+        };
+
+        // ── 内部データ構造（StartStrike 時に確定・Draw 中の GC を最小化） ──
         private struct StepEntry
         {
             public ComboOp op;
             public int slotIndex; // 青帯スロット番号 (0..19) / 非アイテム要素は -1
+            public int baseBefore;
             public int baseAfter;
-            public float multAfter;
-            public string baseStr;
-            public string multStr;
-            public string countStr;
-            public string clippedName;
-            public string deltaText;
-            public int calloutW;
-            public int wCnt;
-            public int wName;
+            public int multPctBefore;
+            public int multPctAfter;
+            public int resBefore;
+            public int resAfter;
+            public string popText;
+            public int popW;
             public float hopStart;
             public float hopDur;
+            public float arriveTime;
+            public float rollDur;
+            public float p0x, p0y;
+            public float p1x, p1y;
+            public float p2x, p2y;
             public Color32 deltaCol;
             public Color32 glowCol;
         }
@@ -121,10 +147,18 @@ namespace UI.Game2D.Battle
 
         private static readonly Dictionary<string, int> SlotLookupScratch = new Dictionary<string, int>(24);
 
+        // Kenney (34,6) mono 剣アイコンのタイト bbox キャッシュ
+        private static KitSrc _swordSrc;
+        private static bool _swordResolved;
+        private static int _swordBx0, _swordBy0, _swordBw, _swordBh;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             SlotLookupScratch.Clear();
+            _swordSrc = null;
+            _swordResolved = false;
+            _swordBx0 = _swordBy0 = _swordBw = _swordBh = 0;
         }
 
         // ── インスタンス状態 ──
@@ -142,6 +176,7 @@ namespace UI.Game2D.Battle
         private float _tDeployEnd;
         private float _tHopStart;
         private float _tHopEnd;
+        private float _tLock;
         private float _tImpact;
         private float _tReturnStart;
         private float _tEnd;
@@ -150,28 +185,29 @@ namespace UI.Game2D.Battle
 
         // 撃データ
         private int _initialBase;
-        private string _initialBaseStr = "0";
+        private int _initialRes;
         private int _finalBase;
-        private string _finalBaseStr = "0";
         private float _finalMult = 1f;
-        private string _finalMultStr = "1.0";
         private int _displayDmg;
-        private string _dmgStr = "0!";
-        private int _wDmg;
+        private int _totalMit;
         private string _mitStr;
         private int _wMit;
         private int _hpDrop;
         private int _enemyHpBefore;
         private int _enemyHpAfter;
         private int _weaponIndex;
-        private int _hitMultPct;
+        private int _hitMultPct = 100;
+        private int _addTotal;
+        private int _multTotal;
         private bool _isCrit;
         private bool _isHologram;
         private bool _keepOpenAfter;
         private bool _isContinuation;
 
-        // 同期・SE 発火フラグ（二重発火防止）
-        private int _nextHopSfx;
+        // 同期・SE 発火フラグ（二重発火防止・着弾時刻同期＆38ms間引き）
+        private int _nextArriveSfx;
+        private float _lastArriveSfxT = -999f;
+        private int _lastArriveSfxCat = -1;
         private bool _weaponLaunched;
         private bool _lockFired;
         private bool _impactFired;
@@ -179,23 +215,64 @@ namespace UI.Game2D.Battle
         private int _startFrame = -10;
         private int _lastSkipFrame = -10;
 
-        // レイアウト座標（480×270 整数 dot）
+        // レイアウト座標（480×270 整数 dot・t=0..t_return_start で 0px 固定）
         private int _rows = 1;
         private int _cols;
         private int _bandW;
         private int _bandY0 = BattleLcdLayout.ComboBandY0Row1;
         private int _bandH = 28;
         private int _hopPeak = 5;
-        private int _calloutY0 = BattleLcdLayout.ComboCalloutY0Row1;
         private int _formulaY0 = BattleLcdLayout.ComboFormulaY0Row1;
         private int _formWLeft = BattleLcdLayout.ComboFormWLeft;
         private int _formWRight = BattleLcdLayout.ComboFormWRight;
-        private int _formPw2 = BattleLcdLayout.ComboFormPadX * 2 + BattleLcdLayout.ComboFormWLeft + BattleLcdLayout.ComboFormWOp + BattleLcdLayout.ComboFormWRight;
+        private int _formWMit;
+        private int _formWRes = BattleLcdLayout.ComboFormWRes;
+        private int _formPw;
+        private int _formX0;
+        private int _formLx;
+        private int _formOx;
+        private int _formRx;
+        private int _formMitX;
+        private int _formEqx;
+        private int _formResx;
 
         // 多段継続時の青帯補間
         private int _prevBandW;
         private int _prevBandY0;
         private bool _bandCurrentlyOpen;
+
+        // Draw 中の GC 最小化用: 直前描画整数キャッシュ＆固定デリゲート
+        private int _cachedBaseInt = int.MinValue;
+        private string _cachedBaseStr = "0";
+        private int _cachedBaseW;
+        private int _cachedMultPctInt = int.MinValue;
+        private string _cachedMultPctStr = "100%";
+        private int _cachedMultPctW;
+        private int _cachedResInt = int.MinValue;
+        private string _cachedResStr = "0";
+        private int _cachedResW;
+
+        private BattleCanvas _c;
+        private float _dark = 1f;
+        private Col _txtCol;
+        private Col _txtEdgeCol;
+        private readonly Action<int, int> _putTxtFill;
+        private readonly Action<int, int> _putTxtOutline;
+
+        public BattleComboDock()
+        {
+            _putTxtFill = PutTxtPixel;
+            _putTxtOutline = PutTxtOutlinePixel;
+        }
+
+        private void PutTxtPixel(int px, int py) => _c.Put(px, py, _txtCol);
+
+        private void PutTxtOutlinePixel(int px, int py)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (dx != 0 || dy != 0) _c.Put(px + dx, py + dy, _txtEdgeCol);
+        }
 
         // ── 公開プロパティ ──
 
@@ -256,13 +333,20 @@ namespace UI.Game2D.Battle
             _slots.Clear();
             _t = 0f;
             _deployDur = _readyHold = _lockHold = _impactHold = _retDur = 0f;
-            _tDeployEnd = _tHopStart = _tHopEnd = _tImpact = _tReturnStart = _tEnd = 0f;
+            _tDeployEnd = _tHopStart = _tHopEnd = _tLock = _tImpact = _tReturnStart = _tEnd = 0f;
             _tWeaponLaunch = _weaponLeadWindow = 0f;
-            _nextHopSfx = 0;
+            _nextArriveSfx = 0;
+            _lastArriveSfxT = -999f;
+            _lastArriveSfxCat = -1;
             _weaponLaunched = _lockFired = _impactFired = _returnSfxPlayed = false;
             _keepOpenAfter = _isContinuation = _bandCurrentlyOpen = false;
             _enemyHpBefore = _enemyHpAfter = 0;
             _prevBandW = _prevBandY0 = 0;
+            _totalMit = 0;
+            _mitStr = null;
+            _wMit = 0;
+            _addTotal = _multTotal = 0;
+            _cachedBaseInt = _cachedMultPctInt = _cachedResInt = int.MinValue;
             SkippedToEnd = false;
         }
 
@@ -309,6 +393,22 @@ namespace UI.Game2D.Battle
             _lastSkipFrame = -10;
             SkippedToEnd = false;
 
+            // 敵防御・軽減表示（t=0 から事前幅確保）
+            int defMit = Mathf.Max(0, trace.defenseMitigated);
+            int enMit = Mathf.Max(0, trace.enemyMitigated);
+            _totalMit = defMit + enMit;
+            if (defMit > 0 && enMit == 0)
+                _mitStr = "-防" + defMit.ToString(CultureInfo.InvariantCulture);
+            else if (defMit == 0 && enMit > 0)
+                _mitStr = "-減" + enMit.ToString(CultureInfo.InvariantCulture);
+            else if (defMit > 0 && enMit > 0)
+                _mitStr = "-減" + _totalMit.ToString(CultureInfo.InvariantCulture);
+            else
+                _mitStr = null;
+            _wMit = _mitStr != null ? SafeTextWidth(_mitStr) : 0;
+
+            _initialRes = Mathf.Max(0, _initialBase - _totalMit);
+
             // 1. 青帯スロット構築（isItem == true の実アイテムのみ・同一 itemId は重複枠を増やさず再利用・21 個以上は 20 枠目へ +N 集約）
             int uniqueItems = 0;
             int overflowCount = 0;
@@ -340,7 +440,6 @@ namespace UI.Game2D.Battle
                 }
                 else
                 {
-                    // 21 個以上: 先頭 19 個 (0..18) + 20 枠目 (index 19) に +N 集約バッジ
                     int ovSlot = BattleLcdLayout.ComboMaxSlots - 1;
                     SlotLookupScratch[key] = ovSlot;
                     stepSlotMap[i] = ovSlot;
@@ -369,7 +468,7 @@ namespace UI.Game2D.Battle
             // 2. 青帯・スロット座標確定（480×270 整数 dot）
             ComputeBandGeometry(slotCount);
 
-            // 3. タイミング設計（v4 準拠 + 多段 2 撃目以降短縮加速）
+            // 3. タイミング設計（v8 準拠 + 多段 2 撃目以降短縮加速）
             if (slotCount == 0 || _isContinuation)
             {
                 _deployDur = 0f;
@@ -414,112 +513,207 @@ namespace UI.Game2D.Battle
             _tDeployEnd = _deployDur;
             _tHopStart = _tDeployEnd + _readyHold;
 
-            // 4. ステップ文字列・幅・ホップ時刻の事前計算（描画中 0 GC・計算式固定幅事前確定）
-            _initialBaseStr = _initialBase.ToString(CultureInfo.InvariantCulture);
-            _finalBaseStr = _finalBase.ToString(CultureInfo.InvariantCulture);
-            _finalMultStr = FormatMult(_finalMult);
-
-            int maxBaseW = Mathf.Max(SafeTextWidth(_initialBaseStr), SafeTextWidth(_finalBaseStr));
-            int maxMultW = Mathf.Max(SafeTextWidth("1.0"), SafeTextWidth(_finalMultStr));
+            // 4. ステップ文字列・幅・ホップ/着弾スケジュール事前計算（0px 固定 3 スロット幅確定）
+            int maxBaseW = Mathf.Max(
+                SafeTextWidth(_initialBase.ToString(CultureInfo.InvariantCulture)),
+                SafeTextWidth(_finalBase.ToString(CultureInfo.InvariantCulture)));
+            int maxPctW = Mathf.Max(
+                SafeTextWidth("100%"),
+                SafeTextWidth(_hitMultPct.ToString(CultureInfo.InvariantCulture) + "%"));
+            int maxResW = Mathf.Max(
+                SafeTextWidth(_initialRes.ToString(CultureInfo.InvariantCulture)),
+                SafeTextWidth(_displayDmg.ToString(CultureInfo.InvariantCulture)));
 
             float curT = _tHopStart;
+            float prevArrive = -999f;
+            int prevBase = _initialBase;
+            int prevMultPct = 100;
+            int prevRes = _initialRes;
             int addCounter = 0;
+            _addTotal = 0;
+            _multTotal = 0;
+            int addIconTotal = 0;
+            int multIconTotal = 0;
+
             for (int i = 0; i < stepCount; i++)
             {
                 var st = trace.steps[i];
                 float hopDur = DtMin + (dt0 - DtMin) * Mathf.Pow(expR, i);
                 int slotIdx = stepSlotMap[i];
+
                 Color32 dCol, gCol;
                 if (st.op == ComboOp.AddBase)
                 {
                     OpColors(st.op, addCounter++, out dCol, out gCol);
+                    _addTotal++;
+                    if (slotIdx >= 0) addIconTotal++;
                 }
                 else
                 {
                     OpColors(st.op, i, out dCol, out gCol);
+                    _multTotal++;
+                    if (slotIdx >= 0) multIconTotal++;
                 }
 
-                string bStr = st.baseAfter.ToString(CultureInfo.InvariantCulture);
-                string mStr = FormatMult(st.multAfter);
-                maxBaseW = Mathf.Max(maxBaseW, SafeTextWidth(bStr));
-                maxMultW = Mathf.Max(maxMultW, SafeTextWidth(mStr));
+                float flightDur;
+                if (slotIdx >= 0)
+                {
+                    flightDur = _isContinuation
+                        ? Mathf.Clamp(0.050f + hopDur * 0.12f, 0.055f, 0.075f)
+                        : Mathf.Clamp(0.068f + hopDur * 0.16f, 0.075f, 0.100f);
+                }
+                else
+                {
+                    flightDur = NonIconFlightDur;
+                }
 
-                string countStr = (i + 1).ToString(CultureInfo.InvariantCulture) + "/" + stepCount.ToString(CultureInfo.InvariantCulture) + " ";
-                string deltaStr = string.IsNullOrEmpty(st.deltaText) ? "+0" : st.deltaText;
-                string rawName = !string.IsNullOrEmpty(st.displayName)
-                    ? st.displayName
-                    : (!string.IsNullOrEmpty(st.itemId) ? (ItemDatabase.DisplayNameOf(st.itemId) ?? st.itemId) : "補正");
+                float arriveTime = curT + flightDur;
+                if (i > 0 && arriveTime < prevArrive + MinArriveGap)
+                {
+                    arriveTime = prevArrive + MinArriveGap;
+                }
+                prevArrive = arriveTime;
 
-                int wCnt = SafeTextWidth(countStr);
-                int wDel = SafeTextWidth(deltaStr);
-                int spW = SafeTextWidth(" ");
-                const int padX = 6;
-                const int maxCalloutPw = 312; // x=104..416 内に必ず収める
-                int maxNameW = Mathf.Max(24, maxCalloutPw - padX * 2 - wCnt - wDel - spW);
-                string clipped = SafeClip(rawName, maxNameW);
-                string nameWithSpace = clipped + " ";
-                int wName = SafeTextWidth(nameWithSpace);
-                int pw = padX * 2 + wCnt + wName + wDel;
+                int nextBase = Mathf.Max(0, st.baseAfter);
+                float nextMult = st.multAfter > 0f ? st.multAfter : 1f;
+                int nextMultPct = Mathf.RoundToInt(nextMult * 100f);
+                int nextRes = Mathf.Max(0, (int)Math.Floor(nextBase * (double)nextMult + 1e-6) - _totalMit);
+
+                maxBaseW = Mathf.Max(maxBaseW, SafeTextWidth(nextBase.ToString(CultureInfo.InvariantCulture)));
+                maxPctW = Mathf.Max(maxPctW, SafeTextWidth(nextMultPct.ToString(CultureInfo.InvariantCulture) + "%"));
+                maxResW = Mathf.Max(maxResW, SafeTextWidth(nextRes.ToString(CultureInfo.InvariantCulture)));
+
+                string popText = BuildDeltaPopText(in st, slotIdx);
+                int popW = SafeTextWidth(popText);
 
                 _steps.Add(new StepEntry
                 {
                     op = st.op,
                     slotIndex = slotIdx,
-                    baseAfter = st.baseAfter,
-                    multAfter = st.multAfter,
-                    baseStr = bStr,
-                    multStr = mStr,
-                    countStr = countStr,
-                    clippedName = nameWithSpace,
-                    deltaText = deltaStr,
-                    calloutW = pw,
-                    wCnt = wCnt,
-                    wName = wName,
+                    baseBefore = prevBase,
+                    baseAfter = nextBase,
+                    multPctBefore = prevMultPct,
+                    multPctAfter = nextMultPct,
+                    resBefore = prevRes,
+                    resAfter = nextRes,
+                    popText = popText,
+                    popW = popW,
                     hopStart = curT,
                     hopDur = hopDur,
+                    arriveTime = arriveTime,
+                    rollDur = 0.045f,
                     deltaCol = dCol,
                     glowCol = gCol,
                 });
+
+                prevBase = nextBase;
+                prevMultPct = nextMultPct;
+                prevRes = nextRes;
                 curT += hopDur;
             }
 
+            // ロール継続時間（各着弾間隔の 58%、25..60ms）
+            for (int i = 0; i < stepCount; i++)
+            {
+                var e = _steps[i];
+                float gap = (i + 1 < stepCount) ? (_steps[i + 1].arriveTime - e.arriveTime) : 0.080f;
+                e.rollDur = Mathf.Clamp(gap * 0.58f, 0.025f, 0.060f);
+                _steps[i] = e;
+            }
+
             _tHopEnd = curT;
-            _tImpact = _tHopEnd + _lockHold;
+            float lastArrive = stepCount > 0 ? _steps[stepCount - 1].arriveTime : _tHopEnd;
+            _tLock = Mathf.Max(_tHopEnd, lastArrive + LockSettleAfterLastArrive);
+            _tImpact = _tLock + _lockHold;
             _tReturnStart = _tImpact + _impactHold;
             _tEnd = _tReturnStart + _retDur;
 
-            // 固定幅 2 スロット計算式の幅を事前確定（通常は厳密 110px、4 桁以上の極端値でもホップ中ずっと固定幅）
-            int wBaseLbl = SafeTextWidth("基礎");
-            _formWLeft = Mathf.Max(BattleLcdLayout.ComboFormWLeft, 4 + wBaseLbl + 3 + maxBaseW + 5);
-            _formWRight = Mathf.Max(BattleLcdLayout.ComboFormWRight, maxMultW + 8);
-            _formPw2 = BattleLcdLayout.ComboFormPadX * 2 + _formWLeft + BattleLcdLayout.ComboFormWOp + _formWRight;
-            _formPw2 += _formPw2 & 1;
+            // 5. 完全固定 3 スロット計算式ジオメトリ事前確定（t=0..t_return_start で 0px 移動）
+            // 左スロット: 4px 余白 + 10px 剣(1px暗影込11px) + 3px 隙間 + 右詰め基礎整数 + 4px 余白
+            _formWLeft = Mathf.Max(BattleLcdLayout.ComboFormWLeft, 4 + 10 + 4 + maxBaseW + 4);
+            _formWRight = Mathf.Max(BattleLcdLayout.ComboFormWRight, maxPctW + 8);
+            _formWMit = _wMit > 0 ? (_wMit + 5) : 0; // 3px 左余白 + _wMit + 2px 右余白
+            _formWRes = Mathf.Max(BattleLcdLayout.ComboFormWRes, maxResW + 10);
 
-            // 敵防御・軽減表示（実ダメージと計算式の自然な整合）
-            int defMit = Mathf.Max(0, trace.defenseMitigated);
-            int enMit = Mathf.Max(0, trace.enemyMitigated);
-            if (defMit > 0 && enMit == 0)
-                _mitStr = "-防" + defMit.ToString(CultureInfo.InvariantCulture);
-            else if (defMit == 0 && enMit > 0)
-                _mitStr = "-減" + enMit.ToString(CultureInfo.InvariantCulture);
-            else if (defMit > 0 && enMit > 0)
-                _mitStr = "-減" + (defMit + enMit).ToString(CultureInfo.InvariantCulture);
-            else
-                _mitStr = null;
-            _wMit = _mitStr != null ? SafeTextWidth(_mitStr) : 0;
+            _formPw = BattleLcdLayout.ComboFormPadX * 2
+                    + _formWLeft
+                    + BattleLcdLayout.ComboFormWOp
+                    + _formWRight
+                    + _formWMit
+                    + BattleLcdLayout.ComboFormWEq
+                    + _formWRes;
+            _formPw += _formPw & 1;
 
-            _dmgStr = _displayDmg.ToString(CultureInfo.InvariantCulture) + "!";
-            _wDmg = SafeTextWidth(_dmgStr);
+            _formX0 = Mathf.Clamp(
+                BattleLcdLayout.ComboBandCx - _formPw / 2,
+                BattleLcdLayout.SafeX0,
+                Mathf.Max(BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - _formPw));
 
-            // 5. 武器 FX 着弾同期スケジュール（t_impact に武器 FX 決めコマを厳密一致させる）
+            _formLx = _formX0 + BattleLcdLayout.ComboFormPadX;
+            _formOx = _formLx + _formWLeft;
+            _formRx = _formOx + BattleLcdLayout.ComboFormWOp;
+            _formMitX = _formRx + _formWRight + 3;
+            _formEqx = _formRx + _formWRight + _formWMit;
+            _formResx = _formEqx + BattleLcdLayout.ComboFormWEq;
+
+            // 6. 直接粒子ベジェ軌道（アイコン上端 → [剣] / [M%] 底面の分散アンカー）
+            float slotBotY = _formulaY0 + BattleLcdLayout.ComboFormulaH - 2f;
+            int addRank = 0;
+            int multRank = 0;
+            for (int i = 0; i < stepCount; i++)
+            {
+                var e = _steps[i];
+                if (e.slotIndex < 0 || e.slotIndex >= _slots.Count) continue;
+
+                bool isAdd = e.op == ComboOp.AddBase;
+                float dstX;
+                if (isAdd)
+                {
+                    int n = Mathf.Max(1, addIconTotal);
+                    float frac = n == 1 ? 0.5f : (0.16f + 0.68f * (addRank / (float)(n - 1)));
+                    dstX = _formLx + _formWLeft * frac;
+                    addRank++;
+                }
+                else
+                {
+                    int n = Mathf.Max(1, multIconTotal);
+                    float frac = n == 1 ? 0.5f : (0.16f + 0.68f * (multRank / (float)(n - 1)));
+                    dstX = _formRx + _formWRight * frac;
+                    multRank++;
+                }
+
+                var sl = _slots[e.slotIndex];
+                float srcX = sl.cx;
+                float srcY = sl.y + 1f;
+                float dx = dstX - srcX;
+                float midX = srcX + dx * 0.35f + (isAdd ? -6f : 6f) * (0.4f + 0.6f * Mathf.Abs(dx) / 140f);
+                float midY = (srcY + slotBotY) * 0.5f - 3f;
+
+                e.p0x = srcX; e.p0y = srcY;
+                e.p1x = midX; e.p1y = midY;
+                e.p2x = dstX; e.p2y = slotBotY;
+                _steps[i] = e;
+            }
+
+            // 数値キャッシュ初期化
+            _cachedBaseInt = int.MinValue;
+            _cachedMultPctInt = int.MinValue;
+            _cachedResInt = int.MinValue;
+            GetCachedBase(_initialBase, out _);
+            GetCachedMultPct(100, out _);
+            GetCachedRes(_initialRes, out _);
+
+            // 7. 武器 FX 着弾同期スケジュール（t_impact に武器 FX 決めコマを厳密一致させる）
             float fxClimax = fx != null ? fx.ComboWeaponClimaxSeconds(_weaponIndex, _isCrit) : 0.2f;
-            float hopTotal = Mathf.Max(0.05f, _tHopEnd - _tHopStart);
+            float hopTotal = Mathf.Max(0.05f, _tLock - _tHopStart);
             float maxLead = Mathf.Min(_tImpact, Mathf.Max(_lockHold + 0.24f, hopTotal * 0.55f + _lockHold));
             _weaponLeadWindow = fxClimax > 0.005f ? Mathf.Min(fxClimax, Mathf.Max(0.06f, maxLead)) : 0f;
             _tWeaponLaunch = Mathf.Max(0f, _tImpact - _weaponLeadWindow);
 
             _t = 0f;
-            _nextHopSfx = 0;
+            _nextArriveSfx = 0;
+            _lastArriveSfxT = -999f;
+            _lastArriveSfxCat = -1;
             _weaponLaunched = false;
             _lockFired = false;
             _impactFired = false;
@@ -540,7 +734,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>フレーム進行。武器 FX の先出し起動・ホップ SE・確定溜め・着弾同期・回収遷移を行う。</summary>
+        /// <summary>フレーム進行。武器 FX の先出し起動・着弾同期 SE（種別分離＋38ms間引き）・確定溜め・着弾同期・回収遷移を行う。</summary>
         public void Tick(float dt, Game2DBattleFx fx)
         {
             if (_state == DockState.Idle || _state == DockState.HoldingOpen) return;
@@ -553,21 +747,33 @@ namespace UI.Game2D.Battle
                 EnsureWeaponLaunched(fx);
             }
 
-            // 2. ホップ SE 発火（実在 SE キー "count_tick"・ピッチ微上昇）
-            while (_nextHopSfx < _steps.Count && _t >= _steps[_nextHopSfx].hopStart - 1e-5f)
+            // 2. 着弾同期 SE（実在 WAV のみ・種別分離・38ms 間引き＋最初/最後/種別切替/会心は必ず鳴らす）
+            while (_nextArriveSfx < _steps.Count && _t >= _steps[_nextArriveSfx].arriveTime - 1e-5f)
             {
-                var st = _steps[_nextHopSfx];
-                float pitch = Mathf.Min(1.65f, 0.96f + _nextHopSfx * 0.045f + (st.op != ComboOp.AddBase ? 0.06f : 0f));
-                float vol = (st.op == ComboOp.CritMult || st.op == ComboOp.DownMult) ? 0.62f : 0.48f;
-                PlaySfx("count_tick", vol, pitch);
-                _nextHopSfx++;
+                int idx = _nextArriveSfx;
+                var st = _steps[idx];
+                int cat = StepSfxCategory(st.op);
+                bool isFirst = idx == 0;
+                bool isLast = idx == _steps.Count - 1;
+                bool catChanged = _lastArriveSfxCat >= 0 && cat != _lastArriveSfxCat;
+                bool isCritStep = st.op == ComboOp.CritMult;
+                bool mustPlay = isFirst || isLast || catChanged || isCritStep;
+
+                if (mustPlay || (st.arriveTime - _lastArriveSfxT) >= SfxMinInterval)
+                {
+                    float prog = _steps.Count <= 1 ? 0f : Mathf.Min(1f, idx / (float)Mathf.Max(10, _steps.Count - 1));
+                    PlayArrivalSfx(st.op, prog);
+                    _lastArriveSfxT = st.arriveTime;
+                    _lastArriveSfxCat = cat;
+                }
+                _nextArriveSfx++;
             }
 
-            // 3. 確定溜め開始 SE（金枠点灯）
-            if (!_lockFired && _t >= _tHopEnd - 1e-5f)
+            // 3. 確定溜め開始 SE（金枠フラッシュ＋角グレア）
+            if (!_lockFired && _t >= _tLock - 1e-5f)
             {
                 _lockFired = true;
-                PlaySfx("ui_confirm", 0.56f, _isCrit ? 1.24f : 1.10f);
+                PlaySfx("decide", 0.56f, _isCrit ? 1.24f : 1.12f);
             }
 
             // 4. 着弾同期（_tImpact 到達で武器 FX 決めコマ・白フラッシュ・敵反動・HP 減算・ダメージポップを同一フレーム発火）
@@ -586,7 +792,7 @@ namespace UI.Game2D.Battle
             {
                 _state = DockState.ReadyHold;
             }
-            else if (_t < _tHopEnd)
+            else if (_t < _tLock)
             {
                 _state = DockState.Hop;
             }
@@ -659,7 +865,7 @@ namespace UI.Game2D.Battle
             if (_state == DockState.Deploy || _state == DockState.ReadyHold || _state == DockState.Hop || _state == DockState.LockHold)
             {
                 // Stage 1: 即着弾
-                _nextHopSfx = _steps.Count;
+                _nextArriveSfx = _steps.Count;
                 _lockFired = true;
                 _t = _tImpact;
                 EnsureWeaponLaunched(fx);
@@ -709,6 +915,35 @@ namespace UI.Game2D.Battle
             }
         }
 
+        private static int StepSfxCategory(ComboOp op)
+        {
+            if (op == ComboOp.AddBase) return 0;
+            if (op == ComboOp.AddMult) return 1;
+            return 2;
+        }
+
+        private static void PlayArrivalSfx(ComboOp op, float prog)
+        {
+            switch (op)
+            {
+                case ComboOp.AddBase:
+                    PlaySfx("count_tick", 0.48f, Mathf.Lerp(0.94f, 1.48f, prog));
+                    break;
+                case ComboOp.AddMult:
+                    PlaySfx("coin_few_1", 0.50f, Mathf.Lerp(0.98f, 1.52f, prog));
+                    break;
+                case ComboOp.CritMult:
+                    PlaySfx("ui_confirm", 0.62f, Mathf.Lerp(1.04f, 1.58f, prog) + 0.10f);
+                    break;
+                case ComboOp.DownMult:
+                    PlaySfx("ui_confirm", 0.60f, Mathf.Lerp(1.04f, 1.58f, prog));
+                    break;
+                default: // MulMult
+                    PlaySfx("ui_confirm", 0.56f, Mathf.Lerp(1.04f, 1.58f, prog));
+                    break;
+            }
+        }
+
         // ── レイアウト計算 ──
 
         private void ComputeBandGeometry(int slotCount)
@@ -721,7 +956,6 @@ namespace UI.Game2D.Battle
                 _bandY0 = BattleLcdLayout.ComboBandY0Row1;
                 _bandH = BattleLcdLayout.ComboBandBottom - _bandY0;
                 _hopPeak = 5;
-                _calloutY0 = BattleLcdLayout.ComboCalloutY0Row1;
                 _formulaY0 = BattleLcdLayout.ComboFormulaY0Row1;
                 return;
             }
@@ -760,16 +994,14 @@ namespace UI.Game2D.Battle
                 _bandY0 = BattleLcdLayout.ComboBandY0Row1;
                 _bandH = BattleLcdLayout.ComboBandBottom - _bandY0; // 28
                 _hopPeak = 5;
-                _calloutY0 = BattleLcdLayout.ComboCalloutY0Row1;
-                _formulaY0 = BattleLcdLayout.ComboFormulaY0Row1;
+                _formulaY0 = BattleLcdLayout.ComboFormulaY0Row1; // 182
             }
             else
             {
                 _bandY0 = BattleLcdLayout.ComboBandY0Row2;
                 _bandH = BattleLcdLayout.ComboBandBottom - _bandY0; // 48
                 _hopPeak = 4;
-                _calloutY0 = BattleLcdLayout.ComboCalloutY0Row2;
-                _formulaY0 = BattleLcdLayout.ComboFormulaY0Row2;
+                _formulaY0 = BattleLcdLayout.ComboFormulaY0Row2; // 162
             }
 
             int firstIconX = BattleLcdLayout.ComboBandCx - spanX / 2;
@@ -812,12 +1044,75 @@ namespace UI.Game2D.Battle
             };
         }
 
-        // =====================================================================
-        //  描画（BattleCanvas 480×270 へ 1 dot ずつ直接打つ・0 GC）
-        // =====================================================================
+        /// <summary>スロット直上ポップ文字列を事前構築する。非アイテム要素で状態語が無ければ短い識別名を先頭結合する。</summary>
+        private static string BuildDeltaPopText(in ComboStep st, int slotIdx)
+        {
+            string delta = string.IsNullOrEmpty(st.deltaText) ? "+0" : st.deltaText;
+            if (slotIdx >= 0) return delta;
 
-        private BattleCanvas _c;
-        private float _dark = 1f;
+            // 大ダウン時は「ダウン×M」を「大ダウン×M」へ強調
+            if (st.displayName == "大ダウン" && delta.StartsWith("ダウン", StringComparison.Ordinal))
+                return "大" + delta;
+
+            // 先頭が演算記号・数字でなければ既に状態語込み（例: 会心×2.0, 会心+0.4, ダウン×2.0）
+            char head = delta[0];
+            bool hasLeadingLabel = head != '+' && head != '-' && head != '×' && head != 'x' && head != 'X' && (head < '0' || head > '9');
+            if (hasLeadingLabel) return delta;
+
+            string raw = st.displayName;
+            if (string.IsNullOrEmpty(raw)) return delta;
+
+            string shortLbl;
+            if (raw == "最終与ダメ補正") shortLbl = "最終補正";
+            else if (raw == "与ダメ補正") shortLbl = "与ダメ";
+            else if (raw == "非会心反動") shortLbl = "非会心";
+            else if (raw == "端子倍率") shortLbl = "端子";
+            else shortLbl = SafeClip(raw, 48);
+
+            return shortLbl + delta;
+        }
+
+        private static KitSrc ResolveSwordIcon()
+        {
+            if (!_swordResolved)
+            {
+                _swordResolved = true;
+                _swordSrc = Game2DKit.MonoIcon("sword");
+                if (_swordSrc != null && _swordSrc.px != null && _swordSrc.w > 0 && _swordSrc.h > 0)
+                {
+                    int minX = _swordSrc.w, minY = _swordSrc.h, maxX = -1, maxY = -1;
+                    for (int j = 0; j < _swordSrc.h; j++)
+                    {
+                        for (int i = 0; i < _swordSrc.w; i++)
+                        {
+                            if (_swordSrc.px[j * _swordSrc.w + i].a >= 128)
+                            {
+                                if (i < minX) minX = i;
+                                if (i > maxX) maxX = i;
+                                if (j < minY) minY = j;
+                                if (j > maxY) maxY = j;
+                            }
+                        }
+                    }
+                    if (maxX >= minX && maxY >= minY)
+                    {
+                        _swordBx0 = minX;
+                        _swordBy0 = minY;
+                        _swordBw = maxX - minX + 1;
+                        _swordBh = maxY - minY + 1;
+                    }
+                    else
+                    {
+                        _swordSrc = null;
+                    }
+                }
+            }
+            return _swordSrc;
+        }
+
+        // =====================================================================
+        //  描画（BattleCanvas 480×270 へ 1 dot ずつ直接打つ・整数座標・最小 GC）
+        // =====================================================================
 
         public void Draw(BattleCanvas c, float dark)
         {
@@ -826,8 +1121,8 @@ namespace UI.Game2D.Battle
             _dark = dark;
 
             bool hasItems = _slots.Count > 0;
-            bool locked = _t >= _tHopEnd - 1e-6f;
-            float lockDt = _t - _tHopEnd;
+            bool locked = _t >= _tLock - 1e-6f;
+            float lockDt = _t - _tLock;
             float hitDt = _t - _tImpact;
             bool hitLanded = _impactFired || _t >= _tImpact - 1e-6f;
 
@@ -837,7 +1132,7 @@ namespace UI.Game2D.Battle
                 DrawBottomRightBag();
             }
 
-            // 2. 青帯展開（多段継続時は幅・高さを滑らかに切替）
+            // 2. 青帯展開（多段継続時は幅を滑らかに切替）
             int activeBandW = _bandW;
             int activeBandY0 = _bandY0;
             int activeBandH = _bandH;
@@ -863,14 +1158,15 @@ namespace UI.Game2D.Battle
                 DrawBlueBand(activeBandW, activeBandY0, activeBandH, unfold, bandLockFlash);
             }
 
-            // 3. 進行ステップ集計（計算式状態・左右スロットの最終更新時刻・最新アクティブステップ）
-            int latestStep = -1;
-            int curBase = _initialBase;
-            string curBaseStr = _initialBaseStr;
-            float curMult = 1f;
-            string curMultStr = "1.0";
-            float lastAddT = -999f;
-            float lastMultT = -999f;
+            // 3. 着弾ベースのリアルタイム集計（対象スロット＋= [R] 同時ロール・段階蓄熱）
+            int latestFired = -1;
+            int addHits = 0, multHits = 0, totalHits = 0;
+            float lastAddArr = -999f, lastMidArr = -999f, lastResArr = -999f;
+            int lastAddIdx = 0, lastMidIdx = 0;
+
+            float dispBase = _initialBase;
+            float dispMultPct = 100f;
+            float dispRes = _initialRes;
 
             bool inCalcWindow = _state == DockState.Hop || _state == DockState.LockHold || _state == DockState.ImpactHold;
             if (inCalcWindow)
@@ -879,47 +1175,71 @@ namespace UI.Game2D.Battle
                 {
                     var st = _steps[i];
                     if (_t >= st.hopStart - 1e-6f)
+                        latestFired = i;
+
+                    if (_t >= st.arriveTime - 1e-6f)
                     {
-                        latestStep = i;
-                        curBase = st.baseAfter;
-                        curBaseStr = st.baseStr;
-                        curMult = st.multAfter;
-                        curMultStr = st.multStr;
-                        if (st.op == ComboOp.AddBase) lastAddT = st.hopStart;
-                        else lastMultT = st.hopStart;
+                        float ru = Clamp01((_t - st.arriveTime + 0.016f) / Mathf.Max(0.001f, st.rollDur + 0.016f));
+                        float eu = EaseOutQuad(ru);
+                        totalHits++;
+                        lastResArr = st.arriveTime;
+                        dispRes = ru >= 0.999f ? st.resAfter : (st.resBefore + (st.resAfter - st.resBefore) * eu);
+
+                        if (st.op == ComboOp.AddBase)
+                        {
+                            addHits++;
+                            lastAddArr = st.arriveTime;
+                            lastAddIdx = i;
+                            dispBase = ru >= 0.999f ? st.baseAfter : (st.baseBefore + (st.baseAfter - st.baseBefore) * eu);
+                        }
+                        else
+                        {
+                            multHits++;
+                            lastMidArr = st.arriveTime;
+                            lastMidIdx = i;
+                            dispMultPct = ru >= 0.999f ? st.multPctAfter : (st.multPctBefore + (st.multPctAfter - st.multPctBefore) * eu);
+                        }
                     }
-                    else break;
                 }
             }
 
             if (locked && inCalcWindow)
             {
-                curBase = _finalBase;
-                curBaseStr = _finalBaseStr;
-                curMult = _finalMult;
-                curMultStr = _finalMultStr;
+                dispBase = _finalBase;
+                dispMultPct = _hitMultPct;
+                dispRes = _displayDmg;
+                addHits = _addTotal;
+                multHits = _multTotal;
+                totalHits = _steps.Count;
             }
 
-            // 4. 固定幅 2 スロット計算式（展開開始から着弾余韻終了まで常時表示）
+            // 4. 完全固定 3 スロット計算式（t=0〜t_return_start で 0px 移動）
             if (_state != DockState.Return && _state != DockState.HoldingOpen)
             {
-                float dtLeft = lastAddT > -100f ? (_t - lastAddT) : 999f;
-                float dtRight = lastMultT > -100f ? (_t - lastMultT) : 999f;
-                DrawFormulaPlate(curBaseStr, curMult, curMultStr, dtLeft, dtRight, lockDt, locked, hitDt, hitLanded);
+                float dtLeft = lastAddArr > -100f ? (_t - lastAddArr) : 999f;
+                float dtMid = lastMidArr > -100f ? (_t - lastMidArr) : 999f;
+                float dtRes = lastResArr > -100f ? (_t - lastResArr) : 999f;
+                DrawFormulaPlateV8(
+                    Mathf.RoundToInt(dispBase),
+                    Mathf.RoundToInt(dispMultPct),
+                    Mathf.RoundToInt(dispRes),
+                    dtLeft, dtMid, dtRes,
+                    addHits, multHits, totalHits,
+                    lastAddIdx, lastMidIdx,
+                    lockDt, locked, hitDt, hitLanded);
             }
 
             // 5. アイコン群（展開弧・待機・指数波状ホップ・確定・回収弧）
             if (hasItems)
             {
-                DrawSlots(latestStep, locked, lockDt, hitLanded);
+                DrawSlots(latestFired, locked, lockDt, hitLanded);
             }
 
-            // 6. 単一アクティブコールアウト（ホップ〜着弾余韻中・最新 1 件のみ）
-            if (inCalcWindow && latestStep >= 0)
+            // 6. 無遮蔽の直接粒子転送＆スロット直上のコンパクト増分ポップ（名前バー完全廃止）
+            if ((_state == DockState.Hop || _state == DockState.LockHold) && _t >= _tHopStart - 1e-6f && _t < _tImpact)
             {
-                var st = _steps[latestStep];
-                float localT = Mathf.Max(0f, _t - st.hopStart);
-                DrawActiveCallout(in st, localT);
+                DrawDirectParticles();
+                DrawArrivalDeltaPops();
             }
         }
 
@@ -996,7 +1316,7 @@ namespace UI.Game2D.Battle
             Color32 bandHi = lockFlash > 0.55f ? CGold2 : (lockFlash > 0.15f ? CGold : baseHi);
             Plate(x0, y0, w, h, CBandBg, bandHi, CBandLo, 2);
 
-            // Bayer 4×4 放射網点グラデーション（v4 準拠）
+            // Bayer 4×4 放射網点グラデーション
             int innerX0 = x0 + 3, innerX1 = x0 + w - 3;
             float invHalf = 1f / Mathf.Max(1f, fullW * 0.5f);
             Col midCol = ToCol(CBandMid);
@@ -1028,31 +1348,42 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void DrawFormulaPlate(
-            string baseStr,
-            float multVal,
-            string multStr,
+        private void DrawFormulaPlateV8(
+            int baseInt,
+            int multPctInt,
+            int resInt,
             float dtLeft,
-            float dtRight,
+            float dtMid,
+            float dtRes,
+            int addHits,
+            int multHits,
+            int totalHits,
+            int leftIdx,
+            int midIdx,
             float lockDt,
             bool locked,
             float hitDt,
             bool hitLanded)
         {
-            const int ph = BattleLcdLayout.ComboFormulaH;
+            int x0 = _formX0;
             int y0 = _formulaY0;
-            bool leftActive = !locked && dtLeft >= 0f && dtLeft < 0.12f;
-            bool rightActive = !locked && dtRight >= 0f && dtRight < 0.12f;
+            int pw = _formPw;
+            const int ph = BattleLcdLayout.ComboFormulaH;
+            const int sh = BattleLcdLayout.ComboFormSlotH;
+            int slotY = y0 + 3;
+            int tyRest = y0 + 6;
 
-            int pw, x0;
+            bool leftAct = !locked && dtLeft >= 0f && dtLeft < 0.12f;
+            bool midAct = !locked && dtMid >= 0f && dtMid < 0.12f;
+            bool resAct = !locked && dtRes >= 0f && dtRes < 0.12f;
+
+            float heatL = Clamp01(addHits / (float)Mathf.Max(2, _addTotal));
+            float heatM = Clamp01(multHits / (float)Mathf.Max(2, _multTotal));
+            float heatR = Clamp01(totalHits / (float)Mathf.Max(1, _steps.Count));
+
+            // ── 外枠（t=0..t_return_start で 0px 移動・0px 拡縮） ──
             if (locked)
             {
-                const int wEqArea = 12;
-                int wMitBlock = _wMit > 0 ? (_wMit + 4) : 0;
-                pw = BattleLcdLayout.ComboFormPadX + _formWLeft + BattleLcdLayout.ComboFormWOp + _formWRight + wMitBlock + wEqArea + _wDmg + 7;
-                pw += pw & 1;
-                x0 = Mathf.Clamp(BattleLcdLayout.ComboBandCx - pw / 2, BattleLcdLayout.SafeX0, Mathf.Max(BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - pw));
-
                 if (!hitLanded)
                 {
                     bool isGlint = lockDt < 0.045f;
@@ -1095,176 +1426,521 @@ namespace UI.Game2D.Battle
             }
             else
             {
-                pw = _formPw2;
-                x0 = Mathf.Clamp(BattleLcdLayout.ComboBandCx - pw / 2, BattleLcdLayout.SafeX0, Mathf.Max(BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - pw));
-                Color32 outerHi = (rightActive && dtRight < 0.07f) ? CGold
-                                : (leftActive && dtLeft < 0.07f) ? CBone
-                                : CFormHi;
+                Color32 outerHi;
+                if (midAct && dtMid < 0.055f)
+                    outerHi = dtMid < 0.024f ? CGold2 : CGold;
+                else if (leftAct && dtLeft < 0.055f)
+                    outerHi = dtLeft < 0.024f ? new Color32(160, 240, 255, 255) : new Color32(112, 210, 244, 255);
+                else
+                    outerHi = LerpCol(CFormHi, new Color32(190, 168, 120, 255), heatR * 0.75f);
                 Plate(x0, y0, pw, ph, CFormBg, outerHi, CFormLo, 2);
             }
 
-            int slotY = y0 + 3;
-            int tyRest = y0 + 6;
+            // ── スロット 1: [剣 N]（Kenney (34,6) 10×10 タイト剣＋1px暗影＋右詰め基礎整数） ──
+            int lx = _formLx, lw = _formWLeft;
+            Color32 lBg, lRim, lNum, lSword;
+            bool lBold = false;
+            int dyL = 0;
 
-            // ── 左スロット: [基礎 XX] ──
-            int lx = x0 + BattleLcdLayout.ComboFormPadX;
-            Color32 lBg, lRim, lLblCol, lNumCol;
-            int dyLeft;
             if (locked)
             {
                 if (!hitLanded)
                 {
                     lBg = lockDt < 0.045f ? new Color32(52, 40, 22, 255) : new Color32(40, 31, 18, 255);
                     lRim = lockDt < 0.055f ? CGold2 : CGold;
-                    lLblCol = lockDt < 0.045f ? CCream : CBoneSoft;
-                    lNumCol = lockDt < 0.045f ? CWhite : CCream;
+                    lNum = lockDt < 0.045f ? CWhite : CCream;
+                    lSword = lockDt < 0.045f ? CWhite : CGold2;
                 }
                 else
                 {
                     lBg = new Color32(38, 30, 20, 255);
                     lRim = (hitDt < 0.22f && ((int)(hitDt / 0.045f) & 1) == 0) ? CGold : CAmber;
-                    lLblCol = CBoneSoft;
-                    lNumCol = CBone;
+                    lNum = CBone;
+                    lSword = hitDt < 0.045f ? CWhite : CBone;
                 }
-                dyLeft = 0;
             }
-            else if (leftActive)
+            else if (leftAct)
             {
-                if (dtLeft < 0.04f)
+                if (dtLeft < 0.024f)
                 {
-                    lBg = new Color32(86, 82, 70, 255); lRim = CWhite; lLblCol = CCream; lNumCol = CWhite;
+                    lBg = LerpCol(new Color32(58, 114, 144, 255), new Color32(82, 152, 184, 255), heatL);
+                    lRim = CWhite; lNum = CWhite; lSword = CWhite;
+                    lBold = true;
+                    dyL = -1;
                 }
-                else if (dtLeft < 0.09f)
+                else if (dtLeft < 0.060f)
                 {
-                    lBg = new Color32(52, 50, 46, 255); lRim = CCream; lLblCol = CBone; lNumCol = CCream;
+                    lBg = LerpCol(new Color32(32, 70, 96, 255), new Color32(48, 100, 130, 255), heatL);
+                    lRim = new Color32(146, 236, 255, 255);
+                    lNum = new Color32(228, 252, 255, 255);
+                    lSword = new Color32(224, 250, 255, 255);
+                    dyL = dtLeft < 0.042f ? -1 : 0;
                 }
                 else
                 {
-                    lBg = new Color32(32, 34, 42, 255); lRim = new Color32(188, 192, 196, 255); lLblCol = CBoneSoft; lNumCol = CBone;
+                    lBg = LerpCol(new Color32(24, 42, 60, 255), new Color32(34, 66, 90, 255), heatL);
+                    lRim = LerpCol(new Color32(104, 172, 206, 255), new Color32(136, 224, 248, 255), heatL);
+                    lNum = CCream;
+                    lSword = CCream;
                 }
-                dyLeft = dtLeft < 0.055f ? -2 : (dtLeft < 0.09f ? -1 : 0);
             }
             else
             {
-                lBg = new Color32(22, 26, 36, 255);
-                lRim = new Color32(76, 94, 120, 255);
-                lLblCol = CBoneSoft;
-                lNumCol = CBone;
-                dyLeft = 0;
+                lBg = LerpCol(new Color32(22, 26, 36, 255), new Color32(26, 54, 76, 255), heatL);
+                lRim = LerpCol(new Color32(76, 94, 120, 255), new Color32(116, 204, 236, 255), heatL);
+                lNum = heatL < 0.5f ? CBone : new Color32(234, 248, 255, 255);
+                lSword = LerpCol(new Color32(216, 228, 240, 255), new Color32(210, 246, 255, 255), heatL);
             }
 
-            if (leftActive && dtLeft < 0.075f)
-                Frame1(lx - 1, slotY - 1, _formWLeft + 2, BattleLcdLayout.ComboFormSlotH + 2, CCream, 0.78f);
-            Rect(lx, slotY, _formWLeft, BattleLcdLayout.ComboFormSlotH, lBg);
-            Frame1(lx, slotY, _formWLeft, BattleLcdLayout.ComboFormSlotH, lRim);
+            if (leftAct && dtLeft < 0.055f)
+                Frame1(lx - 1, slotY - 1, lw + 2, sh + 2, CAddADelta, dtLeft < 0.026f ? 0.85f : 0.45f);
+            Rect(lx, slotY, lw, sh, lBg);
+            if (!locked && addHits > 0)
+                Rect(lx + 1, slotY + sh - 2, Mathf.Max(2, Mathf.RoundToInt((lw - 2) * heatL)), 1, CAddADelta);
+            Frame1(lx, slotY, lw, sh, lRim);
 
-            Txt("基礎", lx + 4, tyRest, lLblCol, false);
-            int wBase = SafeTextWidth(baseStr);
-            int bxNum = lx + _formWLeft - 5 - wBase;
-            if (leftActive && dtLeft < 0.085f)
-                Txt(baseStr, bxNum + 1, tyRest + dyLeft + 1, new Color32(26, 24, 20, 255), false);
-            Txt(baseStr, bxNum, tyRest + dyLeft, lNumCol, false);
+            DrawSwordIcon(lx + 4, slotY, sh, lSword);
 
-            // ── 中央演算子: × ──
-            int ox = lx + _formWLeft;
-            Color32 opCol = (locked || (rightActive && dtRight < 0.06f)) ? CGold2 : CAmber;
-            Txt("×", ox + 4, tyRest, opCol, false);
+            string bStr = GetCachedBase(baseInt, out int bW);
+            int bx = lx + lw - 4 - bW;
+            Txt(bStr, bx, tyRest + dyL, lNum, lBold);
 
-            // ── 右スロット: [1.0] .. [43.2] ──
-            int rx = ox + BattleLcdLayout.ComboFormWOp;
-            Color32 rBg, rRim, rNumCol;
-            int dyRight;
+            if (leftAct && dtLeft < 0.060f)
+            {
+                int dist = 1 + Mathf.RoundToInt((dtLeft / 0.060f) * 5f);
+                Color32 scol = dtLeft < 0.024f ? CWhite : CAddADelta;
+                int par = leftIdx & 1;
+                bool big = dtLeft < 0.032f;
+                DrawMicroSpark(lx + lw / 2 - 5 - dist, slotY - dist, scol, big);
+                DrawMicroSpark(lx + lw / 2 + 5 + dist, slotY - dist + par, scol, big);
+                DrawMicroSpark(lx - dist, slotY + 4, scol, big);
+            }
+
+            // ── 演算子 × ──
+            Color32 opCol = (midAct && dtMid < 0.024f) ? CWhite
+                          : ((locked || (midAct && dtMid < 0.06f)) ? CGold2 : CAmber);
+            Txt("×", _formOx + 4, tyRest, opCol, false);
+
+            // ── スロット 2: [M%]（整数パーセント表記・中央揃え） ──
+            int rx = _formRx, rw = _formWRight;
+            Color32 mBg, mRim, mNum;
+            bool mBold = false;
+            int dyM = 0;
+
             if (locked)
             {
                 if (!hitLanded)
                 {
-                    rBg = lockDt < 0.045f ? new Color32(78, 52, 14, 255) : new Color32(54, 36, 14, 255);
-                    rRim = lockDt < 0.065f ? CGold2 : CGold;
-                    rNumCol = lockDt < 0.035f ? CCream : CGold2;
+                    mBg = lockDt < 0.045f ? new Color32(78, 52, 14, 255) : new Color32(54, 36, 14, 255);
+                    mRim = lockDt < 0.065f ? CGold2 : CGold;
+                    mNum = lockDt < 0.035f ? CCream : CGold2;
                 }
                 else
                 {
-                    rBg = new Color32(50, 34, 14, 255);
-                    rRim = (hitDt < 0.22f && ((int)(hitDt / 0.045f) & 1) == 0) ? CGold2 : CGold;
-                    rNumCol = CGold2;
+                    mBg = new Color32(50, 34, 14, 255);
+                    mRim = (hitDt < 0.22f && ((int)(hitDt / 0.045f) & 1) == 0) ? CGold2 : CGold;
+                    mNum = CGold2;
                 }
-                dyRight = 0;
             }
-            else if (rightActive)
+            else if (midAct)
             {
-                if (dtRight < 0.035f)
+                if (dtMid < 0.024f)
                 {
-                    rBg = new Color32(118, 78, 18, 255); rRim = CWhite; rNumCol = CWhite;
+                    mBg = LerpCol(new Color32(132, 86, 18, 255), new Color32(176, 102, 20, 255), heatM);
+                    mRim = CWhite; mNum = CWhite;
+                    mBold = true;
+                    dyM = -1;
                 }
-                else if (dtRight < 0.085f)
+                else if (dtMid < 0.060f)
                 {
-                    rBg = new Color32(78, 50, 14, 255); rRim = CGold2; rNumCol = CGold2;
+                    mBg = LerpCol(new Color32(84, 52, 14, 255), new Color32(122, 68, 16, 255), heatM);
+                    mRim = CGold2; mNum = CGold2;
+                    dyM = dtMid < 0.042f ? -1 : 0;
                 }
                 else
                 {
-                    rBg = new Color32(48, 34, 14, 255); rRim = CAmber; rNumCol = CGold;
+                    mBg = LerpCol(new Color32(48, 34, 14, 255), new Color32(74, 46, 14, 255), heatM);
+                    mRim = LerpCol(CAmber, CHeavy, heatM);
+                    mNum = CGold2;
                 }
-                dyRight = dtRight < 0.055f ? -2 : (dtRight < 0.09f ? -1 : 0);
             }
             else
             {
-                if (multVal <= 1.0001f)
+                if (multPctInt <= 100)
                 {
-                    rBg = new Color32(26, 22, 18, 255); rRim = new Color32(102, 86, 56, 255); rNumCol = new Color32(204, 188, 146, 255);
+                    mBg = new Color32(26, 22, 18, 255);
+                    mRim = new Color32(102, 86, 56, 255);
+                    mNum = new Color32(204, 188, 146, 255);
                 }
                 else
                 {
-                    rBg = new Color32(36, 28, 16, 255); rRim = new Color32(156, 118, 52, 255); rNumCol = CGold;
+                    mBg = LerpCol(new Color32(36, 28, 16, 255), new Color32(68, 42, 14, 255), heatM);
+                    mRim = LerpCol(new Color32(156, 118, 52, 255), new Color32(255, 196, 78, 255), heatM);
+                    mNum = LerpCol(CGold, CGold2, heatM);
                 }
-                dyRight = 0;
             }
 
-            if (rightActive && dtRight < 0.08f)
-                Frame1(rx - 1, slotY - 1, _formWRight + 2, BattleLcdLayout.ComboFormSlotH + 2, CGold2, 0.88f);
-            Rect(rx, slotY, _formWRight, BattleLcdLayout.ComboFormSlotH, rBg);
-            Frame1(rx, slotY, _formWRight, BattleLcdLayout.ComboFormSlotH, rRim);
+            if (midAct && dtMid < 0.060f)
+                Frame1(rx - 1, slotY - 1, rw + 2, sh + 2, CGold2, dtMid < 0.026f ? 0.92f : 0.48f);
+            Rect(rx, slotY, rw, sh, mBg);
+            if (!locked && multHits > 0)
+                Rect(rx + 1, slotY + sh - 2, Mathf.Max(2, Mathf.RoundToInt((rw - 2) * heatM)), 1, heatM > 0.6f ? CHeavy : CGold2);
+            Frame1(rx, slotY, rw, sh, mRim);
 
-            int wM = SafeTextWidth(multStr);
-            int mxNum = rx + (_formWRight - wM) / 2;
-            if (rightActive && dtRight < 0.085f)
-                Txt(multStr, mxNum + 1, tyRest + dyRight + 1, new Color32(42, 24, 6, 255), false);
-            Txt(multStr, mxNum, tyRest + dyRight, rNumCol, false);
+            string mStr = GetCachedMultPct(multPctInt, out int mW);
+            int mx = rx + (rw - mW) / 2;
+            Txt(mStr, mx, tyRest + dyM, mNum, mBold);
 
-            // ── 確定溜め・着弾後の右拡張: [-防N] = <確定ダメージ>! + 角の 4 方向グレア ──
+            if (midAct && dtMid < 0.060f)
+            {
+                int dist = 1 + Mathf.RoundToInt((dtMid / 0.060f) * 5f);
+                Color32 scol = dtMid < 0.024f ? CWhite : CGold2;
+                int par = midIdx & 1;
+                bool big = dtMid < 0.032f;
+                DrawMicroSpark(rx + rw / 2 - 4 - dist, slotY - dist + par, scol, big);
+                DrawMicroSpark(rx + rw / 2 + 4 + dist, slotY - dist, scol, big);
+            }
+
+            // ── 任意の敵防御・軽減ブロック: [-防K] / [-減K]（t=0 から幅確保・ホップ中暗め→確定時 CMitRed 点灯） ──
+            if (_mitStr != null)
+            {
+                Color32 mitCol = locked
+                    ? ((!hitLanded && lockDt < 0.045f) ? CMitFlash : CMitRed)
+                    : CMitDim;
+                Txt(_mitStr, _formMitX, tyRest, mitCol, false);
+            }
+
+            // ── 演算子 = ──
+            Color32 eqCol = (resAct && dtRes < 0.024f) ? CWhite
+                          : ((locked || resAct) ? CGold2 : CBoneSoft);
+            Txt("=", _formEqx + 3, tyRest, eqCol, false);
+
+            // ── スロット 3: = [R]（右詰め整数・毎着弾同時ロール・段階蓄熱・確定時白金点灯） ──
+            int tx = _formResx, tw = _formWRes;
+            Color32 rBg, rRim, rNum;
+            bool rBold = false;
+            int dyR = 0;
+
             if (locked)
             {
-                int curX = rx + _formWRight + 3;
-                if (_mitStr != null)
-                {
-                    Txt(_mitStr, curX, tyRest, CMitRed, false);
-                    curX += _wMit + 4;
-                }
-                Color32 eqCol = (!hitLanded && lockDt < 0.045f) ? CGold2 : CGold;
-                Txt("=", curX, tyRest, eqCol, false);
-                int dmgX = curX + 9;
-                int dyRes;
-                Color32 resCol;
                 if (!hitLanded)
                 {
-                    dyRes = lockDt < 0.045f ? -2 : (lockDt < 0.08f ? -1 : 0);
-                    resCol = lockDt < 0.035f ? CCream : CGold2;
+                    rBg = lockDt < 0.045f ? new Color32(118, 76, 18, 255) : new Color32(76, 48, 14, 255);
+                    rRim = lockDt < 0.040f ? CWhite : CGold2;
+                    rNum = lockDt < 0.045f ? CWhite : CGold2;
+                    rBold = true;
+                    dyR = lockDt < 0.045f ? -1 : 0;
                 }
                 else
                 {
-                    dyRes = hitDt < 0.045f ? -1 : 0;
-                    resCol = hitDt < 0.045f ? CWhite : new Color32(255, 212, 102, 255);
-                }
-                Txt(_dmgStr, dmgX, tyRest + dyRes, resCol, true);
-
-                // 確定溜め中の金枠グレア（v4: 0..95ms）
-                if (!hitLanded && lockDt >= 0f && lockDt < 0.095f)
-                {
-                    int armMain = lockDt < 0.045f ? 3 : (lockDt < 0.075f ? 2 : 1);
-                    int armSub = Mathf.Max(1, armMain - 1);
-                    Glint(x0 + pw - 2, y0 + 1, armMain, CWhite, CGold2);
-                    Glint(x0 + 1, y0 + ph - 2, armSub, CWhite, CGold2);
+                    rBg = hitDt < 0.05f ? new Color32(68, 42, 14, 255) : new Color32(48, 32, 14, 255);
+                    rRim = hitDt < 0.045f ? CWhite : ((hitDt < 0.22f && ((int)(hitDt / 0.045f) & 1) == 0) ? CGold2 : CGold);
+                    rNum = hitDt < 0.045f ? CWhite : new Color32(255, 224, 128, 255);
+                    rBold = true;
                 }
             }
+            else if (resAct)
+            {
+                if (dtRes < 0.024f)
+                {
+                    rBg = LerpCol(new Color32(72, 66, 46, 255), new Color32(138, 86, 20, 255), heatR);
+                    rRim = CWhite; rNum = CWhite;
+                    rBold = true;
+                    dyR = -1;
+                }
+                else if (dtRes < 0.060f)
+                {
+                    rBg = LerpCol(new Color32(48, 44, 34, 255), new Color32(92, 58, 16, 255), heatR);
+                    rRim = LerpCol(CCream, CGold2, heatR);
+                    rNum = LerpCol(CCream, CGold2, heatR);
+                    dyR = dtRes < 0.042f ? -1 : 0;
+                }
+                else
+                {
+                    rBg = LerpCol(new Color32(30, 28, 32, 255), new Color32(62, 40, 16, 255), heatR);
+                    rRim = LerpCol(new Color32(136, 126, 98, 255), CGold, heatR);
+                    rNum = LerpCol(CBone, CGold2, heatR);
+                }
+            }
+            else
+            {
+                if (totalHits == 0)
+                {
+                    rBg = new Color32(24, 22, 28, 255);
+                    rRim = new Color32(88, 84, 96, 255);
+                    rNum = CBoneSoft;
+                }
+                else
+                {
+                    rBg = LerpCol(new Color32(32, 28, 28, 255), new Color32(58, 38, 16, 255), heatR);
+                    rRim = LerpCol(new Color32(128, 114, 82, 255), CGold, heatR);
+                    rNum = LerpCol(CCream, CGold2, heatR);
+                }
+            }
+
+            if ((resAct && dtRes < 0.055f) || (locked && !hitLanded))
+                Frame1(tx - 1, slotY - 1, tw + 2, sh + 2, CGold2, (locked || dtRes < 0.026f) ? 0.92f : 0.50f);
+            Rect(tx, slotY, tw, sh, rBg);
+            if (!locked && totalHits > 0)
+                Rect(tx + 1, slotY + sh - 2, Mathf.Max(2, Mathf.RoundToInt((tw - 2) * heatR)), 1, heatR > 0.4f ? CGold2 : CCream);
+            Frame1(tx, slotY, tw, sh, rRim);
+
+            string rStr = GetCachedRes(resInt, out int rW);
+            int rxNum = tx + tw - 5 - rW;
+            Txt(rStr, rxNum, tyRest + dyR, rNum, rBold);
+
+            // 確定溜め中の角 4 方向グレア（枠サイズ変更なし・0..95ms）
+            if (locked && !hitLanded && lockDt >= 0f && lockDt < 0.095f)
+            {
+                int armMain = lockDt < 0.045f ? 3 : (lockDt < 0.075f ? 2 : 1);
+                int armSub = Mathf.Max(1, armMain - 1);
+                Glint(x0 + pw - 2, y0 + 1, armMain, CWhite, CGold2);
+                Glint(x0 + 1, y0 + ph - 2, armSub, CWhite, CGold2);
+                Glint(tx + tw - 2, slotY + 1, armSub, CWhite, CGold2);
+            }
+        }
+
+        private void DrawSwordIcon(int x, int slotY, int slotH, Color32 col)
+        {
+            var sword = ResolveSwordIcon();
+            Col cEdge = ToCol(CEdge);
+            Col cMain = ToCol(col);
+
+            if (sword != null && _swordBw > 0 && _swordBh > 0)
+            {
+                int oy = slotY + (slotH - _swordBh) / 2;
+                int w = sword.w;
+                var px = sword.px;
+                // 1px 暗影 (+1, +1)
+                for (int j = 0; j < _swordBh; j++)
+                {
+                    int rowOff = (_swordBy0 + j) * w + _swordBx0;
+                    for (int i = 0; i < _swordBw; i++)
+                        if (px[rowOff + i].a >= 128) _c.Put(x + i + 1, oy + j + 1, cEdge);
+                }
+                // 本体
+                for (int j = 0; j < _swordBh; j++)
+                {
+                    int rowOff = (_swordBy0 + j) * w + _swordBx0;
+                    for (int i = 0; i < _swordBw; i++)
+                        if (px[rowOff + i].a >= 128) _c.Put(x + i, oy + j, cMain);
+                }
+                return;
+            }
+
+            // Resources 未読込時フォールバック（同一 10×10 剣マスク＋1px暗影）
+            int fy = slotY + (slotH - 10) / 2;
+            for (int j = 0; j < 10; j++)
+            {
+                ushort bits = SwordFallbackMask[j];
+                for (int i = 0; i < 10; i++)
+                    if (((bits >> (9 - i)) & 1) != 0) _c.Put(x + i + 1, fy + j + 1, cEdge);
+            }
+            for (int j = 0; j < 10; j++)
+            {
+                ushort bits = SwordFallbackMask[j];
+                for (int i = 0; i < 10; i++)
+                    if (((bits >> (9 - i)) & 1) != 0) _c.Put(x + i, fy + j, cMain);
+            }
+        }
+
+        private void DrawMicroSpark(int px, int py, Color32 col, bool big)
+        {
+            if (big) Rect(px, py, 2, 2, col);
+            else Px(px, py, col);
+        }
+
+        private void DrawDirectParticles()
+        {
+            for (int i = 0; i < _steps.Count; i++)
+            {
+                var st = _steps[i];
+                float t0 = st.hopStart;
+                float t1 = st.arriveTime;
+
+                if (st.slotIndex < 0)
+                {
+                    // 非アイテムステップ（会心・ダウン・脆弱・決死等）: 着弾瞬間の 2F グリント
+                    float dtNon = _t - t1;
+                    if (dtNon >= 0f && dtNon <= 0.042f)
+                    {
+                        bool isAdd = st.op == ComboOp.AddBase;
+                        int gx = isAdd ? (_formLx + _formWLeft / 2) : (_formRx + _formWRight / 2);
+                        int gy = _formulaY0 + 3;
+                        int arm = dtNon < 0.020f ? 4 : 2;
+                        Glint(gx, gy, arm, CWhite, st.deltaCol);
+                    }
+                    continue;
+                }
+
+                if (_t < t0 - 1e-6f || _t > t1 + 0.042f) continue;
+
+                // 発射グリント（アイコン上端）
+                if (_t - t0 < 0.028f)
+                {
+                    Glint(Mathf.RoundToInt(st.p0x), Mathf.RoundToInt(st.p0y - 2f), 3, CWhite, st.deltaCol);
+                }
+
+                if (_t <= t1 + 1e-6f)
+                {
+                    float u = Clamp01((_t - t0) / Mathf.Max(0.01f, t1 - t0));
+                    float eu = EaseInQuad(u) * 0.35f + u * 0.65f;
+
+                    // 10 点暗縁付き粒子尾引き
+                    for (int s = 10; s >= 1; s--)
+                    {
+                        float tu = eu - s * 0.042f;
+                        if (tu < 0f) continue;
+                        QuadBezier(st.p0x, st.p0y, st.p1x, st.p1y, st.p2x, st.p2y, tu, out float tx, out float ty);
+                        int ix = Mathf.RoundToInt(tx);
+                        int iy = Mathf.RoundToInt(ty);
+                        if (s <= 3)
+                        {
+                            Rect(ix - 2, iy - 2, 5, 5, CEdge, 0.80f);
+                            Rect(ix - 1, iy - 1, 3, 3, st.deltaCol);
+                            if (s == 1) Px(ix, iy, CWhite);
+                        }
+                        else if (s <= 7)
+                        {
+                            Rect(ix - 1, iy - 1, 4, 4, CEdge, 0.68f);
+                            Rect(ix, iy, 2, 2, st.glowCol);
+                        }
+                        else
+                        {
+                            Rect(ix - 1, iy - 1, 3, 3, CEdge, 0.45f);
+                            Px(ix, iy, st.glowCol);
+                        }
+                    }
+
+                    // 5×5 白芯ダイヤ粒子ヘッド（暗縁取り）
+                    QuadBezier(st.p0x, st.p0y, st.p1x, st.p1y, st.p2x, st.p2y, eu, out float ox, out float oy);
+                    int hx = Mathf.RoundToInt(ox);
+                    int hy = Mathf.RoundToInt(oy);
+                    Rect(hx - 3, hy - 1, 7, 3, CEdge, 0.90f);
+                    Rect(hx - 1, hy - 3, 3, 7, CEdge, 0.90f);
+                    Rect(hx - 2, hy - 2, 5, 5, CEdge, 0.90f);
+                    Rect(hx - 2, hy, 5, 1, st.deltaCol);
+                    Rect(hx, hy - 2, 1, 5, st.deltaCol);
+                    Rect(hx - 1, hy - 1, 3, 3, CWhite);
+                }
+                else
+                {
+                    // 着弾グリント（スロット底面アンカー）
+                    float dtArr = _t - t1;
+                    int arm = dtArr < 0.020f ? 4 : 2;
+                    Glint(Mathf.RoundToInt(st.p2x), Mathf.RoundToInt(st.p2y), arm, CWhite, st.deltaCol);
+                }
+            }
+        }
+
+        private void DrawArrivalDeltaPops()
+        {
+            int latestAdd = -1;
+            int latestMult = -1;
+            for (int i = 0; i < _steps.Count; i++)
+            {
+                if (_t >= _steps[i].arriveTime - 0.010f)
+                {
+                    if (_steps[i].op == ComboOp.AddBase) latestAdd = i;
+                    else latestMult = i;
+                }
+            }
+
+            float baseLife = _steps.Count <= 5 ? 0.16f : 0.11f;
+
+            bool showAdd = false;
+            float dtAdd = 0f, lifeAdd = baseLife;
+            int txAdd = 0, wAdd = 0;
+            if (latestAdd >= 0)
+            {
+                var sa = _steps[latestAdd];
+                lifeAdd = sa.slotIndex < 0 ? Mathf.Max(baseLife, 0.16f) : baseLife;
+                dtAdd = _t - sa.arriveTime;
+                if (dtAdd <= lifeAdd)
+                {
+                    showAdd = true;
+                    wAdd = sa.popW;
+                    int cx = _formLx + _formWLeft / 2;
+                    txAdd = ClampPopX(cx - wAdd / 2, wAdd);
+                }
+            }
+
+            bool showMult = false;
+            float dtMult = 0f, lifeMult = baseLife;
+            int txMult = 0, wMult = 0;
+            if (latestMult >= 0)
+            {
+                var sm = _steps[latestMult];
+                lifeMult = sm.slotIndex < 0 ? Mathf.Max(baseLife, 0.16f) : baseLife;
+                dtMult = _t - sm.arriveTime;
+                if (dtMult <= lifeMult)
+                {
+                    showMult = true;
+                    wMult = sm.popW;
+                    int cx = _formRx + _formWRight / 2;
+                    txMult = ClampPopX(cx - wMult / 2, wMult);
+                }
+            }
+
+            // 左右同時表示時の水平重複防止
+            if (showAdd && showMult)
+            {
+                int overlap = (txAdd + wAdd + 4) - txMult;
+                if (overlap > 0)
+                {
+                    int shiftL = overlap / 2;
+                    int shiftR = overlap - shiftL;
+                    txAdd = ClampPopX(txAdd - shiftL, wAdd);
+                    txMult = ClampPopX(txMult + shiftR, wMult);
+                    if (txAdd + wAdd + 2 > txMult)
+                        txAdd = ClampPopX(txMult - wAdd - 2, wAdd);
+                }
+            }
+
+            if (showAdd)
+            {
+                var sa = _steps[latestAdd];
+                DrawSingleDeltaPop(in sa, txAdd, dtAdd, lifeAdd);
+            }
+            if (showMult)
+            {
+                var sm = _steps[latestMult];
+                DrawSingleDeltaPop(in sm, txMult, dtMult, lifeMult);
+            }
+        }
+
+        private void DrawSingleDeltaPop(in StepEntry st, int tx, float dt, float life)
+        {
+            int ty;
+            Color32 col;
+            if (dt < 0.024f)
+            {
+                ty = _formulaY0 - 13;
+                col = CWhite;
+            }
+            else if (dt < 0.080f)
+            {
+                ty = _formulaY0 - 16;
+                col = st.deltaCol;
+            }
+            else
+            {
+                ty = _formulaY0 - 17;
+                col = LerpCol(st.deltaCol, CBoneSoft, (dt - 0.080f) / Mathf.Max(0.01f, life - 0.080f));
+            }
+            Txt(st.popText, tx, ty, col, true);
+        }
+
+        private static int ClampPopX(int x, int w)
+        {
+            int minX = 106;
+            int maxX = 414 - w;
+            if (maxX < minX)
+            {
+                minX = BattleLcdLayout.SafeX0;
+                maxX = Mathf.Max(minX, BattleLcdLayout.SafeX1 - w);
+            }
+            return Mathf.Clamp(x, minX, maxX);
         }
 
         private void DrawSlots(int latestStep, bool locked, float lockDt, bool hitLanded)
@@ -1284,7 +1960,7 @@ namespace UI.Game2D.Battle
                 {
                     bool isTopPass = i == activeSlot && (_state == DockState.Hop || _state == DockState.LockHold || _state == DockState.ImpactHold);
                     if ((pass == 0 && isTopPass) || (pass == 1 && !isTopPass)) continue;
-                    DrawSingleSlot(i, srcX, srcY, trailSteps, latestStep, activeSlot, locked, lockDt, hitLanded);
+                    DrawSingleSlot(i, srcX, srcY, trailSteps, activeSlot, locked, lockDt, hitLanded);
                 }
             }
         }
@@ -1294,7 +1970,6 @@ namespace UI.Game2D.Battle
             int srcX,
             int srcY,
             int trailSteps,
-            int latestStep,
             int activeSlot,
             bool locked,
             float lockDt,
@@ -1418,7 +2093,6 @@ namespace UI.Game2D.Battle
 
         private void DrawTile(in SlotEntry sl, int x, int y, float k, float flashWhite)
         {
-            // 外枠 20×20 + 内地 16×16（v4 モック準拠）
             Rect(x, y, 20, 20, CEdge);
 
             if (sl.isOverflow)
@@ -1453,46 +2127,6 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void DrawActiveCallout(in StepEntry st, float localT)
-        {
-            int pw = st.calloutW;
-            const int ph = BattleLcdLayout.ComboCalloutH;
-            bool hasSlot = st.slotIndex >= 0 && st.slotIndex < _slots.Count;
-            int anchorCx = hasSlot ? _slots[st.slotIndex].cx : BattleLcdLayout.ComboBandCx;
-
-            int minX = 104;
-            int bandX1 = BattleLcdLayout.ComboBandCx + _bandW / 2;
-            int maxRight = Mathf.Min(420, Mathf.Max(bandX1 + 12, BattleLcdLayout.ComboBandCx + pw / 2 + 24));
-            int maxX = Mathf.Max(minX, maxRight - pw);
-            int x0 = Mathf.Clamp(anchorCx - pw / 2, minX, maxX);
-            x0 = Mathf.Clamp(x0, BattleLcdLayout.SafeX0, Mathf.Max(BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - pw));
-
-            float popU = Clamp01(localT / 0.06f);
-            int popDy = -Mathf.RoundToInt(1.5f * Mathf.Sin(popU * Mathf.PI));
-            int y0 = _calloutY0 + popDy;
-
-            Color32 hiCol = localT < 0.025f ? CWhite : st.deltaCol;
-            Plate(x0, y0, pw, ph, CCallBg, hiCol, CCallLo, 1);
-
-            if (hasSlot)
-            {
-                int ptrX = Mathf.Clamp(anchorCx, x0 + 5, x0 + pw - 6);
-                Rect(ptrX - 2, y0 + ph - 1, 5, 1, hiCol);
-                Rect(ptrX - 1, y0 + ph, 3, 1, hiCol);
-                Px(ptrX - 2, y0 + ph, CEdge);
-                Px(ptrX + 2, y0 + ph, CEdge);
-                Px(ptrX, y0 + ph + 1, CEdge);
-            }
-
-            int tx = x0 + 6;
-            int ty = y0 + 2;
-            Txt(st.countStr, tx, ty, CBoneSoft, false);
-            tx += st.wCnt;
-            Txt(st.clippedName, tx, ty, CBone, false);
-            tx += st.wName;
-            Txt(st.deltaText, tx, ty, hiCol, false);
-        }
-
         private void DrawArcTrail(float p0x, float p0y, float p1x, float p1y, float p2x, float p2y, float u, Color32 col, int steps)
         {
             for (int s = 1; s <= steps; s++)
@@ -1507,6 +2141,46 @@ namespace UI.Game2D.Battle
                 if (s <= 3) Rect(ix - 1, iy - 1, sz + 2, sz + 2, CEdge, 0.70f);
                 Rect(ix, iy, sz, sz, s == 1 ? CWhite : col, a);
             }
+        }
+
+        // =====================================================================
+        //  直前描画整数キャッシュ（Draw 中 GC 最小化）
+        // =====================================================================
+
+        private string GetCachedBase(int val, out int width)
+        {
+            if (val != _cachedBaseInt)
+            {
+                _cachedBaseInt = val;
+                _cachedBaseStr = val.ToString(CultureInfo.InvariantCulture);
+                _cachedBaseW = SafeTextWidth(_cachedBaseStr);
+            }
+            width = _cachedBaseW;
+            return _cachedBaseStr;
+        }
+
+        private string GetCachedMultPct(int pct, out int width)
+        {
+            if (pct != _cachedMultPctInt)
+            {
+                _cachedMultPctInt = pct;
+                _cachedMultPctStr = pct.ToString(CultureInfo.InvariantCulture) + "%";
+                _cachedMultPctW = SafeTextWidth(_cachedMultPctStr);
+            }
+            width = _cachedMultPctW;
+            return _cachedMultPctStr;
+        }
+
+        private string GetCachedRes(int val, out int width)
+        {
+            if (val != _cachedResInt)
+            {
+                _cachedResInt = val;
+                _cachedResStr = val.ToString(CultureInfo.InvariantCulture);
+                _cachedResW = SafeTextWidth(_cachedResStr);
+            }
+            width = _cachedResW;
+            return _cachedResStr;
         }
 
         // =====================================================================
@@ -1573,16 +2247,11 @@ namespace UI.Game2D.Battle
             if (string.IsNullOrEmpty(s)) return;
             if (outline)
             {
-                Col e = ToCol(CEdge);
-                Game2DJpFont.Draw((px, py) =>
-                {
-                    for (int dy = -1; dy <= 1; dy++)
-                        for (int dx = -1; dx <= 1; dx++)
-                            if (dx != 0 || dy != 0) _c.Put(px + dx, py + dy, e);
-                }, s, x, y);
+                _txtEdgeCol = ToCol(CEdge);
+                Game2DJpFont.Draw(_putTxtOutline, s, x, y);
             }
-            Col cc = ToCol(col);
-            Game2DJpFont.Draw((px, py) => _c.Put(px, py, cc), s, x, y);
+            _txtCol = ToCol(col);
+            Game2DJpFont.Draw(_putTxtFill, s, x, y);
         }
 
         private void StampMono(KitSrc s, int x, int y, Color32 col)
@@ -1631,6 +2300,16 @@ namespace UI.Game2D.Battle
                 b += (226f - b) * flashWhite;
             }
             return new Color32((byte)r, (byte)g, (byte)b, 255);
+        }
+
+        private static Color32 LerpCol(Color32 c0, Color32 c1, float u)
+        {
+            u = Clamp01(u);
+            return new Color32(
+                (byte)Mathf.RoundToInt(c0.r + (c1.r - c0.r) * u),
+                (byte)Mathf.RoundToInt(c0.g + (c1.g - c0.g) * u),
+                (byte)Mathf.RoundToInt(c0.b + (c1.b - c0.b) * u),
+                255);
         }
 
         // ── ヘルパ ──
