@@ -82,8 +82,11 @@ namespace UI.Game2D
             _noArt.Clear();
         }
 
-        /// <summary>出目・カードをつかんでいる間と、 離したフレーム (の次まで) は true (敵の詳細の窓 Game2DEnemyPanel を開かない)。</summary>
-        public static bool PointerBusy => Instance != null && (Instance._dragDie >= 0 || Instance._dragCard >= 0 || Instance._pressDie >= 0 || Instance._pressCard >= 0 || Time.frameCount <= _releaseFrame + 1);
+        /// <summary>出目・カードをつかんでいる間、コンボ演出再生中、および離した/スキップした直後は true (敵の詳細の窓 Game2DEnemyPanel を開かない)。</summary>
+        public static bool PointerBusy => Instance != null && (Instance._dragDie >= 0 || Instance._dragCard >= 0 || Instance._pressDie >= 0 || Instance._pressCard >= 0 || (Instance._sim != null && Instance._sim.ComboDock.Active) || Time.frameCount <= _releaseFrame + 1);
+
+        /// <summary>コンボスキップのクリックが同フレーム・次フレームで敵詳細モーダルを開かないよう抑止する。</summary>
+        public static void SuppressEnemyPanelClick() { _releaseFrame = Time.frameCount; }
 
         private void OnEnable() { Instance = this; }
         private void OnDisable()
@@ -654,6 +657,12 @@ namespace UI.Game2D
                 if (gf > 0) Rect(x + 1, gy, gf, gh - 2, _sim.down ? Gold2 : Gold);
             }
             Rect(x, y, w, h, Edge); Rect(x + 1, y + 1, inner, h - 2, BarEmpty);
+            int chipHp = _sim.ComboDock != null ? _sim.ComboDock.EnemyChipHp : 0;
+            if (chipHp > ehp)
+            {
+                int chipW = Mathf.Clamp(Mathf.CeilToInt(inner * chipHp / (float)emax), 1, inner);
+                Rect(x + 1, y + 1, chipW, h - 2, Gold2);
+            }
             int fill = Mathf.Clamp(Mathf.CeilToInt(inner * ehp / (float)emax), ehp > 0 ? 1 : 0, inner);
             if (fill > 0) { Rect(x + 1, y + 1, fill, h - 2, RedC); Rect(x + 1, y + 1, fill, 1, RedHi); }
             // この手で削れる分 = 見込みの攻撃値 (Game2DBattleSim.GetWired の atk)。 判断の間だけ。
@@ -697,9 +706,10 @@ namespace UI.Game2D
             DrawRight();
             if (_handOff < BattleLcdLayout.HandHide && s.board.Count > 0) for (int k = 0; k < s.board.Count; k++) DrawCard(k);
             if (_spHand.tgt < 0.5f) DrawFloor();      // 床の出目は札と一緒には動かさない (振り始めから見せる)
+            if (s.ComboDock != null && s.ComboDock.Active) s.ComboDock.Draw(_c, _dark);
             DrawHint();
             DrawDragGhost();
-            DrawTip();
+            if (s.ComboDock == null || !s.ComboDock.Active) DrawTip();
         }
 
         /// <summary>左下: HP の板 (ハート・今/最大・食われる見込み・棒)。 棒の上の赤い縞 = 食われる分・青 = 覆った分。 解決の間・大技の格納の間も残す。</summary>

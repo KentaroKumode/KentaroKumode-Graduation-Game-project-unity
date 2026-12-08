@@ -91,9 +91,12 @@ namespace UI.Game2D.Battle
 
         // ── 状態 (HTML の S) ──
         private Phase _phase = Phase.Idle; private float _t, _freeze, _shake, _flashE, _flashCyan, _flashR, _flashW, _dissolve;
-        private int _wi, _ehp = 80, _eMax = 80, _dealt, _dealtSoFar, _hitIdx, _taken, _holoStep;
+        private int _wi, _ehp = 80, _eMax = 80, _dealt, _dealtSoFar, _hpDrop, _hpDroppedSoFar, _hitIdx, _taken, _holoStep;
         private bool _crit, _hitDone, _isHologram;
         private (int dmg, bool crit)[] _subHits;
+        // ── コンボ演出同期状態 (BattleComboDock 連携) ──
+        private bool _comboSynced, _comboPreImpact, _comboImpactFired, _comboHoldDeath, _comboUiActive;
+        private float _comboImpactSec, _comboLeadScale = 1f;
         /// <summary>会心インパクトフレーム (案B: 0..0.04s 白地×黒閃 → 0.04..0.08s 漆黒×白芯+固有色/ホロシアン → 残り暗転維持 → 解放後 0.22s 回復)。 本体・再起動とも会心が含まれる回に発動。</summary>
         private bool _impactActive, _impactHologram, _critHolo;
         private float _impactElapsed, _impactReleaseT = -1f;
@@ -172,7 +175,7 @@ namespace UI.Game2D.Battle
         // ── 絵の読み込み (2026-11-15〜 層の頭で全部読む・FxLayerPreload。 ここでは読まない) ──
 
         /// <summary>戦闘の画面を離れた時: 持っている絵の参照を放す (キャッシュからは FxSheet.UnloadAfterBattle が、 層の一覧に無い物だけ外す)。</summary>
-        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; }
+        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; ClearComboState(); }
 
         // ── 大技の間の 1 フレームの最大時間 (確認用) ──
         /// <summary>直近の大技 (BossHeavy から大技が終わるまで) の間の、 1 フレームの最大時間 (ミリ秒・Time.unscaledDeltaTime) と、 この部品の処理 (LateUpdate) の最大時間。</summary>
@@ -372,7 +375,8 @@ namespace UI.Game2D.Battle
         {
             Init(); FlushDot();
             _wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1);
-            _crit = crit; _dealt = dealt; _dealtSoFar = 0; _hitIdx = 0; _hitAgo = null; _critT = -999f;
+            _crit = crit; _dealt = dealt; _dealtSoFar = 0; _hpDrop = 0; _hpDroppedSoFar = 0; _hitIdx = 0; _hitAgo = null; _critT = -999f;
+            _comboSynced = false; _comboPreImpact = false; _comboImpactFired = false; _comboImpactSec = 0f; _comboLeadScale = 1f;
             _isHologram = isHologram; _subHits = subHits; _weaponPlay = null; _impactActive = false; _impactHologram = false; _impactElapsed = 0f; _recoilT = -1f; _recoilHeavy = false;
             var w = Weapons[_wi];
             _weaponSheet = WeaponSheetFamily != null && !IsDragon(_wi) ? FxSheet.Load("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal")) : null;
@@ -398,6 +402,109 @@ namespace UI.Game2D.Battle
             float swingMul = isHologram ? 1.18f : 1f, swingVol = isHologram ? 0.85f : 1f;
             if (w.fam == ItemIds.FamilyShield) Game2DSfx.PlayDelayed(crit ? "charge_shield_crit" : "charge_shield", sheetPlan != null ? 0f : 0.18f, swingVol, swingMul);
             else Game2DSfx.Play("slash_swing", swingVol, (w.fam == ItemIds.FamilyAxe ? 0.75f : crit ? 0.9f : 1f) * swingMul);
+        }
+
+        // ── 完全版コンボ演出同期 API (BattleComboDock 連携) ──
+
+        /// <summary>コンボドック表示中か（敵頭上の予告マークを隠す）。</summary>
+        public bool ComboUiActive { get => _comboUiActive; set => _comboUiActive = value; }
+
+        /// <summary>コンボ着弾余韻中、敵の撃破ディゾルブ開始を待機させるか。</summary>
+        public bool ComboHoldDeath { get => _comboHoldDeath; set => _comboHoldDeath = value; }
+
+        /// <summary>コンボ同期状態をすべて初期化する。</summary>
+        public void ClearComboState()
+        {
+            _comboSynced = false; _comboPreImpact = false; _comboImpactFired = false;
+            _comboHoldDeath = false; _comboUiActive = false;
+            _comboImpactSec = 0f; _comboLeadScale = 1f;
+            _hpDrop = 0; _hpDroppedSoFar = 0;
+        }
+
+        /// <summary>武器 FX の決めコマ時刻（秒）。コンボの t_impact から逆算して先出し起動するために使う。</summary>
+        public float ComboWeaponClimaxSeconds(int weaponIndex, bool crit)
+        {
+            int wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1);
+            if (WeaponSheetFamily != null && !IsDragon(wi))
+            {
+                float c = BattleMotion.SheetClimaxSeconds(WeaponSheetFamily, crit);
+                if (c > 0f) return c;
+            }
+            var w = Weapons[wi];
+            var plan = BattleMotion.MakePlan(IsDragon(wi) && crit ? "dragon" : w.fam, crit, false);
+            return FirstDamageHitSeconds(plan);
+        }
+
+        private static float FirstDamageHitSeconds(Plan plan)
+        {
+            if (plan == null || plan.hits == null || plan.hits.Count == 0) return 0f;
+            for (int i = 0; i < plan.hits.Count; i++)
+                if (plan.hits[i].frac > 0f) return plan.hits[i].t;
+            return plan.hits[plan.hits.Count - 1].t;
+        }
+
+        /// <summary>コンボ演出同期で武器 FX を先出し起動する。決めコマは <see cref="TriggerComboImpact"/> が呼ばれるまで厳密保持する。</summary>
+        public void BeginComboWeaponFx(int weaponIndex, bool crit, int dealt, int hpDrop, bool isHologram, float leadWindowSec, int hitMultPct)
+        {
+            HitMultPct = hitMultPct;
+            PlayerAttack(weaponIndex, crit, dealt, isHologram, null);
+            _hpDrop = Mathf.Max(0, hpDrop);
+            _hpDroppedSoFar = 0;
+            _comboSynced = true;
+            _comboImpactFired = false;
+            _comboImpactSec = FirstDamageHitSeconds(_anim);
+            if (_comboImpactSec > 0.005f)
+            {
+                _comboPreImpact = true;
+                _comboLeadScale = leadWindowSec > 0.005f ? Mathf.Clamp(_comboImpactSec / leadWindowSec, 0.4f, 6f) : 1f;
+            }
+            else
+            {
+                _comboPreImpact = false;
+                _comboLeadScale = 1f;
+            }
+        }
+
+        /// <summary>コンボの t_impact 到達（または即着弾スキップ）時に武器 FX の決めコマ・白フラッシュ・敵反動・HP 減算・ダメージポップを厳密同期発火する。</summary>
+        public void TriggerComboImpact()
+        {
+            if (!_comboSynced || _comboImpactFired) return;
+            _comboImpactFired = true;
+            _comboPreImpact = false;
+            _comboLeadScale = 1f;
+            if (_phase != Phase.PAttack || _anim == null) return;
+            // スキップ時などに未消化の予備斬り (cut / frac==0) が同一フレームで一斉発火しないよう飛ばす
+            while (_hitIdx < _anim.hits.Count && _anim.hits[_hitIdx].kind == "cut" && _anim.hits[_hitIdx].t < _comboImpactSec)
+                _hitIdx++;
+            _t = _comboImpactSec;
+            if (_weaponPlay != null) _weaponPlay.t = _comboImpactSec + 1e-4f;
+            UpdatePlayerAttack(0f);
+        }
+
+        /// <summary>コンボ余韻＆回収スキップ時、未適用のヒットストップ・武器余韻を即時完了して Idle または Dying へ安全遷移する。</summary>
+        public void SkipComboAftermath()
+        {
+            if (_comboSynced && !_comboImpactFired) TriggerComboImpact();
+            _comboPreImpact = false;
+            _comboHoldDeath = false;
+            _freeze = 0f;
+            _impactActive = false;
+            _impactReleaseT = -1f;
+            _fx.RemoveAll(f => f.weaponMain);
+            _weaponPlay = null;
+            if (_phase == Phase.PAttack)
+            {
+                int targetDrop = _comboSynced ? _hpDrop : _dealt;
+                if (_hpDroppedSoFar < targetDrop)
+                {
+                    _ehp = Mathf.Max(0, _ehp - (targetDrop - _hpDroppedSoFar));
+                    _hpDroppedSoFar = targetDrop;
+                }
+                _dealtSoFar = _dealt;
+                _ghosts.Clear(); _cp.Clear();
+                _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle;
+                _t = 0f;
+            }
         }
 
         /// <summary>本体攻撃の終了 (IsIdle) から【再起動】ホログラム攻撃を始めるまでの追加待機秒数 (自動 間A / 間B)。
@@ -540,7 +647,7 @@ namespace UI.Game2D.Battle
         public void Show(bool on)
         {
             if (on && !Showing) { Init(); ResetEnemy(); StartIntro(true); }
-            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; }
+            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); }
             Showing = on;
         }
 
@@ -552,7 +659,7 @@ namespace UI.Game2D.Battle
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); }
 
         private void Init()
         {
@@ -571,7 +678,7 @@ namespace UI.Game2D.Battle
         }
 
         private void OnDestroy() { if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
-        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; }
+        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); }
 
         private void LateUpdate()
         {
@@ -672,8 +779,17 @@ namespace UI.Game2D.Battle
             foreach (var r in _rings) r.t += dt; _rings.RemoveAll(r => r.t >= r.life);
             foreach (var s in _streaks) s.t += dt; _streaks.RemoveAll(s => s.t >= s.life);
             bool freezing = _freeze > 0f;
+            bool preImpactClamp = _phase == Phase.PAttack && _comboSynced && _comboPreImpact && !_comboImpactFired;
+            float fxStep = preImpactClamp ? dt * _comboLeadScale : dt;
+            float preLimit = Mathf.Max(0f, _comboImpactSec - 0.0005f);
             foreach (var f in _fx)
-                if (!freezing || !f.freezeSync) f.t += dt;      // ヒットストップ中は本体の武器スプライトシートを決めコマでピタッと止める
+            {
+                if (freezing && f.freezeSync) continue;      // ヒットストップ中は本体の武器スプライトシートを決めコマでピタッと止める
+                if (preImpactClamp && ReferenceEquals(f, _weaponPlay))
+                    f.t = Mathf.Min(preLimit, f.t + fxStep);
+                else
+                    f.t += dt;
+            }
             if (freezing)
             {
                 if (_impactActive) _impactElapsed += dt;
@@ -695,6 +811,14 @@ namespace UI.Game2D.Battle
             {
                 _impactReleaseT += dt;
                 if (_impactReleaseT >= ImpactRecoverDur) _impactReleaseT = -1f;
+            }
+            if (preImpactClamp)
+            {
+                float nextT = Mathf.Min(preLimit, _t + fxStep);
+                float usedDt = Mathf.Max(0f, nextT - _t);
+                _t = nextT;
+                UpdatePlayerAttack(usedDt);
+                return;
             }
             _t += dt;
             if (_phase == Phase.PAttack) UpdatePlayerAttack(dt);
@@ -777,7 +901,21 @@ namespace UI.Game2D.Battle
                 }
                 int part = _hitIdx == A.hits.Count ? _dealt - _dealtSoFar : Mathf.Max(1, Mathf.RoundToInt(_dealt * h.frac));
                 bool first = _dealtSoFar == 0;      // この攻撃で最初にダメージが入る着弾 (薄い斬撃痕 cut は数えない)
-                _dealtSoFar += part; _ehp = Mathf.Max(0, _ehp - part);
+                _dealtSoFar += part;
+                int hpPart;
+                if (_comboSynced)
+                {
+                    hpPart = _hitIdx == A.hits.Count
+                        ? Mathf.Max(0, _hpDrop - _hpDroppedSoFar)
+                        : (_hpDrop > 0 ? Mathf.Max(1, Mathf.RoundToInt(_hpDrop * h.frac)) : 0);
+                    if (_hpDroppedSoFar + hpPart > _hpDrop) hpPart = Mathf.Max(0, _hpDrop - _hpDroppedSoFar);
+                }
+                else
+                {
+                    hpPart = part;
+                }
+                _hpDroppedSoFar += hpPart;
+                _ehp = Mathf.Max(0, _ehp - hpPart);
                 bool big = h.kind == "chop" || h.kind == "slam" || h.kind == "finish" || h.kind == "dragon"; float c = _crit ? 1.5f : 1f;
                 if (_crit) _guiShake = (big ? 1f : 0.45f) * (_isHologram ? 0.8f : 1f);
                 if (_weaponSheet != null && !_weaponSheetDone)
@@ -792,9 +930,10 @@ namespace UI.Game2D.Battle
                     _fx.Add(_weaponPlay);
                     QaNote("weapon-" + WeaponSheetFamily + (_crit ? "-crit" : "-normal") + (_isHologram ? " [holo]" : ""));
                 }
-                float dmgX = EX + Mathf.Round(R(-15, 15)), dmgY = EY - 54 - (h.kind == "slash" ? Mathf.Round(R(0, 12)) : 0);
-                int pct = (!_isHologram && first) ? HitMultPct : 0;
-                float cnt = (!useMultiHits && !_isHologram && pct > 100 && part > 1) ? (_crit ? (big ? 0.16f : CritImpactFreeze) : 0.14f) : 0f;
+                float dmgX = _comboSynced ? EX : EX + Mathf.Round(R(-15, 15));
+                float dmgY = _comboSynced ? 106f : EY - 54 - (h.kind == "slash" ? Mathf.Round(R(0, 12)) : 0);
+                int pct = (_comboSynced && first) ? (HitMultPct > 100 ? HitMultPct : 0) : ((!_isHologram && first) ? HitMultPct : 0);
+                float cnt = _comboSynced ? 0f : ((!useMultiHits && !_isHologram && pct > 100 && part > 1) ? (_crit ? (big ? 0.16f : CritImpactFreeze) : 0.14f) : 0f);
                 if (_isHologram)
                 {
                     _flashCyan = 1f; _shake = (big ? 1.3f : 0.65f) * c; _freeze = big ? 0.04f : 0.025f;
@@ -810,9 +949,9 @@ namespace UI.Game2D.Battle
                     if (_weaponPlay != null) _weaponPlay.t = h.t + 1e-4f;
                     _impactActive = true; _impactHologram = _isHologram; _impactElapsed = 0f; _impactReleaseT = -1f;
                     _freeze = Mathf.Max(CritImpactFreeze, cnt);
-                    _critT = -_freeze; _critHolo = _isHologram;
+                    _critT = _comboSynced ? -ImpactPhase2End : -_freeze; _critHolo = _isHologram;
                     _critX = useMultiHits ? EX - 36 : Mathf.RoundToInt(dmgX);
-                    _critY = useMultiHits ? 40 : Mathf.RoundToInt(dmgY) - 4 - 27;
+                    _critY = _comboSynced ? 75 : (useMultiHits ? 40 : Mathf.RoundToInt(dmgY) - 4 - 27);
                 }
                 if (useMultiHits)
                 {
@@ -880,7 +1019,15 @@ namespace UI.Game2D.Battle
                     _streaks.Add(new Streak { a = h.ang, life = 0.22f, w = 3, cx = EX + o[0], cy = EY + o[1], bow = o[2] });
                 }
             }
-            if (_t >= A.total) { _ghosts.Clear(); _cp.Clear(); if (_ehp <= 0) { _phase = Phase.Dying; _t = 0; } else { _phase = Phase.Idle; _t = 0; } }
+            if (_t >= A.total)
+            {
+                _ghosts.Clear(); _cp.Clear();
+                if (_ehp <= 0)
+                {
+                    if (!_comboHoldDeath) { _phase = Phase.Dying; _t = 0; }
+                }
+                else { _phase = Phase.Idle; _t = 0; }
+            }
         }
         private float _ghostAt = -1;
 
@@ -1272,7 +1419,7 @@ namespace UI.Game2D.Battle
             if (!hideForImpact)
             {
                 var lcd = Game2DBattleLcd.Drawing ? Game2DBattleLcd.Instance : null;
-                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, HeadFeet(efeet)); }
+                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy && !_comboUiActive) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, HeadFeet(efeet)); }
                 if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawBar(_c, _phase == Phase.Dying ? Cl(1 - _dissolve / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん上の帯 (gate 0) と同じ割合で頭上の棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
                 if (SimDriven && lcd != null) lcd.DrawUi(_c);      // 手札・出目・左下・右下 (ダメージの数字より奥)
                 foreach (var d in _dmgs)
@@ -1455,7 +1602,7 @@ namespace UI.Game2D.Battle
                 if (f.life >= 0f && f.t >= f.life) return true;
                 if (impactMode != 0)
                 {
-                    if (!f.weaponMain) return false;
+                    if (!ReferenceEquals(f, _weaponPlay)) return false;
                     return !f.s.DrawImpact(_c, f.t, f.x, f.y, impactMode == 1, ex0, ex1, eyTop, eyBody, eyBot, f.holo, enemyMask);
                 }
                 if (f.holo) return !f.s.DrawHologram(_c, f.t, f.x, f.y, _holoStep, f.holoHitFrame);

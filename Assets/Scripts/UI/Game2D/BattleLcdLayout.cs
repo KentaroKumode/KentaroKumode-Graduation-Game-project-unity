@@ -97,6 +97,22 @@ namespace UI.Game2D
         // ── 説明の帯 ──
         public const int TipMaxW = 220, TipLinesMax = 7;
 
+        // ── 完全版コンボ演出 (v4 モック準拠・480×270 整数 dot・HP 板/右下バッグ非干渉) ──
+        /// <summary>コンボ青帯の中央 x と下端 y (左下 HP 板 x=16..94 と右下バッグ x=436..458 の間に収める)。</summary>
+        public const int ComboBandCx = 260, ComboBandBottom = 261;
+        /// <summary>解決フェーズ中のコンボ発動時のみ表示する右下バッグ (左上持ち物ボタンは変えない)。</summary>
+        public const int ComboBagX = 436, ComboBagY = 236, ComboBagSize = 22;
+        public const int ComboBagCx = ComboBagX + ComboBagSize / 2, ComboBagCy = ComboBagY + ComboBagSize / 2;
+        /// <summary>1 段/2 段時の青帯上端・アイコン行 y・コールアウト y・計算式 y。</summary>
+        public const int ComboBandY0Row1 = 233, ComboBandY0Row2 = 213;
+        public const int ComboIconYRow1 = 237, ComboIconYRow2 = 216, ComboPitchYRow2 = 22;
+        public const int ComboCalloutY0Row1 = 211, ComboCalloutY0Row2 = 192, ComboCalloutH = 16;
+        public const int ComboFormulaY0Row1 = 186, ComboFormulaY0Row2 = 167, ComboFormulaH = 22;
+        /// <summary>固定幅 2 スロット計算式の既定寸法 (基礎 52 + × 15 + 倍率 35 + 左右余白 4×2 = 110px)。</summary>
+        public const int ComboFormSlotH = 16, ComboFormPadX = 4, ComboFormWLeft = 52, ComboFormWOp = 15, ComboFormWRight = 35;
+        /// <summary>青帯の最大表示枠数 (20 枠 = 10×2。21 個以上は先頭 19 個 + 20 枠目に +N 集約バッジ)。</summary>
+        public const int ComboMaxSlots = 20, ComboCols2Row = 10;
+
         /// <summary>カード i (m 枚中) の左上 x と、 弧の分の下げ。 5 枚の時に見本の cpos (96 + 66i) と同じ。 枚数が多い時は送りを詰める (重ねる・仮)。</summary>
         public static void CardPos(int i, int m, out int x, out int arcDy)
         {

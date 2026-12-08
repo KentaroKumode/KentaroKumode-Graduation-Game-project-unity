@@ -69,10 +69,23 @@ namespace UI.Game2D.Battle
         private int _hpBefore, _enemyBefore, _enemyMaxBefore, _combatSerial, _seenSerial = -1;
         private bool _eHit;
         private TurnResult _tr;
-        /// <summary>1 ターンの攻撃演出キュー: 通常連撃は 1 回の本体演出に集約し、【再起動】があれば武器に応じた間 (間A / 間B) を空けてホログラム演出で 1 回だけ流す。各撃の数値は subHits で個別にポップアップ。</summary>
-        private struct QueuedStrike { public int dmg; public bool crit, isHologram; public float delayAfterIdle; public (int dmg, bool crit)[] subHits; }
+        /// <summary>1 ターンの攻撃演出キュー: コンボ非発動時は本体連撃・【再起動】を各 1 回に集約し、コンボ発動時は各撃のトレースを保持して青帯展開維持で連続再生する。</summary>
+        private struct QueuedStrike
+        {
+            public int dmg, hpDrop, hitMultPct;
+            public bool crit, isHologram, useCombo;
+            public float delayAfterIdle;
+            public (int dmg, bool crit)[] subHits;
+            public AttackComboTrace trace;
+        }
         private readonly Queue<QueuedStrike> _hitQ = new Queue<QueuedStrike>();
+        private readonly BattleComboDock _combo = new BattleComboDock();
+        private QueuedStrike _pendingNonCombo;
+        private bool _hasPendingNonCombo;
         private float _idleGapT;
+
+        /// <summary>完全版コンボ演出ドック (Game2DBattleLcd が描画・HP チップ減衰・入力ガードに参照)。</summary>
+        public BattleComboDock ComboDock => _combo;
         // 毒・出血のダメージ (CombatManager.OnDotDamage)。 この画面が呼んだ処理の間だけ数える
         private bool _countDots; private int _poisonSeen, _bleedSeen;
         private int _poisonShown, _bleedPending, _mistPending;      // ターン頭に見せた毒 / 攻撃の後に見せる出血 / 敵の攻撃の前に見せる毒 (〈廃庭の霧吹き〉)
@@ -163,6 +176,8 @@ namespace UI.Game2D.Battle
         {
             Unsubscribe();
             ClearDragHover();
+            _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f;
+            if (fx != null) fx.ClearComboState();
             _lastButtonFrame = -1;
             Active = false; GameManager.CombatInputByScreen = false;
         }
@@ -198,7 +213,7 @@ namespace UI.Game2D.Battle
             GameManager.BattleResultHeldByScreen = want && Active && phase != P.Won && phase != P.Lost;
             if (!want)
             {
-                if (Active) { Active = false; fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
+                if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
                 return;
             }
             if (!Active)
@@ -237,22 +252,80 @@ namespace UI.Game2D.Battle
                     Touch(); break;
                 }
                 case P.PAttack:
-                    if (t > 0.05f && fx.IsIdle && _hitQ.Count > 0)
+                {
+                    if (_combo.Active)
+                    {
+                        HandleComboSkipInput();
+                        _combo.Tick(dt, fx);
+                        fx.ComboUiActive = _combo.Active;
+                        fx.ComboHoldDeath = _combo.HoldsEnemyDeath;
+                        if (_combo.IsHoldingOpen)
+                        {
+                            if (fx.EnemyHp <= 0 || _hitQ.Count == 0)
+                            {
+                                _hitQ.Clear();
+                                _combo.FinishReturn();
+                                fx.ComboUiActive = _combo.Active;
+                                fx.ComboHoldDeath = _combo.HoldsEnemyDeath;
+                                break;
+                            }
+                            if (fx.IsIdle)
+                            {
+                                var peek = _hitQ.Peek();
+                                _idleGapT += dt;
+                                if (_idleGapT >= peek.delayAfterIdle || _combo.SkippedToEnd)
+                                {
+                                    var nx = _hitQ.Dequeue();
+                                    _idleGapT = 0f;
+                                    if (nx.useCombo) LaunchStrike(nx, isContinuation: true);
+                                    else
+                                    {
+                                        _pendingNonCombo = nx;
+                                        _hasPendingNonCombo = true;
+                                        _combo.FinishReturn();
+                                        fx.ComboUiActive = _combo.Active;
+                                        fx.ComboHoldDeath = _combo.HoldsEnemyDeath;
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        if (_combo.Active) break;
+                    }
+                    fx.ComboUiActive = false;
+                    fx.ComboHoldDeath = false;
+                    if (fx.EnemyHp <= 0) { _hitQ.Clear(); _hasPendingNonCombo = false; }
+                    if (_hasPendingNonCombo)
+                    {
+                        if (fx.IsIdle)
+                        {
+                            var nx = _pendingNonCombo;
+                            _hasPendingNonCombo = false;
+                            LaunchStrike(nx, isContinuation: false);
+                        }
+                        break;
+                    }
+                    if ((t > 0.05f || _combo.SkippedToEnd) && fx.IsIdle && _hitQ.Count > 0)
                     {
                         var peek = _hitQ.Peek();
                         _idleGapT += dt;
-                        if (_idleGapT >= peek.delayAfterIdle)
+                        if (_idleGapT >= peek.delayAfterIdle || _combo.SkippedToEnd)
                         {
                             var nx = _hitQ.Dequeue();
                             _idleGapT = 0f;
-                            fx.PlayerAttack(fx.WeaponIndex, nx.crit, nx.dmg, nx.isHologram, nx.subHits);
-                            t = 0; Touch();
+                            LaunchStrike(nx, isContinuation: false);
                         }
                         break;
                     }
                     _idleGapT = 0f;
-                    if (t > 0.05f && (fx.IsIdle || fx.IsWon)) { _hitQ.Clear(); AfterPlayerAttack(cm); }
+                    if ((t > 0.05f || _combo.SkippedToEnd) && (fx.IsIdle || fx.IsWon))
+                    {
+                        _hitQ.Clear();
+                        _combo.Clear();
+                        AfterPlayerAttack(cm);
+                    }
                     break;
+                }
                 case P.Dot:
                     if (t > 0.05f && (fx.IsIdle || fx.IsWon)) AfterPlayerAttack(cm);
                     break;
@@ -278,6 +351,7 @@ namespace UI.Game2D.Battle
         private void EnterFight(CombatManager cm)
         {
             phase = P.ERoll; t = 0; rolled = false;
+            _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
             _poisonShown = _bleedPending = _mistPending = 0; _countDots = false;
             playerHp = cm.PlayerHP; playerMax = Mathf.Max(1, cm.PlayerMaxHP); baseAtk = cm.PlayerAttackPower;
             fx.SetEnemyHp(cm.EnemyHP, cm.EnemyMaxHP);
@@ -1228,25 +1302,157 @@ namespace UI.Game2D.Battle
             _bleedPending = Mathf.Clamp(_bleedPending, 0, dealt); dealt -= _bleedPending;
             _mistPending = Mathf.Clamp(_mistPending, 0, dealt); dealt -= _mistPending;
             fx.FlushDot(); fx.SetEnemyHp(before, _enemyMaxBefore);
-            _hitQ.Clear(); _idleGapT = 0f;
+            _hitQ.Clear(); _combo.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
             if (dealt > 0)
             {
                 fx.HitMultPct = cm.LastHitMultPct;
                 QueueHits(cm, dealt);
                 var first = _hitQ.Dequeue();
-                fx.PlayerAttack(fx.WeaponIndex, first.crit, first.dmg, first.isHologram, first.subHits); phase = P.PAttack; t = 0;
+                phase = P.PAttack;
+                LaunchStrike(first, isContinuation: false);
             }
             else AfterPlayerAttack(cm);
             Touch();
         }
 
-        /// <summary>見せる与ダメ dealt を、 本体連撃 (最大 1 回) と【再起動】ホログラム連撃 (最大 1 回) に集約して積む。
-        /// 各撃のダメージと会心は subHits に残して連続 SE に合わせて個別ポップアップさせ、 複数回の【再起動】(〈灼線鞭〉等) も 1 回のホログラムにまとめる。</summary>
+        private void LaunchStrike(QueuedStrike st, bool isContinuation)
+        {
+            if (st.useCombo && st.trace != null)
+            {
+                bool nextKeepsBand = _hitQ.Count > 0 && _hitQ.Peek().useCombo
+                                  && _hitQ.Peek().trace != null && _hitQ.Peek().trace.ItemStepCount > 0;
+                _combo.StartStrike(
+                    st.trace,
+                    st.dmg,
+                    st.hpDrop,
+                    fx.EnemyHp,
+                    fx.WeaponIndex,
+                    st.isHologram,
+                    keepOpenAfter: nextKeepsBand && st.trace.ItemStepCount > 0,
+                    isContinuation: isContinuation,
+                    startFrame: Time.frameCount,
+                    fx: fx);
+                fx.ComboUiActive = _combo.Active;
+                fx.ComboHoldDeath = _combo.HoldsEnemyDeath;
+                t = 0f;
+                Touch();
+                return;
+            }
+            _combo.Clear();
+            fx.ComboUiActive = false;
+            fx.ComboHoldDeath = false;
+            fx.HitMultPct = st.hitMultPct;
+            fx.PlayerAttack(fx.WeaponIndex, st.crit, st.dmg, st.isHologram, st.subHits);
+            t = 0f;
+            Touch();
+        }
+
+        private void HandleComboSkipInput()
+        {
+            if (!_combo.CanSkip) return;
+            if (Game2DModal.Active || Game2DTutorial.Blocking || IsLethalParryBlocking) return;
+            if (_lastButtonFrame == Time.frameCount) return;
+            bool pressed = Input.GetMouseButtonDown(0)
+                        || Input.GetKeyDown(KeyCode.Space)
+                        || Input.GetKeyDown(KeyCode.Return)
+                        || Input.GetKeyDown(KeyCode.KeypadEnter);
+            if (!pressed) return;
+            if (_combo.TrySkip(Time.frameCount, fx))
+            {
+                GameManager.ScreenUsedSpaceFrame = Time.frameCount;
+                Game2DBattleLcd.SuppressEnemyPanelClick();
+                Touch();
+            }
+        }
+
+        /// <summary>見せる与ダメ dealt を積む。コンボ発動条件を満たす撃があれば各撃の <see cref="AttackComboTrace"/> を保持して青帯展開維持で連続再生し、
+        /// 非発動の通常攻撃は従来どおり本体連撃・【再起動】各最大 1 回へ集約してテンポを保護する。</summary>
         private readonly List<(int dmg, bool crit, bool isReboot)> _hitsBuf = new List<(int, bool, bool)>(8);
         private readonly List<(int dmg, bool crit)> _mainHitsBuf = new List<(int, bool)>(8), _rebHitsBuf = new List<(int, bool)>(4);
+        private readonly List<(int dmg, bool crit, bool isReboot, AttackComboTrace trace)> _comboHitsBuf = new List<(int, bool, bool, AttackComboTrace)>(8);
+        private readonly List<int> _comboHpDropsBuf = new List<int>(8);
 
         private void QueueHits(CombatManager cm, int dealt)
         {
+            var traces = ComboAttribution.LastTurnTraces;
+            bool hasTraces = ComboAttribution.LastTurnNumber == cm.LastHitsTurn
+                          && cm.LastHitsTurn == _tr.turnNumber
+                          && traces != null
+                          && traces.Count == cm.LastHits.Count
+                          && traces.Count > 0;
+            if (hasTraces)
+            {
+                _comboHitsBuf.Clear();
+                bool anyCombo = false;
+                for (int i = 0; i < cm.LastHits.Count; i++)
+                {
+                    var h = cm.LastHits[i];
+                    if (h.dmg <= 0) continue;
+                    bool reb = i < cm.LastHitReboots.Count && cm.LastHitReboots[i];
+                    var tr = traces[i];
+                    if (BattleComboDock.ShouldPlay(tr)) anyCombo = true;
+                    _comboHitsBuf.Add((h.dmg, h.crit, reb, tr));
+                }
+                if (anyCombo && _comboHitsBuf.Count > 0)
+                {
+                    _comboHpDropsBuf.Clear();
+                    int cSum = 0;
+                    for (int i = 0; i < _comboHitsBuf.Count; i++)
+                    {
+                        _comboHpDropsBuf.Add(_comboHitsBuf[i].dmg);
+                        cSum += _comboHitsBuf[i].dmg;
+                    }
+                    int cDiff = dealt - cSum;
+                    if (cDiff > 0)
+                    {
+                        _comboHpDropsBuf[_comboHpDropsBuf.Count - 1] += cDiff;
+                    }
+                    else if (cDiff < 0)
+                    {
+                        int remCut = -cDiff;
+                        for (int i = _comboHpDropsBuf.Count - 1; remCut > 0 && i >= 0; i--)
+                        {
+                            int cut = System.Math.Min(_comboHpDropsBuf[i], remCut);
+                            _comboHpDropsBuf[i] -= cut;
+                            remCut -= cut;
+                        }
+                    }
+
+                    bool hasPrev = false, prevReboot = false, prevCrit = false, prevCombo = false;
+                    for (int k = 0; k < _comboHitsBuf.Count; k++)
+                    {
+                        var e = _comboHitsBuf[k];
+                        bool useCombo = BattleComboDock.ShouldPlay(e.trace);
+                        int hpDrop = _comboHpDropsBuf[k];
+                        if (!useCombo && hpDrop <= 0) continue;
+                        int dispDmg = useCombo ? e.dmg : hpDrop;
+                        float delay = 0f;
+                        if (hasPrev)
+                        {
+                            if (e.isReboot && !prevReboot)
+                                delay = useCombo ? 0.04f : fx.ComputeRebootGapSeconds(fx.WeaponIndex, prevCrit);
+                            else if (!useCombo && !prevCombo)
+                                delay = 0.04f;
+                        }
+                        int multPct = e.trace != null ? Mathf.RoundToInt(e.trace.finalMult * 100f) : cm.LastHitMultPct;
+                        _hitQ.Enqueue(new QueuedStrike
+                        {
+                            dmg = dispDmg,
+                            hpDrop = hpDrop,
+                            hitMultPct = multPct,
+                            crit = e.crit,
+                            isHologram = e.isReboot,
+                            useCombo = useCombo,
+                            delayAfterIdle = delay,
+                            subHits = new[] { (dispDmg, e.crit) },
+                            trace = e.trace,
+                        });
+                        hasPrev = true; prevReboot = e.isReboot; prevCrit = e.crit; prevCombo = useCombo;
+                    }
+                    if (_hitQ.Count > 0) return;
+                }
+            }
+
             var hits = _hitsBuf; hits.Clear();
             if (cm.LastHitsTurn == _tr.turnNumber)
             {
@@ -1259,7 +1465,7 @@ namespace UI.Game2D.Battle
             }
             if (hits.Count == 0)
             {
-                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
+                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, hpDrop = dealt, hitMultPct = cm.LastHitMultPct, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
                 return;
             }
             int sum = 0; foreach (var h in hits) sum += h.dmg;
@@ -1290,7 +1496,7 @@ namespace UI.Game2D.Battle
             {
                 _hitQ.Enqueue(new QueuedStrike
                 {
-                    dmg = mainDmg, crit = mainCrit, isHologram = false, delayAfterIdle = 0f,
+                    dmg = mainDmg, hpDrop = mainDmg, hitMultPct = cm.LastHitMultPct, crit = mainCrit, isHologram = false, delayAfterIdle = 0f,
                     subHits = _mainHitsBuf.ToArray()
                 });
             }
@@ -1299,13 +1505,13 @@ namespace UI.Game2D.Battle
                 float gap = mainDmg > 0 ? fx.ComputeRebootGapSeconds(fx.WeaponIndex, mainCrit) : 0f;
                 _hitQ.Enqueue(new QueuedStrike
                 {
-                    dmg = rebDmg, crit = rebCrit, isHologram = true, delayAfterIdle = gap,
+                    dmg = rebDmg, hpDrop = rebDmg, hitMultPct = cm.LastHitMultPct, crit = rebCrit, isHologram = true, delayAfterIdle = gap,
                     subHits = _rebHitsBuf.ToArray()
                 });
             }
             if (_hitQ.Count == 0)
             {
-                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
+                _hitQ.Enqueue(new QueuedStrike { dmg = dealt, hpDrop = dealt, hitMultPct = cm.LastHitMultPct, crit = _tr.isCritical, isHologram = false, delayAfterIdle = 0f, subHits = new[] { (dealt, _tr.isCritical) } });
             }
         }
 
@@ -1401,6 +1607,8 @@ namespace UI.Game2D.Battle
 
         private void EndFight(CombatManager cm)
         {
+            _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f;
+            if (fx != null) fx.ClearComboState();
             // 戦闘を閉じた後の CombatManager の HP は戦闘の外の値に戻っているので、 最後のターンの結果で見せる
             playerHp = _tr.playerHPAfter;
             bool won = playerHp > 0;
