@@ -288,9 +288,12 @@ namespace UI.Game2D
                         };      // 板は滑らせずに消し、 タイトルへ戻る時だけ液晶を点け直す
                         if (run != null)
                         {
-                            if (!clear) _endView.sub = "第 " + run.currentFloor + " 層で倒れた";
+                            if (!clear) _endView.sub = !string.IsNullOrEmpty(run.DeathSummary) ? run.DeathSummary : "第 " + run.currentFloor + " 層で倒れた";
                             _endView.rows.Add(("到達", "第 ", run.currentFloor, " 層")); _endView.rows.Add(("戦闘", "", run.totalBattles, " 戦")); _endView.rows.Add(("勝利", "", run.totalWins, " 勝"));
                             _endView.rows.Add(("ターン", "", run.totalTurns, "")); _endView.rows.Add(("所持金", "", run.coins, "G"));
+                            _endView.chronicleLines.Clear();
+                            var hl = GameLoop.RunDigest.RenderHighlights(run, 2);
+                            if (hl != null) _endView.chronicleLines.AddRange(hl);
                             if (run.ownedPassiveItems != null) _endView.relics = new List<string>(run.ownedPassiveItems);
                         }
                     }
