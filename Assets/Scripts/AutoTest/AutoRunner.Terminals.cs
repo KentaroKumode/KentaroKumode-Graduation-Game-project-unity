@@ -77,12 +77,28 @@ namespace AutoTest
 
         /// <summary>[2026-11-26] この挿し方で品が足す混乱の見込み (撃ごとの品 × 攻撃の撃の数・1 ターン 1 回の品)。 条件は本体の品と同じ物を読む。
         /// 【起爆】・臨界の爆発は 2026-11-27 に混乱を入れなくなった (GAME.md §23-38) ので、 これで本体の品の混乱を全部数える。</summary>
+        private static int SupportGaugeEstimate(in SupportCore.State sup, int forecastDmg, int ammoAfter, int hits)
+        {
+            var si = sup.items;
+            if (si == SupportItems.None) return 0;
+            int g = 0;
+            if ((si & SupportItems.SpareSheaf) != 0 && !sup.spareSheafUsedTurn && sup.turnDamage + forecastDmg >= SupportCore.SpareSheafDamageNeed)
+                g += SupportCore.SpareSheafBossGauge;
+            bool heavy = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            if (heavy && (si & SupportItems.SiegeCannon) != 0 && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed)
+                g += SupportCore.SiegeHeavyBossGauge;
+            if (heavy && (si & SupportItems.FlashPan) != 0 && sup.flashPanUsedTurn < SupportCore.FlashPanMaxTurn)
+                g += SupportCore.FlashPanBossGauge;
+            return g;
+        }
+
         private static int ItemGaugeEstimate(in OptimalTurnState s, TerminalOutcome o, in WiredSums ws, ItemSystem.PassiveSkills.CombatContext ctx)
         {
             var ids = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.ActivePlayerSkillIds;
             if (ids == null || ctx == null || o == null) return 0;
             int hits = o.attackHits.Count, perHit = 0, once = 0;
-            if (hits <= 0) return 0;
+            int supGauge = SupportGaugeEstimate(in ctx.supportState, o.supportForecastDmg, o.supportAmmoAfter, hits);
+            if (hits <= 0) return supGauge;
             for (int lv = 0; lv < ItemSystem.PassiveSkills.Effects.Fervor.Ids.Length; lv++)
                 if (Has(ids, ItemSystem.PassiveSkills.Effects.Fervor.Ids[lv])) perHit += ItemSystem.PassiveSkills.Effects.Fervor.NotchPct[lv];
             if (o.blockDice == 0 && ctx.consShield > 0)
@@ -101,7 +117,7 @@ namespace AutoTest
             if (ctx.enemyBleedStacks >= BleedCore.PressNeed && Has(ids, GameLoop.ItemIds.BleedPress)) once += BleedCore.PressGauge;
             if ((int)ctx.GetAccumulated(ItemSystem.PassiveSkills.CombatContext.ChargeSpentThisTurnKey) + o.chargeSpend >= ItemSystem.PassiveSkills.Effects.LightningStake.Need
                 && Has(ids, ItemSystem.PassiveSkills.Effects.LightningStake.Id)) once += ItemSystem.PassiveSkills.Effects.LightningStake.Gauge;
-            return perHit * hits + once;
+            return perHit * hits + once + supGauge;
         }
 
         private static bool Has(IReadOnlyList<string> ids, string id) { for (int i = 0; i < ids.Count; i++) if (ids[i] == id) return true; return false; }
@@ -374,6 +390,61 @@ namespace AutoTest
                         sightFlat += ItemSystem.PassiveSkills.Effects.FierceBlade.PctForBursts(sg.heat.burstsTotal + hf.burstsWired) / 100f
                                    * DeckPerTurnDamage(in s, k);
                 }
+            }
+            // 援護の BOT の規則 (2026-12-08): 配線時発射 + 攻撃命中発射 (腰だめの矢筒・轟きの鉄球) の見込みダメージ o.supportForecastDmg を extraDmg に足し、
+            //   ターン終了発射 (見張りの短弓)、 装填の増減 (鉄球・メトロノーム・腰矢筒6・号令の一矢の原資)、 照準の歯車の未発射チャージ、 無尽の矢筒の16着弾到達を sightFlat で評価する。
+            if (env.support.items != SupportItems.None || o.supportForecastDmg > 0 || o.supportAmmoAfter != o.supportAmmoBefore)
+            {
+                ws.extraDmg += o.supportForecastDmg;
+                var sup = env.support;
+                var si = sup.items;
+                if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && o.blockTerminals > 0)
+                {
+                    int wbRaw = SupportCore.CalcShotDamage(in sup, SupportCore.WatchBowBase, SupportShotKind.Arrow, 0, 0);
+                    int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct);
+                    sightFlat += (float)wbLand;
+                }
+                bool heavyFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && o.attackHits.Count > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
+                int endAmmo = heavyFires ? 0 : o.supportAmmoAfter;
+                if ((si & SupportItems.AimGear) != 0 && !heavyFires && !sup.heavyFiredTurn)
+                {
+                    int capA = SupportCore.AmmoCap(si);
+                    int gainA = endAmmo + SupportCore.AimGearAmmo > capA ? capA - endAmmo : SupportCore.AimGearAmmo;
+                    if (gainA > 0) endAmmo += gainA;
+                    if ((si & SupportItems.IronBall) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !s.enemyDown && endAmmo >= SupportCore.IronBallMinAmmo)
+                        sightFlat += 0.25f * (float)(SupportCore.IronBallBase + SupportCore.IronBallPerAmmo * endAmmo);
+                }
+                int ammoDelta = endAmmo - o.supportAmmoBefore;
+                if ((si & SupportItems.IronBall) != 0)
+                {
+                    if (ammoDelta != 0)
+                        sightFlat += (float)ammoDelta * ((si & SupportItems.TwinMortar) != 0 ? 6.0f : 4.5f);
+                }
+                else if ((si & SupportItems.Metronome) != 0)
+                {
+                    if (ammoDelta != 0)
+                        sightFlat += (float)ammoDelta * 2.5f;
+                }
+                else if ((si & SupportItems.HipQuiver) != 0)
+                {
+                    int b6 = o.supportAmmoBefore < SupportCore.HipQuiverExtraAmmoAt ? o.supportAmmoBefore : SupportCore.HipQuiverExtraAmmoAt;
+                    int a6 = endAmmo < SupportCore.HipQuiverExtraAmmoAt ? endAmmo : SupportCore.HipQuiverExtraAmmoAt;
+                    if (a6 != b6) sightFlat += (float)(a6 - b6) * 1.5f;
+                    int over0 = o.supportAmmoBefore > SupportCore.HipQuiverExtraAmmoAt ? o.supportAmmoBefore - SupportCore.HipQuiverExtraAmmoAt : 0;
+                    int over1 = endAmmo > SupportCore.HipQuiverExtraAmmoAt ? endAmmo - SupportCore.HipQuiverExtraAmmoAt : 0;
+                    if (over1 != over0) sightFlat += (float)(over1 - over0) * 0.5f;
+                }
+                else if (ammoDelta != 0)
+                {
+                    sightFlat += (float)ammoDelta * 0.75f;
+                }
+                if ((si & SupportItems.BottomlessQuiver) != 0 && sup.barrageComplete < SupportCore.BottomlessBarrageNeed
+                    && sup.landedTurn < SupportCore.BottomlessLandingsNeed
+                    && sup.landedTurn + o.supportForecastShots >= SupportCore.BottomlessLandingsNeed)
+                    sightFlat += 18f;
+                ws.supportDmg = o.supportForecastDmg;
+                ws.supportHoldAim = (si & (SupportItems.IronBall | SupportItems.AimGear)) == (SupportItems.IronBall | SupportItems.AimGear)
+                    && !sup.heavyFiredTurn && sup.aimPct == 0 && !s.enemyDown;
             }
             ws.specFlat = flat + sightFlat * dw + sightHp;
 
