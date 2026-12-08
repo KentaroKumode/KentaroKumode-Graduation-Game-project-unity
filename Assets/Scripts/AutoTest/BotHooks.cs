@@ -172,7 +172,7 @@ namespace AutoTest
                     float p = -1.0f;
                     if (tier == 3) p = -3.0f;
                     else if (tier == 2) p = -2.0f;
-                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Role) >= 3) p -= 2.0f;
+                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Support) >= 3) p -= 2.0f;
                     return p;
                 }
                 default: return 0f;
@@ -221,7 +221,7 @@ namespace AutoTest
                 case MetaProgression.ChallengeCards.SinLust:
                 {
                     float p = -3.5f;
-                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Role) >= 3) p -= 2.5f;
+                    if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Support) >= 3) p -= 2.5f;
                     return p;
                 }
                 default: return 0f;

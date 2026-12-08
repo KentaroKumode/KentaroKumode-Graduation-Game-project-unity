@@ -1066,6 +1066,9 @@ namespace AutoTest
             public int shield, heal, selfDamage;
             /// <summary>このターンに主攻撃とは別に入る軽減不可ダメージ (端子の解決の外の品・〈焼き入れの挟み〉など・2026-11-21)。 撃破の見込みに入れ、 目盛りは割らない (ひび)。</summary>
             public int extraDmg;
+            /// <summary>援護の発射見込みダメージ / 〈照準の歯車〉＋〈轟きの鉄球〉の未照準チャージ待機を許すフラグ。</summary>
+            public int supportDmg;
+            public bool supportHoldAim;
             /// <summary>今ターン撃破したときだけ足す分 (〈魂狩り〉〈処刑の刃〉〈賞金狩り〉〈剥ぎ取り〉)。</summary>
             public float killBonus;
 
@@ -1508,7 +1511,8 @@ namespace AutoTest
                     && !DownForecast(in s, enemyHp, 0, 0).nextDown;
                 bool holdGaugeAllowed = downGaugeNoAttackHold && EffectiveWiringSkill == WiringSkill.Super && s.downInstant && s.downGaugeMax > 0 && !s.enemyDown
                     && (s.downToHeavy == 1 || s.downToHeavy == 2) && s.downGaugeMax - s.downGauge <= s.downGaugePerTurn;
-                if (!onlySurvivesByNotAttacking && !holdNotchAllowed && !holdGaugeAllowed) u -= 10000f;
+                bool holdSupportAllowed = ws.supportHoldAim || (ws.supportDmg > 0 && effDmg >= enemyHp);
+                if (!onlySurvivesByNotAttacking && !holdNotchAllowed && !holdGaugeAllowed && !holdSupportAllowed) u -= 10000f;
             }
             outcome = new OptimalTurnOutcome { effDmg = effDmg, mainDmg = mainEff, gaugePips = ws.gaugePips, taken = taken, block = block, aCount = aCount, bCount = bCount, bashUsed = bashUsed, justGuard = jgNow,
                                                freeBlock = fbCovers, killsNow = fbKills, dmgOld = dmgOld, dmgNew = dmgNew, rawNew = rawNew,
@@ -2385,9 +2389,10 @@ namespace AutoTest
             return ctx.GetCharge() - reserve >= cost;
         }
 
-        /// <summary>旧・役秘宝の振り直し期待値フック (援護の軸への置換に伴い 0 を返す最小ブリッジ。援護の BOT 評価関数は Wave 2 が担当)。</summary>
+        /// <summary>援護の振り直し期待値: 〈火薬の革袋〉が今ターン未起動かつまだ振り直していなければ、振り直しで矢1発＋装填+2が即座に発火する得を上乗せする。</summary>
         private static float RoleRerollPips(ItemSystem.PassiveSkills.CombatContext ctx, int[] faces, int k, CombatSystem.MutualTurnTelegraph tele)
-            => 0f;
+            => ctx != null && (ctx.supportState.items & CombatSystem.SupportItems.PowderPouch) != 0
+               && !ctx.supportState.pouchActionUsedTurn && ctx.rerollsThisTurn == 0 ? 2.5f : 0f;
 
         /// <summary>振り直す目の添字。 目利きの賽 (ADR-0015) を持つ時は、 いちばん大きい目を残して残りを振る。</summary>
         private static int[] RerollPickForDie(int[] dice, List<int> all)

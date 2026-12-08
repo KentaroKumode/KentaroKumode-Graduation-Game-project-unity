@@ -495,7 +495,7 @@ namespace AutoTest
                         if (it != null && it.IsPassive && !string.IsNullOrEmpty(it.id)) list.Add(it.id);
                 }
                 list.Sort(StringComparer.Ordinal);
-                for (int i = 0; i < list.Count; i++) _passiveIdx[list[i]] = i + 1;
+                for (int i = 0; i < list.Count && i + 1 < 230; i++) _passiveIdx[list[i]] = i + 1;
             }
             return _passiveIdx.TryGetValue(id, out int idx) ? idx : 0;
         }

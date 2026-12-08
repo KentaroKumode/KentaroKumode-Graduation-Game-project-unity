@@ -103,6 +103,36 @@ namespace AutoTest
         /// <summary>所持品のうち同じ軸に属する数。</summary>
         private static int OwnedInAxis(RunState run, string axis) => ItemSystem.PassiveSkills.AxisRules.Count(run, axis);
 
+        private static readonly HashSet<string> SupportBranchA = new HashSet<string>
+        {
+            ItemIds.SupportMetronome,
+            ItemIds.SupportTwinMirror,
+            ItemIds.SupportFletching,
+            ItemIds.SupportChalice,
+            ItemIds.SupportBottomlessQuiver,
+        };
+
+        private static readonly HashSet<string> SupportBranchB = new HashSet<string>
+        {
+            ItemIds.SupportIronBall,
+            ItemIds.SupportAimGear,
+            ItemIds.SupportFlashPan,
+            ItemIds.SupportSiegeCannon,
+            ItemIds.SupportTwinMortar,
+        };
+
+        private static readonly HashSet<string> SupportEngines = new HashSet<string>
+        {
+            ItemIds.SupportBugle,
+            ItemIds.SupportMonocle,
+            ItemIds.SupportWarFan,
+        };
+
+        public static bool IsSupportBranchA(string id) => !string.IsNullOrEmpty(id) && SupportBranchA.Contains(id);
+        public static bool IsSupportBranchB(string id) => !string.IsNullOrEmpty(id) && SupportBranchB.Contains(id);
+        public static bool IsSupportEngine(string id) => !string.IsNullOrEmpty(id) && SupportEngines.Contains(id);
+        public static bool IsSupportNeedIron(string id) => id == ItemIds.SupportSiegeCannon || id == ItemIds.SupportTwinMortar;
+
         /// <summary>購入スコアへの補正 (加算)。 噛み合わなければ負を返す。
         ///
         /// <para><b>乗算ではなく加算にしてある。</b> 準パワーは z-score で負値を取りうるので、
@@ -114,7 +144,68 @@ namespace AutoTest
             if (NonCritPenaltyPerCritRate > 0f && IsNonCritOnly(itemId))
                 adj -= EstimateCritRate(run) * NonCritPenaltyPerCritRate;
             adj += AxisAffinity(itemId, run);
+            adj += SupportAffinity(itemId, run);
             return adj;
+        }
+
+        /// <summary>援護軸内の分岐シナジー補正 (分岐A 弾幕 / 分岐B 重砲 / 共通基幹)。
+        /// 重砲専用の増幅品 (攻城の巨砲・二連の臼砲) は轟きの鉄球が未所持の間は不発のため減点し、揃った後は強く加点する。</summary>
+        public static float SupportAffinity(string itemId, RunState run)
+        {
+            var data = ItemDatabase.Instance?.GetItem(itemId);
+            if (data == null || data.axis != AxisRules.Support) return 0f;
+            int supTotal = OwnedInAxis(run, AxisRules.Support);
+            bool selfOwned = run?.ownedPassiveItems != null && run.ownedPassiveItems.Contains(itemId);
+            if (selfOwned) supTotal--;
+            int cntA = 0, cntB = 0;
+            bool hasIron = false;
+            if (run?.ownedPassiveItems != null)
+            {
+                bool skippedSelf = false;
+                for (int i = 0; i < run.ownedPassiveItems.Count; i++)
+                {
+                    string ow = run.ownedPassiveItems[i];
+                    if (!skippedSelf && ow == itemId) { skippedSelf = true; continue; }
+                    if (SupportBranchA.Contains(ow)) cntA++;
+                    else if (SupportBranchB.Contains(ow)) cntB++;
+                    if (ow == ItemIds.SupportIronBall) hasIron = true;
+                }
+            }
+            float supAdj = 0f;
+            if (SupportBranchA.Contains(itemId))
+            {
+                float bA = cntA * 0.04f;
+                if (bA > 0.16f) bA = 0.16f;
+                supAdj += bA;
+                if (itemId == ItemIds.SupportBottomlessQuiver && cntA == 0 && supTotal < 3) supAdj -= 0.08f;
+                if (cntB >= 2 && cntA == 0) supAdj -= 0.04f;
+            }
+            else if (SupportBranchB.Contains(itemId))
+            {
+                if (itemId == ItemIds.SupportIronBall)
+                {
+                    if (cntB > 0) supAdj += 0.08f;
+                }
+                else
+                {
+                    if (hasIron)
+                    {
+                        float bB = cntB * 0.05f;
+                        if (bB > 0.15f) bB = 0.15f;
+                        supAdj += bB;
+                    }
+                    else if (IsSupportNeedIron(itemId))
+                    {
+                        supAdj -= 0.12f;
+                    }
+                }
+                if (cntA >= 2 && cntB == 0) supAdj -= 0.04f;
+            }
+            else if (SupportEngines.Contains(itemId))
+            {
+                if (supTotal >= 2) supAdj += 0.04f;
+            }
+            return supAdj;
         }
 
         /// <summary>同じ軸を既に持っているほど、 その軸の品を高く評価する (専門化の促進)。</summary>

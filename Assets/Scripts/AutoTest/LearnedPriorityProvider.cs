@@ -883,7 +883,20 @@ namespace AutoTest
             {
                 // 帯にサンプルが無い品は 0pt 帯の値で代替する。 これが無いと帯を作った直後に
                 //   全品が足切りされ、 統計が永久に溜まらない。
-                if (!_baseScore.TryGetValue(id, out v)) return Unlearned;
+                if (!_baseScore.TryGetValue(id, out v))
+                {
+                    // 新設軸 (援護) でまだ item_stats.json に学習値が無い品は、手書き初期優先度を単位非依存 (PowerCuts 基準) で当てる。
+                    //   学習サンプルが MinAcq6F に達した品から自動的に実測スコアへ置き換わる。
+                    var d = ItemSystem.ItemDatabase.Instance?.GetItem(id);
+                    if (d != null && d.axis == ItemSystem.PassiveSkills.AxisRules.Support)
+                    {
+                        float boot = PriorityItemList.IsSRank(id) ? PowerCuts[0]
+                                   : PriorityItemList.IsARank(id) ? PowerCuts[1]
+                                   : (PowerCuts[1] + PowerCuts[2]) * 0.5f;
+                        return BuyTierCount > 0 ? TierValue(boot) : boot;
+                    }
+                    return Unlearned;
+                }
             }
             v = MaskIfHidden(id, v);
             if (BuyTierCount > 0) return TierValue((float)v);

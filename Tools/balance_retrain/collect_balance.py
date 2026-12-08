@@ -42,7 +42,7 @@ UNAV_BYTES = 32 + UMAC_FLOATS * 4
 UATT_BYTES = 32 + UATT_FLOATS * 4
 
 # AxisRules.Ranked の正本順序 (金は含まない)
-RANKED_AXES = ["会心", "出血", "毒", "臨界", "充電", "シールド", "山札", "役"]
+RANKED_AXES = ["会心", "出血", "毒", "臨界", "充電", "シールド", "山札", "援護"]
 STARTING_DIE_ID = "角の取れた賽"
 
 # ItemSystem.PassiveSkills.DeathCause の番号対応
@@ -357,7 +357,8 @@ def parse_terminal_catalog(repo_root: str) -> dict[str, dict[str, Any]]:
         "ac": "充電",
         "asx": "シールド",
         "ItemSystem.PassiveSkills.AxisRules.Deck": "山札",
-        "ItemSystem.PassiveSkills.AxisRules.Role": "役",
+        "ItemSystem.PassiveSkills.AxisRules.Support": "援護",
+        "ItemSystem.PassiveSkills.AxisRules.Role": "援護",
     }
 
     catalog: dict[str, dict[str, Any]] = {}
