@@ -99,7 +99,7 @@ namespace UI.Game2D.Battle
         /// <summary>端子の見込み (解決後は結果) の値。 攻撃の種類に 1 個も挿さないターンは攻撃しないので 0。</summary>
         public Wired GetWired()
         {
-            var o = preview;
+            var o = ActivePreview;
             if (o == null) return new Wired();
             return new Wired { atk = o.attackDice > 0 ? baseAtk + o.attackAdd : 0, aDice = o.attackAdd, blk = o.blockAdd, chg = o.chargeAdd };
         }
@@ -162,6 +162,7 @@ namespace UI.Game2D.Battle
         private void OnDisable()
         {
             Unsubscribe();
+            ClearDragHover();
             _lastButtonFrame = -1;
             Active = false; GameManager.CombatInputByScreen = false;
         }
@@ -287,6 +288,7 @@ namespace UI.Game2D.Battle
             _chevPhase = -1; _blazeStacks = 0; _flameShown = false; _vescaStage = BossIds.VescaStageOf(cm.CurrentEnemy?.id);
             for (int i = 0; i < slot.Length; i++) slot[i] = -1;
             board.Clear(); target = new int[0]; preview = null; lastOutcome = null; focusSlot = -1;
+            ClearDragHover();
             Touch();
             // 手引き (issue #86): 「戦闘の形式」は初回戦闘の直前・「層とボス」は層の底のボスに着いた時
             Game2DTutorial.Request(TutorialTopics.CombatForm);
@@ -434,6 +436,7 @@ namespace UI.Game2D.Battle
                     if (p.kind == TurnPauseKind.Wiring)
                     {
                         Game2DSfx.Play("decide");
+                        if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
                         int n = p.playerDice != null ? p.playerDice.Length : 0;
                         cm.AnswerWiringSlots(BuildSlots(n), (int[])target.Clone(), (bool[])keepMark.Clone(), rebootSel, overclockOn, PlugRank(n));   // 残す印は本体が KeepFromMarks で直す (挿した端子には効かない)
                         if (!cm.IsAwaitingDecision) Resolve(cm);
@@ -608,6 +611,7 @@ namespace UI.Game2D.Battle
             board.Clear(); if (cm.TerminalDeck != null) board.AddRange(cm.TerminalDeck.board);
             boardSerial++;
             lastOutcome = null; preview = null;      // 前のターンの結果は前の場の添字なので持ち越さない
+            ClearDragHover();
             for (int i = 0; i < slot.Length; i++) if (slot[i] >= board.Count) slot[i] = -1;
             target = new int[board.Count]; for (int s = 0; s < target.Length; s++) target[s] = -1;
             keepMark = new bool[board.Count];
@@ -656,10 +660,57 @@ namespace UI.Game2D.Battle
             return r;
         }
         /// <summary>札 s の撃の番号 (1 から・見込みで撃にならない札は 0)。 札の上に出す。</summary>
-        public int HitNo(int s) => preview != null ? preview.attackHitSlot.IndexOf(s) + 1 : 0;
+        public int HitNo(int s) { var o = ActivePreview; return o != null ? o.attackHitSlot.IndexOf(s) + 1 : 0; }
+
+        // ── ドラッグ中の仮プレビュー (実盤面 slot / _plugSeq / preview を一切汚さずにキャッシュ保持) ──
+        private TerminalOutcome _hoverPreview;
+        private int _hoverDie = -1, _hoverSlot = -1, _hoverVer = -1;
+        private int[] _hoverSlotBuf = new int[0], _hoverRankBuf = new int[0];
+
+        /// <summary>表示用の見込み (ドラッグ中の仮プレビューがあればそれ、 無ければ通常の preview)。 実判定・入力には使わない。</summary>
+        public TerminalOutcome ActivePreview => _hoverPreview ?? preview;
+        /// <summary>現在ドラッグ中の仮プレビューが有効か。</summary>
+        public bool HasDragPreview => _hoverPreview != null;
+
+        /// <summary>ドラッグ中の仮プレビューを更新する。 die / card / version が同じなら再計算しない。</summary>
+        public void SetDragHover(int die, int card)
+        {
+            if (!CanOperate || ShowingResult || die < 0 || card < 0)
+            {
+                ClearDragHover();
+                return;
+            }
+            if (die == _hoverDie && card == _hoverSlot && version == _hoverVer) return;
+            _hoverDie = die; _hoverSlot = card; _hoverVer = version;
+            _hoverPreview = null;
+            if (!CanPlugDie(die, card, out int bumped)) return;
+            if (!TermInputs(out var dice, out var env, out var st)) return;
+            int n = dice.Length;
+            if (_hoverSlotBuf.Length != n) _hoverSlotBuf = new int[n];
+            if (_hoverRankBuf.Length != n) _hoverRankBuf = new int[n];
+            SyncPlugSeq();
+            int nextRank = _plugClock + 1;
+            for (int i = 0; i < n; i++)
+            {
+                _hoverSlotBuf[i] = i < slot.Length ? slot[i] : -1;
+                _hoverRankBuf[i] = i < _plugSeq.Length ? _plugSeq[i] : -1;
+            }
+            if (bumped >= 0 && bumped < n) { _hoverSlotBuf[bumped] = -1; _hoverRankBuf[bumped] = -1; }
+            if (die < n) { _hoverSlotBuf[die] = card; _hoverRankBuf[die] = nextRank; }
+            _hoverPreview = TerminalCards.Resolve(board, _hoverSlotBuf, dice, env, st.Clone(), target, reboot: rebootSel, overclock: overclockOn, plugRank: _hoverRankBuf);
+        }
+
+        /// <summary>ドラッグ中の仮プレビューを破棄して通常の preview 表示へ戻す。</summary>
+        public void ClearDragHover()
+        {
+            _hoverPreview = null;
+            _hoverDie = _hoverSlot = -1;
+            _hoverVer = -1;
+        }
 
         private void RecomputePreview()
         {
+            ClearDragHover();
             if (lastOutcome != null) { preview = lastOutcome; return; }
             if (!TermInputs(out var dice, out var env, out var st)) { preview = null; return; }
             preview = TerminalCards.Resolve(board, BuildSlots(dice.Length), dice, env, st.Clone(), target, reboot: rebootSel, overclock: overclockOn, plugRank: PlugRank(dice.Length));
@@ -704,8 +755,8 @@ namespace UI.Game2D.Battle
         }
 
         /// <summary>見込みで再起動が成り立っている (充電が足り、 対象が発動する)。 / オーバークロックが成り立っている。</summary>
-        public bool RebootLive => preview != null && preview.rebootSlot >= 0;
-        public bool OverclockLive => preview != null && preview.overclock;
+        public bool RebootLive { get { var o = ActivePreview; return o != null && o.rebootSlot >= 0; } }
+        public bool OverclockLive { get { var o = ActivePreview; return o != null && o.overclock; } }
         /// <summary>右の列の札の文字 (仮)。</summary>
         public string RebootLabel => rebootSel < 0 || rebootSel >= board.Count ? "再起動:なし" : "再起動:" + board[rebootSel];
         public string OverclockLabel => "オーバークロック";
@@ -718,12 +769,13 @@ namespace UI.Game2D.Battle
         {
             label = "";
             if (!HasDetonate || !TermInputs(out _, out var env, out _)) return false;
-            int add = preview != null ? preview.poison : 0;
+            var o = ActivePreview;
+            int add = o != null ? o.poison : 0;
             if ((PoisonFlags & PoisonItems.Ring) != 0)
             {
                 int p = env.enemyPoison + add;
                 label = "劇症 毒" + p + "/" + PoisonCore.RingNeed;
-                return p >= PoisonCore.RingNeed && preview != null && preview.attackHits.Count > 0;
+                return p >= PoisonCore.RingNeed && o != null && o.attackHits.Count > 0;
             }
             var ctx = Ctx;
             int g = (ctx != null ? ItemSystem.PassiveSkills.Effects.Psn.TurnN(ctx, ItemSystem.PassiveSkills.Effects.PoisonMagazine.GivenKey) : 0) + add;
@@ -740,9 +792,9 @@ namespace UI.Game2D.Battle
         private bool JustGuardState(out string label)
         {
             label = "";
-            var cm = CombatManager.Instance; var ctx = Ctx;
-            if (cm == null || ctx == null || preview == null || !TermInputs(out _, out var env, out var st)) return false;
-            bool live = cm.JustGuardForecast(ctx, preview, in env, out int e, out int guard);
+            var cm = CombatManager.Instance; var ctx = Ctx; var o = ActivePreview;
+            if (cm == null || ctx == null || o == null || !TermInputs(out _, out var env, out var st)) return false;
+            bool live = cm.JustGuardForecast(ctx, o, in env, out int e, out int guard);
             if (e <= 0) return false;
             label = "ジャスト防御 " + guard + "/" + e + "+" + ShieldCore.Width(st.shieldItems);
             return live;
@@ -761,11 +813,12 @@ namespace UI.Game2D.Battle
             label = "";
             if (!HasBleedHits || !TermInputs(out _, out var env, out _)) return false;
             int sum = 0, b = env.enemyBleed; bool sakura = false;
-            if (preview != null)
-                for (int h = 0; h < preview.attackHitBleed.Count; h++)
+            var o = ActivePreview;
+            if (o != null)
+                for (int h = 0; h < o.attackHitBleed.Count; h++)
                 {
                     if (h >= 1 && b >= BleedCore.SakuraNeed && (BleedFlags & BleedItems.Sakura) != 0) sakura = true;
-                    sum += preview.attackHitBleed[h]; b += preview.attackHitBleed[h];
+                    sum += o.attackHitBleed[h]; b += o.attackHitBleed[h];
                 }
             label = "出血 " + env.enemyBleed + "+" + sum;
             return sakura;
@@ -782,11 +835,12 @@ namespace UI.Game2D.Battle
             var ctx = Ctx;
             if (ctx == null || !TermInputs(out _, out _, out _)) return false;
             var s = ItemSystem.PassiveSkills.Keywords.Kw.HeatState(ctx);
-            if (s.threshold <= 0 && (preview == null || (preview.heat <= 0 && preview.heatGains.Count == 0))) return false;
-            var f = preview != null ? HeatCore.Forecast(s, preview) : default;
+            var o = ActivePreview;
+            if (s.threshold <= 0 && (o == null || (o.heat <= 0 && o.heatGains.Count == 0))) return false;
+            var f = o != null ? HeatCore.Forecast(s, o) : default;
             int n = f.burstsWired;
             bool hotNow = ItemSystem.PassiveSkills.Keywords.Kw.Overheated(ctx) || n > 0;
-            int red = HeatCore.RedHeatAtk(preview != null ? f.meterAfter : s.meter, hotNow);
+            int red = HeatCore.RedHeatAtk(o != null ? f.meterAfter : s.meter, hotNow);
             label = "臨界 " + s.meter + "/" + (s.threshold > 0 ? s.threshold : HeatCore.StartThreshold(s.items)) + (red > 0 ? " 攻+" + red : "") + (n > 0 ? " 爆発" + n : "");
             return n > 0;
         }
@@ -812,7 +866,8 @@ namespace UI.Game2D.Battle
                 int renki = ItemSystem.PassiveSkills.Effects.Crit.Renki(ctx);
                 if (renki > 0) t += " 練" + renki;
                 var f = CritCore.FocusOf(run);
-                if (ctx != null && preview != null && preview.attackHits.Count == 1 && CritCore.FocusCount(f) >= CritCore.FocusNeedCount)
+                var o = ActivePreview;
+                if (ctx != null && o != null && o.attackHits.Count == 1 && CritCore.FocusCount(f) >= CritCore.FocusNeedCount)
                 {
                     float fr = CritCore.FocusedRate(hs.critRate, true, false, f, CritCore.CritRelicCount(run),
                         ItemSystem.PassiveSkills.Effects.QuickDrawArt.FocusRateBonus(ctx, run, CombatManager.Instance.EnemyDownNow));
@@ -826,16 +881,33 @@ namespace UI.Game2D.Battle
         //   この配線で使い捨てを使うなら金。 〈再利用のるつぼ〉〈廃材組みの蒸気機関〉〈解体屋の袋〉が読む回数。
         private TerminalBattleState DeckSt => CombatManager.Instance?.TerminalDeck?.state;
         public bool HasDeckItems => DeckSt != null && DeckSt.deckItems != DeckItems.None;
-        public bool DeckLive => HasDeckItems && preview != null && preview.disposedNow > 0;
-        public string DeckLabel => !HasDeckItems ? "" : "使い捨て " + DeckSt.disposedTotal + (DeckLive ? "+" + preview.disposedNow : "")
-                                   + (preview != null && preview.damageMul != 1f ? " ×" + preview.damageMul.ToString("0.00") : "");
+        public bool DeckLive { get { var o = ActivePreview; return HasDeckItems && o != null && o.disposedNow > 0; } }
+        public string DeckLabel
+        {
+            get
+            {
+                if (!HasDeckItems) return "";
+                var o = ActivePreview;
+                return "使い捨て " + DeckSt.disposedTotal + (o != null && o.disposedNow > 0 ? "+" + o.disposedNow : "")
+                     + (o != null && o.damageMul != 1f ? " ×" + o.damageMul.ToString("0.00") : "");
+            }
+        }
 
         // ── 役の軸の品 (2026-11-21・仮置き) ── 役の品を持つ戦闘で、 この戦闘で役が成立した回数 (+ このターンに立つ役)・続いたターンを右の列に出す (表示だけ)。
         //   このターンに役が立つなら金。 〈進軍の角笛〉〈連勝の銀杯〉〈万象の賽盆〉が回数を、 〈揃いのメトロノーム〉が続いたターンを読む。
         public bool HasRoleItems => DeckSt != null && ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Role) > 0;
-        public bool RoleLive => HasRoleItems && preview != null && preview.roleNow > 0;
-        public string RoleLabel => !HasRoleItems ? "" : "役 " + DeckSt.roleCount + (RoleLive ? "+1" : "") + "回" + (DeckSt.roleStreak > 0 ? " 続" + DeckSt.roleStreak : "")
-                                   + (preview != null && preview.damageMul != 1f && RoleLive ? " ×" + preview.damageMul.ToString("0.00") : "");
+        public bool RoleLive { get { var o = ActivePreview; return HasRoleItems && o != null && o.roleNow > 0; } }
+        public string RoleLabel
+        {
+            get
+            {
+                if (!HasRoleItems) return "";
+                var o = ActivePreview;
+                bool live = o != null && o.roleNow > 0;
+                return "役 " + DeckSt.roleCount + (live ? "+1" : "") + "回" + (DeckSt.roleStreak > 0 ? " 続" + DeckSt.roleStreak : "")
+                     + (live && o.damageMul != 1f ? " ×" + o.damageMul.ToString("0.00") : "");
+            }
+        }
 
         /// <summary>出目 i を端子 s に挿せるか (挿せる数・払う充電・出目の条件)。 他の出目との関係を見る条件は、 そろう見込みがあれば通す
         /// (〈十字斬り〉の 1 個目を挿せるように)。 本当に発動するかは見込み (Resolve) が決める。</summary>
@@ -1127,6 +1199,8 @@ namespace UI.Game2D.Battle
         /// <summary>ターンが解決した: 自分の攻撃の演出から見せる。</summary>
         private void Resolve(CombatManager cm)
         {
+            ClearDragHover();
+            if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
             _tr = cm.LastInteractiveResult ?? default;
             // 端子の山札: 解決した結果を残す (発動した端子を光らせる・見込みの数字を結果に置き換える)
             if (cm.LastTerminalOutcome != null) { lastOutcome = cm.LastTerminalOutcome; preview = lastOutcome; }

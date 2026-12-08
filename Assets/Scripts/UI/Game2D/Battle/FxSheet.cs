@@ -360,14 +360,23 @@ namespace UI.Game2D.Battle
         private static readonly uint ImpactHoloMid = BattleCanvas.Pack(86, 234, 255);
         private static readonly uint ImpactHoloDeep = BattleCanvas.Pack(28, 142, 218);
 
-        private static uint ImpactPixel(uint cv, int px, int py, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo)
+        private static uint ImpactPixel(uint cv, int px, int py, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo, bool[] enemyMask = null)
         {
             int r = (int)(cv & 255), g = (int)((cv >> 8) & 255), b = (int)((cv >> 16) & 255);
             float lum = 0.299f * r + 0.587f * g + 0.114f * b;
             if (negativePhase)
             {
-                bool onEnemy = (py >= eyBody && py < eyBot && px >= ex0 && px < ex1)
-                    || (py >= eyTop && py < eyBody && px >= ex0 + 4 && px < ex1);
+                bool onEnemy;
+                if (enemyMask != null)
+                {
+                    int idx = py * BattleCanvas.W + px;
+                    onEnemy = px >= 0 && px < BattleCanvas.W && py >= 0 && py < BattleCanvas.H && idx < enemyMask.Length && enemyMask[idx];
+                }
+                else
+                {
+                    onEnemy = (py >= eyBody && py < eyBot && px >= ex0 && px < ex1)
+                        || (py >= eyTop && py < eyBody && px >= ex0 + 4 && px < ex1);
+                }
                 if (!onEnemy) return lum >= 180f ? ImpactInk : ImpactMidInk;
                 return lum >= 185f ? ImpactPaper : lum >= 120f ? ImpactWarmGray : ImpactInk;
             }
@@ -380,7 +389,7 @@ namespace UI.Game2D.Battle
         }
 
         /// <summary>案B インパクトフレームの Phase 1 (白地×黒閃カウンターチェンジ) または Phase 2 (漆黒×純白芯+武器固有色/シアン発光) で貼る。</summary>
-        public bool DrawImpact(BattleCanvas c, float t, int x, int y, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo = false)
+        public bool DrawImpact(BattleCanvas c, float t, int x, int y, bool negativePhase, int ex0, int ex1, int eyTop, int eyBody, int eyBot, bool holo = false, bool[] enemyMask = null)
         {
             int k = (int)System.Math.Floor(t * (double)Fps + 1e-6);
             if (k < 0) return true;
@@ -399,7 +408,7 @@ namespace UI.Game2D.Battle
                     int x0 = left + (f.runPos[i] & 0xffff), x1 = x0 + f.runLen[i];
                     if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
                     int row = py * BattleCanvas.W;
-                    for (int px = x0; px < x1; px++) fb[row + px] = ImpactPixel(v, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo);
+                    for (int px = x0; px < x1; px++) fb[row + px] = ImpactPixel(v, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo, enemyMask);
                 }
             }
             for (int i = 0; i < f.pos.Length; i++)
@@ -408,7 +417,7 @@ namespace UI.Game2D.Battle
                 if (px < 0 || py < 0 || px >= BattleCanvas.W || py >= BattleCanvas.H) continue;
                 if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
                 uint cv = f.ci != null ? _palette[f.ci[i]] : f.col[i];
-                fb[py * BattleCanvas.W + px] = ImpactPixel(cv, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo);
+                fb[py * BattleCanvas.W + px] = ImpactPixel(cv, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo, enemyMask);
             }
             return true;
         }

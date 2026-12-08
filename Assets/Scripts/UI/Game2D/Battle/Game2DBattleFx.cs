@@ -287,6 +287,7 @@ namespace UI.Game2D.Battle
         private float _bgMulApplied = 1f;
         private Texture2D _tex; private Color32[] _out;
         private float[] _trb;
+        private bool[] _enemySolidMask;
         private readonly Dictionary<int, List<Vector2Int>> _pix = new Dictionary<int, List<Vector2Int>>();
 
         // ── 公開 API ──
@@ -556,7 +557,7 @@ namespace UI.Game2D.Battle
             _wspr = new BSprite[Weapons.Length];
             if (weaponTex != null) for (int i = 0; i < Weapons.Length && i < weaponTex.Length; i++) if (weaponTex[i] != null) { _wspr[i] = new BSprite(weaponTex[i]); if (Weapons[i].fam == ItemIds.FamilyAxe) _wspr[i] = _wspr[i].Mirrored(); }
             _tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Game2DBattleFx" };
-            _out = new Color32[W * H]; _trb = new float[W * H];
+            _out = new Color32[W * H]; _trb = new float[W * H]; _enemySolidMask = new bool[W * H];
             if (plotQuad != null)
             {
                 var mpb = new MaterialPropertyBlock(); plotQuad.GetPropertyBlock(mpb); mpb.SetTexture("_MainTex", _tex); plotQuad.SetPropertyBlock(mpb);
@@ -644,7 +645,6 @@ namespace UI.Game2D.Battle
             if (_hitAgo != null) _hitAgo += dt;
             _guiShake = Mathf.Max(0, _guiShake - dt * 3.2f);
             Game2DHud.ShakeDots = _guiShake > 0.01f ? new Vector2(R(-1, 1), R(-1, 1)) * (_guiShake * _guiShake * 7f) : Vector2.zero;
-            _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashCyan = Mathf.Max(0, _flashCyan - dt * 6f); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
             if (_critT > -900f) _critT += dt;
             for (int i = 0; i < _dmgs.Count; i++)
             {
@@ -670,6 +670,7 @@ namespace UI.Game2D.Battle
                 }
                 return;
             }
+            _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashCyan = Mathf.Max(0, _flashCyan - dt * 6f); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
             if (_impactReleaseT >= 0f)
             {
                 _impactReleaseT += dt;
@@ -1027,8 +1028,8 @@ namespace UI.Game2D.Battle
         }
 
         /// <summary>敵の絵を打つ (絵の 1 画素 = 2×2 dot)。 flash / glow / cyan / darkMul は豆腐と同じ意味。 sil = 黒い影の濃さ (出現)。
-        /// solid を渡すと形だけを単色で塗る (インパクトのコマ)・rim = その上の端の色。</summary>
-        private void Art(int cx, int feet, float flash, float glow, float cyan, float darkMul, float sil = 0f, Col? solid = null, Col? rim = null)
+        /// solid を渡すと形だけを単色で塗る (インパクトのコマ)・rim = その上の端の色。 mask を渡すと不透明 dot 位置を記録する。</summary>
+        private void Art(int cx, int feet, float flash, float glow, float cyan, float darkMul, float sil = 0f, Col? solid = null, Col? rim = null, bool[] mask = null)
         {
             var s = _art; int bx = cx - _artW, by = feet - _artH * 2;
             float ga = 0.32f * glow, fa = flash > 0.05f ? 0.7f * flash : 0f, ca = cyan > 0.02f ? Mathf.Min(1f, 0.55f * cyan) : 0f;
@@ -1051,6 +1052,11 @@ namespace UI.Game2D.Battle
                     for (int q = 0; q < 4; q++)
                     {
                         int px = bx + i * 2 + (q & 1), py = by + j * 2 + (q >> 1);
+                        if (mask != null && px >= 0 && px < W && py >= 0 && py < H)
+                        {
+                            int idx = py * W + px;
+                            if (idx < mask.Length) mask[idx] = true;
+                        }
                         if (sil > 0.001f && (sil >= 0.999f || sil * 16f > BattleCanvas.Bayer[(py & 3) * 4 + (px & 3)])) _c.PutRgb(px, py, 2, 2, 4, 1f, false);
                         else _c.PutRgb(px, py, r, g, b, 1f, false);
                     }
@@ -1065,10 +1071,10 @@ namespace UI.Game2D.Battle
             for (int i = -hw; i < hw; i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cx + i, feet + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点・豆腐と同じ)
             Art(cx, feet, flash, glow, cyan, darkMul, sil);
         }
-        private void BodySolid(int cx, int feet, Col solid, bool whiteRim, bool holoRim = false)
+        private void BodySolid(int cx, int feet, Col solid, bool whiteRim, bool holoRim = false, bool[] mask = null)
         {
             if (_art == null) { TofuSolid(cx, feet, 100, 120, solid, whiteRim, holoRim); return; }
-            Art(cx, feet, 0, 0, 0, 1f, 0f, solid, whiteRim ? (holoRim ? new Col(135, 246, 255) : new Col(255, 248, 228)) : (Col?)null);
+            Art(cx, feet, 0, 0, 0, 1f, 0f, solid, whiteRim ? (holoRim ? new Col(135, 246, 255) : new Col(255, 248, 228)) : (Col?)null, mask);
         }
 
         private void TofuSolid(float cx, float feet, int w, int h, Col solid, bool whiteRim, bool holoRim = false)
@@ -1126,13 +1132,26 @@ namespace UI.Game2D.Battle
                 uint paper = BattleCanvas.Pack(248, 240, 222), ink = BattleCanvas.Pack(16, 12, 18);
                 var fb = _c.FB;
                 for (int i = 0; i < W * H; i++) fb[i] = _borderRays[i] ? ink : paper;
-                if (_phase != Phase.Won) BodySolid(ecx, efeet, new Col(16, 12, 18), false);
-                DrawEffects(1, ex0, ex1, eyTop, eyBody, eyBot);
+                bool[] enemyMask = null;
+                if (_art != null || _phase == Phase.Won)
+                {
+                    if (_enemySolidMask == null) _enemySolidMask = new bool[W * H];
+                    Array.Clear(_enemySolidMask, 0, _enemySolidMask.Length);
+                    enemyMask = _enemySolidMask;
+                }
+                if (_phase != Phase.Won) BodySolid(ecx, efeet, new Col(16, 12, 18), false, false, enemyMask);
+                DrawEffects(1, ex0, ex1, eyTop, eyBody, eyBot, enemyMask);
                 for (int py = EY - 1; py <= EY + 1; py++)
                 {
                     if (py < 0 || py >= H) continue;
                     int row = py * W;
-                    for (int px = 0; px < W; px++) fb[row + px] = (px >= ex0 && px < ex1 && py >= eyBody && py < eyBot) ? paper : ink;
+                    for (int px = 0; px < W; px++)
+                    {
+                        bool onEnemy = enemyMask != null
+                            ? enemyMask[row + px]
+                            : ((px >= ex0 && px < ex1 && py >= eyBody && py < eyBot) || (px >= ex0 + 4 && px < ex1 && py >= eyTop && py < eyBody));
+                        fb[row + px] = onEnemy ? paper : ink;
+                    }
                 }
                 sx = _impactElapsed < 0.02f ? -2 : 2; sy = _impactElapsed < 0.02f ? 1 : -1;
             }
@@ -1307,7 +1326,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void DrawEffects(int impactMode = 0, int ex0 = 0, int ex1 = 0, int eyTop = 0, int eyBody = 0, int eyBot = 0)
+        private void DrawEffects(int impactMode = 0, int ex0 = 0, int ex1 = 0, int eyTop = 0, int eyBody = 0, int eyBot = 0, bool[] enemyMask = null)
         {
             if (_phase == Phase.PAttack && _anim != null && impactMode == 0)
             {
@@ -1399,7 +1418,7 @@ namespace UI.Game2D.Battle
                 if (impactMode != 0)
                 {
                     if (!f.weaponMain) return false;
-                    return !f.s.DrawImpact(_c, f.t, f.x, f.y, impactMode == 1, ex0, ex1, eyTop, eyBody, eyBot, f.holo);
+                    return !f.s.DrawImpact(_c, f.t, f.x, f.y, impactMode == 1, ex0, ex1, eyTop, eyBody, eyBot, f.holo, enemyMask);
                 }
                 if (f.holo) return !f.s.DrawHologram(_c, f.t, f.x, f.y, _holoStep, f.holoHitFrame);
                 return !f.s.Draw(_c, f.t, f.x, f.y, f.add);

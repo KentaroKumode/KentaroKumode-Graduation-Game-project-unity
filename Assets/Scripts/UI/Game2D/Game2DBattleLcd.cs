@@ -89,6 +89,7 @@ namespace UI.Game2D
         private void OnDisable()
         {
             if (Instance == this) Instance = null;
+            if (_sim != null) _sim.ClearDragHover();
             if (_relicHooked) { ItemSystem.PassiveSkills.RelicFireProbe.OnRelicFired -= OnRelicFired; _relicHooked = false; }
         }
 
@@ -135,9 +136,10 @@ namespace UI.Game2D
             _hasMouse = ready && Game2DPointer.TryLcdDot(_screen, out _mouse);      // 湾曲を戻した液晶の dot (2026-11-16〜 変換は TryLcdDot の中・後掛けはしない)
             // 持ち物の画面 (見るだけ): キー I。 窓が出ている間・つかんでいる間・致死パリィ中は開かない (旧画面と同じ条件)
             if (ready && !PointerBusy && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.I)) OpenInventory();
-            if (!_hasMouse) { _hoverCard = _hoverRelic = -1; _hoverZone = Zone.None; if (!ready) CancelAll(); return; }
+            if (!_hasMouse) { _hoverCard = _hoverRelic = -1; _hoverZone = Zone.None; if (!ready) CancelAll(); _sim.ClearDragHover(); return; }
             if ((_pressDie >= 0 || _pressCard >= 0) && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) { CancelAll(); return; }      // 画面の外で離した
             Pointer(_mouse);
+            _sim.SetDragHover(_dragDie, _hoverCard);
         }
 
         private bool Stowed => _spStow.tgt > 0.5f || _spStow.x > 0.02f;
@@ -156,6 +158,7 @@ namespace UI.Game2D
         {
             if (_dragDie >= 0 || _dragCard >= 0 || _pressDie >= 0 || _pressCard >= 0) _releaseFrame = Time.frameCount;
             _dragDie = _pressDie = _pressCard = _dragCard = -1; _moved = false;
+            if (_sim != null) _sim.ClearDragHover();
         }
 
         private void Pointer(Vector2 d)
@@ -211,6 +214,7 @@ namespace UI.Game2D
         {
             var sim = _sim; int die = _pressDie, card = _pressCard, dragDie = _dragDie, dragCard = _dragCard; bool moved = _moved;
             _pressDie = _pressCard = _dragDie = _dragCard = -1; _moved = false; _releaseFrame = Time.frameCount;
+            sim.ClearDragHover();
             if (!moved)
             {
                 // 押しただけ: 出目 = 行き先を順に変える (1〜9 キーと同じ) / 札 = 〈有効活用〉なら戻す 1 枚の窓・それ以外は「残す」の印の付け外し
@@ -592,8 +596,8 @@ namespace UI.Game2D
             DrawRight();
             if (_handOff < BattleLcdLayout.HandHide && s.board.Count > 0) for (int k = 0; k < s.board.Count; k++) DrawCard(k);
             if (_spHand.tgt < 0.5f) DrawFloor();      // 床の出目は札と一緒には動かさない (振り始めから見せる)
-            DrawDragGhost();
             DrawHint();
+            DrawDragGhost();
             DrawTip();
         }
 
@@ -724,29 +728,97 @@ namespace UI.Game2D
         {
             var s = _sim; var foe = CombatManager.Instance?.CurrentEnemy;
             if (!s.CanOperate || !HandUp || foe == null) return;
-            var parts = RunSpec.HintParts(foe.id, s.turn, s.charging, s.heavyIn == 0);
-            if (parts == null) return;
-            string key = foe.id + "/" + s.turn;
-            if (key != _hintKey) { _hintKey = key; _hintAt = Time.unscaledTime; }
-            float seen = Time.unscaledTime - _hintAt, look = 0f;
-            foreach (var p in parts)
+            if (RunSpec.Current != null)
             {
-                bool done;
-                switch (p)
+                var parts = RunSpec.HintParts(foe.id, s.turn, s.charging, s.heavyIn == 0);
+                if (parts == null) return;
+                string key = foe.id + "/" + s.turn;
+                if (key != _hintKey) { _hintKey = key; _hintAt = Time.unscaledTime; }
+                float seen = Time.unscaledTime - _hintAt, look = 0f;
+                foreach (var p in parts)
                 {
-                    case RunSpec.PartIntent: case RunSpec.PartOrb: look += HintLookSec; done = seen >= look; break;
-                    case RunSpec.PartDice: done = AnyPlugged(); break;
-                    case RunSpec.PartAttack: done = KindPlugged(TerminalKind.Attack); break;
-                    case RunSpec.PartBlock: done = KindPlugged(TerminalKind.Block); break;
-                    case RunSpec.PartCharge: done = KindPlugged(TerminalKind.Charge); break;
-                    case RunSpec.PartReroll: done = (ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context?.rerollsThisTurn ?? 0) > 0; break;
-                    default: done = false; break;
+                    bool done;
+                    switch (p)
+                    {
+                        case RunSpec.PartIntent: case RunSpec.PartOrb: look += HintLookSec; done = seen >= look; break;
+                        case RunSpec.PartDice: done = AnyPlugged(); break;
+                        case RunSpec.PartAttack: done = KindPlugged(TerminalKind.Attack); break;
+                        case RunSpec.PartBlock: done = KindPlugged(TerminalKind.Block); break;
+                        case RunSpec.PartCharge: done = KindPlugged(TerminalKind.Charge); break;
+                        case RunSpec.PartReroll: done = (ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context?.rerollsThisTurn ?? 0) > 0; break;
+                        default: done = false; break;
+                    }
+                    if (done) continue;
+                    if ((int)(Time.unscaledTime * 8f) % 8 < 5)
+                        foreach (var r in HintRects(p)) DrawHintFrame(r);
+                    return;
                 }
-                if (done) continue;
-                if ((int)(Time.unscaledTime * 8f) % 8 < 5)
-                    foreach (var r in HintRects(p)) { Frame1(r.x - 3, r.y - 3, r.width + 6, r.height + 6, Edge); Frame1(r.x - 2, r.y - 2, r.width + 4, r.height + 4, Amber); }
                 return;
             }
+            // 本編初回戦闘 1T 目の非ブロッキング 3 ステップ誘導 (「決める」押下または 1T 完了で TutorialTopics.Plug が立ち二度と出ない)
+            if (s.turn != 1 || TutorialSeen.Has(TutorialTopics.Plug) || Game2DModal.Active || Game2DTutorial.Blocking) return;
+            DrawFirstTurnGuide();
+        }
+
+        private void DrawFirstTurnGuide()
+        {
+            var s = _sim;
+            bool blink = (int)(Time.unscaledTime * 8f) % 8 < 5;
+            int h = Game2DJpFont.Cell + 6;
+            if (!AnyPlugged())
+            {
+                if (_dragDie < 0)
+                {
+                    var dr = FocusRect(Part.Ports, false);
+                    if (blink && dr.HasValue) DrawHintFrame(dr.Value);
+                    const string text1 = "1/3 床のダイスをつかむ";
+                    int bx = dr.HasValue ? dr.Value.x : BattleLcdLayout.FloorX;
+                    int by = (dr.HasValue ? dr.Value.y : BattleLcdLayout.FloorY) - h - (s.rolled && s.roles.Count > 0 ? 18 : 6);
+                    DrawHintBanner(text1, bx, by);
+                    return;
+                }
+                bool anyCard = false;
+                for (int c = 0; c < s.board.Count; c++)
+                {
+                    if (!s.CanPlugDie(_dragDie, c, out _)) continue;
+                    anyCard = true;
+                    if (blink) DrawHintFrame(CardRect(c));
+                }
+                if (!anyCard && blink)
+                {
+                    var hr = FocusRect(Part.Hand, false);
+                    if (hr.HasValue) DrawHintFrame(hr.Value);
+                }
+                const string text2 = "2/3 カードへ挿す";
+                int w2 = Game2DJpFont.Width(text2) + 10;
+                DrawHintBanner(text2, (BattleLcdLayout.HandX0 + BattleLcdLayout.HandX1 - w2) / 2, BattleLcdLayout.HandY - BattleLcdLayout.Lift - h - 6);
+                return;
+            }
+            if (blink && GoVisible) DrawHintFrame(GoRect());
+            const string text3 = "3/3 「決める」を押す";
+            int w3 = Game2DJpFont.Width(text3) + 10;
+            int topY = BattleLcdLayout.SideY;
+            for (int k = -1; k >= -9; k--) if (SideOn(k)) topY = Mathf.Min(topY, SideRect(k).y);
+            DrawHintBanner(text3, BattleLcdLayout.SafeX1 + 1 - w3, topY - h - 5);
+        }
+
+        private void DrawHintFrame(RectInt r)
+        {
+            Frame1(r.x - 3, r.y - 3, r.width + 6, r.height + 6, Edge);
+            Frame1(r.x - 2, r.y - 2, r.width + 4, r.height + 4, Amber);
+        }
+
+        private void DrawHintBanner(string text, int x, int y)
+        {
+            int w = Game2DJpFont.Width(text) + 10;
+            int h = Game2DJpFont.Cell + 6;
+            x = Mathf.Clamp(x, BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - w);
+            y = Mathf.Clamp(y, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
+            var bar = BarZone();
+            if (new RectInt(x, y, w, h).Overlaps(bar)) y = Mathf.Clamp(bar.yMax + 2, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
+            Rect(x - 1, y - 1, w + 2, h + 2, Edge);
+            Box(x, y, w, h, TipBg, Amber);
+            Txt(text, x + 5, y + 3, Gold2, false);
         }
 
         /// <summary>種類 k の札に出目を挿しているか。</summary>
@@ -862,11 +934,12 @@ namespace UI.Game2D
             var kc = Game2DTerminalLook.KindColor(d.kind);
             bool stopped = sim.IsStopped(s);
             bool dragging = _dragDie >= 0;
-            bool fits = !stopped && (!dragging || sim.slot[_dragDie] == s || sim.CanPlugDie(_dragDie, s, out _));
+            int bumped = -1;
+            bool fits = !stopped && (!dragging || sim.slot[_dragDie] == s || sim.CanPlugDie(_dragDie, s, out bumped));
             bool targetDrop = _dragCard >= 0 && _dragCard != s && sim.CanSetTarget(s, _dragCard);
             bool dim = stopped || (dragging && !fits) || (_dragCard >= 0 && !targetDrop && s != _dragCard);
             bool plugged = HasDie(s);
-            var o = sim.preview; bool fires = o != null && o.fired.Contains(s);
+            var o = sim.ActivePreview; bool fires = o != null && o.fired.Contains(s);
             bool chosen = false, cand = sim.CanOperate && sim.IsTargetCandidate(s, out chosen);
             Color32 edge = kc, band = Game2DTerminalLook.Mix(kc, Game2DKit.Dark, 0.55f), nameCol = Bone;
             if (dim) { edge = Half(edge); band = Half(band); nameCol = DimC; }
@@ -889,20 +962,21 @@ namespace UI.Game2D
             {
                 var sr = SockRect(r, q);
                 Color32 sc = dim ? Half(kc) : kc;
-                if (dragging && fits && dice.Count <= q) sc = _hoverCard == s ? Gold2 : Amber;      // 挿せる口
+                bool swapSock = dragging && fits && bumped >= 0 && q < dice.Count && dice[q] == bumped;
+                if (dragging && fits && (dice.Count <= q || swapSock)) sc = _hoverCard == s ? Gold2 : Amber;      // 挿せる口・差し替え対象の口
                 Rect(sr.x - 1, sr.y - 1, sr.width + 2, sr.height + 2, Edge);
                 Box(sr.x, sr.y, sr.width, sr.height, SockBg, sc);
                 if (q < dice.Count)
                 {
                     int i = dice[q];
                     if (sim.phase != Game2DBattleSim.P.PRoll) DrawDie(sr.x + 1, sr.y + 1, sim.pd[i], plugged && !fires ? 0.6f : 1f);      // 挿したが発動しない = 暗く。 振っている間は、 挿した出目も画面の中央で回る (DrawFloor)
-                    if (sim.IsRoleDie(i)) Frame1(sr.x, sr.y, sr.width, sr.height, Game2DKit.Gold);
+                    if (sim.IsRoleDie(i) && !swapSock) Frame1(sr.x, sr.y, sr.width, sr.height, Game2DKit.Gold);
                 }
                 else if (q == 0 && !string.IsNullOrEmpty(d.condLabel)) Txt(d.condLabel, sr.x + 2, sr.y + 4, dim ? Half(kc) : kc, false);
             }
             if (stopped) Rect(r.x + 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2, r.width - 4, 1, StopMark);      // 止まっている = 横切る 1 本の線
             //   撃の番号 (仮・2026-11-25): 攻撃の端子は挿した順に当たる。 絵の窓の左上に小さな札で 1 2 3 (液晶の字に ①②③ が無いので数字)
-            int hitNo = d.kind == TerminalKind.Attack && plugged ? sim.HitNo(s) : 0;
+            int hitNo = d.kind == TerminalKind.Attack && (plugged || (sim.HasDragPreview && _hoverCard == s)) ? sim.HitNo(s) : 0;
             if (hitNo > 0) { int bx = r.x + BattleLcdLayout.ArtX + 1, by = r.y + BattleLcdLayout.ArtY + 1, bw = Game2DJpFont.Width(hitNo.ToString()) + 3; Box(bx, by, bw, Game2DJpFont.Cell + 2, Edge, Gold2); TxtC(hitNo.ToString(), bx + bw / 2, by + 1, Gold2, false); }
             // 札の上の印 (仮の字): 停止 / 対象・候補 / 不発 / 残す / 残り (2 個挿せる札)
             bool kept = sim.CanOperate && sim.IsKept(s);
@@ -1024,12 +1098,14 @@ namespace UI.Game2D
         {
             int iw = BattleLcdLayout.TipMaxW - 10; var run = GameManager.Instance?.Run; var sim = _sim;
             var l = new List<string> { d.DisplayName }; head = 1;
-            l.AddRange(Game2DJpFont.Lines(Game2DTerminalLook.Marks(d, run), iw));
+            bool withKind = d.DisplayName != Game2DTerminalLook.KindLabel(d.kind);
+            string marks = Game2DTerminalLook.Marks(d, run, withKind);
+            if (!string.IsNullOrEmpty(marks)) l.AddRange(Game2DJpFont.Lines(marks, iw));
             var body = new List<string>(Game2DJpFont.Lines(d.description, iw));
             var extra = new List<string>();
             if (sim.IsStopped(f)) extra.AddRange(Game2DJpFont.Lines(d.permanent ? "止まっている (このターンは挿せない)" : "止まっている (このターンは挿せない・次のターンまで手札に残る)", iw));
-            if (sim.IsKept(f)) extra.AddRange(Game2DJpFont.Lines("次のターンも手札に残す (押して外す)", iw));
-            else if (sim.CanKeep(f) && !sim.ShowingResult && sim.Remaining(f) > 0) extra.AddRange(Game2DJpFont.Lines("押すと、 挿さなかった時に次のターンも手札に残す", iw));
+            if (sim.IsKept(f)) extra.AddRange(Game2DJpFont.Lines("次のターンへ残す ([押] で外す)", iw));
+            else if (sim.CanKeep(f) && !sim.ShowingResult && sim.Remaining(f) > 0) extra.AddRange(Game2DJpFont.Lines("[押] 次のターンへ残す", iw));
             string tgt = _win != null ? _win.TargetLine(f) : null;
             if (tgt != null) extra.AddRange(Game2DJpFont.Lines(tgt, iw));
             if (sim.IsTargetCandidate(f, out _)) extra.AddRange(Game2DJpFont.Lines("つかんで、 対象を取る札の上へ落とすと対象に決まる", iw));
@@ -1110,7 +1186,7 @@ namespace UI.Game2D
 
         private ItemSystem.PassiveSkills.RelicEnv Env()
         {
-            var o = _sim != null ? _sim.preview : null;
+            var o = _sim != null ? _sim.ActivePreview : null;
             if (o != null && _sim.CanOperate) return new ItemSystem.PassiveSkills.RelicEnv { atkDice = o.attackDice, blockDice = o.blockDice };
             return ItemSystem.PassiveSkills.RelicEnv.Unknown;
         }

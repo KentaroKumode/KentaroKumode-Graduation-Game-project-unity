@@ -95,7 +95,7 @@ namespace UI.Game2D
         public const int PipSize = 4, PipStep = 6, PipMax = 5;
 
         // ── 説明の帯 ──
-        public const int TipMaxW = 260, TipLinesMax = 7;
+        public const int TipMaxW = 220, TipLinesMax = 7;
 
         /// <summary>カード i (m 枚中) の左上 x と、 弧の分の下げ。 5 枚の時に見本の cpos (96 + 66i) と同じ。 枚数が多い時は送りを詰める (重ねる・仮)。</summary>
         public static void CardPos(int i, int m, out int x, out int arcDy)
