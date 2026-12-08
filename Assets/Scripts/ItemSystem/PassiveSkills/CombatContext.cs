@@ -1097,6 +1097,8 @@ namespace ItemSystem.PassiveSkills
             critRatePctAdd = 0f;
             // 会心倍率: 基礎 + メタバフ。 他バフ (ProvisionSystem苦悩・パッシブ) と加算合成。
             criticalMultiplier = BaseCriticalMultiplier();
+            if (CombatSystem.ComboAttribution.Recording)
+                CombatSystem.ComboAttribution.NoteBaseCritMultiplier(criticalMultiplier);
 
             // パッシブが毎ターン再 set する値 (OnTurnStart / OnPostRoll で再評価される前提)
             outgoingDamageMultiplier = 1f;
@@ -1144,7 +1146,10 @@ namespace ItemSystem.PassiveSkills
                 int gBoon = gRun?.gateBoon ?? 0;
                 if (gBoon != 0)
                 {
-                    mutualAttackBonus += GameLoop.GateBoons.BloodAtk(gBoon);
+                    int bAtk = GameLoop.GateBoons.BloodAtk(gBoon);
+                    mutualAttackBonus += bAtk;
+                    if (CombatSystem.ComboAttribution.Recording && bAtk > 0)
+                        CombatSystem.ComboAttribution.NoteTurnBaseAll("", "門の調律", false, bAtk);
                     int rk = GameLoop.GateBoons.RelicKind(gBoon);
                     int rt = GameLoop.GateBoons.RelicTier(gBoon);
                     if (rk == GameLoop.GateBoons.KindCrit)
@@ -1153,27 +1158,42 @@ namespace ItemSystem.PassiveSkills
                         if (renki > 0)
                         {
                             critRatePctAdd += renki * GameLoop.GateBoons.CritRatePerRenki(rt);
-                            criticalMultiplier += renki * GameLoop.GateBoons.CritMultPerRenkiOf(rt);
+                            float cAdd = renki * GameLoop.GateBoons.CritMultPerRenkiOf(rt);
+                            criticalMultiplier += cAdd;
+                            if (CombatSystem.ComboAttribution.Recording && cAdd > 0f)
+                                CombatSystem.ComboAttribution.NoteTurnCritMul("", "門の調律", false, cAdd);
                         }
                     }
                     else if (rk == GameLoop.GateBoons.KindCharge)
                     {
                         int steps = System.Math.Min(GameLoop.GateBoons.ChargeMaxSteps, GetCharge() / GameLoop.GateBoons.ChargeStepSize);
-                        if (steps > 0) outgoingDamageMultiplier += (steps * GameLoop.GateBoons.ChargeOutPct(rt)) * 0.01f;
+                        if (steps > 0)
+                        {
+                            float oAdd = (steps * GameLoop.GateBoons.ChargeOutPct(rt)) * 0.01f;
+                            outgoingDamageMultiplier += oAdd;
+                            if (CombatSystem.ComboAttribution.Recording && oAdd > 0f)
+                                CombatSystem.ComboAttribution.NoteTurnOutgoing("", "門の調律", false, oAdd);
+                        }
                     }
                     else if (rk == GameLoop.GateBoons.KindGold)
                     {
                         int gCnt = System.Math.Min(GameLoop.GateBoons.GoldMaxRelics, AxisRules.Count(gRun, AxisRules.Gold));
                         if (gCnt > 0)
                         {
-                            outgoingDamageMultiplier += (gCnt * GameLoop.GateBoons.GoldOutPct(rt)) * 0.01f;
+                            float oAdd = (gCnt * GameLoop.GateBoons.GoldOutPct(rt)) * 0.01f;
+                            outgoingDamageMultiplier += oAdd;
                             playerDefense += gCnt * GameLoop.GateBoons.GoldDef(rt);
+                            if (CombatSystem.ComboAttribution.Recording && oAdd > 0f)
+                                CombatSystem.ComboAttribution.NoteTurnOutgoing("", "門の調律", false, oAdd);
                         }
                     }
                     else if (rk == GameLoop.GateBoons.KindNeutral)
                     {
-                        mutualAttackBonus += GameLoop.GateBoons.NeutralAtkOf(rt);
+                        int nAtk = GameLoop.GateBoons.NeutralAtkOf(rt);
+                        mutualAttackBonus += nAtk;
                         playerDefense += GameLoop.GateBoons.NeutralDefOf(rt);
+                        if (CombatSystem.ComboAttribution.Recording && nAtk > 0)
+                            CombatSystem.ComboAttribution.NoteTurnBaseAll("", "門の調律", false, nAtk);
                     }
                 }
             }

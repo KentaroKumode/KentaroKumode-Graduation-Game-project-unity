@@ -56,6 +56,7 @@ namespace CombatSystem
             Escalation.BossFight = false;
             Escalation.PhaseStartTurn = 1;
             EndBossDown();
+            if (ComboAttribution.Recording) ComboAttribution.EndCombat();
             PassiveSkillManager.Instance?.EndCombat();
             Debug.Log("[QaBattle] 戦闘を打ち切った (決着の処理は通さない)");
         }
@@ -69,6 +70,7 @@ namespace CombatSystem
             //   という形で現れた (実測 10,000 ラン: 戦闘側 9,478 / ラン側 8,591)。
             //   `isCombatActive = false` は元からこの関数の末尾にあるので、 それを入口の番人にする。
             if (!isCombatActive) { SkillDiag.FinishCombatReentry++; return; }
+            if (ComboAttribution.Recording) ComboAttribution.EndCombat();
             BossDownDiag.EndFight();   // [計装 2026-11-13] ボスのダウン
             {
                 // [計装 2026-11-14] 灰燼の王の〈烈炎〉: この戦闘で積もった烈炎の通算と、 主攻撃をシールドが肩代わりした量の通算 (EndFight の前)

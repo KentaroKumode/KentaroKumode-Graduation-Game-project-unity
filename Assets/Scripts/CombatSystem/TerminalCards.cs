@@ -405,6 +405,49 @@ namespace CombatSystem
             for (int i = 0; i < fired.Count; i++) if (TerminalCards.BaseOf(board[fired[i]]) == id) return true;
             return false;
         }
+
+        /// <summary>[完全版コンボ演出 Layer 1] Resolve 内の攻撃寄与明細 (recordAttr == true 時のみ確保。BOT・通常計算は null で 0 GC)。</summary>
+        public List<TerminalAttr> attrEntries;
+
+        internal void AddAttr(int hitIndex, string itemId, string label, TerminalAttrKind kind, float value, bool isItem)
+        {
+            if (attrEntries == null) return;
+            attrEntries.Add(new TerminalAttr
+            {
+                hitIndex = hitIndex,
+                itemId = itemId ?? "",
+                label = label ?? "",
+                kind = kind,
+                value = value,
+                isItem = isItem,
+            });
+        }
+
+        internal void SwapAttrHitIndex(int a, int b)
+        {
+            if (attrEntries == null) return;
+            for (int i = 0; i < attrEntries.Count; i++)
+            {
+                var e = attrEntries[i];
+                if (e.hitIndex == a) { e.hitIndex = b; attrEntries[i] = e; }
+                else if (e.hitIndex == b) { e.hitIndex = a; attrEntries[i] = e; }
+            }
+        }
+    }
+
+    /// <summary>[完全版コンボ演出 Layer 1] <see cref="TerminalCards.Resolve"/> 内の攻撃寄与種別 (UnityEngine 非依存)。</summary>
+    public enum TerminalAttrKind { AddBase, AddOutPct, MulDamageMul, AddCritMul }
+
+    /// <summary>[完全版コンボ演出 Layer 1] <see cref="TerminalCards.Resolve"/> 内の攻撃寄与 1 件 (UnityEngine 非依存)。</summary>
+    public struct TerminalAttr
+    {
+        /// <summary>-1 = 全通常撃, -2 = 最初の 1 撃のみ (rest 枠), >=0 = 特定撃 (attackHits 添字)。</summary>
+        public int hitIndex;
+        public string itemId;
+        public string label;
+        public TerminalAttrKind kind;
+        public float value;
+        public bool isItem;
     }
 
     /// <summary>
@@ -933,11 +976,12 @@ namespace CombatSystem
         }
 
         public static TerminalOutcome Resolve(List<string> board, int[] wantSlot, int[] dice, TerminalEnv env, TerminalBattleState state, int[] wantTarget = null, bool logAttack = false,
-                                              int reboot = ChargeCore.RebootNone, bool overclock = false, int[] plugRank = null)
+                                              int reboot = ChargeCore.RebootNone, bool overclock = false, int[] plugRank = null, bool recordAttr = false)
         {
             int n = dice.Length, m = board.Count;
             var o = new TerminalOutcome { slotOfDie = new int[n], kindOfDie = new DiceTerminal[n], logAttack = logAttack, tunerLeft = env.tunerLeft, chargeCapSim = env.chargeCap > 0 ? env.chargeCap : 30 };
             if (logAttack) o.attackLog = new List<string>();
+            if (recordAttr) o.attrEntries = new List<TerminalAttr>(16);
             o.stopped = state.stopped != null ? (bool[])state.stopped.Clone() : null;
             var v = Scratch(ref _sV, n);
             for (int i = 0; i < n; i++) { v[i] = dice[i]; o.slotOfDie[i] = wantSlot != null && i < wantSlot.Length && wantSlot[i] >= 0 && wantSlot[i] < m ? wantSlot[i] : -1; }
@@ -1098,7 +1142,10 @@ namespace CombatSystem
                 if ((state.deckItems & DeckItems.Mold) != 0 && d.cond != TerminalCond.None)      // 〈型合わせの古鍵〉: 条件のある端子の攻撃・ブロック +4・補助はブロック +6 (条件を無視したターンも条件のある端子に数える)
                     switch (d.kind)
                     {
-                        case TerminalKind.Attack: o.attackAdd += MoldBonus; break;      // この端子の撃に入る (下の attackHits)
+                        case TerminalKind.Attack:
+                            o.attackAdd += MoldBonus;      // この端子の撃に入る (下の attackHits)
+                            if (o.attrEntries != null) o.AddAttr(o.attackHits.Count, GameLoop.ItemIds.DeckMold, null, TerminalAttrKind.AddBase, MoldBonus, true);
+                            break;
                         case TerminalKind.Block: o.blockAdd += MoldBonus; break;
                         case TerminalKind.Support: o.blockAdd += MoldSupportBlock; break;
                     }
@@ -1204,7 +1251,12 @@ namespace CombatSystem
                 if (defs[s] == null || !Plugged(o.slotOfDie, s)) continue;
                 int times = doubler ? 2 : 1;
                 // 〈連係斬り〉: このターンに発動した基本以外の端子 (自分も数える・2026-11-20〜 説明文どおり。 旧: 自分を数えなかった)
-                if (defs[s].baseId == TerminalIds.Relay) o.attackAdd += (defs[s].upgraded ? RelayPerFiredUp : RelayPerFired) * o.firedNonBasic * times;
+                if (defs[s].baseId == TerminalIds.Relay)
+                {
+                    int add = (defs[s].upgraded ? RelayPerFiredUp : RelayPerFired) * o.firedNonBasic * times;
+                    o.attackAdd += add;
+                    if (add > 0 && o.attrEntries != null) o.AddAttr(-2, "", DisplayNameOf(board[s]), TerminalAttrKind.AddBase, add, false);
+                }
             }
             // 〈柔軟な戦略〉: 基本以外の発動の累計 (付けていなくても数える・効くのは引いて場にあるターンだけ = 本体 DrawTerminalHand)
             state.firedTotal += o.firedNonBasic;
@@ -1212,12 +1264,19 @@ namespace CombatSystem
             state.disposedTotal += o.disposedNow;
             // 次に攻撃するターンの攻撃に足す分
             int atk6 = o.attackAdd;
-            if (o.attackDice > 0 && state.storedAttack > 0) { o.attackAdd += state.storedAttack; state.storedAttack = 0; }
+            if (o.attackDice > 0 && state.storedAttack > 0)
+            {
+                int stored = state.storedAttack;
+                o.attackAdd += stored; state.storedAttack = 0;
+                if (o.attrEntries != null) o.AddAttr(-2, "", "力溜め", TerminalAttrKind.AddBase, stored, false);
+            }
             if (o.logAttack && o.attackAdd != atk6) o.attackLog.Add($"連係・溜めた攻撃:+{o.attackAdd - atk6}");
 
             // ── 6b. 装備中の賽のパッシブ (ADR-0015): 挿した目ごとに効く・残り火の持ち越し ──
             int atkDie = o.attackAdd;
             DiePassives.ApplyToTerminals(env, state, o, defs, v);
+            if (o.attrEntries != null && o.attackAdd > atkDie && !string.IsNullOrEmpty(env.dieId))
+                o.AddAttr(-2, env.dieId, null, TerminalAttrKind.AddBase, o.attackAdd - atkDie, true);
             if (o.logAttack && o.attackAdd != atkDie) o.attackLog.Add($"賽:+{o.attackAdd - atkDie}");
 
             // ── 6c. 山札の品 (full-item-rework-ledger §⑦)。 攻撃 +N は攻撃の端子の撃 1 つずつに足す (ADR-0016・品の攻撃 +N と同じく全部の撃へ・攻撃しないターンは入らない) ──
@@ -1254,6 +1313,7 @@ namespace CombatSystem
                     (o.attackHitDice[j - 1], o.attackHitDice[j]) = (o.attackHitDice[j], o.attackHitDice[j - 1]);
                     (o.attackHitIds[j - 1], o.attackHitIds[j]) = (o.attackHitIds[j], o.attackHitIds[j - 1]);
                     (o.attackHitSlot[j - 1], o.attackHitSlot[j]) = (o.attackHitSlot[j], o.attackHitSlot[j - 1]);
+                    if (o.attrEntries != null) o.SwapAttrHitIndex(j - 1, j);
                 }
         }
 
@@ -1294,13 +1354,25 @@ namespace CombatSystem
             if ((f & DeckItems.Workbench) != 0)
                 for (int s = 0; s < defs.Length; s++) if (defs[s] != null && defs[s].permanent && !defs[s].basic && !st.IsStopped(s)) perms++;
             int disp = o.disposedNow, each = 0;
-            if ((f & DeckItems.Tongs) != 0) each += TongsAttack * disp;                                              // 〈焼き入れの挟み〉
-            if ((f & DeckItems.Clasp) != 0 && keptUsed > 0) { each += ClaspAttack; o.blockAdd += ClaspBlock; }                                     // 〈留め金の栞〉
+            bool recAttr = o.attrEntries != null, hasAtk = o.attackHits.Count > 0;
+            if ((f & DeckItems.Tongs) != 0)                                                                           // 〈焼き入れの挟み〉
+            {
+                int add = TongsAttack * disp;
+                each += add;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckTongs, null, TerminalAttrKind.AddBase, add, true);
+            }
+            if ((f & DeckItems.Clasp) != 0 && keptUsed > 0)                                                           // 〈留め金の栞〉
+            {
+                each += ClaspAttack; o.blockAdd += ClaspBlock;
+                if (recAttr && hasAtk && ClaspAttack > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckClasp, null, TerminalAttrKind.AddBase, ClaspAttack, true);
+            }
             if ((f & DeckItems.AuxGear) != 0) o.blockAdd += AuxGearBlock * Math.Min(AuxGearMax, supports);          // 〈備えの鐘〉
             if ((f & DeckItems.Pride) != 0 && disp > 0)                                                              // 〈切り捨ての半券〉
             {
                 int n = Math.Min(PrideMax, disp);
-                each += PrideAttack * n; o.blockAdd += PrideBlock * n;
+                int add = PrideAttack * n;
+                each += add; o.blockAdd += PrideBlock * n;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckPride, null, TerminalAttrKind.AddBase, add, true);
             }
             if ((f & DeckItems.Broom) != 0 && disp > 0)                                                              // 〈灰払いの箒〉
             {
@@ -1308,18 +1380,53 @@ namespace CombatSystem
             }
             if ((f & DeckItems.Rewind) != 0 && st.shuffledNow > 0)                                                   // 〈早回しのゼンマイ〉: このターンに切り直した枚数
             {
-                each += Math.Min(RewindMax, st.shuffledNow); o.blockAdd += RewindBlock;
+                int add = Math.Min(RewindMax, st.shuffledNow);
+                each += add; o.blockAdd += RewindBlock;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckRewind, null, TerminalAttrKind.AddBase, add, true);
             }
-            if ((f & DeckItems.Crucible) != 0 && disp > 0) each += CruciblePer * st.disposedTotal;   // 〈再利用のるつぼ〉
+            if ((f & DeckItems.Crucible) != 0 && disp > 0)                                                           // 〈再利用のるつぼ〉
+            {
+                int add = CruciblePer * st.disposedTotal;
+                each += add;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckCrucible, null, TerminalAttrKind.AddBase, add, true);
+            }
             if ((f & DeckItems.Seamless) != 0 && supports > 0)                                                       // 〈継ぎ目のない導線〉
             {
-                each += SeamlessAttack * supports; o.armorPen += SeamlessPen * supports; o.blockAdd += SeamlessBlock * supports;
-                o.damageMul *= 1f + SeamlessFinalPct * supports;   // answer14: 別枠の最終与ダメージ
+                int add = SeamlessAttack * supports;
+                float mul = 1f + SeamlessFinalPct * supports;
+                each += add; o.armorPen += SeamlessPen * supports; o.blockAdd += SeamlessBlock * supports;
+                o.damageMul *= mul;   // answer14: 別枠の最終与ダメージ
+                if (recAttr)
+                {
+                    if (hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckSeamless, null, TerminalAttrKind.AddBase, add, true);
+                    if (mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.DeckSeamless, null, TerminalAttrKind.MulDamageMul, mul, true);
+                }
             }
-            if (perms > 0) { int n = Math.Min(WorkbenchMax, perms); each += WorkbenchPer * n; o.blockAdd += WorkbenchBlock * n; o.damageMul *= 1f + WorkbenchFinalPct * n; }   // 〈常設の作業台〉 (上限 WorkbenchMax 枚)
-            if ((f & DeckItems.Ash) != 0 && st.disposedTotal >= AshNeed) o.damageMul *= 1f + AshPer * st.disposedTotal;       // 〈廃材組みの蒸気機関〉
+            if (perms > 0)                                                                                           // 〈常設の作業台〉 (上限 WorkbenchMax 枚)
+            {
+                int n = Math.Min(WorkbenchMax, perms);
+                int add = WorkbenchPer * n;
+                float mul = 1f + WorkbenchFinalPct * n;
+                each += add; o.blockAdd += WorkbenchBlock * n; o.damageMul *= mul;
+                if (recAttr)
+                {
+                    if (hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.DeckWorkbench, null, TerminalAttrKind.AddBase, add, true);
+                    if (mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.DeckWorkbench, null, TerminalAttrKind.MulDamageMul, mul, true);
+                }
+            }
+            if ((f & DeckItems.Ash) != 0 && st.disposedTotal >= AshNeed)                                             // 〈廃材組みの蒸気機関〉
+            {
+                float mul = 1f + AshPer * st.disposedTotal;
+                o.damageMul *= mul;
+                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.DeckAsh, null, TerminalAttrKind.MulDamageMul, mul, true);
+            }
             AddBonusPerAttackHit(o, each, "山札の品");
-            if ((f & DeckItems.Folded) != 0 && keptUsed > 0) o.damageMul *= 1f + FoldedPerStreak * st.keptStreak;   // 〈取っておきの銀弾〉別枠の最終与ダメージ・続いたターン数 × 25%・上限なし (answer13)
+            if ((f & DeckItems.Folded) != 0 && keptUsed > 0)                                                         // 〈取っておきの銀弾〉別枠の最終与ダメージ・続いたターン数 × 25%・上限なし (answer13)
+            {
+                float mul = 1f + FoldedPerStreak * st.keptStreak;
+                o.damageMul *= mul;
+                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.DeckFolded, null, TerminalAttrKind.MulDamageMul, mul, true);
+            }
             if ((f & DeckItems.Switchboard) != 0 && o.firedNonBasic >= SwitchboardNeed) st.extraDrawNext += SwitchboardItemDraw;   // 〈仕込みの切替器〉 (目盛りの削りは DeckEffects.cs)
             if ((f & DeckItems.IdleWeight) != 0)                                                // 〈空回りの錘〉: どの端子にも挿さなかった出目 (条件に合わず外れた目も)
             {
@@ -1335,6 +1442,8 @@ namespace CombatSystem
         private static void ApplyCardBuffs(TerminalBattleState st, TerminalOutcome o)
         {
             int each = CardRules.BladeAtk + (BossDown.ActiveNow ? CardRules.PursuitAtk : 0);
+            if (each > 0 && o.attrEntries != null && o.attackHits.Count > 0)
+                o.AddAttr(-1, "", "挑戦カード", TerminalAttrKind.AddBase, each, false);
             AddBonusPerAttackHit(o, each, "挑戦カード");
             if (CardRules.DisposeBlock > 0 && o.disposedNow > 0) o.blockAdd += CardRules.DisposeBlock * o.disposedNow;
             if (CardRules.RoleBlock > 0 && o.roleNow > 0) o.blockAdd += CardRules.RoleBlock;
@@ -1352,16 +1461,48 @@ namespace CombatSystem
             var k = rk.Value;
             bool big = YachtRoles.IsBig(k);
             int count = st.roleCount + 1, each = 0, face = FaceOfRole(k);   // 品の条件は目の役 (2026-11-22・連なりはどの目でもない)
-            if ((f & RoleItems.WoodTag) != 0 && FaceIn(WoodTagFaces, face)) { each += WoodTagAttack; o.blockAdd += WoodTagBlock; }    // 〈潮目の木札〉4〈攻め〉・5〈守り〉
-            if ((f & RoleItems.Gear) != 0 && env.diceRerolled) each += face == GearFace || (big && k != RoleKind.Straight) ? GearAttackHigh : GearAttack;   // 〈追撃の弾帯〉振り直したターンのどの役も (3 の役かゾロ目は倍・answer9)
-            if ((f & RoleItems.NotchBoard) != 0 && FaceIn(NotchBoardFaces, face))                                            // 〈進軍の角笛〉3〈追撃〉・4〈攻め〉 (回数はどの役も)
-                each += Math.Min(NotchBoardMax, NotchBoardPer * count) * (big ? 2 : 1);
-            if ((f & RoleItems.Chipped) != 0 && FaceIn(ChippedFaces, face)) o.armorPen += ChippedPen;                       // 〈欠け目の見立て〉1〈特別〉・2〈封じ〉
-            if ((f & RoleItems.Clapper) != 0 && face != 0 && face == st.roleLastFace) o.outgoingPctAdd += ClapperPct;         // 〈揃いのメトロノーム〉同じ目が続いた
-            if ((f & RoleItems.Thunder) != 0 && big) { o.damageMul *= 1f + ThunderFinalPct; o.blockAdd += ThunderBlock; }    // 〈轟きの鉄球〉
-            else if ((f & RoleItems.Thunder) != 0 && env.diceRerolled) { o.damageMul *= 1f + ThunderRerollPct; o.blockAdd += ThunderRerollBlock; }   // 〈轟きの鉄球〉振り直したターンの他の役 (answer12)
-            if ((f & RoleItems.Bloodmark) != 0 && BloodmarkFires(k))                                                         // 〈連勝の銀杯〉どの役でも (回数はどの役も・answer9)
-                o.damageMul *= 1f + BloodmarkPer * count;
+            bool recAttr = o.attrEntries != null, hasAtk = o.attackHits.Count > 0;
+            if ((f & RoleItems.WoodTag) != 0 && FaceIn(WoodTagFaces, face))                                           // 〈潮目の木札〉4〈攻め〉・5〈守り〉
+            {
+                each += WoodTagAttack; o.blockAdd += WoodTagBlock;
+                if (recAttr && hasAtk && WoodTagAttack > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleWoodTag, null, TerminalAttrKind.AddBase, WoodTagAttack, true);
+            }
+            if ((f & RoleItems.Gear) != 0 && env.diceRerolled)                                                        // 〈追撃の弾帯〉振り直したターンのどの役も (3 の役かゾロ目は倍・answer9)
+            {
+                int add = face == GearFace || (big && k != RoleKind.Straight) ? GearAttackHigh : GearAttack;
+                each += add;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleGear, null, TerminalAttrKind.AddBase, add, true);
+            }
+            if ((f & RoleItems.NotchBoard) != 0 && FaceIn(NotchBoardFaces, face))                                     // 〈進軍の角笛〉3〈追撃〉・4〈攻め〉 (回数はどの役も)
+            {
+                int add = Math.Min(NotchBoardMax, NotchBoardPer * count) * (big ? 2 : 1);
+                each += add;
+                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleNotchBoard, null, TerminalAttrKind.AddBase, add, true);
+            }
+            if ((f & RoleItems.Chipped) != 0 && FaceIn(ChippedFaces, face)) o.armorPen += ChippedPen;                 // 〈欠け目の見立て〉1〈特別〉・2〈封じ〉
+            if ((f & RoleItems.Clapper) != 0 && face != 0 && face == st.roleLastFace)                                 // 〈揃いのメトロノーム〉同じ目が続いた
+            {
+                o.outgoingPctAdd += ClapperPct;
+                if (recAttr && ClapperPct > 0f) o.AddAttr(-1, GameLoop.ItemIds.RoleClapper, null, TerminalAttrKind.AddOutPct, ClapperPct, true);
+            }
+            if ((f & RoleItems.Thunder) != 0 && big)                                                                  // 〈轟きの鉄球〉
+            {
+                float mul = 1f + ThunderFinalPct;
+                o.damageMul *= mul; o.blockAdd += ThunderBlock;
+                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleThunder, null, TerminalAttrKind.MulDamageMul, mul, true);
+            }
+            else if ((f & RoleItems.Thunder) != 0 && env.diceRerolled)                                                // 〈轟きの鉄球〉振り直したターンの他の役 (answer12)
+            {
+                float mul = 1f + ThunderRerollPct;
+                o.damageMul *= mul; o.blockAdd += ThunderRerollBlock;
+                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleThunder, null, TerminalAttrKind.MulDamageMul, mul, true);
+            }
+            if ((f & RoleItems.Bloodmark) != 0 && BloodmarkFires(k))                                                  // 〈連勝の銀杯〉どの役でも (回数はどの役も・answer9)
+            {
+                float mul = 1f + BloodmarkPer * count;
+                o.damageMul *= mul;
+                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleBloodmark, null, TerminalAttrKind.MulDamageMul, mul, true);
+            }
             AddBonusPerAttackHit(o, each, "役の品");
         }
 
@@ -1556,9 +1697,24 @@ namespace CombatSystem
                 case TerminalIds.Transformer: o.attackAdd += sum + p2; o.blockAdd += sum * TransformerBlockMul; break;
                 case TerminalIds.Switchboard: o.blockAdd += sum + p2; st.extraDrawNext += up ? SwitchboardDrawUp : SwitchboardDraw; break;
                 // レア
-                case TerminalIds.Amplifier: o.damageMul *= 1f + AmplifierPerPip * sum; break;
-                case TerminalIds.VacuumTube: o.forceCrit = true; o.critMultAdd += up ? VacuumCritMultUp : VacuumCritMult; break;
-                case TerminalIds.Resonator: o.damageMul *= ResonatorMul; break;
+                case TerminalIds.Amplifier:
+                {
+                    float mul = 1f + AmplifierPerPip * sum;
+                    o.damageMul *= mul;
+                    if (o.attrEntries != null && mul > 1f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.MulDamageMul, mul, false);
+                    break;
+                }
+                case TerminalIds.VacuumTube:
+                {
+                    float add = up ? VacuumCritMultUp : VacuumCritMult;
+                    o.forceCrit = true; o.critMultAdd += add;
+                    if (o.attrEntries != null && add > 0f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.AddCritMul, add, false);
+                    break;
+                }
+                case TerminalIds.Resonator:
+                    o.damageMul *= ResonatorMul;
+                    if (o.attrEntries != null && ResonatorMul > 1f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.MulDamageMul, ResonatorMul, false);
+                    break;
                 case TerminalIds.Foundry:      // 1 ターンに FoundryMaxPerTurn 回まで (何枚・〈残響〉で何回走っても合わせて・余りは溜まりに残る)
                 {
                     o.blockAdd += sum;
@@ -1581,10 +1737,29 @@ namespace CombatSystem
                 case TerminalIds.Fork: o.attackAdd += sum; o.blockAdd += sum + p1; break;
                 // 軸
                 // 軸の端子 (2026-11-22): 偏重 (軸の品の数) でなく戦闘の状態を読む (§24)
-                case TerminalIds.Sight: o.attackAdd += sum; o.critMultAdd += (up ? SightPerCritUp : SightPerCrit) * env.critsBattle; break;
-                case TerminalIds.VitalRead: o.forceCrit = true; o.critMultAdd += (up ? VitalPerCritUp : VitalPerCrit) * env.critsBattle; break;
+                case TerminalIds.Sight:
+                {
+                    float add = (up ? SightPerCritUp : SightPerCrit) * env.critsBattle;
+                    o.attackAdd += sum; o.critMultAdd += add;
+                    if (o.attrEntries != null && add > 0f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.AddCritMul, add, false);
+                    break;
+                }
+                case TerminalIds.VitalRead:
+                {
+                    float add = (up ? VitalPerCritUp : VitalPerCrit) * env.critsBattle;
+                    o.forceCrit = true; o.critMultAdd += add;
+                    if (o.attrEntries != null && add > 0f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.AddCritMul, add, false);
+                    break;
+                }
                 case TerminalIds.Barb: { int b = Math.Min(up ? BarbMaxUp : BarbMax, Math.Max(up ? BarbMinUp : BarbMin, env.enemyBleed / BarbDiv)); o.attackAdd += sum; o.bleedOnHit += b; break; }
-                case TerminalIds.BloodTap: { int stacks = env.enemyBleed / BloodTapPer; o.outgoingPctAdd += BloodTapPct * stacks; o.heal += Math.Min(up ? BloodTapHealMaxUp : BloodTapHealMax, stacks * BloodTapHealPer); break; }
+                case TerminalIds.BloodTap:
+                {
+                    int stacks = env.enemyBleed / BloodTapPer;
+                    float outAdd = BloodTapPct * stacks;
+                    o.outgoingPctAdd += outAdd; o.heal += Math.Min(up ? BloodTapHealMaxUp : BloodTapHealMax, stacks * BloodTapHealPer);
+                    if (o.attrEntries != null && outAdd > 0f) o.AddAttr(-1, "", DisplayNameOf(name), TerminalAttrKind.AddOutPct, outAdd, false);
+                    break;
+                }
                 case TerminalIds.Mister: o.blockAdd += sum; o.poison += sum + (env.enemyPoison > 0 ? MisterPoisoned : MisterBase) + (up ? MisterBonusUp : 0); break;
                 case TerminalIds.PoisonScale: o.attackAdd += sum + (up ? PoisonScaleAttackUp : PoisonScaleAttack) * (env.enemyPoison / PoisonScalePer); break;
                 case TerminalIds.Stoker: o.heat += sum + (env.heatHot ? StokerHot : StokerBase) + (up ? StokerBonusUp : 0); break;

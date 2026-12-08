@@ -652,6 +652,7 @@ namespace CombatSystem
             //   ctx は下の BeginCombat で作られるので、 set はその後 (下記) で行う。
 
             psm.RegisterEnemySkills(enemySkills);
+            if (ComboAttribution.Recording) ComboAttribution.BeginCombat();
             // **this.playerMaxHP (= ランの真の最大HP) を渡す。** pMaxHP は持ち込み現在HP なので、
             // ここに渡すと CombatContext 側の最大HP まで持ち込みHP になり、
             // ctx.playerMaxHP を基準にする判定 (HP割合パッシブ・回復量) が全部ずれる (2026-08-04 修正)。
@@ -994,7 +995,11 @@ namespace CombatSystem
             else if (rk == GameLoop.GateBoons.KindShield)
             {
                 int atk = (ctx.consShield / GameLoop.GateBoons.ShieldStepSize) * GameLoop.GateBoons.ShieldAtkStep(rt);
-                if (atk > 0) ctx.mutualAttackBonus += atk;
+                if (atk > 0)
+                {
+                    ctx.mutualAttackBonus += atk;
+                    if (ComboAttribution.Recording) ComboAttribution.NoteTurnBaseAll("", "門の調律", false, atk);
+                }
             }
         }
 

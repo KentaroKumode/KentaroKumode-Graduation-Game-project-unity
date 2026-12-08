@@ -132,9 +132,14 @@ namespace CombatSystem
                     break;
 
                 case 4:   // 攻め: 与ダメ +40% / ×2.0 ＋会心確定
-                    ctx.outgoingDamageMultiplier += triple ? AttackMulTriple : AttackMulPair;
+                {
+                    float mulAdd = triple ? AttackMulTriple : AttackMulPair;
+                    ctx.outgoingDamageMultiplier += mulAdd;
+                    if (ComboAttribution.Recording)
+                        ComboAttribution.NoteTurnOutgoing("", "役〈" + YachtRoles.NameOf(role) + "〉", false, mulAdd);
                     if (triple) ctx.forceCritical = true;
                     break;
+                }
 
                 case 5:   // 守り: 被ダメ −40% / −100%。 同じターンに 2 回働けば掛け合わせる (−40% を 2 回で −64%・2026-11-21)
                     outcome.damageTakenCutPct = 100 - (100 - outcome.damageTakenCutPct) * (100 - (triple ? GuardTriplePct : GuardPairPct)) / 100;

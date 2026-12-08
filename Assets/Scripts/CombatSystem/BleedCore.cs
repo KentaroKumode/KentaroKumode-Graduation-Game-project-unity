@@ -116,10 +116,24 @@
                 if ((f & BleedItems.Saw) != 0) g += saw;
                 if ((f & BleedItems.Surgeon) != 0 && surgeonHp && surgeonLeft > 0) { g += SurgeonBleed; surgeonLeft--; }
                 if ((f & BleedItems.FirstBlood) != 0 && h == 0) g += FirstBloodBleed;
-                if ((f & BleedItems.Pendant) != 0 && h == 0 && b >= PendantNeed) { g += PendantBleed; atk += PendantAtk; }
+                if ((f & BleedItems.Pendant) != 0 && h == 0 && b >= PendantNeed)
+                {
+                    g += PendantBleed; atk += PendantAtk;
+                    if (o.attrEntries != null) o.AddAttr(h, GameLoop.ItemIds.BleedPendant, null, TerminalAttrKind.AddBase, PendantAtk, true);
+                }
                 if ((f & BleedItems.Needles) != 0 && h >= 1 && g > 0) g += NeedlesBleed;
-                if ((f & BleedItems.OpenNeedle) != 0) atk += OpenNeedleAtk * (b / OpenNeedleEvery);
-                if ((f & BleedItems.Fury) != 0 && h >= FuryFromHit) atk += System.Math.Min(FuryMax, b / 2);
+                if ((f & BleedItems.OpenNeedle) != 0)
+                {
+                    int add = OpenNeedleAtk * (b / OpenNeedleEvery);
+                    atk += add;
+                    if (add > 0 && o.attrEntries != null) o.AddAttr(h, GameLoop.ItemIds.BleedOpenNeedle, null, TerminalAttrKind.AddBase, add, true);
+                }
+                if ((f & BleedItems.Fury) != 0 && h >= FuryFromHit)
+                {
+                    int add = System.Math.Min(FuryMax, b / 2);
+                    atk += add;
+                    if (add > 0 && o.attrEntries != null) o.AddAttr(h, GameLoop.ItemIds.BleedFury, null, TerminalAttrKind.AddBase, add, true);
+                }
                 o.attackHitBleed[h] = g;
                 if (atk > 0) { o.attackHits[h] += atk; o.attackAdd += atk; }
             }

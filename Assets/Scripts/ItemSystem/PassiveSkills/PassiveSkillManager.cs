@@ -372,7 +372,10 @@ namespace ItemSystem.PassiveSkills
                     int hlPend = diagOn ? (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) : 0;
                     int ledHp = diagOn ? context.enemyCurrentHP : 0;   // [計装 2026-11-10] ctx を通した削りの品別
                     bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(skills[i]); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320・画面が見ている時だけ・見え方を持つ品は見張らない)
-                    skills[i].Execute(trigger, context);
+                    bool comboRec = CombatSystem.ComboAttribution.Recording;
+                    if (comboRec) CombatSystem.ComboAttribution.BeginSkillScope(context);
+                    try { skills[i].Execute(trigger, context); }
+                    finally { if (comboRec) CombatSystem.ComboAttribution.EndSkillScope(skills[i].SkillId, trigger, context, this); }
                     if (probe) RelicFireProbe.After(skills[i].SkillId, fp, context);
                     if (diagOn)
                     {
@@ -450,7 +453,10 @@ namespace ItemSystem.PassiveSkills
                         CombatContext.CurrentSkillId = sid;
                         if (diagOn) _kwPath.Add((trigger, amount, sid));
                         bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(s); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320)
-                        s.Execute(trigger, context);
+                        bool comboRec = CombatSystem.ComboAttribution.Recording;
+                        if (comboRec) CombatSystem.ComboAttribution.BeginSkillScope(context);
+                        try { s.Execute(trigger, context); }
+                        finally { if (comboRec) CombatSystem.ComboAttribution.EndSkillScope(sid, trigger, context, this); }
                         if (probe) RelicFireProbe.After(sid, fp, context);
                         CombatContext.CurrentSkillId = "";
                         triggeredPlayerSkills.Add(sid);
@@ -547,7 +553,10 @@ namespace ItemSystem.PassiveSkills
             context.pursuitDamage = pursuitDamage;
 
             // 1. バフによるダメージボーナス（メインダメージに加算）
-            context.finalDamage += (int)context.GetBuff("damageBonus");
+            int dmgBonus = (int)context.GetBuff("damageBonus");
+            context.finalDamage += dmgBonus;
+            if (!attackerIsEnemy && dmgBonus > 0 && CombatSystem.ComboAttribution.Recording)
+                CombatSystem.ComboAttribution.NoteHitBase("", "バフ", false, dmgBonus);
 
             // 1b. 敵の与ダメ補正 (敵の攻撃の計算の中だけ・2026-11-11 #104)。
             //   呼び手が playerWonRoll = false / playerLostRoll = true にしてあるので、 敵視点では playerWonRoll = true
@@ -659,17 +668,32 @@ namespace ItemSystem.PassiveSkills
             if ((context.forceCritical || context.forceCritThisHit) && !attackerIsEnemy) context.isCritical = true;
             // 〈銑鉄棍〉【規則】: 会心しなかった撃に、 会心率 1% につき与ダメージ +1% (100% を上限に数える・与ダメ % の池へ足す。 池は撃ごとに戻すので同じ % が重ならない)
             if (context.critToDamage && !context.isCritical && !attackerIsEnemy && context.lastCritAddPct > 0f)
-                context.AddOutgoingPct(System.Math.Min(1f, context.lastCritAddPct));
+            {
+                float clubOut = System.Math.Min(1f, context.lastCritAddPct);
+                context.AddOutgoingPct(clubOut);
+                if (CombatSystem.ComboAttribution.Recording)
+                    CombatSystem.ComboAttribution.NoteHitOutgoing(GameLoop.ItemIds.CritIronClub, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.CritIronClub), true, clubOut);
+            }
 
+            if (!attackerIsEnemy && CombatSystem.ComboAttribution.Recording)
+                CombatSystem.ComboAttribution.NoteHitPreCritBase(totalDamage);
+
+            bool comboEnteredCrit = false;
             if (context.isCritical && totalDamage > 0)
             {
+                comboEnteredCrit = true;
                 if (!attackerIsEnemy)
                 {
                     // 【練気】(2026-11-23): 会心で +1、 集中会心ならその後で半分 (切り上げ) を使う。 OnCriticalDamage の品 (集中会心の品・〈白刃の鏡砥〉) が読むので先に
                     int spent = Effects.Crit.GainOnCrit(context);
                     //   【練気】の基礎の効果 (answer9 案 A): 会心した撃の会心倍率 +0.06 × 練気 (+1 した後・集中会心は使う前・会心の秘宝を持たない戦闘は 0)
                     if (Effects.Crit.HitRenki(context) > 0 && CombatSystem.CritCore.CritRelicCount(GameLoop.GameManager.Instance?.Run) > 0)
-                        context.criticalMultiplier += CombatSystem.CritCore.RenkiMulPer * Effects.Crit.HitRenki(context);
+                    {
+                        float renkiAdd = CombatSystem.CritCore.RenkiMulPer * Effects.Crit.HitRenki(context);
+                        context.criticalMultiplier += renkiAdd;
+                        if (CombatSystem.ComboAttribution.Recording)
+                            CombatSystem.ComboAttribution.NoteHitCritMul("", "練気", false, renkiAdd);
+                    }
                     if (context.hitIsFocused)
                     {
                         CombatSystem.CombatManager.FocusCritted++; CombatSystem.CombatManager.RenkiSpentTotal += spent;   // [計装]
@@ -685,6 +709,9 @@ namespace ItemSystem.PassiveSkills
                 //   超過会心率 (100% を超えた分・1% ごとに +0.01・〈寸鉄〉で 2 倍) も、 ここで乗せる (CritCore.EffectiveMul・BOT と画面も同じ関数)
                 float effCritMul = CombatSystem.CritCore.EffectiveMul(context.criticalMultiplier, context.EffectiveEnemyCritMultReduction, context.lastCritAddPct,
                     context.critExcessDouble, context.hitIsFocused);
+                if (!attackerIsEnemy && CombatSystem.ComboAttribution.Recording)
+                    CombatSystem.ComboAttribution.NoteHitCritResolved(true, effCritMul, context.EffectiveEnemyCritMultReduction,
+                        CombatSystem.CritCore.ExcessMul(context.lastCritAddPct, context.critExcessDouble, context.hitIsFocused));
                 if (!attackerIsEnemy && context.lastCritAddPct > (context.hitIsFocused ? CombatSystem.CritCore.FocusMaxRate : 1f)) CombatSystem.CombatManager.CritOverflowFired++;   // [計装] 超過会心率が倍率になった会心
                 totalDamage = (int)(totalDamage * effCritMul);
                 if (!attackerIsEnemy) context.accumulatedValues[Keywords.Kw.LastCritMulKey] = effCritMul;   // 〈白濁の義眼〉が読む (2026-11-20)
@@ -717,14 +744,22 @@ namespace ItemSystem.PassiveSkills
                 if (diag) CombatSystem.CombatStats.Stage(18, 1);
             }
             // 〈一点読みの片眼〉の代価: 会心しなかった攻撃の与ダメ −45%。
-            if (!context.isCritical && totalDamage > 0 && !attackerIsEnemy
-                && context.GetAccumulated(Effects.PinpointEye.NonCritCutKey) > 0f)
+            bool comboPinCut = !context.isCritical && totalDamage > 0 && !attackerIsEnemy
+                && context.GetAccumulated(Effects.PinpointEye.NonCritCutKey) > 0f;
+            if (comboPinCut)
                 totalDamage = totalDamage * Effects.PinpointEye.NonCritKeepPct / 100;
             // 【集中】失敗の反動 (2026-11-26 パチンコ化): 与ダメ −30%・このターンの被ダメージ +25%。
+            bool comboFocusCut = false;
             if (!context.isCritical && !attackerIsEnemy && context.hitIsFocused)
             {
-                if (totalDamage > 0) totalDamage = totalDamage * CombatSystem.CritCore.FocusMissKeepPct / 100;
+                if (totalDamage > 0) { comboFocusCut = true; totalDamage = totalDamage * CombatSystem.CritCore.FocusMissKeepPct / 100; }
                 context.accumulatedValues[CombatSystem.CritCore.FocusMissVulnTurnKey] = context.currentTurn;
+            }
+            if (!comboEnteredCrit && !attackerIsEnemy && CombatSystem.ComboAttribution.Recording)
+            {
+                if (comboPinCut || comboFocusCut)
+                    CombatSystem.ComboAttribution.NoteHitNonCritPenalties(comboPinCut, comboFocusCut);
+                CombatSystem.ComboAttribution.NoteHitCritResolved(false, 1f, 0f, 0f);
             }
             if (diag) CombatSystem.CombatStats.Stage(4, totalDamage);   // 段 D
 

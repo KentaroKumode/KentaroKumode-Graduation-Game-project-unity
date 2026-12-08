@@ -68,12 +68,18 @@ namespace CombatSystem
 
             // メタバフ: 与ダメ +5%×N (cap 50%)。 他の outgoing% と同じ pool に加算合成
             // ＝最終に純倍率を掛けるとインフレするので、 ここでは additive。
+            bool comboRec = ComboAttribution.Recording;
             int metaPct = MetaProgression.MetaBuffApplicator.GetOutgoingDamagePct();
-            if (metaPct > 0) DmgSourceDiag.Note("整備パネル〈出力〉", DmgSourceDiag.Out, metaPct * 0.01f);
+            if (metaPct > 0)
+            {
+                DmgSourceDiag.Note("整備パネル〈出力〉", DmgSourceDiag.Out, metaPct * 0.01f);
+                if (comboRec) ComboAttribution.NoteHitOutgoing("", "整備盤〈出力〉", false, metaPct * 0.01f);
+            }
             // 出力 r10 (極点) 〈戦意〉: 勝利数 × 2%。 同じ pool に加算合成 (2026-09-13)。
             int dsSpirit = MetaProgression.MetaBuffApplicator.GetBattleSpiritPct(
                 GameLoop.GameManager.Instance?.Run);
             metaPct += dsSpirit;
+            if (comboRec && dsSpirit > 0) ComboAttribution.NoteHitOutgoing("", "整備盤〈戦意〉", false, dsSpirit * 0.01f);
             if (MetaProgression.MetaBuffApplicator.IsBattleSpiritUnlocked())
                 DmgSourceDiag.Note("整備パネル〈戦意〉", DmgSourceDiag.Out, dsSpirit * 0.01f);
             // 剛胆 r10 (極点): **精鋭にだけ** +10%。 通常戦には乗らない ──
@@ -92,6 +98,7 @@ namespace CombatSystem
                     {
                         metaPct += slayer;
                         DmgSourceDiag.Note("整備パネル〈剛胆r10〉", DmgSourceDiag.Out, slayer * 0.01f);
+                        if (comboRec) ComboAttribution.NoteHitOutgoing("", "整備盤〈剛胆〉", false, slayer * 0.01f);
                     }
                 }
             }
@@ -117,6 +124,7 @@ namespace CombatSystem
                 if (ctx.outgoingDamageMultiplier <= 0f) ctx.outgoingDamageMultiplier = 1f;
                 ctx.outgoingDamageMultiplier += 1.5f;
                 DmgSourceDiag.Note("消費〈瞬間研磨剤〉", DmgSourceDiag.Out, 1.5f);
+                if (comboRec) ComboAttribution.NoteHitOutgoing(GameLoop.ClassStarter.PolishId, ItemDatabase.DisplayNameOf(GameLoop.ClassStarter.PolishId), true, 1.5f);
                 ctx.polishArmed = false;   // 1 撃限り
                 if (CombatStats.DiagWinAttack) CombatStats.Stage(19, 1);
                 if (Debug.unityLogger.logEnabled) Debug.Log("[瞬間研磨剤] 与ダメージ+150%");
@@ -128,9 +136,18 @@ namespace CombatSystem
             {
                 ctx.hitFinalDamagePct += ctx.consDmgMultPct;
                 DmgSourceDiag.Note("消費〈油・膏薬〉", DmgSourceDiag.Out, ctx.consDmgMultPct / 100f);
+                if (comboRec)
+                {
+                    string oilId = ComboAttribution.PowerOilIdFor(ctx.consDmgMultPct);
+                    ComboAttribution.NoteHitFinalPct(oilId, ItemDatabase.DisplayNameOf(oilId), true, ctx.consDmgMultPct);
+                }
             }
             // 〈痛覚遮断剤〉が発動したターン: 最終与ダメージ +50% (油・膏薬と同じ枠・2026-11-25・旧 攻撃バースト +10 固定)
-            if (ctx.painkillerProcced) ctx.hitFinalDamagePct += GameLoop.Consumables.PainkillerFinalPct;
+            if (ctx.painkillerProcced)
+            {
+                ctx.hitFinalDamagePct += GameLoop.Consumables.PainkillerFinalPct;
+                if (comboRec) ComboAttribution.NoteHitFinalPct(GameLoop.ClassStarter.PainkillerId, ItemDatabase.DisplayNameOf(GameLoop.ClassStarter.PainkillerId), true, GameLoop.Consumables.PainkillerFinalPct);
+            }
 
             // 与ダメ倍率（激情の刃 等のパッシブ由来 + メタ% + 遺物 + 研磨剤 + 鬼火の油）
             //   + この 1 撃だけの池への上乗せ (〈加重の拳套〉・ctx.hitOutgoingPct)
@@ -171,11 +188,20 @@ namespace CombatSystem
             totalDmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamage(ctx, totalDmg, ctx.hitFinalDamagePct);   // この 1 撃だけの上乗せ (〈血桜〉〈血の楔〉・オーバークロック) も足す
             // 〈徒労〉の戦闘のデバフ (旧 大罪:怠惰の枠・怠惰の与ダメ −30% は 2026-11-22 に撤去) (2026-11-14・GameHooks.ToilDamageDownPct・既定 50): 主攻撃の最終ダメージ −N%
             //   (すべての倍率の後・敵の防御の前)。 2 つが重なったら厳しい方 1 つ (BattleBoonRule.OutgoingCutPct)
+            int comboToilCut = (comboRec && totalDmg > 0) ? MetaProgression.MetaDebuffApplicator.GetOutgoingCutPct() : 0;
             totalDmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(totalDmg);   // 主攻撃以外は敵の HP を減らす口 (EnemyDamage.Apply) で掛ける
             // ボスのダウン (2026-11-13): 受けるダメージ ×1.5 (別枠の掛け算・与ダメ% の池に足さない)。 怠惰の直後 = すべての倍率の後・敵の軽減パッシブと防御の前。
             //   主攻撃以外 (毒・爆発・品の預けた分 = 固定ダメの枠・出血・反射・役〈極〉・仕込み刃・反撃固定・品の直接) は EnemyDamage.Apply で同じく掛ける
             totalDmg = BossDown.ApplyTakenNow(totalDmg);
             totalDmg = LethalParry.ApplyDesperateNow(totalDmg);
+            if (comboRec)
+            {
+                float downMul = BossDown.TakenMulNow ? BossDown.MulNow : 1f;
+                bool downIsBig = BossDown.ExtraNotchesNow > 0 || BossDown.TakenBonusPctNow > 0;
+                float despMul = LethalParry.DesperateCountNow > 0 ? LethalParry.DesperateMulNow : 1f;
+                ComboAttribution.NoteHitWinModifiers(outMul, _termDamageMul, ctx.finalDamagePct + ctx.hitFinalDamagePct,
+                    comboToilCut, downMul, downIsBig, despMul, totalDmg);
+            }
 
             // 敵側のダメージ軽減パッシブを発火（前後で ctx.finalDamage と totalDmg を同期し、
             // 敵パッシブ（AshArmor 等やシュヴァリエのシールド経由処理）が
@@ -191,6 +217,7 @@ namespace CombatSystem
                 int back = cut - ctx.WedgeEnemyGain(cut);
                 if (back > 0) { totalDmg += back; Debug.Log($"[血の楔] 敵の軽減 −{cut} のうち {back} を戻す (出血 {ctx.enemyBleedStacks}) → {totalDmg}"); }
             }
+            int comboEnemyMit = comboRec ? System.Math.Max(0, ledgerBeforeRed - totalDmg) : 0;
             EnemyHpLedger.NoteMainEnemyReduction(ledgerBeforeRed, totalDmg);
             if (CombatStats.DiagWinAttack) CombatStats.Stage(8, totalDmg);   // 段 H
 
@@ -198,6 +225,7 @@ namespace CombatSystem
             //   貫通は防御値を固定値で引く。 余った貫通は何にもならない
             //   (旧〈利刃〉の余剰貫通→与ダメ%転用は 2026-10-28 に撤去・GAME.md §24)。
             // 短剣〈急所〉: 会心の一撃は敵の防御を無視する (2026-10-28)。
+            int comboEffDef = 0, comboDefMit = 0;
             if (ctx.enemyDefense > 0 && totalDmg > 0 && isCrit
                 && ItemSystem.PassiveSkills.Effects.VitalStrike.IgnoresDefense(ctx))
             {
@@ -221,6 +249,7 @@ namespace CombatSystem
                 {
                     int beforeDef = totalDmg;
                     totalDmg = DefenseFormula.Apply(totalDmg, effDef);
+                    if (comboRec) { comboEffDef = effDef; comboDefMit = beforeDef - totalDmg; }
                     EnemyHpLedger.NoteMainDefense(beforeDef, totalDmg);   // [計装] 防御値で削られた量
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[敵の防御] 防御{ctx.enemyDefense}−貫通{ctx.playerArmorPen}→{effDef}"
                             + $"（軽減{DefenseFormula.Reduction(effDef):P0}）{beforeDef}→{totalDmg}");
@@ -236,6 +265,7 @@ namespace CombatSystem
 
             // 脆弱 (狩猟旅団契約): armed状態で会心ダメージを与えると最終ダメージに ×(1+0.15/0.30/0.45) 倍率。
             // 適用後 consumed 状態へ遷移。 ロール勝利時の非会心ダメで armed に再点火する処理は応答側で別途。
+            float comboVulMul = 1f;
             if (isCrit && totalDmg > 0)
             {
                 float vulMult = VulnerabilityStatus.ConsumeOnCrit(ctx);
@@ -243,6 +273,7 @@ namespace CombatSystem
                 {
                     int beforeVul = totalDmg;
                     totalDmg = Mathf.CeilToInt(totalDmg * vulMult);
+                    comboVulMul = vulMult;
                     DmgSourceDiag.Note("契約〈脆弱〉", DmgSourceDiag.Vul, vulMult - 1f);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[狩猟旅団] 脆弱発動 ×{vulMult:F2} {beforeVul}→{totalDmg}");
                     if (CombatStats.DiagWinAttack) CombatStats.Stage(20, 1);
@@ -261,10 +292,12 @@ namespace CombatSystem
             if (CombatStats.DiagWinAttack) CombatStats.Stage(13, totalDmg);   // 段 M
 
             // 狂暴化(ボス50T後): エネミーが受けるダメージを倍化（軽減処理の後・適用直前）
+            float comboBerserkMul = 1f;
             if (ctx.enemyDamageTakenMultiplier > 1f && totalDmg > 0)
             {
                 int orig = totalDmg;
                 totalDmg = Mathf.CeilToInt(totalDmg * ctx.enemyDamageTakenMultiplier);
+                comboBerserkMul = ctx.enemyDamageTakenMultiplier;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] 狂暴化: 敵被ダメ ×{ctx.enemyDamageTakenMultiplier:F1} ({orig}→{totalDmg})");
                 if (CombatStats.DiagWinAttack) CombatStats.Stage(21, 1);
             }
@@ -272,6 +305,11 @@ namespace CombatSystem
 
 
             if (CombatStats.DiagWinAttack) CombatStats.Stage(15, totalDmg);   // 段 O (最終)
+            if (comboRec)
+            {
+                ComboAttribution.NoteHitDefense(comboEnemyMit, ctx.enemyDefense, comboEffDef, comboDefMit, comboVulMul, comboBerserkMul);
+                ComboAttribution.EndHit(totalDmg);
+            }
             return totalDmg;
         }
 

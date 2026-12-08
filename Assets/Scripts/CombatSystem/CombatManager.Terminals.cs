@@ -126,7 +126,13 @@ namespace CombatSystem
                 string cid = CounterTerminalIds[i];
                 if (!_deck.board.Contains(cid)) continue;
                 int stacks = _deck.state.firedTotal / (TerminalCards.Get(cid).upgraded ? TerminalCards.CounterEveryUp : TerminalCards.CounterEvery);
-                if (stacks > 0) ctx.AddOutgoingPct(TerminalCards.CounterPct * stacks);
+                if (stacks > 0)
+                {
+                    float pct = TerminalCards.CounterPct * stacks;
+                    ctx.AddOutgoingPct(pct);
+                    if (ComboAttribution.Recording)
+                        ComboAttribution.NoteTurnOutgoing("", TerminalCards.DisplayNameOf(cid), false, pct);
+                }
             }
         }
 

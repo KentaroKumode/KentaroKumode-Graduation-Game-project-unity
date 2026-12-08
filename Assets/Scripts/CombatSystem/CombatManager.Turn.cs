@@ -402,6 +402,7 @@ namespace CombatSystem
             // --- 0. ターン開始処理 ---
             // ここからターンの最後の HP 同期までは、 品が入れる敵へのダメージを預かる (Kw.DamageEnemy)。
             if (ctx != null) ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 1;
+            if (ComboAttribution.Recording) ComboAttribution.BeginTurn();
             psm.BeginTurn();
             ApplyGateTurnStart(ctx, GameLoop.GameManager.Instance?.Run);
             LethalParry.BeginTurn(GameLoop.GameManager.Instance?.Run?.lethalParrySuccessCount ?? 0);
@@ -416,6 +417,7 @@ namespace CombatSystem
                     int add = _deck.permanent.Count * GameLoop.GateBoons.DeckPermAdd(GameLoop.GateBoons.RelicTier(gBoon));
                     ctx.mutualAttackBonus += add;
                     ctx.itemBlockBonus += add;
+                    if (ComboAttribution.Recording && add > 0) ComboAttribution.NoteTurnBaseAll("", "門の調律", false, add);
                 }
             }
 
@@ -756,7 +758,8 @@ namespace CombatSystem
                 else if (WiringPolicy != null) { var plan = WiringPolicy(playerDice, tele); slots = plan.slots; targets = plan.targets; keepMarks = plan.keep; reboot = plan.reboot ?? ChargeCore.RebootNone; overclock = plan.overclock; plugRank = plan.plugRank; }
                 if (slots == null) slots = TerminalWiring.Auto(_deck.board, playerDice, tenv, _deck.state);
                 // 〈影写し〉〈火葬の剣〉〈有効活用〉の対象: 人 = 画面で選んだ端子 / BOT = 方策 / どちらも無ければ左端の候補
-                term = TerminalCards.Resolve(_deck.board, slots, playerDice, tenv, _deck.state, targets, logAttack: true, reboot: reboot, overclock: overclock, plugRank: plugRank);
+                term = TerminalCards.Resolve(_deck.board, slots, playerDice, tenv, _deck.state, targets, logAttack: true, reboot: reboot, overclock: overclock, plugRank: plugRank, recordAttr: ComboAttribution.Recording);
+                if (ComboAttribution.Recording) ComboAttribution.ImportTerminalAttrs(term.attrEntries);
                 _termWanted = (int[])slots.Clone();   // [計装 #106] 直す前の挿し方 (挿したが不発の数え)
                 mutualWiring = term.kindOfDie;
                 _termOutcome = term;
@@ -892,6 +895,7 @@ namespace CombatSystem
                 {
                     int add = hitBases[h] > 0 ? CombatRules.AttackDiceScaled(hitBases[h], ctx.attackDicePct) : 0;
                     hitBases[h] += add; diceScaled += add;
+                    if (ComboAttribution.Recording && add > 0) ComboAttribution.NoteAttackDiceScaled(h, add);
                 }
                 string prevSkill = ItemSystem.PassiveSkills.CombatContext.CurrentSkillId;
                 ItemSystem.PassiveSkills.CombatContext.CurrentSkillId = "攻撃の端子を挿した出目 +%";
@@ -900,6 +904,8 @@ namespace CombatSystem
                 ctx.diceDerivedAttack += diceScaled;
             }
             {
+                if (ComboAttribution.Recording && consAtk > 0)
+                    ComboAttribution.NoteTurnBaseAll(GameLoop.ClassStarter.PainkillerId, ItemDatabase.DisplayNameOf(GameLoop.ClassStarter.PainkillerId), true, consAtk);
                 int outside = playerAttackPower + itemAtk + consAtk + relicAtk;
                 for (int h = 0; h < hitBases.Count; h++) hitBases[h] += outside;
             }
@@ -990,9 +996,19 @@ namespace CombatSystem
             for (int h = 0; h < nHits; h++)
             {
                 bool isReb = h < hitBases.Count && h < term.attackHitDice.Count && term.attackHitDice[h] == 0 && !refire && !echoing;
+                bool comboHit = !skipAttack && h < hitBases.Count && ComboAttribution.Recording;
+                if (comboHit)
+                {
+                    bool isHolo = h < term.attackHitDice.Count && term.attackHitDice[h] == 0 && !refire;
+                    string termId = h == chainHit ? "連刃" : (h < term.attackHitIds.Count ? term.attackHitIds[h] : "");
+                    ComboAttribution.BeginHit(hitDealt.Count, h, h == chainHit, isHolo, termId);
+                }
                 ctx.hitIndex = h; ctx.forceCritThisHit = false; ctx.critSkipRoll = false; ctx.isRefireHit = refire; ctx.isRebootHit = isReb; ctx.hitCritRateMulAdd = 0f; ctx.hitIsFocused = false; ctx.hitFocusSpentRenki = 0; ctx.hitFinalDamagePct = 0; ctx.hitOutgoingPct = 0; ctx.hitIgnoreDefense = h == chainHit; ctx.hitArmorPen = 0;   // 撃ごとの値 (〈抜き打ちの作法〉〈加重の拳套〉・〈連刃〉の追撃は防御を無視)
                 ctx.hitFaceMax = CritCore.HitFaceMax(term, playerDice, h);   // 〈狙い目の刻み〉が読む
-                ctx.hitFinalDamagePct += (int)ctx.GetAccumulated(DiePassives.RewindFinalPctKey);   // 逆巻きの賽: マイナスの段階の得 (このターン・最終与ダメージ)
+                int rewindPct = (int)ctx.GetAccumulated(DiePassives.RewindFinalPctKey);
+                ctx.hitFinalDamagePct += rewindPct;   // 逆巻きの賽: マイナスの段階の得 (このターン・最終与ダメージ)
+                if (comboHit && rewindPct > 0)
+                    ComboAttribution.NoteHitFinalPct(GameLoop.DieIds.Rewind, ItemDatabase.DisplayNameOf(GameLoop.DieIds.Rewind), true, rewindPct);
                 if (bladeDance && h < hitBases.Count) { ctx.forceCritThisHit = true; ctx.hitIgnoreDefense = true; }
                 if (h > 0 || refire || echoing)
                 {
@@ -1006,11 +1022,27 @@ namespace CombatSystem
                 if (needle) { ctx.forceCritThisHit = true; ctx.playerArmorPen += DefenseFormula.IgnoreAll; Debug.Log("[急所突きの針] この撃は必ず会心・敵の防御を無視"); }
                 //   【オーバークロック】(〈雷鳴の太鼓〉・ChargeCore): 最初の 1 撃の最終与ダメージ +60%・敵の防御を全部無視 (この撃だけ・貫通は撃の後に戻す)
                 bool oc = term.overclock && h == 0 && h < hitBases.Count && !refire && !echoing;
-                if (refire) ctx.criticalMultiplier += CritCore.SniperMulAdd(sniperSpent);   // 〈必殺の照準器〉: もう 1 回の撃の会心倍率 +(0.50 ＋ 元の撃で使った【練気】× 0.25)
-                if (oc) { ctx.hitFinalDamagePct += ChargeCore.OverclockFinalPct; if (!needle) ctx.playerArmorPen += DefenseFormula.IgnoreAll; }
+                if (refire)
+                {
+                    float sniperAdd = CritCore.SniperMulAdd(sniperSpent);
+                    ctx.criticalMultiplier += sniperAdd;   // 〈必殺の照準器〉: もう 1 回の撃の会心倍率 +(0.50 ＋ 元の撃で使った【練気】× 0.25)
+                    if (comboHit && sniperAdd > 0f)
+                        ComboAttribution.NoteHitCritMul(GameLoop.ItemIds.CritSniper, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.CritSniper), true, sniperAdd);
+                }
+                if (oc)
+                {
+                    ctx.hitFinalDamagePct += ChargeCore.OverclockFinalPct; if (!needle) ctx.playerArmorPen += DefenseFormula.IgnoreAll;
+                    if (comboHit)
+                        ComboAttribution.NoteHitFinalPct(GameLoop.ItemIds.ChargeDrum, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.ChargeDrum), true, ChargeCore.OverclockFinalPct);
+                }
                 //   〈灼線鞭〉(2026-11-26): 【再起動】で発動した攻撃の撃の最終与ダメージ +(30 + このターンの再起動回数 × 25)%
                 if (_deck != null && (_deck.state.chargeItems & ChargeItems.Whip) != 0 && isReb)
-                    ctx.hitFinalDamagePct += ChargeCore.WhipFinalPct(term.rebooted.Count);
+                {
+                    int whipPct = ChargeCore.WhipFinalPct(term.rebooted.Count);
+                    ctx.hitFinalDamagePct += whipPct;
+                    if (comboHit && whipPct > 0)
+                        ComboAttribution.NoteHitFinalPct(GameLoop.ItemIds.ChargeWhip, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.ChargeWhip), true, whipPct);
+                }
                 var (d, f, c) = psm.ProcessDamage(h < hitBases.Count ? hitBases[h] : 0, h == 0 ? ctx.pursuitDamage : 0, playerCritBaseRate);
                 d = ApplyWinDamageModifiers(d, ref f, ref c, lbStage, psm, ctx);
                 //   出血の品 (5f・BleedCore・2026-11-21): その撃が当たった直後に、 撃ごとの出血を入れる (次の撃は増えた出血を見る)
@@ -1026,6 +1058,7 @@ namespace CombatSystem
                 else if (sniper && c && h == 0 && ctx.hitIsFocused) { refire = true; sniperSpent = ctx.hitFocusSpentRenki; h--; }
                 else if (echoAll && h < hitBases.Count) { echoing = true; h--; }
             }
+            if (ComboAttribution.Recording) ComboAttribution.EndPlayerAttackPhase();
             ctx.forceCritThisHit = false; ctx.critSkipRoll = false; ctx.hitFinalDamagePct = 0; ctx.hitOutgoingPct = 0; ctx.hitIgnoreDefense = false; ctx.hitArmorPen = 0;
             ctx.isRefireHit = false; ctx.isRebootHit = false; ctx.hitCritRateMulAdd = 0f; ctx.hitIsFocused = false; ctx.hitFocusSpentRenki = 0;
             if (nHits > 1)
@@ -1145,12 +1178,14 @@ namespace CombatSystem
             //   合計 (dealtDmg) は役〈追撃〉・ヴェスカの守りで変わっているので配り直す: 減った分は後ろの撃から削り、 増えた分は最後の撃に乗せる。
             int hitLeft = dealtDmg;
             LastHits.Clear(); LastHitReboots.Clear(); LastHitsTurn = ctx.currentTurn;
+            bool comboCommit = ComboAttribution.Recording;
             for (int h = 0; h < hitDealt.Count; h++)
             {
                 int hitDmg = h == hitDealt.Count - 1 ? hitLeft : Math.Min(hitDealt[h], hitLeft);
                 hitLeft -= hitDmg;
                 LastHits.Add((hitDmg, hitCrit[h]));
                 LastHitReboots.Add(h < hitReboot.Count && hitReboot[h]);
+                if (comboCommit) ComboAttribution.FinalizeHitDamage(h, hitDmg);
                 EnemyDamage.Apply(ref enemyHP, hitDmg, DamageChannel.MainAttack);
                 // 〈白濁の義眼〉(2026-11-23): 集中会心の一撃のあと、 敵の HP が「(会心倍率 × 5 ＋ 使った【練気】× 3)%」(ボスはその半分・上限なし) 以下なら倒す。 〈百人切りの鉈〉と同じく CanExecuteEnemy で止まる
                 if (hitCrit[h] && hitFocus[h] && hitDmg > 0 && enemyHP > 0)
@@ -1194,6 +1229,7 @@ namespace CombatSystem
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[崩し斬り] 目盛りを割った → 軽減不可 {extra} (最大 HP の {pct}%)");
                 }
             }
+            if (comboCommit) ComboAttribution.CommitTurnTraces(ctx.currentTurn, cleared: skipAttack);
             EnemyDamage.Apply(ref enemyHP, dealtFixed, DamageChannel.FixedPool);
             if (CombatDiag.DiagnosticsEnabled && _diagKind == SkillDiag.Boss && currentEnemy != null)
             {

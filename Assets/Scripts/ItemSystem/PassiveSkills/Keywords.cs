@@ -128,7 +128,12 @@ namespace ItemSystem.PassiveSkills.Keywords
                 StoreHeat(ctx, in s);
                 if (added > 0) BurstPendingHeat(ctx, ref s);
                 int red = CombatSystem.HeatCore.RedHeatAtk(ctx.rinkaiMeter, Overheated(ctx));
-                if (red > 0) ctx.AddPlayerAttackOrDiceBonus(red);
+                if (red > 0)
+                {
+                    ctx.AddPlayerAttackOrDiceBonus(red);
+                    if (CombatSystem.ComboAttribution.Recording)
+                        CombatSystem.ComboAttribution.NoteTurnBaseAll("", "赤熱", false, red);
+                }
             }
             finally
             {
