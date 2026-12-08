@@ -563,10 +563,10 @@ namespace CombatSystem
             [TerminalIds.Heal] = (HealMul == 1 ? "HP +出目。" : "HP +出目 ×" + HealMul + "。") + "シールド +" + HealShieldUp + "。",
             [TerminalIds.Capacitor] = "出目をブロックに。出目を溜める。" + CapacitorNeedUp + " で次の攻撃 +" + CapacitorAttack + "。",
             [TerminalIds.Arrester] = "出目 +" + UpPip + " をブロックに。出目を溜める。" + ArresterNeedUp + " でそのターンの被ダメージ半分。",
-            [TerminalIds.Transformer] = "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目 +" + UpPipBlock2 + " を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。",
+            [TerminalIds.Transformer] = "攻撃のカードに挿した出目を 2 倍。このカードに挿した出目 +" + UpPipBlock2 + " を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。",
             [TerminalIds.Switchboard] = "出目 +" + UpPipBlock2 + " をブロックに。次のターン、カードを " + SwitchboardDrawUp + " 枚多く引く。",
             [TerminalIds.VacuumTube] = "このターンの攻撃は必ず会心し、会心倍率 +" + VacuumCritMultUp.ToString("0.0") + "。",
-            [TerminalIds.Coolant] = "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeedUp + " ごとにエスカレーションの段階を 1 つ戻す。",
+            [TerminalIds.Coolant] = "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeedUp + " ごとに激化の段階を 1 つ戻す。",
             [TerminalIds.Counter] = "出目を攻撃に。基本以外の発動が累計 " + CounterEveryUp + " 回になるごとに、この戦闘中の与ダメージ +" + (int)(CounterPct * 100) + "%。",
             [TerminalIds.Preheater] = "出目 +" + UpPipBlock2 + " をブロックに。次のターン、カードの条件を無視する。",
             [TerminalIds.TwinShot] = "同じ目 2 個で、出目の合計 ×" + TwinShotMulUp + " を攻撃に。",
@@ -594,7 +594,7 @@ namespace CombatSystem
             [TerminalIds.ReliefValve] = "敵が攻撃を予告したターンだけ発動。このターンの被ダメージ −" + ReliefCutPct + "%。シールド +" + ReliefShieldUp + "。",
             [TerminalIds.FirstAid] = "この戦闘で HP を失った後だけ発動。HP +出目" + (FirstAidMul == 1 ? "" : " ×" + FirstAidMul) + " +" + FirstAidBonusUp + "。最大 HP を超えた分はシールドになる。",
             [TerminalIds.FullCharge] = "この戦闘中、充電の上限 +" + FullChargeCapUp + "。充電を上限まで満たす。",
-            [TerminalIds.CoolShot] = "エスカレーションの段階を 1 つ戻す。出目をブロックに。",
+            [TerminalIds.CoolShot] = "激化の段階を 1 つ戻す。出目をブロックに。",
             [TerminalIds.Copier] = "挿さずに空けた手札のカードを 1 枚、この戦闘中だけ複製して、次のターンの手札に加える。出目 +" + UpPipBlock2 + " を充電に。空けたカードが無ければ発動しない。",
             [TerminalIds.BurnOut] = "出目 ×" + BurnOutMulUp + " を攻撃に。挿さずに空けた手札のカードを 1 枚、この戦闘から外す。空けたカードが無ければ発動しない。",
             // 采配と共通の端子 (2026-11-20)。 使い捨ては回数・枚数を増やさない (段 1-b の方針・terminal_upgrades_draft.md)
@@ -725,7 +725,7 @@ namespace CombatSystem
                 Basic(D(TerminalIds.Block,  B, "出目をブロックに。")),
                 Basic(D(TerminalIds.Charge, C, "出目を充電に。")),
                 // ── 賽の端子 (ADR-0015)。 基本扱い (報酬・店・付与に出ない)・常設 ──
-                ClockDef(D(TerminalIds.Clock, S, "時計の賽のカード。出目の数だけ、エスカレーションの次の段階を先へ送る。一度に 1 つ。")),
+                ClockDef(D(TerminalIds.Clock, S, "時計の賽のカード。出目の数だけ、激化の次の段階を先へ送る。一度に 1 つ。")),
                 // ── コモン ──
                 D(TerminalIds.Igniter, A, "攻撃 +" + IgniterAttack + "。", TerminalCond.AtMost3),
                 D(TerminalIds.Detector, A, "出目 ×" + DetectorMul + " を攻撃に。", TerminalCond.Odd),
@@ -745,14 +745,14 @@ namespace CombatSystem
                 D(TerminalIds.Heal, S, (HealMul == 1 ? "HP +出目。" : "HP +出目 ×" + HealMul + "。"), TerminalCond.AtMost3),
                 D(TerminalIds.Capacitor, S, "出目をブロックに。出目を溜める。" + CapacitorNeed + " で次の攻撃 +" + CapacitorAttack + "。"),
                 D(TerminalIds.Arrester, B, "出目をブロックに。出目を溜める。" + ArresterNeed + " でそのターンの被ダメージ半分。"),
-                D(TerminalIds.Transformer, S, "攻撃のカードを挿した出目を 2 倍。このカードに挿した出目を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。"),
+                D(TerminalIds.Transformer, S, "攻撃のカードに挿した出目を 2 倍。このカードに挿した出目を攻撃に、出目 ×" + TransformerBlockMul + " をブロックに足す。"),
                 D(TerminalIds.Switchboard, S, "出目をブロックに。次のターン、カードを " + SwitchboardDraw + " 枚多く引く。"),
                 // ── レア ──
                 Rare(D(TerminalIds.Amplifier, S, "出目 1 につき与ダメージ +" + (int)Math.Round(AmplifierPerPip * 100) + "% (別枠)。", TerminalCond.AtLeast4)),
                 Rare(D(TerminalIds.VacuumTube, S, "このターンの攻撃は必ず会心し、会心倍率 +" + VacuumCritMult.ToString("0.0") + "。", TerminalCond.AtLeast5)),
                 Rare(D(TerminalIds.Resonator, S, "このターンの与ダメージ ×" + ResonatorMul.ToString("0.0") + " (別枠)。", TerminalCond.SameElsewhere)),
                 Rare(D(TerminalIds.Foundry, S, "出目をブロックに。出目を溜める。" + FoundryNeed + " ごとにこの戦闘中の全部の出目 +1 (1 ターンに " + FoundryMaxPerTurn + " 回まで・余りは持ち越す。このターンは、まだ効果の出ていないカードの出目から)。")),
-                Rare(D(TerminalIds.Coolant, S, "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeed + " ごとにエスカレーションの段階を 1 つ戻す。")),
+                Rare(D(TerminalIds.Coolant, S, "出目の半分 (切り上げ) をブロックに。出目を溜める。" + CoolantNeed + " ごとに激化の段階を 1 つ戻す。")),
                 Rare(D(TerminalIds.Counter, A, "出目を攻撃に。基本以外の発動が累計 " + CounterEvery + " 回になるごとに、この戦闘中の与ダメージ +" + (int)(CounterPct * 100) + "%。")),
                 Rare(D(TerminalIds.Preheater, B, "出目をブロックに。次のターン、カードの条件を無視する。")),
                 Rare(perm),
@@ -791,7 +791,7 @@ namespace CombatSystem
                 Sit(Once(D(TerminalIds.ReliefValve, B, "敵が攻撃を予告したターンだけ発動。このターンの被ダメージ −" + ReliefCutPct + "%。", TerminalCond.AtMost3)), "予告"),
                 Sit(RunOnce(D(TerminalIds.FirstAid, S, "この戦闘で HP を失った後だけ発動。HP +出目" + (FirstAidMul == 1 ? "" : " ×" + FirstAidMul) + "。", TerminalCond.AtMost3)), "被弾後"),
                 Once(D(TerminalIds.FullCharge, C, "充電を上限まで満たす。")),
-                Once(D(TerminalIds.CoolShot, S, "エスカレーションの段階を 1 つ戻す。")),
+                Once(D(TerminalIds.CoolShot, S, "激化の段階を 1 つ戻す。")),
                 Once(D(TerminalIds.Copier, S, "挿さずに空けた手札のカードを 1 枚、この戦闘中だけ複製して、次のターンの手札に加える。出目を充電に。空けたカードが無ければ発動しない。")),
                 // 〈火葬の剣〉: 2026-11-14 に作り直し (作者の決定)。 旧: 補助で「空けた端子を 1 枚この戦闘から外す」だけ (測定で発動 1.7%・GAME.md §24)。
                 //   外す端子が無いターン (候補 0) は挿しても不発 (Resolve の 4.)・使い捨ても消費しない

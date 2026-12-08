@@ -11,13 +11,13 @@
     { "id": "chip_crit", "name": "精密較正ピン",   "shape": "1", "source": "achievement", "achievement": "first_role", "stats": { "critPct": 3 } },
     { "id": "chip_skip", "name": "端数回収回路",   "shape": "1", "source": "achievement", "achievement": "events_50",  "stats": { "skipCashPct": 10 } },
 
-    { "id": "unit_atk_tune",     "name": "攻撃端子チューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "AttackTune" },
-    { "id": "unit_blk_tune",     "name": "防御端子チューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "BlockTune" },
+    { "id": "unit_atk_tune",     "name": "攻撃カードチューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "AttackTune" },
+    { "id": "unit_blk_tune",     "name": "防御カードチューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "BlockTune" },
     { "id": "unit_axis_ticket",  "name": "軸指定リレー", "shape": "I2", "source": "shop", "cost": 80, "module": "AxisTicket" },
     { "id": "unit_tactic_knife", "name": "戦術カートリッジ",   "shape": "I2", "source": "shop", "cost": 80, "module": "TacticKnife" },
     { "id": "unit_compression",  "name": "間引きフィルタ",   "shape": "I2", "source": "shop", "cost": 80, "module": "Compression" },
     { "id": "unit_supply",       "name": "補給ユニット", "shape": "I2", "source": "shop", "cost": 80, "stats": { "restHealPct": 15, "outpostSupplyPct": 50 } },
-    { "id": "unit_extra_draw",   "name": "予備スロット端子", "shape": "I2", "source": "achievement", "achievement": "boss_3", "stats": { "handTurn1": 1 } },
+    { "id": "unit_extra_draw",   "name": "予備カードスロット", "shape": "I2", "source": "achievement", "achievement": "boss_3", "stats": { "handTurn1": 1 } },
     { "id": "unit_farm_offer",   "name": "並列探索ルーチン", "shape": "I2", "source": "achievement", "achievement": "boss_5", "stats": { "farmOffer": 1 } },
 
     { "id": "mod_heavy_frame",  "name": "多層防護基板",     "shape": "L3", "source": "shop", "cost": 120, "stats": { "hp": 10, "defense": 3 } },

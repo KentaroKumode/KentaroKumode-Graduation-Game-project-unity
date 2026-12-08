@@ -360,7 +360,7 @@ namespace MetaProgression
                 case Steel: return "各戦闘 1 度、 敵が致命傷を HP1 で耐える（そのターンは攻撃しない）" + (v2 ? "・ボスの最大 HP +" + n2 + "%" : "");
                 case Regen: return "敵が毎ターン、 最大 HP の " + n + "% を回復する";
                 case Ukemi: return "ボスのダウン中に受けるダメージ ×" + c.value.ToString("0.00") + "（通常 ×" + CombatSystem.BossDown.TakenMul.ToString("0.0") + "）" + (v2 ? "・目盛りの間隔 +" + n2 + "%" : "");
-                case Deadline: return "エスカレーションの段が " + n + " ターン早く上がる" + (v2 ? "・ボス戦は毎ターン上がる" : "");
+                case Deadline: return "激化の段が " + n + " ターン早く上がる" + (v2 ? "・ボス戦は毎ターン上がる" : "");
                 case HeavyDice: return "振り直しの充電の費用 +" + n + "（無料の振り直しは除く）";
                 case Clog: return (c.value2 > 1 ? "各戦闘の 1〜" + n2 + " ターン目" : "各戦闘の 1 ターン目") + "、 手札のカード " + n + " 枚が止まる";
                 case Heal: return "回復 −" + n + "%（層の入口の全回復にも）";

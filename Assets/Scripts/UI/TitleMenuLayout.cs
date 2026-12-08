@@ -25,8 +25,9 @@ namespace UI
         public const int LogoY = 71, PlayY = 158, SkillY = 185, GalleryY = 212, SettingsY = 239;
         /// <summary>タイトルの液晶のリグの 1 unit の dot 数と、 液晶の真ん中の dot の y。</summary>
         public const float DotsPerUnit = 16f, CenterY = 135f;
-        /// <summary>SETTINGS の絵の置き場 (Resources の下・*.png.bytes)・PPU。</summary>
+        /// <summary>SETTINGS と META BOARD の絵の置き場 (Resources の下・*.png.bytes)・PPU。</summary>
         public const string ArtDay = "Game2D/TitleMenu/settings_day.png", ArtNight = "Game2D/TitleMenu/settings_night.png";
+        public const string MetaBoardDay = "Game2D/TitleMenu/meta_board_day.png", MetaBoardNight = "Game2D/TitleMenu/meta_board_night.png";
         public const float Ppu = 32f;
         public const string SettingsName = "SettingsButton";
 
@@ -48,12 +49,39 @@ namespace UI
             if (gallery == null) { Debug.LogWarning("[TitleMenuLayout] GalleryButton が無い (SETTINGS を作れない)"); }
             float galleryX = gallery != null ? gallery.transform.localPosition.x : 0f;      // SETTINGS は GALLERY の複製なので、 ずらす前の GALLERY の x を基にする
             Place(logo, LogoY, menuY); Place(play.transform, PlayY, menuY);
-            if (skill != null) Place(skill.transform, SkillY, menuY);
-            if (gallery == null) return;
+            if (skill != null)
+            {
+                ReplaceSkillArt(skill);      // シーン (Game2D.unity) を触らず SKILL TREE → META BOARD へ昼夜とも差し替え (Place / FitCollider の前)
+                Place(skill.transform, SkillY, menuY);
+                FitCollider(skill);
+            }
+            if (gallery == null) { FitCollider(play); return; }
             Place(gallery.transform, GalleryY, menuY);
             // 当たりを今の絵の大きさに合わせる (2026-11-17: 字の絵を DenkiChip の作り直し v2-c → v3-2 に差し替えて小さくなった・シーンの BoxCollider2D は旧い絵の固定の大きさ)
-            FitCollider(play); FitCollider(skill); FitCollider(gallery);
+            FitCollider(play); FitCollider(gallery);
             MakeSettings(gallery, menu, menuY, galleryX);
+        }
+
+        /// <summary>SkillTreeButton の昼夜スプライトを META BOARD へ差し替える (<see cref="TitleDayNight"/> の既存スロットも更新)。</summary>
+        private static void ReplaceSkillArt(SpriteButton skill)
+        {
+            if (skill == null) return;
+            var day = LoadSprite(MetaBoardDay); var night = LoadSprite(MetaBoardNight);
+            if (day == null) { Debug.LogWarning("[TitleMenuLayout] Resources/" + MetaBoardDay + ".bytes を読めない (META BOARD へ差し替えない)"); return; }
+            var sr = skill.targetRenderer != null ? skill.targetRenderer : skill.GetComponent<SpriteRenderer>();
+            if (sr == null) return;
+            var dn = Object.FindObjectOfType<TitleDayNight>();
+            bool isNight = dn != null && dn.mode == TitleDayNight.Mode.Night;
+            sr.sprite = isNight && night != null ? night : day;
+            if (dn != null)
+            {
+                var n = night != null ? night : day;
+                bool updated = false;
+                if (dn.slots != null)
+                    foreach (var slot in dn.slots)
+                        if (slot != null && slot.target == sr) { slot.day = day; slot.night = n; updated = true; }
+                if (!updated) dn.AddSlot(sr, day, n);
+            }
         }
 
         /// <summary>ボタンの当たり (BoxCollider2D) を、 今の絵 (SpriteRenderer の sprite) の範囲にそろえる。 両端の矢印 (<see cref="MenuHoverCursor"/>) も当たりの範囲に置くので一緒にそろう。

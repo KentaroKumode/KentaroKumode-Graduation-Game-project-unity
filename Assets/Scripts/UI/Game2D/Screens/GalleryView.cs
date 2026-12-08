@@ -23,7 +23,7 @@ namespace UI.Game2D
     /// </summary>
     public sealed class GalleryView
     {
-        public enum Page { Entry = 0, Items = 1, Books = 2, Achievements = 3 }
+        public enum Page { Entry = 0, Items = 1, Books = 2, Achievements = 3, Handbook = 4 }
 
         // ── 色 (見本 gallery_mock2.py の P) ──
         private static readonly Color32 Ink = new Color32(180, 200, 206, 255), Dim = new Color32(120, 136, 144, 255), Off = new Color32(84, 94, 102, 255),
@@ -40,14 +40,16 @@ namespace UI.Game2D
         public const int Pad = 8, RowH = 15;
         private const byte PlateA = 236, TopA = 200;
 
-        // 入口の升
-        private const int TileW = 104, TileH = 104, TileGap = 20, TileY = 76, IconSize = 48;
+        // 入口の升 (4 枠: 品・本・実績・手引き)
+        private const int TileW = 100, TileH = 104, TileGap = 12, TileY = 76, IconSize = 48;
         // 品の格子: 升目の大きさ (持ち物の画面 18 の 2 倍・武器は 4 倍)・升目の間・見出しの高さ・区切りの間
         public const int ItemCell = 36, WeaponCell = 72, CellGap = 4, HeadH = 16, SecGap = 4;
         private const int GridX = L + Pad + 1, GridRight = R - 10, GridTop = Y0 + 6, GridBot = B - 25, ViewH = GridBot - GridTop + 1;
         private const int DetailW = 212;
         // 本
         private const int BookListW = 100;
+        // 手引き辞書
+        private const int HandbookListW = 132;
         // 実績
         private const int AchListW = 188;
 
@@ -72,9 +74,10 @@ namespace UI.Game2D
         private int _itemSel, _itemScroll, _detailScroll; private bool _detail; private bool _itemMsg;
         private int _bookSel, _bookScroll, _bookListTop; private bool _bookBody;
         private int _achSel, _achTop;
+        private int _hbSel, _hbScroll, _hbListTop; private bool _hbBody;
 
         // ── 当たり (描くたびに作り直す) ──
-        private enum HitKind { Tile, Back, ItemCell, Detail, BookRow, BookBody, BookList, AchRow, AchList }
+        private enum HitKind { Tile, Back, ItemCell, Detail, BookRow, BookBody, BookList, AchRow, AchList, HandbookRow, HandbookBody, HandbookList }
         private struct Hit { public RectInt r; public HitKind kind; public int idx; }
         private readonly List<Hit> _hits = new List<Hit>();
         private readonly List<TermText.Hit> _terms = new List<TermText.Hit>();   // 詳細の説明文の中の用語 (2026-11-27)
@@ -94,7 +97,9 @@ namespace UI.Game2D
             page = Page.Entry; closeRequested = false; _entrySel = 0;
             _itemSel = 0; _itemScroll = 0; _detail = false; _detailScroll = 0; _itemMsg = false;
             _bookSel = 0; _bookScroll = 0; _bookListTop = 0; _bookBody = false;
-            _achSel = 0; _achTop = 0; _hover = null;
+            _achSel = 0; _achTop = 0;
+            _hbSel = 0; _hbScroll = 0; _hbListTop = 0; _hbBody = false;
+            _hover = null;
             LoadItems(); LoadAchievements();
         }
 
@@ -180,6 +185,7 @@ namespace UI.Game2D
                 case Page.Items: DrawItems(p); break;
                 case Page.Books: DrawBooks(p); break;
                 case Page.Achievements: DrawAch(p); break;
+                case Page.Handbook: DrawHandbook(p); break;
             }
             if (_termHover != null) TermText.Tip(p, _termHover, _termAt);
         }
@@ -229,15 +235,16 @@ namespace UI.Game2D
         private void DrawEntry(KitPix p)
         {
             TopBar(p, null, null);
-            var names = new[] { "品", "本", "実績" };
+            var names = new[] { "品", "本", "実績", "手引き" };
             var counts = new[]
             {
                 _itemOwned + "/" + _cells.Count,
                 BookOpenCount() + "/" + WorldVignettes.All.Count,
                 AchievementService.UnlockedCount() + "/" + AchievementCatalog.All.Count,
+                Game2DTutorialText.All.Length + "節",
             };
-            int x0 = (Game2DLayout.Width - (3 * TileW + 2 * TileGap)) / 2;
-            for (int k = 0; k < 3; k++)
+            int x0 = (Game2DLayout.Width - (4 * TileW + 3 * TileGap)) / 2;
+            for (int k = 0; k < 4; k++)
             {
                 bool on = k == _entrySel, hv = IsHover(HitKind.Tile, k);
                 int x = x0 + k * (TileW + TileGap), y = TileY;
@@ -249,7 +256,7 @@ namespace UI.Game2D
                 TextC(p, counts[k], x + TileW / 2, y + 83, on ? Dim : Off);
                 _hits.Add(new Hit { r = new RectInt(x, y, TileW, TileH), kind = HitKind.Tile, idx = k });
             }
-            string hint = KeyGlyph.D1 + "〜" + KeyGlyph.D3 + " で選ぶ";
+            string hint = KeyGlyph.D1 + "〜" + KeyGlyph.D4 + " で選ぶ";
             int hw = Game2DJpFont.Width(hint);
             Shade(p, L, B - 21, hw + 12, 21, PlateCol, 220, Edge);
             Text(p, hint, L + 6, B - 17, Dim);
@@ -512,6 +519,92 @@ namespace UI.Game2D
 
         private int BookBodyLinesVisible() => Mathf.Max(1, (B - 24 - (Y0 + 26) + 1) / Game2DJpFont.LineH);
 
+        // ── 手引き辞書 (全節閲覧) ──
+
+        private int HandbookListRows => (B - 4 - (Y0 + 4)) / RowH;
+        private int HandbookBodyW => (R - (L + HandbookListW + 4)) - 2 * Pad - 8;
+
+        private Game2DTutorialText.Entry _hbLinesFor; private int _hbLinesW = -1, _hbLinesAdv = -1;
+        private List<Game2DTutorialText.ReaderLine> _hbLines;
+
+        private List<Game2DTutorialText.ReaderLine> HandbookLines(Game2DTutorialText.Entry e, int w)
+        {
+            int adv = Game2DJpFont.Advance('あ');
+            if (_hbLines == null || _hbLinesFor != e || _hbLinesW != w || _hbLinesAdv != adv)
+            {
+                _hbLines = Game2DTutorialText.BuildReaderLines(e, w);
+                _hbLinesFor = e; _hbLinesW = w; _hbLinesAdv = adv;
+            }
+            return _hbLines;
+        }
+
+        private int MaxHandbookScroll()
+        {
+            var all = Game2DTutorialText.All;
+            if (all.Length == 0) return 0;
+            var cur = all[Mathf.Clamp(_hbSel, 0, all.Length - 1)];
+            return Mathf.Max(0, HandbookLines(cur, HandbookBodyW).Count - BookBodyLinesVisible());
+        }
+
+        private void DrawHandbook(KitPix p)
+        {
+            var all = Game2DTutorialText.All;
+            int n = all.Length, LH = Game2DJpFont.LineH;
+            TopBar(p, "手引き", n + "節");
+            _hbSel = Mathf.Clamp(_hbSel, 0, Mathf.Max(0, n - 1));
+            // 左: 節の目次
+            Shade(p, L, Y0, HandbookListW, B - Y0, PlateCol, PlateA, Edge);
+            _hits.Add(new Hit { r = new RectInt(L, Y0, HandbookListW, B - Y0), kind = HitKind.HandbookList });
+            int rows = HandbookListRows;
+            if (_hbSel < _hbListTop) _hbListTop = _hbSel; else if (_hbSel >= _hbListTop + rows) _hbListTop = _hbSel - rows + 1;
+            _hbListTop = Mathf.Clamp(_hbListTop, 0, Mathf.Max(0, n - rows));
+            for (int i = 0; i < rows && _hbListTop + i < n; i++)
+            {
+                int k = _hbListTop + i, y = Y0 + 4 + i * RowH;
+                bool sel = k == _hbSel;
+                if (sel) RowSel(p, L + 3, y, HandbookListW - 10, RowH, !_hbBody);
+                else if (IsHover(HitKind.HandbookRow, k)) Outline(p, L + 3, y, HandbookListW - 10, RowH, Edge);
+                Text(p, Game2DJpFont.Clip(all[k].title, HandbookListW - 18), L + 8, y + 2, sel || !_hbBody ? Ink : Dim);
+                _hits.Add(new Hit { r = new RectInt(L + 3, y, HandbookListW - 10, RowH), kind = HitKind.HandbookRow, idx = k });
+            }
+            if (n > rows) Scrollbar(p, L + HandbookListW - 5, Y0 + 5, Y0 + 4 + rows * RowH - 2, n, rows, _hbListTop);
+            // 右: 全文 (スクロール)
+            int rx = L + HandbookListW + 4, rw = R - rx;
+            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, _hbBody ? BarCol : Edge);
+            _hits.Add(new Hit { r = new RectInt(rx, Y0, rw, B - Y0), kind = HitKind.HandbookBody });
+            if (n == 0) return;
+            var cur = all[_hbSel];
+            int bw = HandbookBodyW;
+            string idxMark = (_hbSel + 1) + "/" + n;
+            int idxW = Game2DJpFont.Width(idxMark);
+            Text(p, Game2DJpFont.Clip(cur.title, bw - idxW - 8), rx + Pad, Y0 + 6, Ink);
+            TextR(p, idxMark, R - Pad, Y0 + 6, Off);
+            p.Rect(rx + Pad, Y0 + 21, rw - 2 * Pad, 1, Edge);
+            int top = Y0 + 26, bot = B - 24, nl = Mathf.Max(1, (bot - top + 1) / LH);
+            var ls = HandbookLines(cur, bw);
+            _hbScroll = Mathf.Clamp(_hbScroll, 0, Mathf.Max(0, ls.Count - nl));
+            for (int i = 0; i < nl && _hbScroll + i < ls.Count; i++)
+                DrawEmLine(p, ls[_hbScroll + i], rx + Pad, top + i * LH);
+            Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _hbScroll);
+            p.Rect(rx + Pad, B - 21, rw - 2 * Pad, 1, Edge);
+            Text(p, _hbBody ? KeyGlyph.Up + KeyGlyph.Down + " でスクロール  " + KeyGlyph.Left + " 一覧へ" : KeyGlyph.Up + KeyGlyph.Down + " で選ぶ  " + KeyGlyph.Right + " 本文へ", rx + Pad, B - 17, Dim);
+        }
+
+        private static void DrawEmLine(KitPix p, Game2DTutorialText.ReaderLine ln, int x, int y)
+        {
+            if (string.IsNullOrEmpty(ln.text)) return;
+            if (ln.dim || ln.em == null) { Text(p, ln.text, x, y, ln.dim ? Dim : Ink); return; }
+            int cx = x, i = 0, len = ln.text.Length;
+            while (i < len)
+            {
+                bool on = i < ln.em.Length && ln.em[i];
+                int j = i + 1;
+                while (j < len && (j < ln.em.Length && ln.em[j]) == on) j++;
+                cx += Text(p, ln.text.Substring(i, j - i), cx, y, on ? Amber : Ink);
+                i = j;
+            }
+        }
+
         // ── 実績 ──
 
         private int AchListRows => (B - 22 - (Y0 + 4)) / RowH;
@@ -609,9 +702,9 @@ namespace UI.Game2D
             {
                 case Page.Entry:
                     if (esc) { closeRequested = true; return true; }
-                    for (int k = 0; k < 3; k++)
+                    for (int k = 0; k < 4; k++)
                         if (Input.GetKeyDown(KeyCode.Alpha1 + k) || Input.GetKeyDown(KeyCode.Keypad1 + k)) { _entrySel = k; Go((Page)(k + 1)); return true; }
-                    if (lf || rt) { int s = Mathf.Clamp(_entrySel + (lf ? -1 : 1), 0, 2); if (s != _entrySel) { _entrySel = s; Game2DSfx.Play("ui_click"); } return true; }
+                    if (lf || rt) { int s = Mathf.Clamp(_entrySel + (lf ? -1 : 1), 0, 3); if (s != _entrySel) { _entrySel = s; Game2DSfx.Play("ui_click"); } return true; }
                     if (ok) { Go((Page)(_entrySel + 1)); return true; }
                     return false;
                 case Page.Items:
@@ -662,6 +755,28 @@ namespace UI.Game2D
                         return true;
                     }
                     return false;
+                case Page.Handbook:
+                {
+                    int n = Game2DTutorialText.All.Length;
+                    if (esc) { Back(); return true; }
+                    if (_hbBody)
+                    {
+                        if (lf) { _hbBody = false; Game2DSfx.Play("ui_click"); return true; }
+                        int nl = BookBodyLinesVisible();
+                        if (up || dn) { _hbScroll = Mathf.Clamp(_hbScroll + (up ? -1 : 1), 0, MaxHandbookScroll()); return true; }
+                        if (pu || pd) { _hbScroll = Mathf.Clamp(_hbScroll + (pu ? -1 : 1) * Mathf.Max(1, nl - 1), 0, MaxHandbookScroll()); return true; }
+                        return false;
+                    }
+                    if ((rt || ok) && n > 0) { _hbBody = true; Game2DSfx.Play("ui_click"); return true; }
+                    if ((up || dn || pu || pd) && n > 0)
+                    {
+                        int step = pu || pd ? Mathf.Max(1, HandbookListRows - 1) : 1;
+                        int s = Mathf.Clamp(_hbSel + ((up || pu) ? -step : step), 0, n - 1);
+                        if (s != _hbSel) { _hbSel = s; _hbScroll = 0; Game2DSfx.Play("ui_hover", 0.7f); }
+                        return true;
+                    }
+                    return false;
+                }
             }
             return false;
         }
@@ -672,6 +787,7 @@ namespace UI.Game2D
             if (pg == Page.Items) { _detail = false; RevealItem(); }
             if (pg == Page.Books) _bookBody = false;
             if (pg == Page.Achievements) RevealAch();
+            if (pg == Page.Handbook) _hbBody = false;
         }
 
         private void Back() { page = Page.Entry; _detail = false; _hover = null; Game2DSfx.Play("ui_close"); }
@@ -698,7 +814,7 @@ namespace UI.Game2D
             if (tm != _termHover) { _termHover = tm; _termAt = ta; redraw = true; }
             if (!Same(h, _hover))
             {
-                bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow);
+                bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow || h.Value.kind == HitKind.HandbookRow);
                 if (clickable) Game2DSfx.Play("ui_hover", 0.5f);
                 _hover = h; redraw = true;
             }
@@ -727,6 +843,12 @@ namespace UI.Game2D
                     if (WorldVignettes.All.Count > 0 && VignetteUnlockState.IsUnlocked(WorldVignettes.All[_bookSel]) && !_bookBody) { _bookBody = true; Game2DSfx.Play("ui_click"); return true; }
                     return redraw;
                 case HitKind.AchRow: _achSel = hit.idx; Game2DSfx.Play("ui_click"); return true;
+                case HitKind.HandbookRow:
+                    if (hit.idx != _hbSel) { _hbSel = hit.idx; _hbScroll = 0; }
+                    _hbBody = false; Game2DSfx.Play("ui_click"); return true;
+                case HitKind.HandbookBody:
+                    if (Game2DTutorialText.All.Length > 0 && !_hbBody) { _hbBody = true; Game2DSfx.Play("ui_click"); return true; }
+                    return redraw;
             }
             if (page == Page.Items && _detail) { _detail = false; Game2DSfx.Play("ui_close"); return true; }
             return redraw;
@@ -752,6 +874,14 @@ namespace UI.Game2D
                 case Page.Achievements:
                     if (k == HitKind.AchList || k == HitKind.AchRow) { _achTop = Mathf.Clamp(_achTop + dir * 2, 0, Mathf.Max(0, _achRows.Count - AchListRows)); return true; }
                     return false;
+                case Page.Handbook:
+                    if (k == HitKind.HandbookList || k == HitKind.HandbookRow)
+                    {
+                        int n = Game2DTutorialText.All.Length, s = Mathf.Clamp(_hbSel + dir, 0, Mathf.Max(0, n - 1));
+                        if (s != _hbSel) { _hbSel = s; _hbScroll = 0; _hbBody = false; }
+                        return true;
+                    }
+                    _hbScroll = Mathf.Clamp(_hbScroll + dir * 2, 0, MaxHandbookScroll()); return true;
             }
             return false;
         }
@@ -854,15 +984,16 @@ namespace UI.Game2D
     public static class GalleryIcons
     {
         public const string Dir = "Game2D/Gallery/";
-        public static readonly string[] Names = { "icon_items", "icon_books", "icon_achievements" };
-        private static readonly KitSrc[] _cache = new KitSrc[3];
-        private static readonly bool[] _tried = new bool[3];
+        public static readonly string[] Names = { "icon_items", "icon_books", "icon_achievements", "icon_handbook" };
+        private static readonly KitSrc[] _cache = new KitSrc[4];
+        private static readonly bool[] _tried = new bool[4];
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { for (int i = 0; i < 3; i++) { _cache[i] = null; _tried[i] = false; } }
+        private static void ResetStatics() { for (int i = 0; i < 4; i++) { _cache[i] = null; _tried[i] = false; } }
 
         private static KitSrc Load(int k)
         {
+            if (k < 0 || k >= Names.Length) return null;
             if (_tried[k]) return _cache[k];
             _tried[k] = true;
             var a = Resources.Load<TextAsset>(Dir + Names[k] + ".png");
@@ -874,7 +1005,7 @@ namespace UI.Game2D
             return _cache[k];
         }
 
-        /// <summary>アイコン k (0 品 / 1 本 / 2 実績) を (x, y) に 48×48 で打つ。 on = 選んでいる升。</summary>
+        /// <summary>アイコン k (0 品 / 1 本 / 2 実績 / 3 手引き) を (x, y) に 48×48 で打つ。 on = 選んでいる升。</summary>
         public static void Draw(KitPix p, int k, int x, int y, bool on, Color32 ink, Color32 dim, Color32 off, Color32 sel, Color32 shadow)
         {
             var s = Load(k);
@@ -895,7 +1026,7 @@ namespace UI.Game2D
                     p.Rect(x + 33, y + 9, 4, 31, shadow); Line(p, x + 33, y + 9, x + 33, y + 39, a);
                     p.Rect(x + 19, y + 14, 12, 1, b); p.Rect(x + 19, y + 19, 12, 1, b); p.Rect(x + 19, y + 14, 1, 6, b); p.Rect(x + 30, y + 14, 1, 6, b);
                     break;
-                default:     // 杯 (トロフィー)
+                case 2:      // 杯 (トロフィー)
                 {
                     var cup = new[] { new Vector2Int(13, 7), new Vector2Int(35, 7), new Vector2Int(33, 22), new Vector2Int(28, 27), new Vector2Int(20, 27), new Vector2Int(15, 22) };
                     FillPoly(p, x, y, cup, c); PolyLine(p, x, y, cup, a);
@@ -903,6 +1034,13 @@ namespace UI.Game2D
                     p.Rect(x + 22, y + 27, 4, 8, b); p.Box(x + 16, y + 35, 16, 6, c, a);
                     break;
                 }
+                default:     // 開いた手引き (見開き + しおり)
+                    p.Box(x + 5, y + 11, 19, 27, c, a); p.Box(x + 24, y + 11, 19, 27, c, a);
+                    p.Rect(x + 23, y + 11, 2, 27, b); p.Rect(x + 5, y + 38, 38, 2, b);
+                    p.Rect(x + 9, y + 16, 11, 1, b); p.Rect(x + 9, y + 21, 11, 1, b); p.Rect(x + 9, y + 26, 9, 1, b); p.Rect(x + 9, y + 31, 10, 1, b);
+                    p.Rect(x + 28, y + 16, 11, 1, b); p.Rect(x + 28, y + 21, 11, 1, b); p.Rect(x + 28, y + 26, 8, 1, b);
+                    p.Box(x + 33, y + 7, 5, 6, c, a);
+                    break;
             }
         }
 

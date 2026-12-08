@@ -14,6 +14,8 @@ namespace UI.Game2D
     {
         public const string RunAndReturn = "ランと帰還";
         public const string WalkLayer = "層の歩き方";
+        public const string Storm = "嵐と不安定";
+        public const string AxisLock = "出現の枠";
         public const string Patrol = "巡回するもの";
         public const string Outpost = "前哨基地";
         public const string CombatForm = "戦闘の形式";
@@ -24,6 +26,9 @@ namespace UI.Game2D
         public const string Kinds = "カードの種類";
         public const string GrowDeck = "カードを増やす";
         public const string Order = "解決の順番";
+        public const string BlockAndShield = "ブロックとシールド";
+        public const string JustGuard = "ジャスト防御";
+        public const string LethalParry = "致死パリィ";
         public const string Long = "戦闘の長期化";
         public const string Dice = "賽";
         public const string Role = "役";
@@ -43,7 +48,7 @@ namespace UI.Game2D
         public const string LayerBoss = "層とボス";
         /// <summary>混乱のゲージを持つボスとの初めての戦闘 (2026-11-13・ボスのダウン・2026-11-26 に目盛りから混乱へ)。</summary>
         public const string BossDown = "ボスのダウン";
-        public const string MetaPanel = "整備パネル";
+        public const string MetaPanel = "整備盤";
         public const string Challenge = "挑戦";
     }
 
@@ -58,10 +63,70 @@ namespace UI.Game2D
             public Entry(string title, string trigger, string body) { this.title = title; this.trigger = trigger; this.body = body; }
         }
 
+        /// <summary>辞書ビュー (<see cref="GalleryView"/>・<see cref="Game2DSettingsPanel"/>) 用の折り返し済み 1 行。</summary>
+        internal struct ReaderLine
+        {
+            public string text;
+            public bool[] em;
+            public bool dim;
+        }
+
         public static Entry Find(string title)
         {
             foreach (var e in All) if (e.title == title) return e;
             return null;
+        }
+
+        /// <summary>行頭に来ると読みにくい字 (前の行の終わりにぶら下げる)。</summary>
+        internal const string NoHead = "、。，．・：；？！）」』】〉》ー…ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
+
+        /// <summary>**…** を強調として読み、 幅 <paramref name="maxW"/> で折り返す (句読点ぶら下げ <paramref name="hang"/> ドットまで)。</summary>
+        internal static List<ReaderLine> WrapEm(string s, int maxW, int hang = 10, bool dim = false)
+        {
+            var chars = new List<char>(); var em = new List<bool>(); bool on = false;
+            if (!string.IsNullOrEmpty(s))
+                for (int i = 0; i < s.Length; i++)
+                {
+                    if (!dim && s[i] == '*' && i + 1 < s.Length && s[i + 1] == '*') { on = !on; i++; continue; }
+                    chars.Add(s[i]); em.Add(on);
+                }
+            var outL = new List<ReaderLine>();
+            var sb = new System.Text.StringBuilder(); var eb = new List<bool>(); int w = 0;
+            for (int i = 0; i < chars.Count; i++)
+            {
+                char ch = chars[i]; int a = Game2DJpFont.Advance(ch);
+                if (w + a > maxW && sb.Length > 0 && !(NoHead.IndexOf(ch) >= 0 && w + a <= maxW + hang))
+                {
+                    outL.Add(new ReaderLine { text = sb.ToString(), em = eb.ToArray(), dim = dim }); sb.Clear(); eb.Clear(); w = 0;
+                    if (ch == ' ' || ch == '　') continue;
+                }
+                sb.Append(ch); eb.Add(em[i]); w += a;
+            }
+            if (sb.Length > 0) outL.Add(new ReaderLine { text = sb.ToString(), em = eb.ToArray(), dim = dim });
+            return outL;
+        }
+
+        /// <summary>1 節ぶんの全文を辞書ビュー用に折り返す (契機の行 + 空行 + 本文各段落・段落間は空行)。</summary>
+        internal static List<ReaderLine> BuildReaderLines(Entry e, int maxW)
+        {
+            var lines = new List<ReaderLine>();
+            if (e == null) return lines;
+            int w = Mathf.Max(24, maxW - 8);
+            if (!string.IsNullOrEmpty(e.trigger))
+            {
+                foreach (var l in WrapEm("契機: " + e.trigger, w, 6, true)) lines.Add(l);
+                lines.Add(new ReaderLine { text = "" });
+            }
+            bool firstPara = true;
+            foreach (var para in (e.body ?? "").Split('\n'))
+            {
+                var wrapped = WrapEm(para, w, 6, false);
+                if (wrapped.Count == 0) continue;
+                if (!firstPara) lines.Add(new ReaderLine { text = "" });
+                firstPara = false;
+                foreach (var l in wrapped) lines.Add(l);
+            }
+            return lines;
         }
     }
 
@@ -89,58 +154,64 @@ namespace UI.Game2D
         private struct Topic
         {
             public string title; public Scene scene;
-            /// <summary>null = 出す。 字が入っていれば出さない理由 (handbook の文が今のコードと食い違う・場面が無い)。 handbook を直したら null に戻す。</summary>
+            /// <summary>null = 自動ポップアップを出す。 字が入っていれば自動表示は出さない (手引き辞書から常時閲覧可)。</summary>
             public string held;
-            public Topic(string t, Scene s, string held = null) { title = t; scene = s; this.held = held; }
+            /// <summary>自動表示時の 1 頁短縮文 (null なら全文をページ割り)。</summary>
+            public string shortBody;
+            public Topic(string t, Scene s, string held = null, string shortBody = null) { title = t; scene = s; this.held = held; this.shortBody = shortBody; }
         }
 
+        private const string ManualOnly = "手引き辞書から閲覧";
+
         /// <summary>
-        /// 契機の表 (並び = handbook の並び = 同時に頼まれた時に出す順)。 頼む所:
-        /// <list type="bullet">
-        /// <item>ランと帰還 / 層の歩き方 / 前哨基地 / 賽 / 役 / キーワード / 毒 / 出血 / 充電 / 臨界 / 物資 / 持ち物 ── この部品が状態を見て頼む (<see cref="Watch"/>)</item>
-        /// <item>巡回するもの ── 縄張りの番人が居る層に入った時 (<see cref="Watch"/>・2026-11-24 に円いレーダーの反応から移した)</item>
-        /// <item>戦闘の形式 / 層とボス / 端子の山札 / ダイスを振る / 敵の予告 / 端子に挿す / 端子の種類 / 解決の順番 / 戦闘の長期化 / 会心 / 確定会心 / 逃げる ── 戦闘の流れ (<see cref="Game2DBattleSim"/>)</item>
-        /// <item>端子を増やす / 装備と強化 (休憩・武器の入れ替え) / ショップ ── 場面の窓 (<see cref="Game2DPhaseScreens"/>)</item>
-        /// <item>出自 ── 出自 (職業) の選択画面が出そろった時 (<see cref="UI.ClassSelect.ClassSelectView"/>)</item>
-        /// <item>整備パネル ── 整備パネルの窓を開いた時 (<see cref="Game2DMetaPanel.Open"/>)</item>
-        /// <item>挑戦 ── 第三層 (内部の深さ <see cref="GameLoop.RunState.normalClearFloor"/>) を初めてクリアした後のタイトル (<see cref="Watch"/>)。
-        /// 挑戦の難易度 1 は最初から選べる (<see cref="Game2DChallengePanel"/> の「記録 +1 まで」) が、 作者の指示で第三層のクリアまで見せない</item>
-        /// </list>
+        /// 契機の表 (並び = handbook の並び = 同時に頼まれた時に出す順)。
+        /// 初戦 1T 目の連打割込みを無くすため、 自動ポップアップは初遭遇の非自明ギミック 5 節 (嵐と不安定・役・充電・臨界・ボスのダウン) のみ 1 頁短縮版で出し、
+        /// それ以外の全節は記録庫・設定の「手引き」辞書からいつでも閲覧できる。
         /// </summary>
         private static readonly Topic[] Table =
         {
-            new Topic(TutorialTopics.RunAndReturn, Scene.Title),
-            new Topic(TutorialTopics.WalkLayer, Scene.Map),
-            new Topic(TutorialTopics.Patrol, Scene.Map),
-            new Topic(TutorialTopics.Outpost, Scene.Map),
-            new Topic(TutorialTopics.CombatForm, Scene.Battle),
-            new Topic(TutorialTopics.RollDice, Scene.Battle),
-            new Topic(TutorialTopics.Telegraph, Scene.Battle),
-            new Topic(TutorialTopics.Plug, Scene.Battle),
-            new Topic(TutorialTopics.Deck, Scene.Battle),
-            new Topic(TutorialTopics.Kinds, Scene.Battle),
-            new Topic(TutorialTopics.GrowDeck, Scene.Any),
-            new Topic(TutorialTopics.Order, Scene.Battle),
-            new Topic(TutorialTopics.Long, Scene.Battle),
-            new Topic(TutorialTopics.Dice, Scene.Any),
-            new Topic(TutorialTopics.Role, Scene.Battle),
-            new Topic(TutorialTopics.Crit, Scene.Battle),
-            new Topic(TutorialTopics.ForceCrit, Scene.Battle),
-            new Topic(TutorialTopics.Keyword, Scene.Any),
-            new Topic(TutorialTopics.Poison, Scene.Battle),
-            new Topic(TutorialTopics.Bleed, Scene.Battle),
-            new Topic(TutorialTopics.Charge, Scene.Battle),
-            new Topic(TutorialTopics.Rinkai, Scene.Battle),
-            new Topic(TutorialTopics.Provision, Scene.Map),
-            new Topic(TutorialTopics.Flee, Scene.Battle),
-            new Topic(TutorialTopics.Inventory, Scene.Any),
-            new Topic(TutorialTopics.Equip, Scene.Any),
-            new Topic(TutorialTopics.Shop, Scene.Any),
-            new Topic(TutorialTopics.Origin, Scene.Any),
-            new Topic(TutorialTopics.LayerBoss, Scene.Battle),
-            new Topic(TutorialTopics.BossDown, Scene.Battle),      // 2026-11-13: 表に無く、 Request が黙って捨てていた (docs/qa/spec-gaps.md G-21)
-            new Topic(TutorialTopics.MetaPanel, Scene.Any),
-            new Topic(TutorialTopics.Challenge, Scene.Title),
+            new Topic(TutorialTopics.RunAndReturn, Scene.Title, ManualOnly),
+            new Topic(TutorialTopics.WalkLayer, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.Storm, Scene.Map, null,
+                "宝・秘宝の取得や戦闘の勝利で**不安定**が溜まり、一定に達すると**嵐**が始まる。安全な輪の外へ歩くと **HP を失い**、輪はボスへ向かって縮む。\n右上の 4 箱は**出現の枠**。秘宝を取ると軸が登録され、4 枠埋まると以後その 4 軸と枠外だけが出る。"),
+            new Topic(TutorialTopics.AxisLock, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.Patrol, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.Outpost, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.CombatForm, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.RollDice, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Telegraph, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Plug, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Deck, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Kinds, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.GrowDeck, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Order, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.BlockAndShield, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.JustGuard, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.LethalParry, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Long, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Dice, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Role, Scene.Battle, null,
+                "振った 3 つの目に同じ目が **2 つ** または **3 つ（ゾロ目）** そろうと**役**が成立する。\n役は**振り終えた出目だけで自動で効き**、カードの挿し方は関係しない。効果はそろった目ごとに異なる。"),
+            new Topic(TutorialTopics.Crit, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.ForceCrit, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Keyword, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Poison, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Bleed, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Charge, Scene.Battle, null,
+                "**充電**はこちら側に蓄積し、**ダイスの全振り直し**や充電を払うカード・秘宝に使える。\n振り直し費用は戦闘中に増え続ける。また、一定量以上を保っている間だけ効く品（**過充電**）もある。"),
+            new Topic(TutorialTopics.Rinkai, Scene.Battle, null,
+                "**臨界**メーターは臨界の秘宝を持つときだけ動き、攻撃カードに挿した**出目の合計（等倍）**で攻撃前に溜まる。\n上限に達するとその場で**爆発**して大ダメージを与え、メーターは戻る。"),
+            new Topic(TutorialTopics.Provision, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.Flee, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Inventory, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Equip, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Shop, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Origin, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.LayerBoss, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.BossDown, Scene.Battle, null,
+                "攻撃カードに挿した**ダイスの面の数字**がボスの**混乱**に溜まる（増減効果は乗らない）。\n**大技のターン**に満ちると大技を止めて次ターン**ダウン（被ダメ 2 倍）**。通常ターンは**よろめき**（行動停止のみ）、チャージ中は無効になる。"),
+            new Topic(TutorialTopics.MetaPanel, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Challenge, Scene.Title, ManualOnly),
         };
 
         // ── 待ち行列 (部品が無くても頼める・場面をまたいで残る) ──
@@ -197,6 +268,7 @@ namespace UI.Game2D
         private RectInt? _focus; private int _stable; private string _probe; private RectInt? _probeRect; private float _probeT;
         private int _winW = W;
         private Game2DTutorialText.Entry _entry;
+        private string _shortBody;
         private readonly List<Page> _pages = new List<Page>();
         private int _page, _w, _h, _px, _py, _hoverBtn = -1, _lastOwned = -1;
         private float _t; private bool _dirty;
@@ -277,7 +349,8 @@ namespace UI.Game2D
             else if (ph == GameManager.GamePhase.MapNavigation)
             {
                 Request(TutorialTopics.WalkLayer);
-                var fm = gm.FreeMap;      // 「巡回するもの」: 縄張りの番人が居る層に入った (縄張りは層に入った時から地図に赤く出ている)
+                var fm = gm.FreeMap;
+                if (fm != null && fm.StormMode) Request(TutorialTopics.Storm);      // 「嵐と不安定」: 嵐のある層に初めて入った時 (不安定・出現枠の 1 頁要約)
                 if (fm != null && fm.FoeAlive && fm.Territory.Count > 0) Request(TutorialTopics.Patrol);
             }
             var run = gm.Run;
@@ -377,6 +450,8 @@ namespace UI.Game2D
         private void Show(string title)
         {
             _entry = Game2DTutorialText.Find(title); if (_entry == null) return;
+            int idx = IndexOf(title);
+            _shortBody = idx >= 0 ? Table[idx].shortBody : null;
             _cur = title; _page = 0; _t = 0f; _hoverBtn = -1; _dirty = true;
             _focus = FocusRect(title);
             Layout();
@@ -386,7 +461,7 @@ namespace UI.Game2D
         }
 
         /// <summary>下げる (印は付けない)。</summary>
-        private void Hide() { _cur = null; _entry = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
+        private void Hide() { _cur = null; _entry = null; _shortBody = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
 
         // ── 強調 (issue #109) ──
         //   節ごとに「見てほしい部品」を決め、 その RectTransform の四隅から 480×270 の格子での範囲を求める (座標は部品の側が持つ)。
@@ -400,7 +475,8 @@ namespace UI.Game2D
         {
             switch (title)
             {
-                case TutorialTopics.WalkLayer: return Focus.NavTop;        // 天気・手番・所持金の帯
+                case TutorialTopics.WalkLayer:
+                case TutorialTopics.Storm: return Focus.NavTop;        // 天気・嵐・出現の枠の帯
                 case TutorialTopics.Telegraph: return Focus.Intent;        // 予告の枠
                 case TutorialTopics.Plug: return Focus.Ports;              // 出目と差し込み口
                 case TutorialTopics.Deck:
@@ -637,11 +713,22 @@ namespace UI.Game2D
             _pages.Clear();
             int LH = Game2DJpFont.LineH, cap = MaxLines * LH;
             var cur = new Page(); int y = 0;
-            foreach (var para in _entry.body.Split('\n'))
+            bool compact = !string.IsNullOrEmpty(_shortBody);
+            string src = compact ? _shortBody : _entry.body;
+            const int ParaGap = 4;
+            foreach (var para in src.Split('\n'))
             {
                 var lines = WrapEm(para, BodyW);
                 if (lines.Count == 0) continue;
-                if (cur.lines.Count > 0) { _pages.Add(cur); cur = new Page(); y = 0; }      // 段落ごとに改ページ
+                if (cur.lines.Count > 0)
+                {
+                    if (compact)
+                    {
+                        if (y + ParaGap + LH <= cap) y += ParaGap;
+                        else { _pages.Add(cur); cur = new Page(); y = 0; }
+                    }
+                    else { _pages.Add(cur); cur = new Page(); y = 0; }      // 全文モードは段落ごとに改ページ
+                }
                 foreach (var ln in lines)
                 {
                     if (y + LH > cap && cur.lines.Count > 0) { _pages.Add(cur); cur = new Page(); y = 0; }
@@ -655,31 +742,12 @@ namespace UI.Game2D
 
         private const int BodyY = TopY + TitleH + 7;
 
-        /// <summary>行頭に来ると読みにくい字 (前の行の終わりにぶら下げる)。</summary>
-        private const string NoHead = "、。，．・：；？！）」』】〉》ー…ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
-
         /// <summary>**…** を強調として読み、 幅 maxW で折り返す。 行頭の句読点は前の行へぶら下げる (Hang ドットまで)。</summary>
         private static List<Line> WrapEm(string s, int maxW)
         {
-            var chars = new List<char>(); var em = new List<bool>(); bool on = false;
-            for (int i = 0; i < s.Length; i++)
-            {
-                if (s[i] == '*' && i + 1 < s.Length && s[i + 1] == '*') { on = !on; i++; continue; }
-                chars.Add(s[i]); em.Add(on);
-            }
-            var outL = new List<Line>();
-            var sb = new System.Text.StringBuilder(); var eb = new List<bool>(); int w = 0;
-            for (int i = 0; i < chars.Count; i++)
-            {
-                char ch = chars[i]; int a = Game2DJpFont.Advance(ch);
-                if (w + a > maxW && sb.Length > 0 && !(NoHead.IndexOf(ch) >= 0 && w + a <= maxW + Hang))
-                {
-                    outL.Add(new Line { s = sb.ToString(), em = eb.ToArray() }); sb.Clear(); eb.Clear(); w = 0;
-                    if (ch == ' ' || ch == '　') continue;
-                }
-                sb.Append(ch); eb.Add(em[i]); w += a;
-            }
-            if (sb.Length > 0) outL.Add(new Line { s = sb.ToString(), em = eb.ToArray() });
+            var src = Game2DTutorialText.WrapEm(s, maxW, Hang, false);
+            var outL = new List<Line>(src.Count);
+            for (int i = 0; i < src.Count; i++) outL.Add(new Line { s = src[i].text, em = src[i].em });
             return outL;
         }
 
@@ -725,7 +793,10 @@ namespace UI.Game2D
                 Game2DJpFont.Draw(p, labels[i], r.x + (r.width - Game2DJpFont.Width(labels[i])) / 2, r.y + (BtnH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Ink);
             }
             // 足元の操作の案内 (ボタンの左)
-            const string hint = KeyGlyph.Space + " で次へ・" + KeyGlyph.Esc + " で閉じる";
+            string hint = _pages.Count > 1
+                ? KeyGlyph.Space + " で次へ・" + KeyGlyph.Esc + " で閉じる"
+                : KeyGlyph.Space + " / " + KeyGlyph.Esc + " で閉じる・全節は設定「手引き」";
+            if (Game2DJpFont.Width(hint) >= bx - x0) hint = KeyGlyph.Space + " で閉じる";
             if (Game2DJpFont.Width(hint) < bx - x0) Game2DJpFont.Draw(p, hint, x0 + 2, by + (BtnH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Dim);
             // 入り: 網目 (4×4 Bayer) で出る
             if (_t < InDur)
