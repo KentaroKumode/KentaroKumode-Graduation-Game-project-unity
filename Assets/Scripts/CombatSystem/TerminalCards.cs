@@ -59,23 +59,6 @@ namespace CombatSystem
         Broom = 1 << 16,       // 灰払いの箒
     }
 
-    /// <summary>役の軸の品のうち、 端子の解決 (<see cref="TerminalCards.Resolve"/> の 6d) の中で効く物 (2026-11-21・full-item-rework-ledger §⑧)。
-    /// 戦闘の始めに所持品から <see cref="TerminalBattleState.roleItems"/> へ入れる (CombatManager.BeginTerminalDeck・<see cref="TerminalCards.RoleItemsOf"/>)。
-    /// 役は振った 3 つの目で決まるので、 Resolve が同じ判定 (<see cref="TerminalCards.RoleOf"/>) で立つ役を出して効かせる (本体・画面の見込み・BOT の配線と先読みが一致する)。</summary>
-    [Flags]
-    public enum RoleItems
-    {
-        None = 0,
-        WoodTag = 1 << 0,      // 潮目の木札
-        NotchBoard = 1 << 1,   // 進軍の角笛
-        Chipped = 1 << 2,      // 欠け目の見立て (防御の無視の分・目盛りの削りは RoleEffects.cs)
-        Gear = 1 << 3,         // 追撃の弾帯
-        Clapper = 1 << 4,      // 揃いのメトロノーム (与ダメージの分・手札と無料の振り直しは RoleEffects.cs)
-        Thunder = 1 << 5,      // 轟きの鉄球
-        Bloodmark = 1 << 6,    // 連勝の銀杯
-        Pouch = 1 << 7,        // 擦り切れた賽袋 (振り直したターンのブロックの分・無料の振り直しは CombatManager.FreeRerollsLeft)
-    }
-
     /// <summary>端子の名前 (id = 表示名・品と同じ規則)。 **文字列を直書きしない** ── ここを経由する。</summary>
     public static class TerminalIds
     {
@@ -102,8 +85,8 @@ namespace CombatSystem
         // 采配と共通の端子 (2026-11-20・段 1-e・item-overhaul-spec §8 / §12-4・名前は仮)。 〈焼却斬り〉だけ山札の軸の端子
         public const string BurnSlash = "焼却斬り", Reload = "緊急再装填", OneCut = "一刀両断", Gear = "歯車の軸", Bell = "巡りの鐘" /* 設計書の〈残響の鐘〉(〈残響〉と紛れるので仮に改名) */,
             Mikiri = "見切りの構え", Crush = "崩し斬り";
-        // 役の軸の端子 (2026-11-21・段 1-f・item-overhaul-spec §8-1 / §12-4・名前は仮)
-        public const string DiceTable = "賽振り台", RoleDrop = "役落とし";
+        // 援護の軸の専用端子 2 枚 (旧 DiceTable / RoleDrop を置換)
+        public const string ReloadStand = "装填台", CommandArrow = "号令の一矢";
 
         /// <summary>強化した端子の名前の印 (全角の「＋」・2026-11-20)。</summary>
         public const string UpgradeMark = "＋";
@@ -203,8 +186,8 @@ namespace CombatSystem
         public int engineDrawTurn;
         /// <summary>この戦闘で〈巡りの鐘〉を使った回数 (切り直すたび、 次のターンに多く引く枚数・<see cref="TerminalDeckState.BeforeShuffle"/>)。</summary>
         public int bells;
-        /// <summary>賽目の品の旗 (戦闘の始めに所持品から・CombatManager.BeginTerminalDeck・2026-11-21)。</summary>
-        public RoleItems roleItems;
+        /// <summary>援護の品の旗 (戦闘の始めに所持品から・CombatManager.BeginTerminalDeck・<see cref="SupportCore.ItemsOf"/>)。</summary>
+        public SupportItems supportItems;
         /// <summary>充電の品の旗 (戦闘の始めに所持品から・CombatManager.BeginTerminalDeck・<see cref="ChargeCore.ItemsOf"/>・2026-11-21)。</summary>
         public ChargeItems chargeItems;
         /// <summary>毒の品の旗 (戦闘の始めに所持品から・CombatManager.BeginTerminalDeck・<see cref="PoisonCore.ItemsOf"/>・2026-11-21)。</summary>
@@ -297,6 +280,8 @@ namespace CombatSystem
         public int[] roleDiceCut;
         /// <summary><see cref="roleDiceCut"/> を引いた後の目 (この目のダイスにだけ足し戻す・BOT が仮の目で解決を試す時は足さない)。</summary>
         public int[] roleDiceAt;
+        /// <summary>援護の軸の現在の戦闘状態 (装填・着弾数・溜め等。CombatManager.TerminalEnvNow が入れる)。</summary>
+        public SupportCore.State support;
     }
 
     /// <summary>1 ターンの端子の結果。 本体がこれを攻撃・防御・充電・戦闘の情報へ反映する。</summary>
@@ -353,10 +338,17 @@ namespace CombatSystem
         public bool enemyStunNext, ignoreDefense;
         /// <summary>このターンの攻撃が無視する敵の防御 (〈継ぎ目のない導線〉・本体が ctx.playerArmorPen へ足す)。</summary>
         public int armorPen;
-        /// <summary>このターンに立つ役 (<see cref="TerminalCards.RoleOf"/>・2026-11-21): 0 = 立たない / 1 = 2 個そろい / 2 = ゾロ目か連なり。 端子〈役落とし〉と賽目の品が読む。</summary>
+        /// <summary>このターンに立つ役 (<see cref="TerminalCards.RoleOf"/>・2026-11-21): 0 = 立たない / 1 = 2 個そろい / 2 = ゾロ目か連なり。</summary>
         public int roleNow;
-        /// <summary>次のターンの最初の振り直しの充電の費用から引く量 (〈賽振り台〉・2026-11-21)。 本体が nextTurnBuffs (CombatManager.RerollDiscountKey) へ足す。</summary>
-        public int rerollDiscountNext;
+        /// <summary>援護の軸の配線見込み: 配線前後の【装填】と差分。</summary>
+        public int supportAmmoBefore, supportAmmoAfter, supportAmmoDelta;
+        /// <summary>援護の軸の配線確定時発射数・ダメージ (カード発動・条件達成秘宝による即時発射分)。</summary>
+        public int supportWiredShots, supportWiredDmg;
+        /// <summary>援護の軸のターン全体予測発射数・ダメージ (配線分 + 攻撃命中時の〈腰だめの矢筒〉〈轟きの鉄球〉見込み)。</summary>
+        public int supportForecastShots, supportForecastDmg;
+        /// <summary>Resolve が <see cref="blockAdd"/> / <see cref="TerminalBattleState.extraDrawNext"/> / <see cref="enemyAttackMul"/> に織り込み済みの援護配線副次効果 (実戦側の二重計上防止用)。</summary>
+        public int supportWiredBlockAdded, supportWiredExtraDrawAdded;
+        public bool supportSmokeCutApplied, supportDoubler;
         /// <summary>エスカレーションの段階を戻す数 (〈氷結瓶〉・溜まりが届いた〈鎮静香〉。 〈残響〉の 2 回目・1 ターンに 2 回届いた〈鎮静香〉も数える・2026-11-20〜 旧: 真偽で 1 段だけ)。</summary>
         public int retreatStage;
         /// <summary>時計の賽の端子: エスカレーションの次の段階を何ターン先へ送るか (挿した出目の合計)。</summary>
@@ -541,25 +533,6 @@ namespace CombatSystem
             WorkbenchPer = 5, WorkbenchBlock = 3, WorkbenchMax = 3, AshNeed = 3, EngineEvery = 2, EngineDrawMax = 2;
         /// <summary>〈取っておきの銀弾〉与ダメージ % の池 / 〈常設の作業台〉常設 1 枚あたりの最終与ダメージ / 〈廃材組みの蒸気機関〉使い捨て 1 回あたりの最終与ダメージ。</summary>
         public const float FoldedPerStreak = 0.25f, WorkbenchFinalPct = 0.25f, AshPer = 0.09f, SeamlessFinalPct = 0.25f;   // answer14: 作業台 13% → 25%・継ぎ目 補助 1 枚につき最終 +25%
-        // ===== 賽目 (役の軸) の品の数値 (2026-11-21・段 1-f・item-overhaul-spec §5・未測定) =====
-        /// <summary>〈潮目の木札〉4・5 の役のターン 各撃の攻撃 +N・ブロック +N / 〈進軍の角笛〉3・4 の役のターン 各撃の攻撃 + min(上限, 役の回数 × N) (ゾロ目なら 2 倍) /
-        /// 〈欠け目の見立て〉1・2 の役のターン 防御の無視 / 〈追撃の弾帯〉振り直し＋3 の役のターン 各撃 +N / 〈轟きの鉄球〉ブロック (full-item-rework-ledger §⑧・未測定)。</summary>
-        public const int WoodTagAttack = 1, WoodTagBlock = 2, NotchBoardPer = 1, NotchBoardMax = 6, ChippedPen = 12, GearAttack = 8, GearAttackHigh = 10, ThunderBlock = 10, ThunderRerollBlock = 10, PouchBlock = 5;   // answer12: 歯車 +5 → +7・雷鳴の振り直しの役 ブロック +8・賽袋 振り直しブロック +5
-          // answer9: 歯車 3 の役 +6 → どの役も +5 (3 の役かゾロ目は +10)・雷鳴 ブロック +4 → +10
-        /// <summary>役の軸の品が働く役の目 (2026-11-22・どの役でも → 目を指定)。 *Faces = 目の集合 (ビット 1 &lt;&lt; 目・<see cref="FaceIn"/>)。
-        /// 2026-11-22 neon 収束で広げた: 木札 5 → 4・5 / 刻み板 4 → 3・4 / 見立て 1 → 1・2 / 導管 2 → 1・2・3。 〈小口の錠前〉は RoleEffects.cs。</summary>
-        public const int WoodTagFaces = 1 << 4 | 1 << 5, NotchBoardFaces = 1 << 3 | 1 << 4, ChippedFaces = 1 << 1 | 1 << 2, GearFace = 3, ConduitFaces = 1 << 1 | 1 << 2 | 1 << 3;
-        /// <summary>目 <paramref name="face"/> (1〜6・連なりは 0 でどの集合にも入らない) が集合 <paramref name="faces"/> に入るか。</summary>
-        public static bool FaceIn(int faces, int face) => face > 0 && ((faces >> face) & 1) != 0;
-        /// <summary>〈揃いのメトロノーム〉与ダメージ % の池 / 〈轟きの鉄球〉最終与ダメージ / 〈連勝の銀杯〉2 個そろいの役のターン 役の回数 1 回あたりの最終与ダメージ・上限
-        /// (2026-11-22 neon 収束: 3・4 の役 × 5% → すべての役 × 8% → final4: 2 個そろいだけ (ゾロ目・連なりでは働かない) × 10%・上限 50% → final5: × 7%・上限なし)。</summary>
-        public const float ClapperPct = 0.25f, ThunderFinalPct = 0.45f, ThunderRerollPct = 0.35f, BloodmarkPer = 0.08f;   // answer14: 拍子木 12% → 25%・雷鳴 振り直しの他の役 30% → 35%   // answer12: 雷鳴 振り直したターンの他の役 +30%・符丁 7% → 8%
-          // answer9: 雷鳴 +20% → +45%
-        /// <summary>〈連勝の銀杯〉が働く役 = 2 個そろい (ゾロ目・連なりでは働かない・2026-11-22 final4)。 本体と BOT が同じ判定。</summary>
-        public static bool BloodmarkFires(RoleKind k) => true;   // answer9: どの役でも (旧 2 個そろいだけ)
-        /// <summary>〈賽振り台〉次のターンの最初の振り直しの費用から引く上限 (min(上限, 役の回数)) / 〈役落とし〉役が成立したターン 攻撃 + 役の回数 × N。
-        /// 役の回数 = この戦闘で役が成立した回数 (このターンの役を含む・役の軸の品と同じ数え方・台帳 §⑧)。 *Up = 強化した端子。</summary>
-        public const int DiceTableCap = 6, DiceTableCapUp = 8, RoleDropPer = 3, RoleDropPerUp = 4;
         // ===== 采配と共通の端子 (2026-11-20・段 1-e・未測定) =====
         /// <summary>〈焼却斬り〉出目の倍率 / 使い捨て 1 回あたり (2026-11-22・旧 max(2, 采配)) / 〈一刀両断〉出目の倍率 / 〈歯車の軸〉挿した目 1 つあたり / 〈見切りの構え〉固定加算 / 〈崩し斬り〉最大 HP の %。 *Up = 強化した端子。</summary>
         public const int BurnSlashMul = 2, BurnSlashMulUp = 3, BurnSlashPer = 2, BurnSlashPerUp = 3, OneCutMul = 4, OneCutMulUp = 5, GearPip = 2, GearPipUp = 3, MikiriBonus = 3, CrushPct = 8, CrushPctUp = 10;
@@ -647,9 +620,9 @@ namespace CombatSystem
             [TerminalIds.Gear] = "出目は挿せない。場にあれば、毎ターン最初に発動した基本以外のカード (場の左から) の挿した目 1 つにつき +" + GearPipUp + "。一度引くとこの戦闘中ずっと場に残る。",
             [TerminalIds.Bell] = "この戦闘の残りの間、山札を切り直すたび、次のターンにカードを 1 枚多く引く。出目 +" + UpPipBlock2 + " を充電に。",
             [TerminalIds.Mikiri] = "出目 +" + MikiriBonus + " をブロックに。敵が大技を予告したターンなら 2 倍。",
-            // 役の軸の端子 (2026-11-21)
-            [TerminalIds.DiceTable] = "出目の半分 (切り上げ) をブロックに、充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCapUp + ", この戦闘で役が成立した回数)。",
-            [TerminalIds.RoleDrop] = "出目を攻撃に。このターン役が成立していれば、攻撃 +この戦闘で役が成立した回数 ×" + RoleDropPerUp + " (ゾロ目・連なりなら 2 倍)。",
+            // 援護の軸の専用端子 2 枚
+            [TerminalIds.ReloadStand] = "出目をブロックに、【装填】+(出目の半分 (切り上げ) + " + SupportCore.ReloadStandUpBonus + ") (最大 +" + SupportCore.ReloadStandMaxUp + ")。",
+            [TerminalIds.CommandArrow] = "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpendUp + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 " + SupportCore.CommandArrowBaseUp + "・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。",
             [TerminalIds.Crush] = "出目 ×" + CrushMul + " +" + UpPipBlock2 + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPctUp + "% の軽減不可ダメージ。",
         };
 
@@ -849,10 +822,9 @@ namespace CombatSystem
                 Rare(Once(D(TerminalIds.Bell, S, "この戦闘の残りの間、山札を切り直すたび、次のターンにカードを 1 枚多く引く。出目を充電に。"))),
                 D(TerminalIds.Mikiri, B, "出目 +" + MikiriBonus + " をブロックに。敵が大技を予告したターンなら 2 倍。", TerminalCond.AtMost3),
                 D(TerminalIds.Crush, A, "出目 ×" + CrushMul + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPct + "% の軽減不可ダメージ。", TerminalCond.AtLeast4),
-                // ── 役の軸の端子 (2026-11-21・段 1-f・item-overhaul-spec §8-1 / §12-4) ──
-                //   〈賽振り台〉: 配線は振り直しの後なので、 安くするのは次のターンの最初の振り直し (§12-4)
-                D(TerminalIds.DiceTable, C, "出目の半分 (切り上げ) をブロックに、充電 +出目。次のターンの最初の振り直しの充電の費用 −min(" + DiceTableCap + ", この戦闘で役が成立した回数)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Role),
-                D(TerminalIds.RoleDrop, A, "出目を攻撃に。このターン役が成立していれば、攻撃 +この戦闘で役が成立した回数 ×" + RoleDropPer + " (ゾロ目・連なりなら 2 倍)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Role),
+                // ── 援護の軸の専用端子 2 枚 ──
+                D(TerminalIds.ReloadStand, B, "出目の半分 (切り上げ) をブロックに、【装填】+出目の半分 (切り上げ) (最大 +" + SupportCore.ReloadStandMax + ")。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Support),
+                D(TerminalIds.CommandArrow, A, "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpend + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 " + SupportCore.CommandArrowBase + "・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Support),
             };
         }
 
@@ -1282,8 +1254,9 @@ namespace CombatSystem
             // ── 6c. 山札の品 (full-item-rework-ledger §⑦)。 攻撃 +N は攻撃の端子の撃 1 つずつに足す (ADR-0016・品の攻撃 +N と同じく全部の撃へ・攻撃しないターンは入らない) ──
             ApplyDeckItems(board, defs, state, o);
 
-            // ── 6d. 賽目の品 (2026-11-21・段 1-f)。 役が立ったターン、 攻撃 +N は撃 1 つずつに (6c と同じ形) ──
-            ApplyRoleItems(in env, state, o, roleKind);
+            // ── 6d. 援護の軸 (装填・専用カード・配線時発射・攻撃命中見込みの一括見積もり) ──
+            o.supportDoubler = doubler;
+            ApplySupportWiringAndForecast(defs, n, fSum, doubler, in env, state, o);
 
             // ── 6e. 挑戦カードの裏 (2026-11-22・CardRules)。 札が無ければ何もしない ──
             ApplyCardBuffs(state, o);
@@ -1437,8 +1410,8 @@ namespace CombatSystem
         }
 
         /// <summary>挑戦カードの裏のうち、 端子の解決の中で効く物 (Resolve の 6e・値は <see cref="CardRules"/>)。
-        /// 〈刃研ぎ〉撃ごとの攻撃 +N・〈追い打ち〉ボスのダウン中のターンの撃ごとの攻撃 +N・〈手捌き〉使い捨てを使うたびブロック +N・〈手馴染み〉役が立ったターン ブロック +N・
-        /// 〈初太刀〉戦闘の 1 ターン目の撃ごとの出血 +N (5f の出血に足す)。</summary>
+        /// 〈刃研ぎ〉撃ごとの攻撃 +N・〈追い打ち〉ボスのダウン中のターンの撃ごとの攻撃 +N・〈手捌き〉使い捨てを使うたびブロック +N・
+        /// 〈初太刀〉戦闘の 1 ターン目の撃ごとの出血 +N (5f の出血に足す)。 (〈補給線〉v2 の援護発射ブロックは 6d の <see cref="SupportCore"/> で入る)</summary>
         private static void ApplyCardBuffs(TerminalBattleState st, TerminalOutcome o)
         {
             int each = CardRules.BladeAtk + (BossDown.ActiveNow ? CardRules.PursuitAtk : 0);
@@ -1446,64 +1419,79 @@ namespace CombatSystem
                 o.AddAttr(-1, "", "挑戦カード", TerminalAttrKind.AddBase, each, false);
             AddBonusPerAttackHit(o, each, "挑戦カード");
             if (CardRules.DisposeBlock > 0 && o.disposedNow > 0) o.blockAdd += CardRules.DisposeBlock * o.disposedNow;
-            if (CardRules.RoleBlock > 0 && o.roleNow > 0) o.blockAdd += CardRules.RoleBlock;
             if (CardRules.FirstStrikeBleed > 0 && st.turn == 1)
                 for (int h = 0; h < o.attackHitBleed.Count; h++) o.attackHitBleed[h] += CardRules.FirstStrikeBleed;
         }
 
-        /// <summary>役の軸の品のうち、 端子の解決の中で効く物 (Resolve の 6d)。 旗は <see cref="TerminalBattleState.roleItems"/>。 役の回数はこのターンの役を足して数える。</summary>
-        private static void ApplyRoleItems(in TerminalEnv env, TerminalBattleState st, TerminalOutcome o, RoleKind? rk)
+        /// <summary>援護の軸の配線フェーズ純粋解決と攻撃命中見込み (Resolve の 6d)。 本体・画面予告・BOT が同一の <see cref="SupportCore"/> 遷移を通る。</summary>
+        private static void ApplySupportWiringAndForecast(TerminalDef[] defs, int diceCount, int[] fSum, bool doubler, in TerminalEnv env, TerminalBattleState st, TerminalOutcome o)
         {
-            var f = st.roleItems;
-            if (f == RoleItems.None) return;
-            if ((f & RoleItems.Pouch) != 0 && env.diceRerolled) o.blockAdd += PouchBlock;   // 〈擦り切れた賽袋〉振り直したターン 役の有無を問わず (answer12)
-            if (rk == null) return;
-            var k = rk.Value;
-            bool big = YachtRoles.IsBig(k);
-            int count = st.roleCount + 1, each = 0, face = FaceOfRole(k);   // 品の条件は目の役 (2026-11-22・連なりはどの目でもない)
-            bool recAttr = o.attrEntries != null, hasAtk = o.attackHits.Count > 0;
-            if ((f & RoleItems.WoodTag) != 0 && FaceIn(WoodTagFaces, face))                                           // 〈潮目の木札〉4〈攻め〉・5〈守り〉
+            SupportCore.State sup = env.support;
+            if (sup.items == SupportItems.None && st.supportItems != SupportItems.None) sup.items = st.supportItems;
+            if (sup.supplyFireBlock == 0 && CardRules.SupportFireBlock > 0) sup.supplyFireBlock = CardRules.SupportFireBlock;
+            if (sup.turn <= 0) sup.turn = Math.Max(1, st.turn > 0 ? st.turn : 1);
+
+            o.supportAmmoBefore = sup.ammo;
+            int simHp = env.enemyHp > 0 ? env.enemyHp : int.MaxValue;
+            var wiredFx = default(SupportCore.StepEffects);
+
+            int totalAct = 0, atkAct = 0, nonAtkAct = 0, blkAct = 0;
+            for (int i = 0; i < o.fired.Count; i++)
             {
-                each += WoodTagAttack; o.blockAdd += WoodTagBlock;
-                if (recAttr && hasAtk && WoodTagAttack > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleWoodTag, null, TerminalAttrKind.AddBase, WoodTagAttack, true);
+                int s = o.fired[i];
+                var d = defs[s];
+                if (d == null) continue;
+                totalAct++;
+                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
+                if (d.kind == TerminalKind.Block) blkAct++;
+                int times = doubler && d.baseId != TerminalIds.Doubler ? 2 : 1;
+                int sum = i < o.firedSums.Count ? o.firedSums[i] : fSum[s];
+                SupportCore.QueueCardActivation(ref sup, d.baseId, d.upgraded, sum, times, ref simHp, ref wiredFx);
             }
-            if ((f & RoleItems.Gear) != 0 && env.diceRerolled)                                                        // 〈追撃の弾帯〉振り直したターンのどの役も (3 の役かゾロ目は倍・answer9)
+            for (int r = 0; r < o.rebooted.Count; r++)
             {
-                int add = face == GearFace || (big && k != RoleKind.Straight) ? GearAttackHigh : GearAttack;
-                each += add;
-                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleGear, null, TerminalAttrKind.AddBase, add, true);
+                int s = o.rebooted[r];
+                var d = defs[s];
+                if (d == null) continue;
+                totalAct++;
+                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
+                if (d.kind == TerminalKind.Block) blkAct++;
+                SupportCore.QueueCardActivation(ref sup, d.baseId, d.upgraded, fSum[s], 1, ref simHp, ref wiredFx);
             }
-            if ((f & RoleItems.NotchBoard) != 0 && FaceIn(NotchBoardFaces, face))                                     // 〈進軍の角笛〉3〈追撃〉・4〈攻め〉 (回数はどの役も)
+
+            int unallocated = 0;
+            for (int i = 0; i < diceCount; i++) if (o.slotOfDie[i] < 0) unallocated++;
+
+            SupportCore.ResolvePostWiringConditionsPure(
+                ref sup, totalAct, atkAct, nonAtkAct, blkAct, env.diceRerolled, unallocated, ref simHp, ref wiredFx);
+
+            if (wiredFx.blockAdd > 0)
             {
-                int add = Math.Min(NotchBoardMax, NotchBoardPer * count) * (big ? 2 : 1);
-                each += add;
-                if (recAttr && hasAtk && add > 0) o.AddAttr(-1, GameLoop.ItemIds.RoleNotchBoard, null, TerminalAttrKind.AddBase, add, true);
+                o.blockAdd += wiredFx.blockAdd;
+                o.supportWiredBlockAdded = wiredFx.blockAdd;
             }
-            if ((f & RoleItems.Chipped) != 0 && FaceIn(ChippedFaces, face)) o.armorPen += ChippedPen;                 // 〈欠け目の見立て〉1〈特別〉・2〈封じ〉
-            if ((f & RoleItems.Clapper) != 0 && face != 0 && face == st.roleLastFace)                                 // 〈揃いのメトロノーム〉同じ目が続いた
+            if (wiredFx.extraDrawNext > 0)
             {
-                o.outgoingPctAdd += ClapperPct;
-                if (recAttr && ClapperPct > 0f) o.AddAttr(-1, GameLoop.ItemIds.RoleClapper, null, TerminalAttrKind.AddOutPct, ClapperPct, true);
+                st.extraDrawNext += wiredFx.extraDrawNext;
+                o.supportWiredExtraDrawAdded = wiredFx.extraDrawNext;
             }
-            if ((f & RoleItems.Thunder) != 0 && big)                                                                  // 〈轟きの鉄球〉
+            if (wiredFx.smokeTriggered)
             {
-                float mul = 1f + ThunderFinalPct;
-                o.damageMul *= mul; o.blockAdd += ThunderBlock;
-                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleThunder, null, TerminalAttrKind.MulDamageMul, mul, true);
+                o.enemyAttackMul *= (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f;
+                o.supportSmokeCutApplied = true;
             }
-            else if ((f & RoleItems.Thunder) != 0 && env.diceRerolled)                                                // 〈轟きの鉄球〉振り直したターンの他の役 (answer12)
-            {
-                float mul = 1f + ThunderRerollPct;
-                o.damageMul *= mul; o.blockAdd += ThunderRerollBlock;
-                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleThunder, null, TerminalAttrKind.MulDamageMul, mul, true);
-            }
-            if ((f & RoleItems.Bloodmark) != 0 && BloodmarkFires(k))                                                  // 〈連勝の銀杯〉どの役でも (回数はどの役も・answer9)
-            {
-                float mul = 1f + BloodmarkPer * count;
-                o.damageMul *= mul;
-                if (recAttr && mul > 1f) o.AddAttr(-1, GameLoop.ItemIds.RoleBloodmark, null, TerminalAttrKind.MulDamageMul, mul, true);
-            }
-            AddBonusPerAttackHit(o, each, "役の品");
+
+            o.supportAmmoAfter = sup.ammo;
+            o.supportAmmoDelta = o.supportAmmoAfter - o.supportAmmoBefore;
+            o.supportWiredShots = wiredFx.shotsFired;
+            o.supportWiredDmg = wiredFx.totalLanded;
+
+            SupportCore.State forecastSup = sup;
+            int forecastHp = simHp;
+            var forecastFx = wiredFx;
+            SupportCore.ForecastAttackHitTriggersPure(ref forecastSup, o.attackHits.Count, ref forecastHp, ref forecastFx);
+            o.supportForecastShots = forecastFx.shotsFired;
+            o.supportForecastDmg = forecastFx.totalLanded;
         }
 
         /// <summary>役 <paramref name="k"/> の目 (2 個そろい・ゾロ目の目・連なりは 0)。 役の軸の品の条件 (2026-11-22)。</summary>
@@ -1548,21 +1536,6 @@ namespace CombatSystem
             var t = YachtRoles.Of(YachtRoles.FaceOf(k), true);
             return (sealedMask & (1 << (int)t)) != 0 ? k : t;
         }
-
-        /// <summary>所持品から賽目の品の旗を作る (戦闘の始め・CombatManager.BeginTerminalDeck)。</summary>
-        public static RoleItems RoleItemsOf(GameLoop.RunState run)
-        {
-            var f = RoleItems.None;
-            foreach (var (id, flag) in RoleItemTable) if (ItemSystem.PassiveSkills.AxisRules.Owns(run, id)) f |= flag;
-            return f;
-        }
-        private static readonly (string id, RoleItems flag)[] RoleItemTable =
-        {
-            (GameLoop.ItemIds.RoleWoodTag, RoleItems.WoodTag), (GameLoop.ItemIds.RoleNotchBoard, RoleItems.NotchBoard),
-            (GameLoop.ItemIds.RoleChipped, RoleItems.Chipped), (GameLoop.ItemIds.RoleGear, RoleItems.Gear),
-            (GameLoop.ItemIds.RoleClapper, RoleItems.Clapper), (GameLoop.ItemIds.RoleThunder, RoleItems.Thunder),
-            (GameLoop.ItemIds.RoleBloodmark, RoleItems.Bloodmark), (GameLoop.ItemIds.RoleBag, RoleItems.Pouch),
-        };
 
         /// <summary>所持品から山札の品の旗を作る (戦闘の始め・CombatManager.BeginTerminalDeck)。</summary>
         public static DeckItems DeckItemsOf(GameLoop.RunState run)
@@ -1792,11 +1765,9 @@ namespace CombatSystem
                 case TerminalIds.Bell: st.bells++; o.chargeAdd += sum + p2; break;
                 case TerminalIds.Mikiri: o.blockAdd += (sum + MikiriBonus) * (env.heavyTurn ? 2 : 1); break;      // 強化は条件 (4 以下) だけ
                 case TerminalIds.Crush: o.attackAdd += sum * CrushMul + p2; break;      // 目盛りを割った時の追加は本体の撃の輪 (attackHitIds)
-                // 役の軸の端子 (2026-11-21)。 立つ役は Resolve の 5. の頭で決めた o.roleNow (ResolveRoles と同じ判定)
-                case TerminalIds.DiceTable: o.blockAdd += (sum + 1) / 2; o.chargeAdd += sum; o.rerollDiscountNext += Math.Min(up ? DiceTableCapUp : DiceTableCap, st.roleCount + (o.roleNow > 0 ? 1 : 0)); break;
-                case TerminalIds.RoleDrop:
-                    o.attackAdd += sum + (o.roleNow > 0 ? (st.roleCount + 1) * (up ? RoleDropPerUp : RoleDropPer) * (o.roleNow >= 2 ? 2 : 1) : 0);
-                    break;
+                // 援護の軸の専用端子 2 枚 (【装填】の獲得・消費と援護射撃は 6d の SupportCore で一括処理)
+                case TerminalIds.ReloadStand: o.blockAdd += up ? sum : (sum + 1) / 2; break;
+                case TerminalIds.CommandArrow: o.attackAdd += sum; break;
             }
         }
     }

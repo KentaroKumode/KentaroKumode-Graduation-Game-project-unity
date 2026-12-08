@@ -47,7 +47,6 @@ namespace GameLoop
         public static FreeMapPerks PerksFor(RunState run)
         {
             int mask = 0;
-            if (Has(run, ItemIds.NavSmokeBall))   mask |= 1 << 0;
             if (Has(run, ItemIds.NavMapSketch))   mask |= 1 << 2;
             if (Has(run, ItemIds.NavMirrorCharm)) mask |= 1 << 4;
             if (Has(run, ItemIds.NavNightRing))   mask |= 1 << 5;
@@ -60,7 +59,6 @@ namespace GameLoop
             if (mask == _cacheMask && _cache != null) return _cache;
             var p = new FreeMapPerks
             {
-                smokeCharges  = (mask & 1 << 0) != 0 ? 1 : 0,
                 sketchRadius  = (mask & 1 << 2) != 0 ? SketchRadius : 0,
                 familiarSee   = (mask & 1 << 4) != 0 ? MirrorFamiliarSee : FreeMapParams.FamiliarSee,
                 vision        = ((mask & 1 << 5) != 0 ? NightVision : FreeMapParams.Vision) + metaVision,

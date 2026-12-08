@@ -72,7 +72,7 @@ namespace CombatSystem
             _deck.BeginBattle(runDeck);
             // 山札の品: 端子の解決と山札の出し入れを変える品の旗 (本体も BOT の写しも state から読む)
             _deck.state.deckItems = TerminalCards.DeckItemsOf(run);
-            _deck.state.roleItems = TerminalCards.RoleItemsOf(run);      // 賽目の品 (2026-11-21・段 1-f)
+            _deck.state.supportItems = SupportCore.ItemsOf(run);         // 援護の品 (装填・専用カード・配線見込み)
             _deck.state.chargeItems = ChargeCore.ItemsOf(run);           // 充電の品 (再起動・オーバークロック・2026-11-21)
             _deck.state.poisonItems = PoisonCore.ItemsOf(run);           // 毒の品 (端子の解決の 5d・起爆の式・2026-11-21)
             _deck.state.shieldItems = ShieldCore.ItemsOf(run);           // シールドの品 (端子の解決の 5e・ジャスト防御の許容幅・2026-11-21)
@@ -174,7 +174,9 @@ namespace CombatSystem
             e.noAttack = GameLoop.Consumables.RapierContreOn(ctx);   // 〈シュヴァリエのレイピア〉のコントラタック中は攻撃の端子に挿せない
             e.sealedRoleMask = ctx.sealedRoleMask;                    // 立つ役 (TerminalCards.RoleOf) は ResolveRoles と同じ判定 (2026-11-21)
             e.roleDiceCut = (int[])_slothCut.Clone(); e.roleDiceAt = (int[])_slothAt.Clone();   // クェシナの怠惰: 立つ役は引く前の目で決める (RoleDice と同じ)
-            e.pairAsTriple = OmniPairNow(ctx);                        // 〈万象の賽盆〉: このターン 2 個そろいをゾロ目として扱う (振り直しの後に決める)
+            e.pairAsTriple = OmniPairNow(ctx);
+            e.support = ctx.supportState;
+            e.support.enemyDefense = ctx.enemyDefense;
             return e;
         }
 
@@ -241,7 +243,6 @@ namespace CombatSystem
             }
             if (o.chargeCapAdd > 0) ctx.chargeCapBonus += o.chargeCapAdd;      // 〈大導電＋〉: この戦闘の充電の上限 (満たす前に)
             if (o.chargeFill) ctx.AddCharge(ctx.ChargeCap);
-            if (o.rerollDiscountNext > 0) YachtRoleEffects.AddNextTurn(ctx, RerollDiscountKey, o.rerollDiscountNext);      // 〈賽振り台〉(2026-11-21)
             //   〈応急箱＋〉: 回復の量のうち、 最大 HP を超えた分 (回復する前の空きを超えた分) はシールドになる
             int overheal = o.overhealToShield > 0 ? Math.Max(0, o.overhealToShield - Math.Max(0, playerMaxHP - playerHP)) : 0;
             if (o.heal > 0) HealPlayer(o.heal);
@@ -256,6 +257,8 @@ namespace CombatSystem
             if (o.poison > 0) ItemSystem.PassiveSkills.Effects.Rw.Poison(ctx, o.poison);
             //   臨界: 配線フェーズの臨界（端子・5g秘宝群・攻撃出目の半分）を一括でメーターに足してから爆発判定（2026-11-26・HeatCore.Forecast と同じ一括式。ここで閾値をまたげばそのターンの攻撃すべてに【過熱】が乗る）
             ItemSystem.PassiveSkills.Keywords.Kw.AddWiredHeat(ctx, o);
+            //   援護: 配線フェーズのカード発動・専用カード・条件達成秘宝を実戦の敵 HP へ反映する
+            ApplyWiredSupport(ctx, o, ref enemyAtkValue);
             for (int r = 0; r < o.retreatStage; r++) YachtRoleEffects.AddEscalationDelay(ctx, YachtRoleEffects.TurnsToRetreatOneStage(ctx));
             if (o.escalationDelay > 0)      // 時計の賽 (ADR-0015)
             {
@@ -284,6 +287,143 @@ namespace CombatSystem
                 if (o.damageMul != 1f) sb.Append($" ×{o.damageMul:F2}");
                 Debug.Log(sb.ToString());
             }
+        }
+
+        /// <summary>配線フェーズの援護軸処理 (カード発動ごとの【装填】・〈装填台〉・〈号令の一矢〉・〈斉射のメトロノーム〉・配線条件秘宝) を実戦の ctx / enemyHP へ適用する。</summary>
+        private void ApplyWiredSupport(CombatContext ctx, TerminalOutcome o, ref int enemyAtkValue)
+        {
+            if (ctx == null || o == null || _deck == null) return;
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            var liveFx = default(SupportCore.StepEffects);
+            var board = _deck.board;
+
+            void RunCard(int slot, int sum, int times)
+            {
+                if (slot < 0 || slot >= board.Count) return;
+                var d = TerminalCards.Get(board[slot]);
+                if (d == null) return;
+
+                if (ctx.supportState.items != SupportItems.None)
+                {
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, 1);
+                    var fx0 = DrainSupportQueueRaw(ctx);
+                    liveFx.Merge(in fx0);
+                }
+                for (int t = 0; t < times; t++)
+                {
+                    if (d.baseId == TerminalIds.ReloadStand)
+                    {
+                        int halfUp = (sum + 1) / 2;
+                        int gain = d.upgraded ? Math.Min(SupportCore.ReloadStandMaxUp, halfUp + SupportCore.ReloadStandUpBonus) : Math.Min(SupportCore.ReloadStandMax, halfUp);
+                        SupportCore.EnqueueGainAmmo(ref ctx.supportState, gain);
+                        var fx1 = DrainSupportQueueRaw(ctx);
+                        liveFx.Merge(in fx1);
+                    }
+                    else if (d.baseId == TerminalIds.CommandArrow && enemyHP > 0)
+                    {
+                        int maxSpend = d.upgraded ? SupportCore.CommandArrowMaxSpendUp : SupportCore.CommandArrowMaxSpend;
+                        int spend = Math.Min(maxSpend, ctx.supportState.ammo);
+                        if (spend > 0)
+                        {
+                            ctx.supportState.ammo -= spend;
+                            int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
+                            int bp = d.upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
+                            SupportCore.EnqueueArrows(ref ctx.supportState, shots, bp, SupportCore.CommandArrowPenPct);
+                            var fx2 = DrainSupportQueueRaw(ctx);
+                            liveFx.Merge(in fx2);
+                        }
+                    }
+                }
+                if (enemyHP > 0)
+                {
+                    int mBefore = ctx.supportState.metronomeUsedTurn;
+                    SupportCore.QueueMetronomeOnCard(ref ctx.supportState);
+                    var fx3 = DrainSupportQueueRaw(ctx);
+                    liveFx.Merge(in fx3);
+                    if (ctx.supportState.metronomeUsedTurn > mBefore)
+                        RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportMetronome);
+                }
+            }
+
+            int totalAct = 0, atkAct = 0, nonAtkAct = 0, blkAct = 0;
+            for (int i = 0; i < o.fired.Count; i++)
+            {
+                int s = o.fired[i];
+                if (s < 0 || s >= board.Count) continue;
+                var d = TerminalCards.Get(board[s]);
+                if (d == null) continue;
+                totalAct++;
+                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
+                if (d.kind == TerminalKind.Block) blkAct++;
+                int sum = i < o.firedSums.Count ? o.firedSums[i] : 0;
+                int times = o.supportDoubler && d.baseId != TerminalIds.Doubler ? 2 : 1;
+                RunCard(s, sum, times);
+            }
+            for (int r = 0; r < o.rebooted.Count; r++)
+            {
+                int s = o.rebooted[r];
+                if (s < 0 || s >= board.Count) continue;
+                var d = TerminalCards.Get(board[s]);
+                if (d == null) continue;
+                totalAct++;
+                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
+                if (d.kind == TerminalKind.Block) blkAct++;
+                int fi = o.fired.IndexOf(s);
+                int sum = fi >= 0 && fi < o.firedSums.Count ? o.firedSums[fi] : 0;
+                RunCard(s, sum, 1);
+            }
+
+            int unallocated = 0;
+            if (o.slotOfDie != null)
+                for (int i = 0; i < o.slotOfDie.Length; i++) if (o.slotOfDie[i] < 0) unallocated++;
+
+            // 配線条件秘宝 (#3 見張りの短弓・#4 合図の木札・#5 追撃の弾帯・#6 撃鉄の尾錠・#7 火薬の革袋)
+            var sItems = ctx.supportState.items;
+            if (SupportCore.Has(sItems, SupportItems.WatchBow) && !ctx.supportState.watchBowArmedTurn && blkAct > 0)
+            {
+                ctx.supportState.watchBowArmedTurn = true;
+                liveFx.blockAdd += SupportCore.WatchBowBlock;
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportWatchBow);
+            }
+            if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.SignalTag) && !ctx.supportState.signalTagUsedTurn && atkAct > 0 && nonAtkAct > 0)
+            {
+                ctx.supportState.signalTagUsedTurn = true;
+                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.SignalTagShots, SupportCore.SignalTagBase, SupportCore.SignalTagPenPct);
+                var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.SignalTagAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSignalTag);
+            }
+            if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.Bandolier) && !ctx.supportState.bandolierUsedTurn && atkAct >= SupportCore.BandolierAttackCardsNeed)
+            {
+                ctx.supportState.bandolierUsedTurn = true;
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BandolierBase, SupportCore.BandolierPenPct);
+                var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BandolierAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBandolier);
+            }
+            if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.HammerBuckle) && !ctx.supportState.hammerBuckleUsedTurn && totalAct >= SupportCore.HammerBuckleCardsNeed)
+            {
+                ctx.supportState.hammerBuckleUsedTurn = true;
+                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.HammerBuckleShots, SupportCore.HammerBuckleBase, SupportCore.HammerBucklePenPct);
+                var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportHammerBuckle);
+            }
+            if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.PowderPouch) && !ctx.supportState.pouchActionUsedTurn && (ctx.rerollsThisTurn > 0 || unallocated > 0))
+            {
+                ctx.supportState.pouchActionUsedTurn = true;
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.PouchBase, SupportCore.PouchPenPct);
+                var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PouchAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportPowderPouch);
+            }
+
+            // Resolve が既に織り込んだ見込み値との差分だけを実戦へ補正する (二重加算防止＋ダウン倍率や撃破停止時の厳密整合)
+            int blkDelta = liveFx.blockAdd - o.supportWiredBlockAdded;
+            if (blkDelta != 0) ctx.itemBlockBonus = Math.Max(0, ctx.itemBlockBonus + blkDelta);
+            int drawDelta = liveFx.extraDrawNext - o.supportWiredExtraDrawAdded;
+            if (drawDelta != 0) _deck.state.extraDrawNext = Math.Max(0, _deck.state.extraDrawNext + drawDelta);
+            if (liveFx.smokeTriggered && !o.supportSmokeCutApplied)
+                _supportSmokePendingThisTurn = true;
         }
 
         /// <summary>配線の解決の直後 (<see cref="ApplyTerminalOutcome"/> の後・OnWired の前): 端子の出来事を配る (2026-11-20・段 1-e・item-overhaul-spec §2-2)。
@@ -527,7 +667,8 @@ namespace CombatSystem
             float through = Math.Max(0f, enemy - o.blockAdd - o.shield) * o.takenMul;
             float saved = env.enemyAttack - through;
             return atk + saved + o.chargeAdd * 0.3f + o.heal * 0.5f - o.selfDamage * 0.8f - o.chargeSpend * 0.3f
-                 + o.firedNonBasic * 0.25f + (o.enemyStunNext ? env.enemyAttack : 0f) + o.poison * 0.3f + o.heat * 0.3f;
+                 + o.firedNonBasic * 0.25f + (o.enemyStunNext ? env.enemyAttack : 0f) + o.poison * 0.3f + o.heat * 0.3f
+                 + o.supportForecastDmg + Math.Max(0, o.supportAmmoDelta) * 0.4f;
         }
     }
 }

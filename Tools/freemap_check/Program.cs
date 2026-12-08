@@ -643,7 +643,7 @@ static partial class T
                         if (g % 6 == 2) s.Survey();
                         var ev = s.MoveTo(nx);
                         if (s.InTerritory(s.Me)) stepped++;
-                        if ((ev & (FreeMapEvent.Detected | FreeMapEvent.Caught | FreeMapEvent.FamiliarContact | FreeMapEvent.SmokeUsed)) != 0 || s.FoeMode == FoeMode.Chase) { noticed++; break; }
+                        if ((ev & (FreeMapEvent.Detected | FreeMapEvent.Caught | FreeMapEvent.FamiliarContact)) != 0 || s.FoeMode == FoeMode.Chase) { noticed++; break; }
                     }
                     if (s.Me == L.goal) reached++;
                 }

@@ -20,8 +20,10 @@ namespace CombatSystem
         public static int CritExcessPct;
         /// <summary>〈初太刀〉: 戦闘の 1 ターン目、 撃ごとに足す出血。</summary>
         public static int FirstStrikeBleed;
-        /// <summary>〈手捌き〉: 使い捨ての端子を使うたびのブロック / 〈手馴染み〉: 役が立ったターンのブロック。</summary>
-        public static int DisposeBlock, RoleBlock;
+        /// <summary>〈手捌き〉: 使い捨ての端子を使うたびのブロック。</summary>
+        public static int DisposeBlock;
+        /// <summary>〈補給線〉(内部 ID role): 戦闘開始時の【装填】(+2/+3/+4) / 援護を発射したターンのブロック (+0/+3/+5)。</summary>
+        public static int SupportStartAmmo, SupportFireBlock;
         /// <summary>〈刃研ぎ〉: 撃ごとの攻撃 / 〈追い打ち〉: ボスのダウン中のターンの撃ごとの攻撃・手札。</summary>
         public static int BladeAtk, PursuitAtk, PursuitHand;
         /// <summary>〈予備電源〉III: 【再起動】【オーバークロック】の充電から引く量 (最低 1)。</summary>
@@ -41,7 +43,7 @@ namespace CombatSystem
             CritExcessPct = V2(MetaProgression.ChallengeCards.Crit);
             FirstStrikeBleed = V(MetaProgression.ChallengeCards.Bleed);
             OpeningDraw = V(MetaProgression.ChallengeCards.Deck); DisposeBlock = V2(MetaProgression.ChallengeCards.Deck);
-            RoleBlock = V2(MetaProgression.ChallengeCards.Role);
+            SupportStartAmmo = V(MetaProgression.ChallengeCards.Role); SupportFireBlock = V2(MetaProgression.ChallengeCards.Role);
             BladeAtk = V(MetaProgression.ChallengeCards.Blade);
             PursuitHand = V(MetaProgression.ChallengeCards.Pursuit); PursuitAtk = V2(MetaProgression.ChallengeCards.Pursuit);
             RebootCostCut = V2(MetaProgression.ChallengeCards.Charge);

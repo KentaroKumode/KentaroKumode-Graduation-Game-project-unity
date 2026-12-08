@@ -12,8 +12,6 @@ namespace MapSystem.FreeMove
         public int vision = FreeMapParams.Vision;
         /// <summary>使い魔がプレイヤーを見つける歩数。 〈鏡の護符〉で 0 (重なった時だけ)。</summary>
         public int familiarSee = FreeMapParams.FamiliarSee;
-        /// <summary>層ごとの〈煙玉〉の回数 (見つかる瞬間に自動で発動し、 見つからなかったことにする)。</summary>
-        public int smokeCharges;
         /// <summary>層ごとの〈前哨の旗〉の回数 (今いる点に偵察拠点を置く)。</summary>
         public int beaconCharges;
         /// <summary>層に入った瞬間に種類を公開する、 始点からの直線距離 (層の座標の単位)。 0 = しない。 〈地図売りの走り書き〉で 5。</summary>
@@ -28,8 +26,6 @@ namespace MapSystem.FreeMove
         public int beaconRange = BeaconRangeDefault;
 
         public const int BeaconRangeDefault = 3;
-        /// <summary>〈煙玉〉が効いた後、 追跡者が見つけ直さないターン (減らしてから判定するので、 実際の猶予は 1 少ない)。</summary>
-        public const int SmokeRestTurns = 3;
 
         public static readonly FreeMapPerks None = new FreeMapPerks();
     }

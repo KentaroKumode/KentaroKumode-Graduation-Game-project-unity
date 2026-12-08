@@ -211,12 +211,37 @@ namespace GameLoop
         public const string DeckPride = "切り捨ての半券";
         public const string DeckBag = "解体屋の袋", DeckWorkbench = "常設の作業台", DeckAsh = "廃材組みの蒸気機関", DeckEngine = "永久機関の主軸";
 
-        // === 役の軸の 13 品 (2026-11-21・full-item-rework-ledger §⑧) ===
-        //   出来事で書く品 (欠け目の見立て・揃いのメトロノーム・負け越しの賽・小口の錠前) = RoleEffects.cs。 端子の解決の中の分 = CombatSystem.TerminalCards の RoleItems の旗。
-        //   擦り切れた賽袋 = CombatManager.FreeRerollsLeft。 曇りの合わせ鏡・宿命の音叉・万象の賽盆 = CombatManager.ResolveRoles / DecideOmniPair。
-        public const string RoleBag = "擦り切れた賽袋", RoleWoodTag = "潮目の木札", RoleNotchBoard = "進軍の角笛", RoleChipped = "欠け目の見立て";
-        public const string RoleClapper = "揃いのメトロノーム", RoleMirror = "曇りの合わせ鏡", RoleFate = "宿命の音叉", RoleOmni = "万象の賽盆";
-        public const string RoleLosing = "負け越しの賽", RoleConduit = "小口の錠前", RoleGear = "追撃の弾帯", RoleThunder = "轟きの鉄球", RoleBloodmark = "連勝の銀杯";
+        // === 枠外汎用へ移籍した旧・役の品 (〈負け越しの賽〉のみ axis: "" として維持) ===
+        public const string RoleLosing = "負け越しの賽";
+
+        // === 援護の軸の 26 品 (SupportCore.SupportItems の bit 0..25 と対応・SupportEffects.cs) ===
+        public const string
+            SupportBeacon = "先陣の狼煙",
+            SupportHipQuiver = "腰だめの矢筒",
+            SupportWatchBow = "見張りの短弓",
+            SupportSignalTag = "合図の木札",
+            SupportBandolier = "追撃の弾帯",
+            SupportHammerBuckle = "撃鉄の尾錠",
+            SupportPowderPouch = "火薬の革袋",
+            SupportRivetPauldron = "鉄鋲の肩盾",
+            SupportPedometer = "斥候の歩測器",
+            SupportBugle = "進軍の角笛",
+            SupportMonocle = "観測手の単眼鏡",
+            SupportArrowSlit = "防壁の矢狭間",
+            SupportSpareSheaf = "予備の矢束",
+            SupportSmokeBomb = "制圧の煙幕弾",
+            SupportMetronome = "斉射のメトロノーム",
+            SupportTwinMirror = "双射の合わせ鏡",
+            SupportFletching = "風切りの矢羽根",
+            SupportIronBall = "轟きの鉄球",
+            SupportAimGear = "照準の歯車",
+            SupportFlashPan = "導火の火皿",
+            SupportChalice = "連射の銀杯",
+            SupportBottomlessQuiver = "無尽の矢筒",
+            SupportSiegeCannon = "攻城の巨砲",
+            SupportTwinMortar = "二連の臼砲",
+            SupportTuningFork = "残響の音叉",
+            SupportWarFan = "総攻撃の軍配";
 
         // === 充電の軸の品で、 端子の解決の中で効く 4 品 (2026-11-21・full-item-rework-ledger §①) = CombatSystem.ChargeCore の ChargeItems の旗 ===
         public const string ChargeFork = "二股の導線", ChargeRod = "逆さ避雷針", ChargeWhip = "灼線鞭", ChargeDrum = "雷鳴の太鼓";
@@ -259,10 +284,9 @@ namespace GameLoop
         /// <summary>品の id を持たない売り物・持ち物のアイコンの名前 (Resources/Game2D/Icons/Items/&lt;名前&gt;.png)。 強化素材 (RunState.weaponMaterials) と、 店の物資の包。</summary>
         public const string IconMaterial = "強化素材", IconProvisionPack = "物資の包";
 
-        // === 航行アイテム 10 品 (2026-11-11・docs/design/nav-items.md・2026-11-24 に〈魔石の欠片〉〈羅盤の針〉〈忍びの外套〉を削除 ── 魔石と痕跡が無くなり効果が成り立たない) ===
+        // === 航行アイテム 9 品 (2026-11-11・docs/design/nav-items.md・2026-11-24 に〈魔石の欠片〉〈羅盤の針〉〈忍びの外套〉を削除・2026-12-08 に〈煙玉〉を削除) ===
         //   どれもパッシブ (〈前哨の旗〉だけ層に 1 回「使う」)。 効果は GameLoop.NavItems が係数 (FreeMapPerks) にして航行の規則へ渡す。
         //   FreeMapSim はこれらの id を見ない。
-        public const string NavSmokeBall    = "煙玉";
         public const string NavOiledBoots   = "油布の靴";
         public const string NavMapSketch    = "地図売りの走り書き";
         public const string NavMirrorCharm  = "鏡の護符";
@@ -273,11 +297,11 @@ namespace GameLoop
         public const string NavHunterBlade  = "追っ手殺しの刃";
         public const string NavOutpostFlag  = "前哨の旗";
 
-        /// <summary>航行アイテム 10 品の id。</summary>
+        /// <summary>航行アイテム 9 品の id。</summary>
         public static readonly System.Collections.Generic.HashSet<string> NavItems =
             new System.Collections.Generic.HashSet<string>
         {
-            NavSmokeBall, NavOiledBoots, NavMapSketch, NavMirrorCharm,
+            NavOiledBoots, NavMapSketch, NavMirrorCharm,
             NavNightRing, NavSupplyTally, NavBirdCompass, NavFleetCharm, NavHunterBlade, NavOutpostFlag,
         };
 

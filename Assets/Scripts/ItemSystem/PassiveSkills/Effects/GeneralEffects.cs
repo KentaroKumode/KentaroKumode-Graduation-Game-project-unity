@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using GameLoop;
 using ItemSystem.PassiveSkills.Keywords;
 
@@ -474,6 +474,23 @@ namespace ItemSystem.PassiveSkills.Effects
                         ctx.fixedDamageToEnemy += kensaki;
                     break;
             }
+        }
+    }
+
+    /// <summary>負け越しの賽 (枠外汎用 axis: ""): 役が成立しなかったターン終了時、次のターンは最初の振り直しが無料になり、ブロック +6。さらにそのターンに振り直していたなら、次のターンの手札 +1 枚。</summary>
+    public class LosingStreakDie : IPassiveSkillEffect
+    {
+        public string SkillId => ItemIds.RoleLosing;
+        public const int Block = 6, Draw = 1;
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            if (ctx.firedRolesThisTurn.Count > 0) return;
+            bool rerolled = ctx.rerollsThisTurn > 0;
+            if (rerolled) Rw.DrawNext(Draw);
+            CombatSystem.YachtRoleEffects.AddNextTurn(ctx, CombatSystem.YachtRoleEffects.FreeRerollKey, 1);
+            CombatSystem.YachtRoleEffects.AddNextTurn(ctx, CombatSystem.YachtRoleEffects.BlockNextKey, Block);
+            Rw.Log($"[負け越しの賽] 役なし → 次のターン 最初の振り直しが無料・ブロック +{Block}" + (rerolled ? $"・手札 +{Draw}" : ""));
         }
     }
 }

@@ -187,7 +187,6 @@ namespace GameLoop
         {
             if (ev == FreeMapEvent.None) return;
             var pf = sim.Profile;
-            if ((ev & FreeMapEvent.SmokeUsed) != 0) Log($"〈{ItemIds.NavSmokeBall}〉が弾けた ── 追跡者は見失い、 最後に見た所を探している（この層ではもう使えない）");
             if ((ev & FreeMapEvent.Detected) != 0) Log($"〈{pf.displayName}〉に捕捉された");
             if ((ev & FreeMapEvent.FoeLost) != 0) Log($"〈{pf.displayName}〉は見失った");
             if ((ev & FreeMapEvent.FoeAlerted) != 0) Log("（追跡者が何かに気づいた）");

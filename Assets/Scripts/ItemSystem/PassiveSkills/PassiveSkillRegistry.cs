@@ -208,12 +208,27 @@ namespace ItemSystem.PassiveSkills
             Register(new TemperTongs()); Register(new PrimedSwitchboard());
         }
 
-        /// <summary>役の軸 13 品のうち効果クラスを持つ 4 品 (2026-11-21・RoleEffects.cs)。 端子の解決の中の分 (潮目の木札・進軍の角笛・欠け目の見立ての防御の無視・
-        /// 追撃の弾帯・揃いのメトロノームの与ダメージ・轟きの鉄球・連勝の銀杯) は CombatSystem.TerminalCards の RoleItems の旗、
-        /// 擦り切れた賽袋・曇りの合わせ鏡・宿命の音叉・万象の賽盆は CombatManager の役の適用 (FreeRerollsLeft / ResolveRoles / DecideOmniPair)。</summary>
-        private static void RegisterRole()
+        /// <summary>援護の軸 26 品のうち効果/表示クラスを持つ 18 品 (SupportEffects.cs)。 残りの 8 品は SupportCore / CombatManager が直接参照する。</summary>
+        private static void RegisterSupport()
         {
-            Register(new ChippedEyeReading()); Register(new MatchedClappers()); Register(new LosingStreakDie()); Register(new LowFaceConduit());
+            Register(new SupportBeaconEffect());
+            Register(new SupportHipQuiverEffect());
+            Register(new SupportWatchBowEffect());
+            Register(new SupportRivetPauldronEffect());
+            Register(new SupportPedometerEffect());
+            Register(new SupportBugleEffect());
+            Register(new SupportMonocleEffect());
+            Register(new SupportArrowSlitEffect());
+            Register(new SupportSpareSheafEffect());
+            Register(new SupportSmokeBombEffect());
+            Register(new SupportMetronomeEffect());
+            Register(new SupportFletchingEffect());
+            Register(new SupportIronBallEffect());
+            Register(new SupportAimGearEffect());
+            Register(new SupportChaliceEffect());
+            Register(new SupportBottomlessQuiverEffect());
+            Register(new SupportTuningForkEffect());
+            Register(new SupportWarFanEffect());
         }
 
         /// <summary>金の 12 品のうち効果クラスを持つ 5 品 (2026-11-21・GoldEffects.cs)。 残りの 7 品 (封蝋・紹介状・合札・銭皿・天秤・溶金・手形) は戦闘の外で、
@@ -223,12 +238,13 @@ namespace ItemSystem.PassiveSkills
             Register(new LuckyCoin()); Register(new BlastPrize()); Register(new MacroReceipt()); Register(new MacroAbacus()); Register(new SampleBox());
         }
 
-        /// <summary>軸なし汎用の 33 品のうち効果クラスを持つ 13 品 (2026-11-21・GeneralEffects.cs)。 残りは戦闘の外で働く (探索・嵐・報酬・特殊戦術)。</summary>
+        /// <summary>軸なし汎用の秘宝のうち効果クラスを持つ 14 品 (GeneralEffects.cs・〈負け越しの賽〉を含む)。 残りは戦闘の外で働く (探索・嵐・報酬・特殊戦術)。</summary>
         private static void RegisterGeneral()
         {
             Register(new WeightingGauntlet()); Register(new BeltPouch()); Register(new BottomlessVial()); Register(new GapSpear());
             Register(new BreakingMove()); Register(new HeavyBreakerWedge()); Register(new AdversityHourglass()); Register(new MacroBarometer());
             Register(new SaberWaltz()); Register(new EspadaPasodoble()); Register(new FleuretBallet()); Register(new FalconTango()); Register(new BladeDance());
+            Register(new LosingStreakDie());
         }
 
         /// <summary>武器 13 品のスキル (2026-11-21・WeaponFamilyEffects.cs・full-item-rework-ledger §⑫)。 段の割り当ては WeaponProgression.Families、 竜閃は items.json の skills。</summary>
@@ -251,7 +267,7 @@ namespace ItemSystem.PassiveSkills
             RegisterHeat();
             RegisterCrit();
             RegisterDeck();
-            RegisterRole();
+            RegisterSupport();
             RegisterGold();
             RegisterGeneral();
             RegisterWeapon();

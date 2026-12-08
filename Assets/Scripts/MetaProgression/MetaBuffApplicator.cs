@@ -336,9 +336,14 @@ namespace MetaProgression
         /// <summary>種火・山札 (2026-11-21): 戦闘の 1 ターン目に多く引く端子の枚数 (CombatManager.BeginTerminalDeck)。</summary>
         public static int GetSparkDeckOpeningDraw() => (Has(MetaModule.SparkDeck) ? MetaPanel.DeckOpeningDraw : 0) + B.handTurn1;   // + 整備盤のパネル (予備スロット端子など)
 
-        /// <summary>種火・役 (2026-11-21): 各戦闘で、 最初から数えて無料になる振り直しの回数 (CombatManager.FreeRerollsLeft)。</summary>
-        public static int GetSparkRoleFreeRerolls()
-            => (Has(MetaModule.SparkRole) ? MetaPanel.RoleFreeRerolls : 0) + B.freeRerolls + (int)ChallengeCards.Value(ChallengeCards.Role);   // 挑戦カード〈手馴染み〉も同じ数え方 (各戦闘の最初から)
+        /// <summary>整備盤パネル〈再調整クロック〉〈並列配線コア〉: 各戦闘で最初から数えて無料になる振り直しの回数 (CombatManager.FreeRerollsLeft)。</summary>
+        public static int GetSparkRoleFreeRerolls() => B.freeRerolls;
+
+        /// <summary>種火・援護 (内部識別子 SparkRole): 戦闘開始時に得る【装填】(+3)。</summary>
+        public static int GetSparkSupportOpeningAmmo() => Has(MetaModule.SparkRole) ? MetaPanel.SupportOpeningAmmo : 0;
+
+        /// <summary>種火・援護 (内部識別子 SparkRole): すべての【援護】の基礎威力加算 (+1)。</summary>
+        public static int GetSparkSupportFlatBonus() => Has(MetaModule.SparkRole) ? MetaPanel.SupportFlatBonus : 0;
 
         // === 整備盤のパネルだけの効果 (2026-11-23・meta_board_panels.json の stats) ===
 

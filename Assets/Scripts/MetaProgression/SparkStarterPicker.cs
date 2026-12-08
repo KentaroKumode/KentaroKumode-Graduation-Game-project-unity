@@ -22,8 +22,9 @@ namespace MetaProgression
             ["bleed"]  = ItemSystem.PassiveSkills.AxisRules.Bleed,
             ["crit"]   = ItemSystem.PassiveSkills.AxisRules.Crit,
             ["shield"] = ItemSystem.PassiveSkills.AxisRules.Shield,
-            ["deck"]   = ItemSystem.PassiveSkills.AxisRules.Deck,   // 2026-11-21
-            ["role"]   = ItemSystem.PassiveSkills.AxisRules.Role,
+            ["deck"]    = ItemSystem.PassiveSkills.AxisRules.Deck,   // 2026-11-21
+            ["role"]    = ItemSystem.PassiveSkills.AxisRules.Support,
+            ["support"] = ItemSystem.PassiveSkills.AxisRules.Support,
         };
 
         /// <summary>種火のキーワード → 軸 (知らないキーワード・null は null)。 ランの始めの出現の枠 (MetaBuffApplicator.GetSparkAxis) が読む。</summary>

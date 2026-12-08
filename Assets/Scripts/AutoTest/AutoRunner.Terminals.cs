@@ -90,7 +90,6 @@ namespace AutoTest
             if (ctx.IsOvercharged() && Has(ids, ItemSystem.PassiveSkills.Effects.CatfishSpine.Id)) perHit += ItemSystem.PassiveSkills.Effects.CatfishSpine.Gauge;
             if (ctx.enemyBleedStacks >= ItemSystem.PassiveSkills.Effects.ArmorStitchNeedle.Need && Has(ids, ItemSystem.PassiveSkills.Effects.ArmorStitchNeedle.Id)) perHit += ItemSystem.PassiveSkills.Effects.ArmorStitchNeedle.Gauge;
             if (o.firedNonBasic >= TerminalCards.SwitchboardNeed && Has(ids, GameLoop.ItemIds.DeckSwitchboard)) perHit += ItemSystem.PassiveSkills.Effects.PrimedSwitchboard.Gauge;
-            if (Has(ids, GameLoop.ItemIds.RoleChipped) && ItemSystem.PassiveSkills.Effects.RoleFx.FaceRoleThisTurn(ctx, TerminalCards.ChippedFaces)) perHit += ItemSystem.PassiveSkills.Effects.ChippedEyeReading.Gauge;
             if (hits == 1 && s.focusCount >= CritCore.FocusNeedCount && Has(ids, GameLoop.ItemIds.CritNick)) once += ItemSystem.PassiveSkills.Effects.NickAppraisal.Gauge;
             if (hits == 1 && s.focusCount >= CritCore.FocusNeedCount && Has(ids, GameLoop.ItemIds.CritHeaven)) once += ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.Gauge;
             if (hits == 1 && Has(ids, ItemSystem.PassiveSkills.Effects.GaryoTensei.Id))
@@ -1917,7 +1916,7 @@ namespace AutoTest
                 return new[] { TerminalIds.Detonator, TerminalIds.Piercer, TerminalIds.ReliefValve, TerminalIds.FirstAid, TerminalIds.FullCharge,
                                TerminalIds.CoolShot, TerminalIds.Copier, TerminalIds.BurnOut, TerminalIds.Switchboard, TerminalIds.Retainer,
                                TerminalIds.BurnSlash, TerminalIds.Reload, TerminalIds.Bell, TerminalIds.Gear };
-            if (axis == ItemSystem.PassiveSkills.AxisRules.Role) return new[] { TerminalIds.DiceTable, TerminalIds.RoleDrop };      // 役の軸の端子 (2026-11-21)
+            if (axis == ItemSystem.PassiveSkills.AxisRules.Support) return new[] { TerminalIds.ReloadStand, TerminalIds.CommandArrow };      // 援護の軸の専用端子 2 枚
             return PersonaTerminals(AxisPersona(axis));
         }
 

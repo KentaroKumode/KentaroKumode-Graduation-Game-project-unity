@@ -17,7 +17,7 @@ namespace AutoTest.EditorTests
         {
             CardRules.MaxWiredDice = CardRules.JustCounter = CardRules.JustWidthAdd = CardRules.DetonateMulTenths = 0;
             CardRules.BurstPenAddPct = CardRules.BurstBaseAdd = CardRules.CritExcessPct = CardRules.FirstStrikeBleed = 0;
-            CardRules.DisposeBlock = CardRules.RoleBlock = CardRules.BladeAtk = CardRules.PursuitAtk = CardRules.PursuitHand = 0;
+            CardRules.DisposeBlock = CardRules.SupportStartAmmo = CardRules.SupportFireBlock = CardRules.BladeAtk = CardRules.PursuitAtk = CardRules.PursuitHand = 0;
             CardRules.RebootCostCut = CardRules.OpeningDraw = 0;
             BossDown.TakenMulCard = BossDown.TakenMul;
         }
@@ -172,12 +172,15 @@ namespace AutoTest.EditorTests
             CardRules.BladeAtk = 0;
             Assert.That(plain.attackHits.Count, Is.EqualTo(2));
             Assert.That(blade.attackAdd - plain.attackAdd, Is.EqualTo(4 * plain.attackHits.Count));
-            // 手馴染み: 役が立ったターン ブロック +N (3 3 3 はゾロ目)
-            CardRules.RoleBlock = 5;
-            var role = TerminalCards.Resolve(board, new[] { -1, -1, 2 }, new[] { 3, 3, 3 }, env, new TerminalBattleState());
-            CardRules.RoleBlock = 0;
-            var roleOff = TerminalCards.Resolve(board, new[] { -1, -1, 2 }, new[] { 3, 3, 3 }, env, new TerminalBattleState());
-            if (roleOff.roleNow > 0) Assert.That(role.blockAdd - roleOff.blockAdd, Is.EqualTo(5));
+            // 補給線 (v2): 援護を発射したターン ブロック +N (1 ターン 1 回)
+            var supBoard = new List<string> { TerminalIds.CommandArrow, TerminalIds.Block };
+            var supEnv = env;
+            supEnv.support = new SupportCore.State { turn = 1, ammo = 2 };
+            CardRules.SupportFireBlock = 5;
+            var supOn = TerminalCards.Resolve(supBoard, new[] { 0, 1, -1 }, new[] { 3, 3, 3 }, supEnv, new TerminalBattleState());
+            CardRules.SupportFireBlock = 0;
+            var supOff = TerminalCards.Resolve(supBoard, new[] { 0, 1, -1 }, new[] { 3, 3, 3 }, supEnv, new TerminalBattleState());
+            Assert.That(supOn.blockAdd - supOff.blockAdd, Is.EqualTo(5));
             // 初太刀: 1 ターン目だけ撃ごとに出血
             CardRules.FirstStrikeBleed = 3;
             var st1 = new TerminalBattleState(); st1.BeginTurn();

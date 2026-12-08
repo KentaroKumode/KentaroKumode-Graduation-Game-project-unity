@@ -138,7 +138,6 @@ namespace UI.Game2D
             if ((ev & FreeMapEvent.FamiliarVanished) != 0) Game2DSfx.Play("ui_close", 0.7f, 0.8f);
             if ((ev & FreeMapEvent.LureTriggered) != 0) Game2DSfx.Play("lure_hit");
             if ((ev & (FreeMapEvent.FrontAdvanced | FreeMapEvent.StormAdvanced)) != 0 && sim != null) Weather(sim);      // 嵐の段が進んだ (#317)
-            if ((ev & FreeMapEvent.SmokeUsed) != 0) Game2DSfx.Play("flare_launch", 0.8f, 0.7f);      // 煙 (#317・新しい音は作らず、 打ち上げの「シュッ」を低く)
             // (〈崩れる地平〉〈沈み続ける湖面〉の crumble / sink は、 現象の廃止 (§5-12) に合わせて鳴らさない・#330。 wav は残す)
             if ((ev & FreeMapEvent.Died) != 0) Game2DSfx.Play("defeat");
         }

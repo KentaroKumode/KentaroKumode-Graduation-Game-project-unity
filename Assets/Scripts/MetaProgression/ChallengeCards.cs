@@ -111,7 +111,7 @@ namespace MetaProgression
             K(Heat, true, Family.None, AxisRules.Heat, T(15, 30, 50), T(0, 0, 10));     // 予熱: 爆発が無視する敵の防御 +N% / v2 = 爆発の基礎 +N
             K(Crit, true, Family.None, AxisRules.Crit, T(6, 10, 15), T(0, 0, 25));      // 急所読み: 会心率 +N% / v2 = 超過会心率の変換 +N%
             K(Deck, true, Family.None, AxisRules.Deck, T(1, 1, 2), T(0, 3, 5));         // 手捌き: 戦闘の 1 ターン目の手札 +N / v2 = 使い捨てを使うたびブロック +N
-            K(Role, true, Family.None, AxisRules.Role, T(1, 1, 2), T(0, 3, 5));         // 手馴染み: 各戦闘の最初の振り直し N 回が無料 / v2 = 役が立ったターン ブロック +N
+            K(Role, true, Family.None, AxisRules.Support, T(2, 3, 4), T(0, 3, 5));      // 補給線: 戦闘開始時【装填】+N / v2 = 援護を発射したターン ブロック +N
             // 汎用 6 種
             K(Blade, true, Family.None, null, T(1, 2, 4));                              // 刃研ぎ: 撃ごとの攻撃 +N
             K(MaxHp, true, Family.None, null, T(10, 20, 30));                           // 地力: 最大 HP +N% (受けた時・上がった分だけ HP も)
@@ -331,7 +331,7 @@ namespace MetaProgression
                 case SinWrath: return PermanentDebuffIds.Wrath; case SinSloth: return PermanentDebuffIds.Sloth; case SinGluttony: return PermanentDebuffIds.Gluttony;
                 case SinLust: return PermanentDebuffIds.Lust;
                 case Charge: return "予備電源"; case Poison: return "毒仕込み"; case Shield: return "見切り"; case Bleed: return "初太刀";
-                case Heat: return "予熱"; case Crit: return "急所読み"; case Deck: return "手捌き"; case Role: return "手馴染み";
+                case Heat: return "予熱"; case Crit: return "急所読み"; case Deck: return "手捌き"; case Role: return "補給線";
                 case Blade: return "刃研ぎ"; case MaxHp: return "地力"; case HealUp: return "手当て"; case Regular: return "顔なじみ";
                 case Pursuit: return "追い打ち"; case Appraise: return "目利き";
             }
@@ -382,7 +382,7 @@ namespace MetaProgression
                 case Heat: return "爆発が無視する敵の防御 +" + n + "%（計 " + System.Math.Min(100, CombatSystem.HeatCore.DefensePenPct + (int)c.value) + "%）" + (v2 ? "・爆発の基礎 +" + n2 : "");
                 case Crit: return "会心率 +" + n + "%" + (v2 ? "・超過会心率の変換 +" + n2 + "%" : "");
                 case Deck: return "各戦闘の 1 ターン目の手札 +" + n + (v2 ? "・使い捨てのカードを使うたびブロック +" + n2 : "");
-                case Role: return "各戦闘の最初の振り直し " + n + " 回が無料" + (v2 ? "・役が立ったターン ブロック +" + n2 : "");
+                case Role: return "戦闘開始時【装填】+" + n + (v2 ? "・援護を発射したターン ブロック +" + n2 : "");
                 case Blade: return "撃ごとの攻撃 +" + n;
                 case MaxHp: return "最大 HP +" + n + "%（受けた時・上がった分だけ HP も）";
                 case HealUp: return "回復 +" + n + "%";

@@ -44,8 +44,6 @@ namespace MapSystem.FreeMove
         MapChanged = 1 << 11,
         /// <summary>物資が尽き、 HP も尽きた。</summary>
         Died = 1 << 12,
-        /// <summary>〈煙玉〉が発動した (見つかる代わりに、 追跡者は巡回のまま・数ターンは見つけない)。 Detected は立たない。</summary>
-        SmokeUsed = 1 << 13,
         /// <summary>嵐の段が変わった (2026-11-13・<see cref="FreeMapSim.StormPhase"/>)。 嵐の層だけで鳴る。</summary>
         StormAdvanced = 1 << 14,
     }
@@ -310,13 +308,11 @@ namespace MapSystem.FreeMove
         // ── 航行アイテムの係数 (2026-11-11・nav-items.md) ──
         /// <summary>いま掛かっている係数。 本体が操作のたびに <see cref="SetPerks"/> で差し替える (層の途中で品を得た時も効くように)。</summary>
         public FreeMapPerks Perks { get; private set; } = FreeMapPerks.None;
-        /// <summary>この層の〈煙玉〉の残り回数。</summary>
-        public int SmokeLeft { get; private set; }
         /// <summary>この層の〈前哨の旗〉の残り回数。</summary>
         public int BeaconLeft { get; private set; }
         /// <summary>〈前哨の旗〉の拠点 (-1 = 置いていない)。 層を出ると Sim ごと消える。</summary>
         public int Beacon { get; private set; } = -1;
-        private bool _smokeGranted, _beaconGranted;
+        private bool _beaconGranted;
         /// <summary>〈渡り鳥の羅盤〉: 終点へ近づいた歩の数 (偶数番目の歩が無料)。</summary>
         private int _goalwardSteps;
 
@@ -334,11 +330,10 @@ namespace MapSystem.FreeMove
             Version++;
         }
 
-        /// <summary>係数を差し替える。 回数のある品 (煙玉・前哨の旗) は、 層の中で初めて持った時に 1 度だけ回数を入れる。</summary>
+        /// <summary>係数を差し替える。 回数のある品 (前哨の旗) は、 層の中で初めて持った時に 1 度だけ回数を入れる。</summary>
         public void SetPerks(FreeMapPerks p)
         {
             p = p ?? FreeMapPerks.None;
-            if (p.smokeCharges > 0 && !_smokeGranted) { SmokeLeft = p.smokeCharges; _smokeGranted = true; }
             if (p.beaconCharges > 0 && !_beaconGranted) { BeaconLeft = p.beaconCharges; _beaconGranted = true; }
             if (!ReferenceEquals(p, Perks)) Version++;
             Perks = p;
@@ -491,8 +486,8 @@ namespace MapSystem.FreeMove
             public int weather;
             public bool frontSet;
             public long frontBits;
-            public int smokeLeft, beaconLeft, beacon, goalwardSteps;
-            public bool smokeGranted, beaconGranted;
+            public int beaconLeft, beacon, goalwardSteps;
+            public bool beaconGranted;
             /// <summary>縄張りの宝を取ったか (2026-11-12)。 宝の有無と追跡者が縄張りを出るかは写さない ── 作り直す時に <see cref="ConfigureTerritory"/> で同じものを決める。</summary>
             public bool treasureTaken;
             /// <summary>近道 (時限バフ「近道」) の残りの回数 (2026-11-13)。 古いセーブには無い欄なので 0 で戻る。</summary>
@@ -530,8 +525,8 @@ namespace MapSystem.FreeMove
             s.weather = (int)Weather;
             s.frontSet = !double.IsNegativeInfinity(Front);
             s.frontBits = s.frontSet ? BitConverter.DoubleToInt64Bits(Front) : 0L;
-            s.smokeLeft = SmokeLeft; s.beaconLeft = BeaconLeft; s.beacon = Beacon; s.goalwardSteps = _goalwardSteps;
-            s.smokeGranted = _smokeGranted; s.beaconGranted = _beaconGranted;
+            s.beaconLeft = BeaconLeft; s.beacon = Beacon; s.goalwardSteps = _goalwardSteps;
+            s.beaconGranted = _beaconGranted;
             s.treasureTaken = TreasureTaken;
             s.freeMovesLeft = FreeMovesLeft;
             s.stormShift = StormShift;
@@ -571,8 +566,8 @@ namespace MapSystem.FreeMove
             Contact = (ContactKind)s.contact; PendingArrival = s.pendingArrival;
             Weather = (WeatherKind)s.weather;
             Front = s.frontSet ? BitConverter.Int64BitsToDouble(s.frontBits) : double.NegativeInfinity;
-            SmokeLeft = s.smokeLeft; BeaconLeft = s.beaconLeft; Beacon = s.beacon; _goalwardSteps = s.goalwardSteps;
-            _smokeGranted = s.smokeGranted; _beaconGranted = s.beaconGranted;
+            BeaconLeft = s.beaconLeft; Beacon = s.beacon; _goalwardSteps = s.goalwardSteps;
+            _beaconGranted = s.beaconGranted;
             TreasureTaken = s.treasureTaken;
             FreeMovesLeft = System.Math.Max(0, s.freeMovesLeft);
             StormShift = s.stormShift;
@@ -1233,13 +1228,6 @@ namespace MapSystem.FreeMove
         {
             if (!FoeAlive || _chaseRest > 0 || (Leashed && !InTerritory(Me))) return false;
             if (HopsFrom(Me)[FoeNode] > FreeMapParams.DetectRange) return false;
-            if (FoeMode != FoeMode.Chase && SmokeLeft > 0)
-            {
-                SmokeLeft--;
-                _alertLure = -1; _chaseRest = FreeMapPerks.SmokeRestTurns;
-                ev |= FreeMapEvent.SmokeUsed;
-                return false;
-            }
             if (FoeMode != FoeMode.Chase) { ev |= FreeMapEvent.Detected; _chaseTurns = 0; }
             FoeMode = FoeMode.Chase; LastSeen = Me; _lose = 0; _alertLure = -1;
             return true;

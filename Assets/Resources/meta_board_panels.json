@@ -43,7 +43,7 @@
     { "id": "spark_shield", "name": "オーバーロード・シールド", "shape": "O", "source": "shop", "cost": 160, "module": "SparkShield", "stats": { "hp": 5, "saleSlots": 1 } },
     { "id": "spark_crit",   "name": "オーバーロード・会心",     "shape": "O", "source": "shop", "cost": 160, "module": "SparkCrit",   "stats": { "hp": 5, "saleSlots": 1 } },
     { "id": "spark_deck",   "name": "オーバーロード・山札",     "shape": "O", "source": "shop", "cost": 160, "module": "SparkDeck",   "stats": { "hp": 5, "saleSlots": 1 } },
-    { "id": "spark_role",   "name": "オーバーロード・役",       "shape": "O", "source": "shop", "cost": 160, "module": "SparkRole",   "stats": { "hp": 5, "saleSlots": 1 } },
+    { "id": "spark_role",   "name": "オーバーロード・援護",     "shape": "O", "source": "shop", "cost": 160, "module": "SparkRole",   "stats": { "hp": 5, "saleSlots": 1 } },
 
     { "id": "core_parallel", "name": "並列配線コア", "shape": "S", "source": "achievement", "achievement": "combat_wins_100", "stats": { "chargeOpening": 6, "handTurn1": 1, "freeRerolls": 1, "damagePct": 8 } },
     { "id": "core_balance",  "name": "リブートコア", "shape": "Z", "source": "achievement", "achievement": "boss3_all",     "stats": { "lockHp": 15, "defense": 2 } }

@@ -967,19 +967,29 @@ namespace UI.Game2D.Battle
             }
         }
 
-        // ── 役の軸の品 (2026-11-21・仮置き) ── 役の品を持つ戦闘で、 この戦闘で役が成立した回数 (+ このターンに立つ役)・続いたターンを右の列に出す (表示だけ)。
-        //   このターンに役が立つなら金。 〈進軍の角笛〉〈連勝の銀杯〉〈万象の賽盆〉が回数を、 〈揃いのメトロノーム〉が続いたターンを読む。
-        public bool HasRoleItems => DeckSt != null && ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Role) > 0;
-        public bool RoleLive { get { var o = ActivePreview; return HasRoleItems && o != null && o.roleNow > 0; } }
+        // ── 援護の軸の最小表示ブリッジ (Wave 2 が専用 HUD/VFX を担当するまでの互換プロパティ) ──
+        public bool HasRoleItems
+        {
+            get
+            {
+                var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+                return DeckSt != null && ((ctx != null && (ctx.supportState.items != SupportItems.None || ctx.supportState.ammo > 0))
+                    || ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Support) > 0);
+            }
+        }
+        public bool RoleLive { get { var o = ActivePreview; return HasRoleItems && o != null && o.supportForecastShots > 0; } }
         public string RoleLabel
         {
             get
             {
                 if (!HasRoleItems) return "";
+                var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
+                int ammo = ctx != null ? ctx.supportState.ammo : 0;
+                int cap = SupportCore.AmmoCap(ctx != null ? ctx.supportState.items : SupportItems.None);
                 var o = ActivePreview;
-                bool live = o != null && o.roleNow > 0;
-                return "役 " + DeckSt.roleCount + (live ? "+1" : "") + "回" + (DeckSt.roleStreak > 0 ? " 続" + DeckSt.roleStreak : "")
-                     + (live && o.damageMul != 1f ? " ×" + o.damageMul.ToString("0.00") : "");
+                string delta = o != null && o.supportAmmoDelta != 0 ? (o.supportAmmoDelta > 0 ? "+" + o.supportAmmoDelta : o.supportAmmoDelta.ToString()) : "";
+                string shots = o != null && o.supportForecastShots > 0 ? $" 援護{o.supportForecastDmg}" : "";
+                return $"装填 {ammo}/{cap}{delta}{shots}";
             }
         }
 

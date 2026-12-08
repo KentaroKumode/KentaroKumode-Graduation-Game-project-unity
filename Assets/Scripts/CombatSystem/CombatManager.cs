@@ -399,6 +399,18 @@ namespace CombatSystem
         private int _secondaryAtkThisTurn;
         /// <summary>このターンの 2 回目のパケットが、 挑戦カード〈連撃〉の 1 体目の追撃か (2 体目ではない)。</summary>
         private bool _twinStrikeThisTurn;
+        /// <summary>SwapEnemy が走った通し番号 (援護の連続発射中の形態変化即時停止ヒューズ用)。</summary>
+        private int _swapSeq;
+        /// <summary>1 体目の削りをターンの終盤で 2 体目へ一括相殺する区間内か (区間外の援護射撃は 2 体目にも直接反映する)。</summary>
+        private bool _inPrimaryMirrorWindow;
+        /// <summary>配線解決より後 (またはターン開始時) に〈制圧の煙幕弾〉が発動し、このターンの敵直接攻撃にまだ減算を掛けていないか。</summary>
+        private bool _supportSmokePendingThisTurn;
+
+        /// <summary>直近ターンの【援護】発射イベント列 (Wave 2 UI/VFX 連携用・無ければ空)。</summary>
+        public IReadOnlyList<SupportShotRecord> LastSupportShots
+            => PassiveSkillManager.Instance?.Context != null
+             ? (IReadOnlyList<SupportShotRecord>)PassiveSkillManager.Instance.Context.supportShotsThisTurn
+             : Array.Empty<SupportShotRecord>();
 
         /// <summary>2 体目の残り HP。 0 = 撃破済み or 単体戦。</summary>
         public int SecondaryEnemyHP => secondaryHP;
@@ -454,6 +466,8 @@ namespace CombatSystem
             //   ここで必ず落としておかないと前の戦闘の 2 体目が居座る。
             secondaryEnemy = null;
             secondaryHP = 0;
+            _inPrimaryMirrorWindow = false;
+            _supportSmokePendingThisTurn = false;
             // ADR-0011 〈富〉(目 9) の報酬加算は戦闘ごと。 持ち越さない。
             { var goldRun = GameLoop.GameManager.Instance?.Run; if (goldRun != null) goldRun.roleGoldBonusPct = 0; }
 
@@ -778,11 +792,47 @@ namespace CombatSystem
                     combatCtx.shieldGainPct += GameLoop.GateBoons.ShieldGainPct(rt);
                     combatCtx.shieldKeepBonusPct += GameLoop.GateBoons.ShieldKeepPct(rt);
                 }
+
+                // 援護の軸 (SupportCore) の戦闘初期化 (OnBattleStart の秘宝発火より前に立てる)
+                combatCtx.supportShots.Clear();
+                combatCtx.supportShotsThisTurn.Clear();
+                combatCtx.supportMarshalAppliedPct = 0;
+                combatCtx.supportState = new SupportCore.State
+                {
+                    items = _deck != null ? _deck.state.supportItems : SupportCore.ItemsOf(GameLoop.GameManager.Instance?.Run),
+                    turn = 0,
+                    enemyDefense = combatCtx.enemyDefense,
+                    sparkFlat = MetaProgression.MetaBuffApplicator.GetSparkSupportFlatBonus(),
+                    gatePct = GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindRole
+                            ? GameLoop.GateBoons.SupportDmgPct(GameLoop.GateBoons.RelicTier(gBoon)) : 0,
+                    supplyFireBlock = CardRules.SupportFireBlock,
+                };
+                if (SupportCore.Has(combatCtx.supportState.items, SupportItems.WarFan)
+                    && (combatCtx.currentEnemyKind == EnemyKind.Elite || combatCtx.currentEnemyKind == EnemyKind.Boss || Escalation.BossFight))
+                {
+                    SupportCore.FillAmmoToCap(ref combatCtx.supportState);
+                }
             }
 
             // 魔王の威圧 等の戦闘開始時スキル処理
             psm.FireTrigger(PassiveSkillTrigger.OnBattleStart);
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnBattleStart);
+            if (combatCtx != null)
+            {
+                combatCtx.supportState.enemyDefense = combatCtx.enemyDefense;
+                int sparkAmmo = MetaProgression.MetaBuffApplicator.GetSparkSupportOpeningAmmo();
+                if (sparkAmmo > 0)
+                {
+                    SupportCore.EnqueueGainAmmo(ref combatCtx.supportState, sparkAmmo);
+                    DrainSupportQueue(combatCtx);
+                }
+                int cardAmmo = CardRules.SupportStartAmmo;
+                if (cardAmmo > 0)
+                {
+                    SupportCore.EnqueueGainAmmo(ref combatCtx.supportState, cardAmmo);
+                    DrainSupportQueue(combatCtx);
+                }
+            }
             // 充電の種火 r2: 戦闘開始時の充電 (2026-11-07)
             if (combatCtx != null && MetaProgression.MetaBuffApplicator.GetChargeOpening() > 0)
                 combatCtx.AddCharge(MetaProgression.MetaBuffApplicator.GetChargeOpening());
@@ -884,6 +934,7 @@ namespace CombatSystem
             }
             currentEnemy = newEnemy;
             enemyHP = newEnemy.maxHP;
+            _swapSeq++;
             // ボスのダウン (2026-11-13): 段ごとに目盛りを入れ直す (割った数・待ちは前の段から持ち越さない。 大技の周期は戦闘を通して数えるので起点はそのまま)
             ResetBossDown(newEnemy, newCombat: false);
             TenyoHeavy.OnStageSwap(newEnemy, PassiveSkillManager.Instance?.Context?.currentTurn ?? 0);
@@ -956,6 +1007,11 @@ namespace CombatSystem
 
             // 新エネミーの OnBattleStart 発火
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnBattleStart);
+            if (ctx != null)
+            {
+                SupportCore.ClearPending(ref ctx.supportState);
+                ctx.supportState.enemyDefense = ctx.enemyDefense;
+            }
 
             string label = string.IsNullOrEmpty(logLabel) ? newEnemy.displayName : logLabel;
             if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] ━━ エネミー差し替え: {prevName} → {label} (HP:{enemyHP}/{newEnemy.maxHP}, Dice:{newEnemy.DiceNotation}, Threat:{newEnemy.threat})");
@@ -999,6 +1055,15 @@ namespace CombatSystem
                 {
                     ctx.mutualAttackBonus += atk;
                     if (ComboAttribution.Recording) ComboAttribution.NoteTurnBaseAll("", "門の調律", false, atk);
+                }
+            }
+            else if (rk == GameLoop.GateBoons.KindRole)
+            {
+                int ga = GameLoop.GateBoons.SupportTurnAmmo(rt);
+                if (ga > 0)
+                {
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, ga);
+                    DrainSupportQueue(ctx);
                 }
             }
         }

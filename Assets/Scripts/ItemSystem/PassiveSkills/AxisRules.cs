@@ -11,13 +11,13 @@ namespace ItemSystem.PassiveSkills
     public static class AxisRules
     {
         public const string Crit = "会心", Bleed = "出血", Poison = "毒", Heat = "臨界", Charge = "充電", Shield = "シールド", Gold = "金";
-        /// <summary>2026-11-20 (段 1-e・item-overhaul-spec §2-1) に足した 2 軸: 山札 (偏重の呼び名 采配)・役 (偏重の呼び名 賽目)。</summary>
-        public const string Deck = "山札", Role = "役";
+        /// <summary>2026-11-20 に足した山札 (呼称 采配) と、 新軸「援護」(呼称 号令・旧「役」軸を置換)。 既存参照互換のため Role エイリアスを残す。</summary>
+        public const string Deck = "山札", Support = "援護", Role = Support;
 
         /// <summary>軸の品の数の呼び名 (説明文・画面に出す)。</summary>
         public static string WordOf(string axis) => axis switch
         {
-            Crit => "心眼", Bleed => "血晶", Poison => "瘴気", Heat => "炉温", Charge => "電流", Shield => "堅牢", Deck => "采配", Role => "賽目", _ => "",
+            Crit => "心眼", Bleed => "血晶", Poison => "瘴気", Heat => "炉温", Charge => "電流", Shield => "堅牢", Deck => "采配", Support => "号令", _ => "",
         };
 
         /// <summary>出血の自然減衰 (2026-11-07): 毎ターン 1 + 出血 / (10 + 品の上乗せ)。 上限ではなく、
@@ -26,9 +26,9 @@ namespace ItemSystem.PassiveSkills
         public static int BleedDecay(int stacks, int divisorBonus)
             => stacks <= 0 ? 0 : System.Math.Min(stacks, 1 + stacks / (BleedDecayDivisor + System.Math.Max(0, divisorBonus)));
 
-        /// <summary><b>偏重 (2026-11-10)。</b> 軸の品を持っている数 (心眼 / 血晶 / 瘴気 / 炉温 / 電流 / 堅牢 / 采配 / 賽目) をまとめて呼ぶ語。
+        /// <summary><b>偏重 (2026-11-10)。</b> 軸の品を持っている数 (心眼 / 血晶 / 瘴気 / 炉温 / 電流 / 堅牢 / 采配 / 号令) をまとめて呼ぶ語。
         /// 順位を比べるのはこの 8 つ (金は入れない・2026-11-20 に 6 → 8)。</summary>
-        public static readonly string[] Ranked = { Crit, Bleed, Poison, Heat, Charge, Shield, Deck, Role };
+        public static readonly string[] Ranked = { Crit, Bleed, Poison, Heat, Charge, Shield, Deck, Support };
 
         /// <summary>軸の品の数を数える (所持パッシブの axis)。 戦闘中は CombatContext.AxisDepth がこれを 1 度だけ呼ぶ。</summary>
         public static int Count(GameLoop.RunState run, string axis)

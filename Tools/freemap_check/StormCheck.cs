@@ -110,7 +110,7 @@ static partial class T
         if (a.instability != 0 || (a.instabilityParts != null && a.instabilityParts.Any(x => x != 0))) return "instability";
         foreach (var fb in b.GetType().GetFields())
         {
-            if (fb.Name == "trace" || fb.Name == "flareTurnsLeft") continue;   // 2026-11-24 に消した欄 (痕跡・照明の残り)
+            if (fb.Name == "trace" || fb.Name == "flareTurnsLeft" || fb.Name == "smokeLeft" || fb.Name == "smokeGranted") continue;   // 消した欄 (痕跡・照明の残り・煙玉)
             var fa = a.GetType().GetField(fb.Name);
             if (fa == null) return "missing " + fb.Name;
             object va = fa.GetValue(a), vb = fb.GetValue(b);

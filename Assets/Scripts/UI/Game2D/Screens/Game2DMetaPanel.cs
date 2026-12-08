@@ -33,7 +33,7 @@ namespace UI.Game2D
             MetaModule.SparkShield  => "シールドが最初から出現の 4 枠の 1 つ目・ターン開始の減衰で残るシールド +" + MetaPanel.ShieldKeepBonusPct + "%",
             MetaModule.SparkCrit    => "会心が最初から出現の 4 枠の 1 つ目・会心倍率 +" + N(MetaPanel.CritMulBonus),
             MetaModule.SparkDeck    => "山札が最初から出現の 4 枠の 1 つ目・戦闘の 1 ターン目の手札 +" + MetaPanel.DeckOpeningDraw + " 枚",
-            MetaModule.SparkRole    => "役が最初から出現の 4 枠の 1 つ目・各戦闘の最初の振り直しが無料",
+            MetaModule.SparkRole    => "援護が最初から出現の 4 枠の 1 つ目・戦闘開始時【装填】+" + MetaPanel.SupportOpeningAmmo + "・すべての【援護】の基礎威力 +" + MetaPanel.SupportFlatBonus,
             MetaModule.AttackTune   => "攻撃のカードに挿した出目 1 個につき +" + MetaPanel.TerminalTunePerDie,
             MetaModule.BlockTune    => "防御のカードに挿した出目 1 個につき +" + MetaPanel.TerminalTunePerDie,
             MetaModule.AxisTicket   => "店の軸指定の振り直しの追加 −" + MetaPanel.AxisTicketDiscount + "G",

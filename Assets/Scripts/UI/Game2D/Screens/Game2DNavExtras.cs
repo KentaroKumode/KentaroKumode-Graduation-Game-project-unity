@@ -480,12 +480,11 @@ namespace UI.Game2D
 
         private static RectInt SlotRect(int i) => new RectInt(RightR.x + RightR.width - SlotSize, RightR.y + SlotTop + i * SlotPitch, SlotSize, SlotSize);
 
-        /// <summary>枠に入る品 (順番どおり・最大 2)。</summary>
+        /// <summary>枠に入る品 (順番どおり)。</summary>
         private static List<string> SlotItems(RunState run)
         {
             var l = new List<string>();
             if (NavItems.Has(run, ItemIds.NavOutpostFlag)) l.Add(ItemIds.NavOutpostFlag);
-            if (NavItems.Has(run, ItemIds.NavSmokeBall)) l.Add(ItemIds.NavSmokeBall);
             return l;
         }
 
@@ -494,7 +493,6 @@ namespace UI.Game2D
         {
             if (sim == null) return false;
             if (id == ItemIds.NavOutpostFlag) return sim.Beacon < 0;
-            if (id == ItemIds.NavSmokeBall) return sim.SmokeLeft > 0 || sim.Perks.smokeCharges == 0;      // 層の途中で得た直後は、 次の操作で回数が入る
             return false;
         }
 
@@ -504,7 +502,6 @@ namespace UI.Game2D
             if (i < 0 || i >= items.Count) return null;
             string id = items[i]; bool ready = SlotReady(gm, sim, id);
             if (id == ItemIds.NavOutpostFlag) return ready ? id + " 押すとここに立てる " + SlotKeyNames[i] : id + " この層は立て済み";
-            if (id == ItemIds.NavSmokeBall) return ready ? id + " 見つかる時に自動" : id + " この層は使用済み";
             return id;
         }
 
@@ -517,7 +514,7 @@ namespace UI.Game2D
                 if (gm.UseOutpostFlag()) Game2DSfx.Play("ui_confirm"); else Game2DSfx.Play("ui_click", 0.4f);
                 _hash = int.MinValue;
             }
-            else Game2DSfx.Play("ui_click", 0.4f);      // 〈煙玉〉は自動 (押しても何もしない)
+            else Game2DSfx.Play("ui_click", 0.4f);
         }
 
         private void RedrawRight(GameManager gm, FreeMapSim sim, RunState run)

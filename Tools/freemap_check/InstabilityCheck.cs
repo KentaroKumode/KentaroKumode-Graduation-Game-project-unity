@@ -46,7 +46,7 @@ static partial class T
             {
                 // 〈灰に埋もれた基地〉の前の版にだけある欄 (riftGate = ボスの隣の点) は、 空なら同じとみなす (深さ 6 はイベントなしの測定の形で比べる・TurnGen)
                 if (fb.Name == "riftGate" && fb.GetValue(b) is System.Collections.ICollection rc && rc.Count == 0) continue;
-                if (fb.Name == "trace" || fb.Name == "flareTurnsLeft") continue;   // 2026-11-24 に消した欄 (痕跡・照明の残り)
+                if (fb.Name == "trace" || fb.Name == "flareTurnsLeft" || fb.Name == "smokeLeft" || fb.Name == "smokeGranted") continue;   // 消した欄 (痕跡・照明の残り・煙玉)
                 return path + "." + fb.Name + "(無い)";
             }
             var d = Deep(fa.GetValue(a), fb.GetValue(b), path + "." + fb.Name, depth + 1);

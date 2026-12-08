@@ -566,6 +566,7 @@ namespace CombatSystem
         ExecuteDagger,
         ExecuteSlowBlade,
         DuelVictory,
+        SupportAttack,
     }
 
     /// <summary>敵 HP 減算・最終倍率適用・測定プローブ倍率の戦闘コアヘルパ。
@@ -606,6 +607,7 @@ namespace CombatSystem
                 case DamageChannel.ExecuteDagger:    return "処刑(短剣)";
                 case DamageChannel.ExecuteSlowBlade: return "処刑(遅効の毒刃)";
                 case DamageChannel.DuelVictory:      return "決闘勝利(三本先取)";
+                case DamageChannel.SupportAttack:    return "援護";
                 default:                             return channel.ToString();
             }
         }

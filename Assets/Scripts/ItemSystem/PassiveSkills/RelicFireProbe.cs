@@ -154,6 +154,10 @@ namespace ItemSystem.PassiveSkills
             h = MixI(h, ctx.vescaShield);
             h = MixI(h, ctx.healAppliedTotal);
             h = MixI(h, ctx.shieldGainedTotal);
+            h = MixI(h, ctx.supportState.ammo);
+            h = MixI(h, ctx.supportState.battleShotsFired);
+            h = MixI(h, ctx.supportState.aimPct);
+            h = MixI(h, ctx.supportState.barrageComplete);
 
             // 蓄積・バフ・状態異常辞書（型付き struct enumerator でゼロ GC）
             h = MixDict(h, ctx.accumulatedValues);
@@ -185,6 +189,12 @@ namespace ItemSystem.PassiveSkills
             if (!Active || string.IsNullOrEmpty(skillId)) return;
             var owner = PassiveSkillManager.Instance?.OwnerItemOf(skillId);
             if (!string.IsNullOrEmpty(owner)) OnRelicFired?.Invoke(owner);
+        }
+
+        /// <summary>明示通知: 秘宝のアイテム ID を直接指定して UI パルスを発火する (SupportCore 等のコア駆動秘宝用)。</summary>
+        public static void NotifyItem(string itemId)
+        {
+            if (Active && !string.IsNullOrEmpty(itemId)) OnRelicFired?.Invoke(itemId);
         }
 
         /// <summary>効果を動かした後: 指紋が変わっていれば、 その効果の持ち主の品を知らせる (持ち主が分からない効果は知らせない)。</summary>

@@ -721,6 +721,16 @@ namespace ItemSystem.PassiveSkills
         /// <summary>[persistent] (予約。 SwapEnemy で null) ヴェスカ連戦: 遷移ログラベル</summary>
         public string pendingEnemySwapLabel;
 
+        // ===== 援護の軸 (SupportCore) の戦闘状態 =====
+        /// <summary>[persistent] 援護の軸の戦闘盤面 (装填・着弾数・角笛・単眼鏡・銀杯・歯車・弾幕完成・前ターン与ダメ)。</summary>
+        public CombatSystem.SupportCore.State supportState;
+        /// <summary>[persistent] 〈総攻撃の軍配〉がこの戦闘で <see cref="finalDamagePct"/> に加算済みの % (援護射撃側での二重適用防止用)。</summary>
+        public int supportMarshalAppliedPct;
+        /// <summary>[persistent] この戦闘で発射された全【援護】イベント履歴 (VFX・診断連携用)。</summary>
+        public readonly List<CombatSystem.SupportShotRecord> supportShots = new List<CombatSystem.SupportShotRecord>();
+        /// <summary>[perTurn] 直近ターン (T1 は開幕先制射撃を含む) の【援護】発射イベント列 (Wave 2 UI/VFX 再生用)。</summary>
+        public readonly List<CombatSystem.SupportShotRecord> supportShotsThisTurn = new List<CombatSystem.SupportShotRecord>();
+
         // ===== 消費アイテム由来（この1戦闘のみ。ctxは戦闘毎に生成→破棄で自動消去） =====
         /// <summary>[persistent] 攻撃+X（CombatManager.Turn.cs が攻撃値へ足す）。 書くのは〈痛覚遮断剤〉の発動 (BeginNewTurn Phase A) だけ</summary>
         public int consDiceRoll;
@@ -1132,6 +1142,10 @@ namespace ItemSystem.PassiveSkills
 
             // ADR-0010: このターン切った役の記録。 usedRoles は [persistent] なのでここでは触らない。
             firedRolesThisTurn.Clear();
+
+            // 援護の軸: ターン内カウンタのリセットと前ターン与ダメ確定 (T1 は開幕 OnBattleStart の発射記録を保持し、T2 以降でクリア)
+            if (currentTurn > 1) supportShotsThisTurn.Clear();
+            CombatSystem.SupportCore.BeginTurn(ref supportState, currentTurn);
 
             // ADR-0009 相互攻撃モデル用の一時ボーナス
             mutualAttackBonus = 0;

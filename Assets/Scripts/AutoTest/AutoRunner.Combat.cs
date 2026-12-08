@@ -2385,50 +2385,9 @@ namespace AutoTest
             return ctx.GetCharge() - reserve >= cost;
         }
 
-        /// <summary>全部振り直した後に立つ役が、 役の軸の品で生む得の期待値 (攻撃相当の量・出目の和と同じ単位)。 持っていなければ 0。
-        /// 面の出方を全部数える (<see cref="ExpectedBestUtilityAfterReroll"/> と同じ)。 役は本体と同じ関数 (<see cref="CombatSystem.TerminalCards.RoleOf"/>・封じ・格上げ込み)、
-        /// 量は TerminalCards の定数 (Resolve の 6d と同じ値)。 役の回数・前のターンの役の目は本体の TerminalBattleState.roleCount / roleLastFace。
-        /// 撃 1 つぶん (撃の数は見ない)。 与ダメージの % は振った目の和に掛けた量。 振り直した後の手なので〈追撃の弾帯〉は 3 の役なら乗る。 品の条件の目は本体の TerminalCards の定数 (2026-11-22)。
-        /// shortcut: 次のターンへ持ち越す分 (小口の錠前・揃いのメトロノームの手札・負け越しの賽) と役そのものの効果は数えない。</summary>
+        /// <summary>旧・役秘宝の振り直し期待値フック (援護の軸への置換に伴い 0 を返す最小ブリッジ。援護の BOT 評価関数は Wave 2 が担当)。</summary>
         private static float RoleRerollPips(ItemSystem.PassiveSkills.CombatContext ctx, int[] faces, int k, CombatSystem.MutualTurnTelegraph tele)
-        {
-            var cm = CombatManager.Instance;
-            var st = cm?.TerminalDeck?.state;
-            if (st == null || k <= 0 || st.roleItems == CombatSystem.RoleItems.None) return 0f;
-            var f = st.roleItems;
-            var env = cm.TerminalEnvNow(ctx, tele.enemyAttackValue);
-            var fv = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
-            int fc = fv.Length, count = st.roleCount + 1;
-            long total = 1; for (int i = 0; i < k; i++) total *= fc;
-            var buf = new int[k];
-            double acc = 0;
-            for (long code0 = 0; code0 < total; code0++)
-            {
-                long t = code0;
-                int sum = 0;
-                for (int j = 0; j < k; j++) { buf[j] = fv[(int)(t % fc)]; t /= fc; sum += buf[j]; }
-                var rk = CombatSystem.TerminalCards.RoleOf(buf, in env);
-                if (rk == null) continue;
-                var r = rk.Value;
-                bool big = CombatSystem.YachtRoles.IsBig(r);
-                int face = CombatSystem.TerminalCards.FaceOfRole(r);
-                float v = 0f, mul = 1f;
-                if ((f & CombatSystem.RoleItems.WoodTag) != 0 && CombatSystem.TerminalCards.FaceIn(CombatSystem.TerminalCards.WoodTagFaces, face)) v += CombatSystem.TerminalCards.WoodTagAttack + CombatSystem.TerminalCards.WoodTagBlock;
-                if ((f & CombatSystem.RoleItems.Gear) != 0) v += face == CombatSystem.TerminalCards.GearFace || (big && r != CombatSystem.RoleKind.Straight) ? CombatSystem.TerminalCards.GearAttackHigh : CombatSystem.TerminalCards.GearAttack;   // answer9: どの役も (3 の役かゾロ目は倍・振り直しのターンの見込み)
-                if ((f & CombatSystem.RoleItems.NotchBoard) != 0 && CombatSystem.TerminalCards.FaceIn(CombatSystem.TerminalCards.NotchBoardFaces, face))
-                    v += System.Math.Min(CombatSystem.TerminalCards.NotchBoardMax, CombatSystem.TerminalCards.NotchBoardPer * count) * (big ? 2 : 1);
-                if ((f & CombatSystem.RoleItems.Chipped) != 0 && CombatSystem.TerminalCards.FaceIn(CombatSystem.TerminalCards.ChippedFaces, face))
-                    v += System.Math.Min(CombatSystem.TerminalCards.ChippedPen, System.Math.Max(0, ctx.enemyDefense));
-                if ((f & CombatSystem.RoleItems.Clapper) != 0 && face != 0 && face == st.roleLastFace) mul += CombatSystem.TerminalCards.ClapperPct;
-                if ((f & CombatSystem.RoleItems.Thunder) != 0 && big) { mul *= 1f + CombatSystem.TerminalCards.ThunderFinalPct; v += CombatSystem.TerminalCards.ThunderBlock; }
-                else if ((f & CombatSystem.RoleItems.Thunder) != 0) { mul *= 1f + CombatSystem.TerminalCards.ThunderRerollPct; v += CombatSystem.TerminalCards.ThunderRerollBlock; }   // answer12: 振り直したターンの他の役
-                if ((f & CombatSystem.RoleItems.Bloodmark) != 0 && CombatSystem.TerminalCards.BloodmarkFires(r))
-                    mul *= 1f + CombatSystem.TerminalCards.BloodmarkPer * count;
-                acc += v + (mul - 1f) * sum;
-            }
-            // 〈擦り切れた賽袋〉振り直したターンは役の有無を問わずブロック (answer12)
-            return (float)(acc / total) + ((f & CombatSystem.RoleItems.Pouch) != 0 ? CombatSystem.TerminalCards.PouchBlock : 0f);
-        }
+            => 0f;
 
         /// <summary>振り直す目の添字。 目利きの賽 (ADR-0015) を持つ時は、 いちばん大きい目を残して残りを振る。</summary>
         private static int[] RerollPickForDie(int[] dice, List<int> all)

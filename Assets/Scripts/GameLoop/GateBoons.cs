@@ -23,7 +23,7 @@ namespace GameLoop
         public const int KindCharge  = 5;   // 充電 [電流]
         public const int KindShield  = 6;   // シールド [堅牢]
         public const int KindDeck    = 7;   // 山札 [采配]
-        public const int KindRole    = 8;   // 役   [賽目]
+        public const int KindRole    = 8;   // 援護 [号令] (旧・役から番号不変)
         public const int KindGold    = 9;   // 金   (枠外)
         public const int KindNeutral = 10;  // 軸なし・余り武器 (枠外)
         public const int KindCount   = 11;
@@ -80,8 +80,8 @@ namespace GameLoop
         public static int ShieldAtkStep(int t)      => t == 0 ? 1 : t == 1 ? 2 : t == 2 ? 3 : 5;
         public static int DeckPermAdd(int t)        => t == 0 ? 1 : t == 1 ? 2 : t == 2 ? 3 : 5;
         public static int DeckCycleDmg(int t)       => t == 0 ? 6 : t == 1 ? 11 : t == 2 ? 18 : 28;
-        public static int RoleOutPct(int t)         => t == 0 ? 3 : t == 1 ? 5 : t == 2 ? 8 : 12;
-        public static int RoleFreeReroll(int t)     => t <= 1 ? 1 : 2;
+        public static int SupportDmgPct(int t)      => t == 0 ? 15 : t == 1 ? 25 : t == 2 ? 40 : 65;
+        public static int SupportTurnAmmo(int t)    => t <= 1 ? 1 : t == 2 ? 2 : 3;
         public static int GoldOutPct(int t)         => t == 0 ? 4 : t == 1 ? 7 : t == 2 ? 11 : 16;
         public static int GoldDef(int t)            => t <= 1 ? 1 : t == 2 ? 2 : 3;
         public static int NeutralAtkOf(int t)       => t == 0 ? 2 : t == 1 ? 4 : t == 2 ? 6 : 9;
@@ -158,7 +158,7 @@ namespace GameLoop
             KindCharge  => "充電",
             KindShield  => "堅牢",
             KindDeck    => "采配",
-            KindRole    => "賽目",
+            KindRole    => "号令",
             KindGold    => "黄金",
             KindNeutral => "汎用",
             _           => "なし",
@@ -189,7 +189,7 @@ namespace GameLoop
                 case KindDeck:
                     return $"常設1枚ごと攻防+{DeckPermAdd(t)}＆停止1枚無効・使い捨て/切り直しで{DeckCycleDmg(t)}ダメ";
                 case KindRole:
-                    return $"役成立時 累計役数×+{RoleOutPct(t)}%与ダメ・大役/連成立で無料振り直し+{RoleFreeReroll(t)}";
+                    return $"【援護】ダメージ+{SupportDmgPct(t)}%・毎T開始時【装填】+{SupportTurnAmmo(t)}";
                 case KindGold:
                     return $"残りの[金]秘宝1つにつき与ダメ+{GoldOutPct(t)}%・防御+{GoldDef(t)}(最大4個)";
                 case KindNeutral:

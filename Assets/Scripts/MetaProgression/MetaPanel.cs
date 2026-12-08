@@ -92,8 +92,8 @@ namespace MetaProgression
         public const float CritMulBonus = 0.5f;
         /// <summary>山札 (采配・2026-11-21): 戦闘の 1 ターン目に多く引く端子の枚数 (TerminalBattleState.extraDrawNext に足す)。</summary>
         public const int DeckOpeningDraw = 1;
-        /// <summary>役 (賽目・2026-11-21): 各戦闘で無料になる振り直しの回数 (戦闘の最初から数える・<c>CombatManager.FreeRerollsLeft</c>)。</summary>
-        public const int RoleFreeRerolls = 1;
+        /// <summary>援護 (号令・旧 SparkRole): 戦闘開始時の【装填】と、すべての【援護】の基礎威力加算。</summary>
+        public const int SupportOpeningAmmo = 3, SupportFlatBonus = 1;
 
         // ---- 補助 (戦術パーツ) ----
 

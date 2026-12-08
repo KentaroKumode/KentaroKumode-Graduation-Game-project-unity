@@ -262,11 +262,169 @@ namespace CombatSystem
             return hp <= 0;
         }
 
+        /// <summary>保留中の【援護】射撃キューをすべて解決し、ブロック・ドロー・煙幕の副次効果も即座に適用する (OnBattleStart / OnTurnStart / 攻撃命中 / OnTurnEnd 用)。</summary>
+        public SupportCore.StepEffects DrainSupportQueue(ItemSystem.PassiveSkills.CombatContext ctx)
+        {
+            var fx = DrainSupportQueueRaw(ctx);
+            if (ctx == null) return fx;
+            if (fx.blockAdd > 0)
+            {
+                if (ctx.currentTurn == 0)
+                    YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.BlockNextKey, fx.blockAdd);
+                else
+                    ctx.itemBlockBonus += fx.blockAdd;
+            }
+            if (fx.extraDrawNext > 0)
+                ItemSystem.PassiveSkills.Effects.Rw.DrawNext(fx.extraDrawNext);
+            if (fx.smokeTriggered)
+                _supportSmokePendingThisTurn = true;
+            return fx;
+        }
+
+        /// <summary>保留中の【援護】射撃キューを解決し、敵 HP 減算・混乱ゲージ・軍配最終与ダメ%・発射履歴を反映して副次効果 (<see cref="SupportCore.StepEffects"/>) を返す。
+        /// 他軸の OnHit / OnPreDealDamage / OnPostDealDamage は一切発火させない。</summary>
+        public SupportCore.StepEffects DrainSupportQueueRaw(ItemSystem.PassiveSkills.CombatContext ctx)
+        {
+            var fx = default(SupportCore.StepEffects);
+            if (ctx == null || !isCombatActive) return fx;
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            if (enemyHP <= 0)
+            {
+                SupportCore.ClearPending(ref ctx.supportState);
+                return fx;
+            }
+
+            int startSwap = _swapSeq;
+            var psm = PassiveSkillManager.Instance;
+            bool resolving = ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey) > 0;
+
+            while (enemyHP > 0 && _swapSeq == startSwap && string.IsNullOrEmpty(ctx.pendingEnemySwapId))
+            {
+                ctx.supportState.enemyDefense = ctx.enemyDefense;
+                int flashBefore = ctx.supportState.flashPanUsedTurn;
+                int mortarBefore = ctx.supportState.pendingMortarCount;
+                bool spareBefore = ctx.supportState.spareSheafUsedTurn;
+                bool smokeBefore = ctx.supportState.smokeUsedTurn;
+                bool fletchBefore = ctx.supportState.fletchingActiveTurn;
+                int slitBefore = ctx.supportState.arrowSlitBlockTurn;
+
+                if (!SupportCore.TryPopNextShot(ref ctx.supportState, out var shot, ref fx))
+                    break;
+
+                if (ctx.supportState.arrowSlitBlockTurn > slitBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportArrowSlit);
+                if (shot.kind == SupportShotKind.HeavyCannon && SupportCore.Has(ctx.supportState.items, SupportItems.SiegeCannon) && shot.ammoConsumed >= SupportCore.SiegeHeavyAmmoNeed)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSiegeCannon);
+
+                // 共通最終口: 測定プローブ → 外部最終与ダメ% (軍配の二重適用を除く) → 徒労 → ボスダウン → 決死
+                int d = EnemyDamage.ProbePassive(shot.landed);
+                int extFinalPct = ctx.finalDamagePct - ctx.supportMarshalAppliedPct;
+                if (d > 0 && extFinalPct != 0)
+                    d = (int)((long)d * (100 + extFinalPct) / 100);
+                d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);
+                d = BossDown.ApplyTakenNow(d);
+                d = LethalParry.ApplyDesperateNow(d);
+
+                // 敵シールドおよび被ダメ軽減パッシブ (〈風切りの矢羽根〉6 着弾到達後はすべて貫通)
+                if (!shot.piercedShield && d > 0)
+                {
+                    if (psm != null)
+                    {
+                        int prevFinal = ctx.finalDamage;
+                        bool prevWon = ctx.playerWonRoll, prevLost = ctx.playerLostRoll;
+                        ctx.playerWonRoll = true;
+                        ctx.playerLostRoll = false;
+                        ctx.finalDamage = d;
+                        psm.FireEnemyTrigger(PassiveSkillTrigger.OnPreReceiveDamage);
+                        d = Math.Max(0, ctx.finalDamage);
+                        ctx.finalDamage = prevFinal;
+                        ctx.playerWonRoll = prevWon;
+                        ctx.playerLostRoll = prevLost;
+                    }
+                    if (ctx.vescaHalvesDamageThisTurn && d > 0)
+                        d = (d + 1) / 2;
+                    if (ctx.vescaShield > 0 && d > 0)
+                    {
+                        int take = Math.Min(ctx.vescaShield, d);
+                        d -= take;
+                        ctx.vescaShield -= take;
+                        ctx.vescaShieldAbsorbedThisTurn += take;
+                    }
+                }
+
+                int beforeHp = enemyHP;
+                int afterHp = Math.Max(0, beforeHp - d);
+                if (!resolving)
+                {
+                    int maxHp = currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP;
+                    afterHp = Math.Min(beforeHp, ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(ctx, afterHp, maxHp));
+                }
+                int hpDealt = beforeHp - afterHp;
+                enemyHP = afterHp;
+                ctx.enemyCurrentHP = Math.Max(0, ctx.enemyCurrentHP - hpDealt);
+                if (!_inPrimaryMirrorWindow && secondaryEnemy != null && secondaryHP > 0 && hpDealt > 0)
+                    secondaryHP = Math.Max(0, secondaryHP - hpDealt);
+
+                HpLossDiag.RecordLoss(DamageChannel.SupportAttack, hpDealt);
+                EnemyHpLedger.Land(DamageChannel.SupportAttack, d, hpDealt);
+
+                var rec = new SupportShotRecord
+                {
+                    kind = shot.kind,
+                    turn = ctx.currentTurn,
+                    basePower = shot.basePower,
+                    damage = shot.damage,
+                    landed = d,
+                    hpDealt = hpDealt,
+                    ammoConsumed = shot.ammoConsumed,
+                    ammoAfter = shot.ammoAfter,
+                    isSecondary = shot.isSecondary,
+                    piercedShield = shot.piercedShield,
+                    isInfiniteLoop = shot.isInfiniteLoop,
+                };
+                ctx.supportShots.Add(rec);
+                ctx.supportShotsThisTurn.Add(rec);
+
+                SupportCore.CompleteShotLanding(ref ctx.supportState, in shot, d, ref fx);
+
+                if (fx.marshalPctDelta != 0)
+                {
+                    ctx.finalDamagePct += fx.marshalPctDelta;
+                    ctx.supportMarshalAppliedPct += fx.marshalPctDelta;
+                    fx.marshalPctDelta = 0;
+                }
+                if (ctx.supportState.spareSheafUsedTurn && !spareBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSpareSheaf);
+                if (ctx.supportState.smokeUsedTurn && !smokeBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSmokeBomb);
+                if (ctx.supportState.fletchingActiveTurn && !fletchBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFletching);
+                if (ctx.supportState.flashPanUsedTurn > flashBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFlashPan);
+                if (ctx.supportState.pendingMortarCount > mortarBefore)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTwinMortar);
+
+                if (enemyHP <= 0 || _swapSeq != startSwap || !string.IsNullOrEmpty(ctx.pendingEnemySwapId))
+                {
+                    SupportCore.ClearPending(ref ctx.supportState);
+                    break;
+                }
+            }
+
+            if (fx.bossGaugeAdd > 0)
+            {
+                AddBossGauge(fx.bossGaugeAdd);
+                fx.bossGaugeAdd = 0;
+            }
+            return fx;
+        }
+
         /// <param name="unabsorbable">主攻撃のうちシールドに吸われない量 (〈死相の面頬〉の会心した撃)。</param>
-        private void ApplyVescaDefense(ItemSystem.PassiveSkills.CombatContext ctx,
+        /// <returns>ヴェスカの〈解析演算〉で回避されたとき true。</returns>
+        private bool ApplyVescaDefense(ItemSystem.PassiveSkills.CombatContext ctx,
                                        ref int dealtDmg, ref int dealtFixed, int unabsorbable = 0)
         {
-            if (ctx == null) return;
+            if (ctx == null) return false;
 
             // --- 解析演算: 回避 ---
             if (ctx.enemyDodgeChance > 0f && ctx.enemyDodgeCooldown <= 0
@@ -278,7 +436,7 @@ namespace CombatSystem
                 EnemyHpLedger.NoteVescaDefense(0, dealtDmg, dealtFixed);   // [計装] 回避で消えた量
                 dealtDmg = 0; dealtFixed = 0;
                 ctx.enemyDodgeCooldown = 2;   // 今ターン分 + 次ターン分
-                return; // 回避したのでシールドは減らない
+                return true; // 回避したのでシールドは減らない
             }
 
             // --- 天与の盾: このターンの与ダメは半分 ---
@@ -294,7 +452,7 @@ namespace CombatSystem
             }
 
             // --- シールド吸収 ---
-            if (ctx.vescaShield <= 0) return;
+            if (ctx.vescaShield <= 0) return false;
             int absorbed = 0;
             int take = Math.Min(ctx.vescaShield, Math.Max(0, dealtDmg - unabsorbable));
             dealtDmg -= take; ctx.vescaShield -= take; absorbed += take;
@@ -309,6 +467,7 @@ namespace CombatSystem
                 ctx.vescaShieldAbsorbedThisTurn += absorbed;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ヴェスカ] シールドが {absorbed} 吸収 (残 {ctx.vescaShield})");
             }
+            return false;
         }
 
         /// <summary>7 層ヴェスカの攻撃時効果。 敵攻撃の解決直後に呼ぶ。 正本: docs/GAME.md §13-4。
@@ -401,6 +560,8 @@ namespace CombatSystem
 
             // --- 0. ターン開始処理 ---
             // ここからターンの最後の HP 同期までは、 品が入れる敵へのダメージを預かる (Kw.DamageEnemy)。
+            _inPrimaryMirrorWindow = false;
+            _supportSmokePendingThisTurn = false;
             if (ctx != null) ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 1;
             if (ComboAttribution.Recording) ComboAttribution.BeginTurn();
             psm.BeginTurn();
@@ -529,6 +690,7 @@ namespace CombatSystem
             //   **回復の後・ダメージの前**に取る。 差分で採るのは、 通常ダメージ・固定ダメ・出血・
             //   反射・反撃固定ダメと**削る経路が 5 本ある**ため ── 個別に足すと必ずどれかを取り落とす。
             int primaryHpBeforeDamage = enemyHP;
+            _inPrimaryMirrorWindow = true;
             int secondaryHpAtTurnStart = secondaryEnemy != null ? secondaryHP : 0;   // [読むための欄・実績〈一網打尽〉]
 
             int enemyExtraDice = (int)ctx.GetAccumulated("extraDice");
@@ -1130,12 +1292,13 @@ namespace CombatSystem
 
             // 7層ヴェスカ: 〈解析演算〉の回避 → 〈真守/革の手甲/不落の城盾〉のシールド吸収 の順に通す。
             EnemyHpLedger.NoteFixedPreDefense(dealtFixed);   // [計装] 固定ダメ枠の要求 (毒・爆発・その他に按分する)
+            bool vescaDodged = false;
             {
                 //   〈死相の面頬〉(2026-11-23): 集中会心か【練気】5 以上の会心の撃は敵のシールド (ヴェスカの守り) に吸われない
                 int critPierce = 0;
                 for (int h = 0; h < hitDealt.Count; h++)
                     if (hitCrit[h] && ItemSystem.PassiveSkills.Effects.DeathMaskVisor.PiercesHit(ctx, hitFocus[h], hitRenki[h])) critPierce += hitDealt[h];
-                ApplyVescaDefense(ctx, ref dealtDmg, ref dealtFixed, Math.Min(critPierce, dealtDmg));
+                vescaDodged = ApplyVescaDefense(ctx, ref dealtDmg, ref dealtFixed, Math.Min(critPierce, dealtDmg));
             }
             result.totalDamage = dealtDmg;
             result.fixedDamage = dealtFixed;
@@ -1227,6 +1390,25 @@ namespace CombatSystem
                     int extra = currentEnemy.maxHP * pct / 100;
                     ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, extra);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[崩し斬り] 目盛りを割った → 軽減不可 {extra} (最大 HP の {pct}%)");
+                }
+                // 援護の軸: 攻撃のカードが当たったときの秘宝 (#2 腰だめの矢筒・#18 轟きの鉄球)
+                if (!skipAttack && !vescaDodged && term.attackHits.Count > 0 && !(chainHit >= 0 && h == hitDealt.Count - 1)
+                    && (hitDealt[h] > 0 || hitDmg > 0) && enemyHP > 0)
+                {
+                    if (SupportCore.Has(ctx.supportState.items, SupportItems.HipQuiver) && !ctx.supportState.hipQuiverUsedTurn)
+                    {
+                        ctx.supportState.hipQuiverUsedTurn = true;
+                        int shots = ctx.supportState.ammo >= SupportCore.HipQuiverExtraAmmoAt ? SupportCore.HipQuiverShotsHigh : SupportCore.HipQuiverShotsLow;
+                        SupportCore.EnqueueArrows(ref ctx.supportState, shots, SupportCore.HipQuiverBase, SupportCore.HipQuiverPenPct);
+                        DrainSupportQueue(ctx);
+                        RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportHipQuiver);
+                    }
+                    if (enemyHP > 0 && SupportCore.TryEnqueueHeavyCannon(ref ctx.supportState, out int heavyBlk) > 0)
+                    {
+                        ctx.itemBlockBonus += heavyBlk;
+                        DrainSupportQueue(ctx);
+                        RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportIronBall);
+                    }
                 }
             }
             if (comboCommit) ComboAttribution.CommitTurnTraces(ctx.currentTurn, cleared: skipAttack);
@@ -1363,6 +1545,13 @@ namespace CombatSystem
                 {
                     blockSum += lateBlock; ctx.blockSumThisTurn = blockSum;
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[品のブロック] 配線の後に +{lateBlock} → ブロック {blockSum}");
+                }
+                if (_supportSmokePendingThisTurn)
+                {
+                    _supportSmokePendingThisTurn = false;
+                    float smokeMul = (100 - SupportCore.SmokeCutPctFor(Escalation.IsHeavyTurn(currentEnemy, ctx.currentTurn))) / 100f;
+                    enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * smokeMul));
+                    _secondaryAtkThisTurn = Math.Max(0, Mathf.RoundToInt(_secondaryAtkThisTurn * smokeMul));
                 }
             }
 
@@ -1605,6 +1794,7 @@ namespace CombatSystem
                 _twinStrikeThisTurn = true;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[多頭攻撃] ブロックの個数が攻撃より多い ── {currentEnemy.displayName} が 2 回攻撃 ({enemyAtkValue} × 2)");
             }
+            _inPrimaryMirrorWindow = false;
             if ((secondaryEnemy != null && secondaryHP > 0) || (_twinStrikeThisTurn && primaryAttacked))
             {
                 bool twinOnly = !(secondaryEnemy != null && secondaryHP > 0);
