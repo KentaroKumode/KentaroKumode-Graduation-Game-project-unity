@@ -706,7 +706,7 @@ namespace UI.Game2D.Battle
                 }
                 else if (rec.kind == CombatSystem.SupportShotKind.Aftershock)
                 {
-                    p.isIncendiary = rec.basePower == CombatSystem.SupportCore.FlashPanBase && k > 0;
+                    p.isIncendiary = rec.basePower == CombatSystem.SupportCore.FlashPanBase;
                     p.isHighArtillery = !p.isIncendiary && k == 0 && !hasHeavy;
                     if (p.isIncendiary)
                     {

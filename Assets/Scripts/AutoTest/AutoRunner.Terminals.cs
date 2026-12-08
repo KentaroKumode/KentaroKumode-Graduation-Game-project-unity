@@ -82,12 +82,12 @@ namespace AutoTest
             var si = sup.items;
             if (si == SupportItems.None) return 0;
             int g = 0;
-            if ((si & SupportItems.SpareSheaf) != 0 && !sup.spareSheafUsedTurn && sup.turnDamage + forecastDmg >= SupportCore.SpareSheafDamageNeed)
+            if ((si & SupportItems.SpareSheaf) != 0 && !sup.spareSheafUsedTurn && sup.sheafDmgProgress + forecastDmg >= SupportCore.SpareSheafDamageNeed)
                 g += SupportCore.SpareSheafBossGauge;
             bool heavy = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
             if (heavy && (si & SupportItems.SiegeCannon) != 0 && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed)
                 g += SupportCore.SiegeHeavyBossGauge;
-            if (heavy && (si & SupportItems.FlashPan) != 0 && sup.flashPanUsedTurn < SupportCore.FlashPanMaxTurn)
+            if ((si & SupportItems.FlashPan) != 0 && !sup.flashPanUsedTurn && (heavy || sup.panDmgProgress + forecastDmg >= SupportCore.FlashPanDamageNeed))
                 g += SupportCore.FlashPanBossGauge;
             return g;
         }
@@ -161,8 +161,9 @@ namespace AutoTest
             ch = Math.Min(cap, ch + o.chargeAdd);
             ws.chargeUnits = (ch - env.charge) / DeckChargePipsPerDie;
             // ---- 今ターンの追加の効果 (効用の Core が本体の位置で掛ける) ----
+            float smokeMul = o.supportSmokeTriggered ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
             ws.damageMul = o.damageMul; ws.outPctAdd = o.outgoingPctAdd; ws.critMultAdd = o.critMultAdd; ws.forceCrit = o.forceCrit;
-            ws.ignoreDefense = o.ignoreDefense; ws.armorPen = o.armorPen; ws.takenMul = o.takenMul; ws.enemyAtkMul = o.enemyAttackMul;
+            ws.ignoreDefense = o.ignoreDefense; ws.armorPen = o.armorPen; ws.takenMul = o.takenMul; ws.enemyAtkMul = o.enemyAttackMul * smokeMul;
             //   〈急所突きの針〉: 新しい式 (readOut) は最初の 1 撃だけで見る (ReadOutOneHit)。 旧の式は撃を分けないので、 攻撃するターン全体を会心・防御無視と見る (多段では過大)
             if (s.needleFirst && !s.readOut && o.attackDice > 0) { ws.forceCrit = true; ws.ignoreDefense = true; }
             ws.shield = o.shield - o.shieldSpend; ws.heal = o.heal; ws.selfDamage = o.selfDamage;
@@ -438,10 +439,12 @@ namespace AutoTest
                 {
                     sightFlat += (float)ammoDelta * 0.75f;
                 }
-                if ((si & SupportItems.BottomlessQuiver) != 0 && sup.barrageComplete < SupportCore.BottomlessBarrageNeed
-                    && sup.landedTurn < SupportCore.BottomlessLandingsNeed
-                    && sup.landedTurn + o.supportForecastShots >= SupportCore.BottomlessLandingsNeed)
-                    sightFlat += 18f;
+                if ((si & SupportItems.BottomlessQuiver) != 0)
+                {
+                    bool readyBefore = o.supportAmmoBefore >= SupportCore.BottomlessAmmoCost;
+                    bool readyAfter = endAmmo >= SupportCore.BottomlessAmmoCost;
+                    if (readyAfter && !readyBefore) sightFlat += 3f;
+                }
                 ws.supportDmg = o.supportForecastDmg;
                 ws.supportHoldAim = (si & (SupportItems.IronBall | SupportItems.AimGear)) == (SupportItems.IronBall | SupportItems.AimGear)
                     && !sup.heavyFiredTurn && sup.aimPct == 0 && !s.enemyDown;

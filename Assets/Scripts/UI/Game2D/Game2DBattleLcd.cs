@@ -805,18 +805,7 @@ namespace UI.Game2D
             if (k == -9)
             {
                 DrawSupportAmmoBar(r.x + 3, r.y + 4);
-                string lbl = SideLabel(k);
-                const string barrageTag = " 【弾幕完成】";
-                if (lbl.EndsWith(barrageTag, System.StringComparison.Ordinal))
-                {
-                    string headStr = lbl.Substring(0, lbl.Length - barrageTag.Length);
-                    Txt(headStr, r.x + 31, r.y + 1, col, false);
-                    Txt(barrageTag, r.x + 31 + Game2DJpFont.Width(headStr), r.y + 1, BlueC, false);
-                }
-                else
-                {
-                    Txt(lbl, r.x + 31, r.y + 1, col, false);
-                }
+                Txt(SideLabel(k), r.x + 31, r.y + 1, col, false);
                 return;
             }
             if (k == -4) { Rect(r.x + 2, r.y + 4, 4, 6, Edge); Rect(r.x + 3, r.y + 5, 2, 4, on ? Gold2 : ChgDark); if (on) Px(r.x + 3, r.y + 5, Bone); }      // ランプ
@@ -827,18 +816,18 @@ namespace UI.Game2D
         /// <summary>援護の【装填】24dot ゲージ (上限 12 なら 1 装填 = 2dot、〈攻城の巨砲〉上限 24 なら 1 装填 = 1dot)。 配線見込みの増減も色分けして重ねる。</summary>
         private void DrawSupportAmmoBar(int gx, int gy)
         {
-            _sim.GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap, out bool barrageActive);
+            _sim.GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap);
             const int inner = 24;
             Well(gx, gy, inner + 2, 6, BarEmpty);
             if (cap <= 0) return;
             int curW = Mathf.Clamp(Mathf.RoundToInt(inner * ammo / (float)cap), ammo > 0 ? 1 : 0, inner);
             int aftW = Mathf.Clamp(Mathf.RoundToInt(inner * ammoAfter / (float)cap), ammoAfter > 0 ? 1 : 0, inner);
             int baseW = Mathf.Min(curW, aftW);
-            var fillCol = barrageActive ? BlueC : (ammo >= cap ? Gold2 : Chg);
+            var fillCol = ammo >= cap ? Gold2 : Chg;
             if (baseW > 0)
             {
                 Rect(gx + 1, gy + 1, baseW, 4, fillCol);
-                Rect(gx + 1, gy + 1, baseW, 1, barrageActive ? Bone : Gold2);
+                Rect(gx + 1, gy + 1, baseW, 1, Gold2);
             }
             if (aftW > curW)
             {

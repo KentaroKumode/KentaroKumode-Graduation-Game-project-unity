@@ -7,8 +7,8 @@ namespace ItemSystem.PassiveSkills.Effects
     // ============================================================
     //  援護の軸 (呼称「号令」) 26 品 (SupportCore.cs と対)。
     //  計算式・状態遷移の正本はすべて CombatSystem.SupportCore にあり、
-    //  ここは戦闘イベントフック (OnBattleStart / OnTurnStart / OnTurnEnd) の発火と
-    //  秘宝欄のリアルタイム表示 (IRelicDisplay) を担う。
+    //  開幕 (ApplySupportBattleStart) / ターン開始 (ApplySupportTurnStart) は専用順序で実行し、
+    //  ここは OnTurnEnd フックの発火と秘宝欄のリアルタイム表示 (IRelicDisplay) を担う。
     // ============================================================
 
     internal static class SupFx
@@ -17,18 +17,12 @@ namespace ItemSystem.PassiveSkills.Effects
         public static void Drain(CombatContext ctx) => CombatManager.Instance?.DrainSupportQueue(ctx);
     }
 
-    /// <summary>#1 先陣の狼煙: 戦闘開始時、先制の援護弾 1 発 (基礎 18・防御完全無視) + 【装填】+3。</summary>
+    /// <summary>#1 先陣の狼煙: 戦闘開始時、先制の援護弾 1 発 (基礎 18・防御完全無視) + 【装填】+2。 発火は CombatManager.ApplySupportBattleStart。</summary>
     public class SupportBeaconEffect : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.SupportBeacon;
-        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BeaconBase, SupportCore.BeaconPenPct);
-            SupFx.Drain(ctx);
-            SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BeaconAmmo);
-            SupFx.Drain(ctx);
-        }
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
     /// <summary>#2 腰だめの矢筒: 各ターン最初の攻撃のカードが当たったとき援護矢 1 発 (【装填】6 以上なら 2 発)。 発火は CombatManager.Turn の撃命中ループ。</summary>
@@ -57,21 +51,13 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>#8 鉄鋲の肩盾: 戦闘開始時 ブロック +6・【装填】+2。敵から攻撃を受けたターン終了時 (ブロック完封を含む) に援護弾 1 発 (基礎 9・防御 50% 無視)。</summary>
+    /// <summary>#8 鉄鋲の肩盾: 戦闘開始時 ブロック +6・【装填】+2 (ApplySupportBattleStart)。敵から攻撃を受けたターン終了時 (ブロック完封を含む) に援護弾 1 発 (基礎 9・防御 50% 無視)。</summary>
     public class SupportRivetPauldronEffect : IPassiveSkillEffect
     {
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnTurnEnd };
         public string SkillId => ItemIds.SupportRivetPauldron;
-        public PassiveSkillTrigger[] Triggers => _triggers;
+        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
-            if (t == PassiveSkillTrigger.OnBattleStart)
-            {
-                YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.BlockNextKey, SupportCore.PauldronStartBlock);
-                SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PauldronStartAmmo);
-                SupFx.Drain(ctx);
-                return;
-            }
             if (Rw.Count(ctx, MutualKeys.EnemyAtkPreDefense) > 0)
             {
                 SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.PauldronBase, SupportCore.PauldronPenPct);
@@ -80,39 +66,27 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>#9 斥候の歩測器: マップを 1 歩進むごとに蓄積 (最大 6・Rw.Steps)。戦闘開始時、蓄積数ぶん援護矢を連射 (基礎 8・防御 50% 無視) し同数の【装填】を得る。</summary>
+    /// <summary>#9 斥候の歩測器: マップを 1 歩進むごとに蓄積 (最大 6・Rw.Steps)。戦闘開始時、蓄積数ぶん援護矢を連射 (基礎 8・防御 50% 無視) し同数の【装填】を得る (ApplySupportBattleStart)。</summary>
     public class SupportPedometerEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportPedometer;
         public static int Stored => Math.Min(SupportCore.PedometerMaxSteps, Math.Max(0, Rw.Steps));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Stored);
-        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            int st = Stored;
-            if (st <= 0) return;
-            SupportCore.EnqueueArrows(ref ctx.supportState, st, SupportCore.PedometerBase, SupportCore.PedometerPenPct);
-            SupFx.Drain(ctx);
-            SupportCore.EnqueueGainAmmo(ref ctx.supportState, st);
-            SupFx.Drain(ctx);
-        }
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#10 進軍の角笛: 戦闘開始時【装填】+4。3 着弾換算ごとに基礎威力 +2 (最大 +24、重砲撃は 3 倍)。</summary>
+    /// <summary>#10 進軍の角笛: 戦闘開始時【装填】+3 (ApplySupportBattleStart)。4 着弾換算ごとに基礎威力 +1 (最大 +8、重砲撃は 2 倍)。</summary>
     public class SupportBugleEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportBugle;
         public RelicView View(CombatContext ctx, RelicEnv env)
             => RelicView.Count(SupportCore.BugleFlat(in ctx.supportState));
-        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BugleStartAmmo);
-            SupFx.Drain(ctx);
-        }
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#11 観測手の単眼鏡: 防御無視率 +50%・4 着弾ごとに戦闘中【援護】与ダメ +8% (最大 +80%)。</summary>
+    /// <summary>#11 観測手の単眼鏡: 防御無視率 +25%・5 着弾ごとに戦闘中【援護】与ダメ +4% (最大 +32%)。</summary>
     public class SupportMonocleEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportMonocle;
@@ -132,16 +106,12 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#13 予備の矢束: 戦闘開始時、援護矢 1 発 (基礎 10・防御 50% 無視)。1 ターン合計 25 ダメージ以上で混乱 +2・次T手札 +1。</summary>
+    /// <summary>#13 予備の矢束: 戦闘開始時、援護矢 1 発 (基礎 9・防御 50% 無視、ApplySupportBattleStart)。追加派生以外の累計 90 ダメージごとに追撃矢 1 発 (各ターン初回作動時に混乱 +1・次T手札 +1)。</summary>
     public class SupportSpareSheafEffect : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.SupportSpareSheaf;
-        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.SpareSheafBase, SupportCore.SpareSheafPenPct);
-            SupFx.Drain(ctx);
-        }
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
     /// <summary>#14 制圧の煙幕弾: 1 ターン 3 着弾 (または重砲 1 着弾) で敵直接攻撃 −15% / 大技 −25%。</summary>
@@ -154,7 +124,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#15 斉射のメトロノーム: カード発動ごとに【装填】1 消費し速射矢 2 発 (1 ターン最大 5 回・弾幕完成 2 以上で上限解除)。</summary>
+    /// <summary>#15 斉射のメトロノーム: カード通常発動ごとに【装填】1 消費し速射矢 3 発 (基礎 9・防御 50% 無視・1 ターン最大 3 回)。</summary>
     public class SupportMetronomeEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportMetronome;
@@ -164,7 +134,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#17 風切りの矢羽根: 1 ターン 6 着弾以上で以降このターン基礎 +4・敵シールド＆軽減貫通・次T手札 +1。</summary>
+    /// <summary>#17 風切りの矢羽根: 追加派生以外の 6 着弾ごとに敵シールド貫通の風矢 2 発 (基礎 7・防御 50% 無視)。各ターン初回作動時にこのターンの【援護】基礎威力 +2・次T手札 +1。</summary>
     public class SupportFletchingEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportFletching;
@@ -184,7 +154,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#19 照準の歯車: 重砲撃を撃たずにターン終了したとき【装填】+3・次発重砲最終与ダメ +70% (最大 +140%)。</summary>
+    /// <summary>#19 照準の歯車: 重砲撃を撃たずにターン終了したとき【装填】+3 (他の秘宝効果)・次発重砲与ダメ +70% (最大 +140%)。</summary>
     public class SupportAimGearEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportAimGear;
@@ -194,13 +164,13 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (ctx.supportState.heavyFiredTurn) return;
-            SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.AimGearAmmo);
+            SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.AimGearAmmo, fromOtherRelic: true);
             SupFx.Drain(ctx);
             ctx.supportState.aimPct = Math.Min(SupportCore.AimGearPctMax, ctx.supportState.aimPct + SupportCore.AimGearPctAdd);
         }
     }
 
-    /// <summary>#21 連射の銀杯: 1 着弾ごとにこのターン【援護】与ダメ +4% (最大 +240%)・5 発ごと (弾幕完成中 3 発ごと) に【装填】+1。</summary>
+    /// <summary>#21 連射の銀杯: 1 着弾ごとにこのターン【援護】与ダメ +1.5% (最大 +90%)・7 着弾ごとに【装填】+1。</summary>
     public class SupportChaliceEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportChalice;
@@ -210,40 +180,27 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#22 無尽の矢筒: 1 ターンに 16 発以上着弾させたターン終了時、【弾幕完成】+1 (他のターン終了射撃より後に判定)。</summary>
+    /// <summary>#22 無尽の矢筒: 各ターン開始時【装填】+1 (ApplySupportTurnStart)。ターン中に他の秘宝の効果で【装填】を得たとき、【装填】3 以上あれば 3 消費して乱れ矢 5 発。</summary>
     public class SupportBottomlessQuiverEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportBottomlessQuiver;
-        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
         public RelicView View(CombatContext ctx, RelicEnv env)
-            => RelicView.Count(ctx.supportState.barrageComplete);
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            if (ctx.supportState.landedTurn < SupportCore.BottomlessLandingsNeed) return;
-            ctx.supportState.barrageComplete++;
-            if (SupportCore.BarrageActive(in ctx.supportState) && ctx.supportState.chaliceProgress >= SupportCore.ChaliceBarrageEvery)
-                ctx.supportState.chaliceProgress = SupportCore.ChaliceBarrageEvery - 1;
-        }
+            => RelicView.On(ctx.supportState.ammo >= SupportCore.BottomlessAmmoCost);
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#25 残響の音叉: 前のターンに【援護】で合計 30 ダメージ以上与えていたとき、ターン開始時に 25% (最大 450) の支援砲火を降らせる。</summary>
+    /// <summary>#25 残響の音叉: 前のターンに【援護】で合計 30 ダメージ以上与えていたとき、ターン開始時に 25% (最大 450) の固定ダメージの支援砲火を降らせる (ApplySupportTurnStart)。</summary>
     public class SupportTuningForkEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportTuningFork;
-        public PassiveSkillTrigger[] Triggers => Rw.TurnStart;
+        public PassiveSkillTrigger[] Triggers => SupFx.Empty;
         public RelicView View(CombatContext ctx, RelicEnv env)
             => RelicView.On(ctx.supportState.turnDamage >= SupportCore.TuningForkDamageNeed);
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-        {
-            int prev = ctx.supportState.prevTurnDamage;
-            if (prev < SupportCore.TuningForkDamageNeed) return;
-            int dmg = Math.Min(SupportCore.TuningForkMaxDmg, Math.Max(1, prev * SupportCore.TuningForkPct / 100));
-            SupportCore.EnqueueFixedAftershock(ref ctx.supportState, dmg);
-            SupFx.Drain(ctx);
-        }
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) { }
     }
 
-    /// <summary>#26 総攻撃の軍配: エリート・ボス戦の開始時に【装填】上限充填・着弾 10 発換算ごとに通常攻撃と【援護】の最終与ダメ +12% (最大 +72%)。</summary>
+    /// <summary>#26 総攻撃の軍配: エリート・ボス戦の開始時に【装填】上限充填 (ApplySupportBattleStart)・12 着弾換算ごとに通常攻撃と【援護】の与ダメ +8% (最大 +40%)。</summary>
     public class SupportWarFanEffect : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.SupportWarFan;

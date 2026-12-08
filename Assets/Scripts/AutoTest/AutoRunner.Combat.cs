@@ -911,8 +911,9 @@ namespace AutoTest
             st.nonCritMul = ctx.nonCritOutgoingMultiplier;
             st.pinpointCut = ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.PinpointEye.NonCritCutKey) > 0f;
             st.outMul = OutgoingPoolNow(ctx, run);
-            st.finalPct = ctx.finalDamagePct + (ctx.painkillerProcced ? GameLoop.Consumables.PainkillerFinalPct : 0)
-                        + ItemSystem.PassiveSkills.Effects.BloodEdict.BurstForecast(ctx);   // 〈痛覚遮断剤〉・〈血令〉の発動ターン
+            st.finalPct = ctx.finalDamagePct + CombatSystem.SupportCore.MarshalPct(in ctx.supportState)
+                        + (ctx.painkillerProcced ? GameLoop.Consumables.PainkillerFinalPct : 0)
+                        + ItemSystem.PassiveSkills.Effects.BloodEdict.BurstForecast(ctx);   // 〈総攻撃の軍配〉・〈痛覚遮断剤〉・〈血令〉の発動ターン
             st.guardEcho = bladeDance;   // 〈防人の軍標〉の「もう 1 回」は 2026-11-25 に撤去
             st.critPen = ctx.critArmorPen;
             st.vitalIgnore = bladeDance || ItemSystem.PassiveSkills.Effects.VitalStrike.IgnoresDefense(ctx);   // 剣舞譜は会心確定なので「会心は防御を無視」と同じ見込み

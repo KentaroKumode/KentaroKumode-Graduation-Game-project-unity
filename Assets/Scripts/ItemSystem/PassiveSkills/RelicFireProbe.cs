@@ -157,7 +157,7 @@ namespace ItemSystem.PassiveSkills
             h = MixI(h, ctx.supportState.ammo);
             h = MixI(h, ctx.supportState.battleShotsFired);
             h = MixI(h, ctx.supportState.aimPct);
-            h = MixI(h, ctx.supportState.barrageComplete);
+            h = MixI(h, ctx.supportState.landedBattle);
 
             // 蓄積・バフ・状態異常辞書（型付き struct enumerator でゼロ GC）
             h = MixDict(h, ctx.accumulatedValues);

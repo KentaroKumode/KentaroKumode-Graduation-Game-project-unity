@@ -1210,7 +1210,7 @@ namespace UI.Game2D.Battle
                && SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn
                && o.attackHits.Count > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
 
-        public void GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap, out bool barrageActive)
+        public void GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap)
         {
             var s = LiveCtx?.supportState ?? default;
             cap = SupportCore.AmmoCap(s.items);
@@ -1220,7 +1220,6 @@ namespace UI.Game2D.Battle
                 ammoAfter = IsHeavyCannonForecast(in s, o) ? 0 : o.supportAmmoAfter;
             else
                 ammoAfter = ammo;
-            barrageActive = SupportCore.BarrageActive(in s);
         }
 
         public bool SupportAmmoLive
@@ -1231,8 +1230,8 @@ namespace UI.Game2D.Battle
                 var s = LiveCtx?.supportState ?? default;
                 int cap = SupportCore.AmmoCap(s.items);
                 var o = ActivePreview;
-                return SupportCore.BarrageActive(in s)
-                    || s.ammo >= cap
+                return s.ammo >= cap
+                    || (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) && s.ammo >= SupportCore.BottomlessAmmoCost)
                     || (!ShowingResult && o != null && (o.supportAmmoDelta != 0 || IsHeavyCannonForecast(in s, o)))
                     || (SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn && s.ammo >= SupportCore.IronBallMinAmmo);
             }
@@ -1261,12 +1260,7 @@ namespace UI.Game2D.Battle
                 int delta = !ShowingResult && o != null ? o.supportAmmoDelta : 0;
                 string dStr = delta != 0 ? (delta > 0 ? "+" + delta : delta.ToString()) : "";
                 string aimStr = s.aimPct > 0 ? " 照+" + s.aimPct + "%" : "";
-                string barStr = "";
-                if (SupportCore.BarrageActive(in s))
-                    barStr = " 【弾幕完成】";
-                else if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) || s.barrageComplete > 0)
-                    barStr = " 弾幕 " + s.barrageComplete + "/" + SupportCore.BottomlessBarrageNeed;
-                return "装填 " + s.ammo + "/" + cap + dStr + aimStr + barStr;
+                return "装填 " + s.ammo + "/" + cap + dStr + aimStr;
             }
         }
 
@@ -1289,24 +1283,24 @@ namespace UI.Game2D.Battle
             var s = LiveCtx?.supportState ?? default;
             int cap = SupportCore.AmmoCap(s.items);
             int iw = BattleLcdLayout.TipMaxW - 10;
-            l.Add("援護・装填 " + s.ammo + "/" + cap + (SupportCore.Has(s.items, SupportItems.SiegeCannon) ? " (獲得1.5倍)" : ""));
+            l.Add("援護・装填 " + s.ammo + "/" + cap + (SupportCore.Has(s.items, SupportItems.SiegeCannon) ? " (2以上獲得+2)" : ""));
 
             int bugle = SupportCore.BugleFlat(in s);
             int fletch = s.fletchingActiveTurn && SupportCore.Has(s.items, SupportItems.Fletching) ? SupportCore.FletchingFlatAdd : 0;
             int flat = bugle + s.sparkFlat + fletch;
             int heavyFlat = bugle * SupportCore.BugleHeavyMul + s.sparkFlat + fletch;
-            int dmgPct = SupportCore.CombatPct(in s) + SupportCore.TurnPct(in s) + s.gatePct;
             int marshalPct = SupportCore.MarshalPct(in s);
+            int dmgPct = SupportCore.CombatPct(in s) + SupportCore.TurnPct(in s) + marshalPct + s.gatePct;
             string pwrLine = "援護威力 +" + flat
                            + (SupportCore.Has(s.items, SupportItems.Bugle) && SupportCore.Has(s.items, SupportItems.IronBall) && bugle > 0 ? " (重砲+" + heavyFlat + ")" : "")
                            + "  援護与ダメ +" + dmgPct + "%"
-                           + (marshalPct > 0 ? "  最終+" + marshalPct + "%" : "");
+                           + (marshalPct > 0 ? " (主攻+" + marshalPct + "%)" : "");
             l.AddRange(Game2DJpFont.Lines(pwrLine, iw));
 
             bool mono = SupportCore.Has(s.items, SupportItems.Monocle);
-            bool pierceSh = SupportCore.PiercesShieldAndMitigation(in s);
-            string penLine = (mono ? "貫通補正 +50% (防御完全無視)" : "貫通補正 +0% (基本50%・重砲100%)")
-                           + (pierceSh ? "・軽減貫通" : "");
+            bool hasFletch = SupportCore.Has(s.items, SupportItems.Fletching);
+            string penLine = (mono ? "貫通補正 +25% (基本75%・重砲100%)" : "貫通補正 +0% (基本50%・重砲100%)")
+                           + (hasFletch ? "・風矢盾貫通(" + s.windProgress + "/" + SupportCore.FletchingLandingsNeed + ")" : "");
             l.AddRange(Game2DJpFont.Lines(penLine, iw));
 
             if (SupportCore.Has(s.items, SupportItems.AimGear) || s.aimPct > 0)
@@ -1317,12 +1311,14 @@ namespace UI.Game2D.Battle
                 l.AddRange(Game2DJpFont.Lines(aimLine, iw));
             }
 
-            if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) || s.barrageComplete > 0)
+            if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) || SupportCore.Has(s.items, SupportItems.Chalice))
             {
-                string barLine = SupportCore.BarrageActive(in s)
-                    ? "【弾幕完成】" + s.barrageComplete + "/2 解禁済 (連続斉射有効・今T " + s.landedTurn + "発)"
-                    : "弾幕完成 " + s.barrageComplete + "/2 (1T16着弾で+1・今T " + s.landedTurn + "/" + SupportCore.BottomlessLandingsNeed + ")";
-                l.AddRange(Game2DJpFont.Lines(barLine, iw));
+                string relayLine = "";
+                if (SupportCore.Has(s.items, SupportItems.BottomlessQuiver))
+                    relayLine += "無尽: 秘宝装填時3消費→5発" + (s.reignitionsTurn > 0 ? "(今T" + s.reignitionsTurn + "周)" : "");
+                if (SupportCore.Has(s.items, SupportItems.Chalice))
+                    relayLine += (relayLine.Length > 0 ? "  " : "") + "銀杯: 還流" + s.chaliceProgress + "/" + SupportCore.ChaliceEvery;
+                l.AddRange(Game2DJpFont.Lines(relayLine, iw));
             }
 
             var o = ActivePreview;
@@ -1354,7 +1350,7 @@ namespace UI.Game2D.Battle
                     int scaled = SupportCore.Has(s.items, SupportItems.SiegeCannon) ? SupportCore.ScaleAmmoGain(rawGain) : rawGain;
                     return "現在 装填 " + s.ammo + "/" + cap + " (この出目で 装填+" + scaled + ")";
                 }
-                return "現在 装填 " + s.ammo + "/" + cap + " (上限超過分は自動で援護矢を発射)";
+                return "現在 装填 " + s.ammo + "/" + cap + " (上限超過分は1T最大" + SupportCore.OverflowMaxPerTurn + "発まで自動発射)";
             }
             if (d.baseId == TerminalIds.CommandArrow)
             {

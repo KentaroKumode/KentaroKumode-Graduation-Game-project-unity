@@ -272,7 +272,10 @@ namespace CombatSystem
                 if (ctx.currentTurn == 0)
                     YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.BlockNextKey, fx.blockAdd);
                 else
+                {
                     ctx.itemBlockBonus += fx.blockAdd;
+                    _supportLateBlockThisTurn += fx.blockAdd;
+                }
             }
             if (fx.extraDrawNext > 0)
                 ItemSystem.PassiveSkills.Effects.Rw.DrawNext(fx.extraDrawNext);
@@ -281,7 +284,7 @@ namespace CombatSystem
             return fx;
         }
 
-        /// <summary>保留中の【援護】射撃キューを解決し、敵 HP 減算・混乱ゲージ・軍配最終与ダメ%・発射履歴を反映して副次効果 (<see cref="SupportCore.StepEffects"/>) を返す。
+        /// <summary>保留中の【援護】射撃キューを解決し、敵 HP 減算・混乱ゲージ・発射履歴を反映して副次効果 (<see cref="SupportCore.StepEffects"/>) を返す。
         /// 他軸の OnHit / OnPreDealDamage / OnPostDealDamage は一切発火させない。</summary>
         public SupportCore.StepEffects DrainSupportQueueRaw(ItemSystem.PassiveSkills.CombatContext ctx)
         {
@@ -301,11 +304,6 @@ namespace CombatSystem
             while (enemyHP > 0 && _swapSeq == startSwap && string.IsNullOrEmpty(ctx.pendingEnemySwapId))
             {
                 ctx.supportState.enemyDefense = ctx.enemyDefense;
-                int flashBefore = ctx.supportState.flashPanUsedTurn;
-                int mortarBefore = ctx.supportState.pendingMortarCount;
-                bool spareBefore = ctx.supportState.spareSheafUsedTurn;
-                bool smokeBefore = ctx.supportState.smokeUsedTurn;
-                bool fletchBefore = ctx.supportState.fletchingActiveTurn;
                 int slitBefore = ctx.supportState.arrowSlitBlockTurn;
 
                 if (!SupportCore.TryPopNextShot(ref ctx.supportState, out var shot, ref fx))
@@ -315,18 +313,59 @@ namespace CombatSystem
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportArrowSlit);
                 if (shot.kind == SupportShotKind.HeavyCannon && SupportCore.Has(ctx.supportState.items, SupportItems.SiegeCannon) && shot.ammoConsumed >= SupportCore.SiegeHeavyAmmoNeed)
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSiegeCannon);
+                if (shot.pktTag == SupportCore.PktMirror)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTwinMirror);
+                if (shot.isNewLapStart)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBottomlessQuiver);
+                if (shot.pktTag == SupportCore.PktWind)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFletching);
+                if (shot.pktTag == SupportCore.PktSheaf)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSpareSheaf);
+                if (shot.pktTag == SupportCore.PktPan)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFlashPan);
+                if (shot.pktTag == SupportCore.PktMortar)
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTwinMortar);
 
-                // 共通最終口: 測定プローブ → 外部最終与ダメ% (軍配の二重適用を除く) → 徒労 → ボスダウン → 決死
+                // 共通最終口: 測定プローブ → (通常弾のみ外部 finalDamagePct・ボスダウン) → 徒労 (決死は非適用)
                 int d = EnemyDamage.ProbePassive(shot.landed);
-                int extFinalPct = ctx.finalDamagePct - ctx.supportMarshalAppliedPct;
-                if (d > 0 && extFinalPct != 0)
-                    d = (int)((long)d * (100 + extFinalPct) / 100);
-                d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);
-                d = BossDown.ApplyTakenNow(d);
-                d = LethalParry.ApplyDesperateNow(d);
+                if (shot.isFixedDamage)
+                {
+                    d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);
+                    if (d > SupportCore.TuningForkMaxDmg) d = SupportCore.TuningForkMaxDmg;
+                }
+                else
+                {
+                    if (d > 0 && ctx.finalDamagePct != 0)
+                        d = (int)((long)d * (100 + ctx.finalDamagePct) / 100);
+                    d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);
+                    d = BossDown.ApplyTakenNow(d);
+                }
 
-                // 敵シールドおよび被ダメ軽減パッシブ (〈風切りの矢羽根〉6 着弾到達後はすべて貫通)
-                if (!shot.piercedShield && d > 0)
+                // ヴェスカ〈解析演算〉回避 (1 ターン最大 1 回の共有判定・回避成功時は着弾カウントを進めない)
+                if (d > 0 && RollOrCheckVescaDodgeThisTurn(ctx))
+                {
+                    if (ctx.supportState.curRem <= 0) ctx.supportState.curChaliceRefunds = 0;
+                    var dodgeRec = new SupportShotRecord
+                    {
+                        kind = shot.kind,
+                        turn = ctx.currentTurn,
+                        basePower = shot.basePower,
+                        damage = shot.damage,
+                        landed = 0,
+                        hpDealt = 0,
+                        ammoConsumed = shot.ammoConsumed,
+                        ammoAfter = shot.ammoAfter,
+                        isSecondary = shot.isSecondary,
+                        piercedShield = shot.piercedShield,
+                        isInfiniteLoop = shot.isInfiniteLoop,
+                    };
+                    ctx.supportShots.Add(dodgeRec);
+                    ctx.supportShotsThisTurn.Add(dodgeRec);
+                    continue;
+                }
+
+                // 敵被ダメ軽減パッシブおよび敵シールド (〈風切りの矢羽根〉の風矢は敵シールドのみ貫通し、軽減パッシブ・天与の盾半減は通す)
+                if (d > 0)
                 {
                     if (psm != null)
                     {
@@ -337,13 +376,15 @@ namespace CombatSystem
                         ctx.finalDamage = d;
                         psm.FireEnemyTrigger(PassiveSkillTrigger.OnPreReceiveDamage);
                         d = Math.Max(0, ctx.finalDamage);
+                        if (shot.isFixedDamage && d > SupportCore.TuningForkMaxDmg)
+                            d = SupportCore.TuningForkMaxDmg;
                         ctx.finalDamage = prevFinal;
                         ctx.playerWonRoll = prevWon;
                         ctx.playerLostRoll = prevLost;
                     }
                     if (ctx.vescaHalvesDamageThisTurn && d > 0)
                         d = (d + 1) / 2;
-                    if (ctx.vescaShield > 0 && d > 0)
+                    if (!shot.piercedShield && ctx.vescaShield > 0 && d > 0)
                     {
                         int take = Math.Min(ctx.vescaShield, d);
                         d -= take;
@@ -358,6 +399,12 @@ namespace CombatSystem
                 {
                     int maxHp = currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP;
                     afterHp = Math.Min(beforeHp, ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(ctx, afterHp, maxHp));
+                }
+                if (afterHp == 0 && !metaLethalSurviveUsed && MetaProgression.MetaDebuffApplicator.EnemySurvivesFirstLethal())
+                {
+                    afterHp = Math.Min(beforeHp, 1);
+                    metaLethalSurviveUsed = true;
+                    if (Debug.unityLogger.logEnabled) Debug.Log("[CombatManager] メタデバフ Lv9 鋼の皮膚: 敵が初回致命傷で1HPに踏みとどまった");
                 }
                 int hpDealt = beforeHp - afterHp;
                 enemyHP = afterHp;
@@ -385,26 +432,25 @@ namespace CombatSystem
                 ctx.supportShots.Add(rec);
                 ctx.supportShotsThisTurn.Add(rec);
 
-                SupportCore.CompleteShotLanding(ref ctx.supportState, in shot, d, ref fx);
+                bool spareBefore = ctx.supportState.spareSheafUsedTurn;
+                bool smokeBefore = ctx.supportState.smokeUsedTurn;
+                bool fletchBefore = ctx.supportState.fletchingActiveTurn;
+                bool flashBefore = ctx.supportState.flashPanUsedTurn;
+                bool aliveAfter = enemyHP > 0 && _swapSeq == startSwap && string.IsNullOrEmpty(ctx.pendingEnemySwapId);
 
-                if (fx.marshalPctDelta != 0)
-                {
-                    ctx.finalDamagePct += fx.marshalPctDelta;
-                    ctx.supportMarshalAppliedPct += fx.marshalPctDelta;
-                    fx.marshalPctDelta = 0;
-                }
+                SupportCore.CompleteShotLanding(ref ctx.supportState, in shot, d, ref fx, targetAlive: aliveAfter);
+                fx.marshalPctDelta = 0;
+
                 if (ctx.supportState.spareSheafUsedTurn && !spareBefore)
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSpareSheaf);
                 if (ctx.supportState.smokeUsedTurn && !smokeBefore)
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSmokeBomb);
                 if (ctx.supportState.fletchingActiveTurn && !fletchBefore)
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFletching);
-                if (ctx.supportState.flashPanUsedTurn > flashBefore)
+                if (ctx.supportState.flashPanUsedTurn && !flashBefore)
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFlashPan);
-                if (ctx.supportState.pendingMortarCount > mortarBefore)
-                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTwinMortar);
 
-                if (enemyHP <= 0 || _swapSeq != startSwap || !string.IsNullOrEmpty(ctx.pendingEnemySwapId))
+                if (!aliveAfter)
                 {
                     SupportCore.ClearPending(ref ctx.supportState);
                     break;
@@ -419,6 +465,26 @@ namespace CombatSystem
             return fx;
         }
 
+        /// <summary>ヴェスカ〈解析演算〉の回避判定を 1 ターン最大 1 回だけ評価し、援護射撃と主攻撃で結果を共有する。
+        /// 援護秘宝未所持 (援護発射ゼロ) のランでは主攻撃時にのみ 1 回呼ばれ、既存の乱数消費順と 100% 一致する。</summary>
+        private bool RollOrCheckVescaDodgeThisTurn(ItemSystem.PassiveSkills.CombatContext ctx)
+        {
+            if (ctx == null) return false;
+            if (ctx.vescaDodgedThisTurn) return true;
+            if (ctx.vescaDodgeCheckedThisTurn) return false;
+            bool preTurnStartTick = ctx.currentTurn > 0 && !_enemyTurnStartFiredThisTurn;
+            int effCooldown = preTurnStartTick ? Math.Max(0, ctx.enemyDodgeCooldown - 1) : ctx.enemyDodgeCooldown;
+            if (ctx.enemyDodgeChance <= 0f || effCooldown > 0) return false;
+            ctx.vescaDodgeCheckedThisTurn = true;
+            if (GameLoop.GameRng.Chance(ctx.enemyDodgeChance, "combat.dodge", RngIdx(3)))
+            {
+                ctx.vescaDodgedThisTurn = true;
+                ctx.enemyDodgeCooldown = preTurnStartTick ? 3 : 2;
+                return true;
+            }
+            return false;
+        }
+
         /// <param name="unabsorbable">主攻撃のうちシールドに吸われない量 (〈死相の面頬〉の会心した撃)。</param>
         /// <returns>ヴェスカの〈解析演算〉で回避されたとき true。</returns>
         private bool ApplyVescaDefense(ItemSystem.PassiveSkills.CombatContext ctx,
@@ -427,15 +493,12 @@ namespace CombatSystem
             if (ctx == null) return false;
 
             // --- 解析演算: 回避 ---
-            if (ctx.enemyDodgeChance > 0f && ctx.enemyDodgeCooldown <= 0
-                && (dealtDmg > 0 || dealtFixed > 0)
-                && GameLoop.GameRng.Chance(ctx.enemyDodgeChance, "combat.dodge", RngIdx(3)))
+            if ((dealtDmg > 0 || dealtFixed > 0) && RollOrCheckVescaDodgeThisTurn(ctx))
             {
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[解析演算] 回避 {ctx.enemyDodgeChance:P0} 成功 — 与ダメ {dealtDmg}+{dealtFixed} を無効化"
                         + " (次ターンは回避不能)");
                 EnemyHpLedger.NoteVescaDefense(0, dealtDmg, dealtFixed);   // [計装] 回避で消えた量
                 dealtDmg = 0; dealtFixed = 0;
-                ctx.enemyDodgeCooldown = 2;   // 今ターン分 + 次ターン分
                 return true; // 回避したのでシールドは減らない
             }
 
@@ -562,6 +625,8 @@ namespace CombatSystem
             // ここからターンの最後の HP 同期までは、 品が入れる敵へのダメージを預かる (Kw.DamageEnemy)。
             _inPrimaryMirrorWindow = false;
             _supportSmokePendingThisTurn = false;
+            _enemyTurnStartFiredThisTurn = false;
+            _supportLateBlockThisTurn = 0;
             if (ctx != null) ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 1;
             if (ComboAttribution.Recording) ComboAttribution.BeginTurn();
             psm.BeginTurn();
@@ -569,6 +634,8 @@ namespace CombatSystem
             LethalParry.BeginTurn(GameLoop.GameManager.Instance?.Run?.lethalParrySuccessCount ?? 0);
             GameLoop.Consumables.ApplyRapierRelease(ctx);   // 〈シュヴァリエのレイピア〉を解いた次のターン: 攻撃は会心確定 (BeginNewTurn が戻した後に立てる)
             BeginBossDownTurn(ctx);   // ボスのダウン (2026-11-13): 待っているダウンがあれば、 このターンは行動不能・受けるダメージ ×1.5 (ターン番号を進めた後・敵が振る前)
+            if (ApplySupportTurnStart(ctx, GameLoop.GameManager.Instance?.Run))
+                yield break;
             DrawTerminalHand(ctx);   // 端子の山札 (ADR-0014): 5 枚引く (振り直しの判断より前 ── 手札を見て振り直すか決められる)
             if (ctx != null && _deck != null)
             {
@@ -655,6 +722,7 @@ namespace CombatSystem
             }
 
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnTurnStart);
+            _enemyTurnStartFiredThisTurn = true;
             SyncHPFromContext(ctx);
             ApplyGuardCycle(ctx);
 
@@ -945,7 +1013,7 @@ namespace CombatSystem
             int attackDiceCount = term.attackDice, blockDiceCount = term.blockDice, chargeDiceCount = term.chargeDice;
             // 既存の品が読む「特殊に挿した個数」(MutualKeys.SpecialDiceCount) = 補助の端子に挿した個数
             int specialCount = term.supportDice;
-            ApplyTerminalOutcome(ctx, term, ref enemyAtkValue);
+            ApplyTerminalOutcome(ctx, term, ref enemyAtkValue, ref enemyAtkBeforeDefense, ref secondaryAtkBeforeDefense);
             NoteBossGaugeWired(ctx, term, playerDice);   // 混乱ゲージ (2026-11-26): 攻撃に挿した止まった面の数字。 満ちたら撃と敵の攻撃より前に効く
             RaiseTerminalEvents(ctx, term);   // 端子の出来事 (使い捨て・切り直し・残した端子・補助・2026-11-20)。 OnWired の前 (〈灰払いの箒〉の「次の撃」がこのターンの撃になる)
             int _diagAtkRaw = attackSum;
@@ -955,6 +1023,7 @@ namespace CombatSystem
             // ブロックの最終値 (遺物・大罪・端子調律・品のブロック +N・貫きの錐・狂暴化・不完全な転移)。 ジャスト防御の見込み (JustGuardForecast) と同じ関数
             blockSum = FinalBlockSum(ctx, term.blockAdd, blockDiceCount, enemyAtkValue, log: true);
             int itemBlockAtWiring = ctx.itemBlockBonus;   // これより後 (OnWired・攻撃の中の会心・爆発) に品が足したブロックは、 敵の攻撃の前に足す
+            _supportLateBlockThisTurn = 0;
             // 充電: **接続ダイスの出目合計**を獲得 (2026-07-28 に「個数」から変更)。
             //   旧: 1 本 = 1 充電。 だが消費側は 雷撃 3 / 火花 1 / 過充電閾値 7 と桁が合わず、
             //       雷撃を毎ターン撃つだけで 5 本中 3 本を充電に固定する必要があった。
@@ -1392,7 +1461,7 @@ namespace CombatSystem
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[崩し斬り] 目盛りを割った → 軽減不可 {extra} (最大 HP の {pct}%)");
                 }
                 // 援護の軸: 攻撃のカードが当たったときの秘宝 (#2 腰だめの矢筒・#18 轟きの鉄球)
-                if (!skipAttack && !vescaDodged && term.attackHits.Count > 0 && !(chainHit >= 0 && h == hitDealt.Count - 1)
+                if (!skipAttack && !vescaDodged && !ctx.vescaDodgedThisTurn && term.attackHits.Count > 0 && !(chainHit >= 0 && h == hitDealt.Count - 1)
                     && (hitDealt[h] > 0 || hitDmg > 0) && enemyHP > 0)
                 {
                     if (SupportCore.Has(ctx.supportState.items, SupportItems.HipQuiver) && !ctx.supportState.hipQuiverUsedTurn)
@@ -1406,6 +1475,7 @@ namespace CombatSystem
                     if (enemyHP > 0 && SupportCore.TryEnqueueHeavyCannon(ref ctx.supportState, out int heavyBlk) > 0)
                     {
                         ctx.itemBlockBonus += heavyBlk;
+                        _supportLateBlockThisTurn += heavyBlk;
                         DrainSupportQueue(ctx);
                         RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportIronBall);
                     }
@@ -1540,18 +1610,30 @@ namespace CombatSystem
             //   配線の後に品が足したブロック (OnWired・会心のたび・爆発のたび) を、 このターンの敵の攻撃に間に合わせる (〈狂暴化〉ならブロックは何も受けない)
             //   shortcut: 遺物・大罪・〈貫きの錐〉・〈不完全な転移〉は配線の時の分 (FinalBlockSum) にだけ掛かる。 後から足す量が大きくなったら FinalBlockSum を通し直す
             {
-                int lateBlock = ctx.itemBlockBonus - itemBlockAtWiring;
-                if (lateBlock > 0 && !ctx.enemyAttackIgnoresGuard)
-                {
-                    blockSum += lateBlock; ctx.blockSumThisTurn = blockSum;
-                    if (Debug.unityLogger.logEnabled) Debug.Log($"[品のブロック] 配線の後に +{lateBlock} → ブロック {blockSum}");
-                }
+                bool smokeAppliedLate = false;
                 if (_supportSmokePendingThisTurn)
                 {
                     _supportSmokePendingThisTurn = false;
+                    smokeAppliedLate = true;
                     float smokeMul = (100 - SupportCore.SmokeCutPctFor(Escalation.IsHeavyTurn(currentEnemy, ctx.currentTurn))) / 100f;
                     enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * smokeMul));
+                    enemyAtkBeforeDefense = Math.Max(0, Mathf.RoundToInt(enemyAtkBeforeDefense * smokeMul));
                     _secondaryAtkThisTurn = Math.Max(0, Mathf.RoundToInt(_secondaryAtkThisTurn * smokeMul));
+                    secondaryAtkBeforeDefense = Math.Max(0, Mathf.RoundToInt(secondaryAtkBeforeDefense * smokeMul));
+                }
+                int lateBlock = ctx.itemBlockBonus - itemBlockAtWiring;
+                if ((_supportLateBlockThisTurn > 0 && lateBlock > 0) || (smokeAppliedLate && ctx.playerBlockIgnored))
+                {
+                    int beforeBlk = blockSum;
+                    blockSum = FinalBlockSum(ctx, term.blockAdd, blockDiceCount, enemyAtkValue, log: true);
+                    ctx.blockSumThisTurn = blockSum;
+                    if (Debug.unityLogger.logEnabled && blockSum != beforeBlk)
+                        Debug.Log($"[品のブロック] 配線の後に +{lateBlock} (再計算) → ブロック {beforeBlk} → {blockSum}");
+                }
+                else if (lateBlock > 0 && !ctx.enemyAttackIgnoresGuard)
+                {
+                    blockSum += lateBlock; ctx.blockSumThisTurn = blockSum;
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[品のブロック] 配線の後に +{lateBlock} → ブロック {blockSum}");
                 }
             }
 
@@ -2069,6 +2151,95 @@ namespace CombatSystem
                 return true;
             }
             LethalParry.OnParryFailed(parrySucc);
+            return false;
+        }
+
+        /// <summary>援護の軸のターン開始処理 (<see cref="BeginBossDownTurn"/> の直後・<see cref="DrawTerminalHand"/> の直前)。
+        /// 1. 〈無尽の矢筒〉毎ターン【装填】+1 → 2. 〈残響の音叉〉支援砲火 → 3. 5 層〈門〉号令の毎ターン【装填】。
+        /// ここで敵 HP が 0 になった場合は〈天与の才〉・形態移行を確認し、敵死亡なら即座にターンを勝利終了させて true を返す。</summary>
+        private bool ApplySupportTurnStart(CombatContext ctx, GameLoop.RunState run)
+        {
+            if (ctx == null) return false;
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            var items = ctx.supportState.items;
+
+            if (SupportCore.Has(items, SupportItems.BottomlessQuiver))
+            {
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BottomlessTurnStartAmmo, fromOtherRelic: false);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBottomlessQuiver);
+            }
+
+            if (enemyHP > 0 && SupportCore.Has(items, SupportItems.TuningFork) && ctx.supportState.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
+            {
+                int dmg = Math.Min(SupportCore.TuningForkMaxDmg, Math.Max(1, ctx.supportState.prevTurnDamage * SupportCore.TuningForkPct / 100));
+                SupportCore.EnqueueFixedAftershock(ref ctx.supportState, dmg);
+                DrainSupportQueue(ctx);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTuningFork);
+            }
+
+            int boon = run?.gateBoon ?? 0;
+            if (boon != 0 && GameLoop.GateBoons.RelicKind(boon) == GameLoop.GateBoons.KindRole)
+            {
+                int ga = GameLoop.GateBoons.SupportTurnAmmo(GameLoop.GateBoons.RelicTier(boon));
+                if (ga > 0)
+                {
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, ga, fromOtherRelic: false);
+                    if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                }
+            }
+
+            // ターン開始時の発射で〈制圧の煙幕弾〉が立った場合は予告生成より前に enemyAtkCutPct へ織り込む
+            if (_supportSmokePendingThisTurn)
+            {
+                _supportSmokePendingThisTurn = false;
+                float cutRatio = SupportCore.SmokeCutPctFor(Escalation.IsHeavyTurn(currentEnemy, ctx.currentTurn)) / 100f;
+                ctx.enemyAtkCutPct = 1f - (1f - ctx.enemyAtkCutPct) * (1f - cutRatio);
+            }
+
+            if (enemyHP <= 0)
+            {
+                ClampDivineTalentThreshold(ctx);
+                ctx.enemyCurrentHP = enemyHP;
+                EnemyHpLedger.CtxOverwritten();
+
+                if (enemyHP <= 0 && playerHP > 0)
+                {
+                    if (TryAdvanceVescaChain())
+                    {
+                        ctx.phaseStartTurn = ctx.currentTurn;
+                        Escalation.PhaseStartTurn = ctx.phaseStartTurn;
+                        TenyoHeavy.OnStageSwap(currentEnemy, Math.Max(0, ctx.currentTurn - 1));
+                        if (boon != 0)
+                        {
+                            int ss = GameLoop.GateBoons.StageShield(boon);
+                            if (ss > 0) ctx.consShield += ss;
+                            int sc = GameLoop.GateBoons.StageCharge(boon);
+                            if (sc > 0) ctx.AddCharge(sc);
+                        }
+                    }
+                    if (enemyHP <= 0)
+                    {
+                        if (secondaryHP > 0) secondaryHP = 0;
+                        ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;
+                        var winRes = new TurnResult
+                        {
+                            turnNumber = ctx.currentTurn,
+                            playerWon = true,
+                            isDraw = false,
+                            playerHPAfter = playerHP,
+                            enemyHPAfter = 0,
+                        };
+                        turnLog.Add(winRes);
+                        OnTurnEnd?.Invoke(winRes);
+                        MetaProgression.Achievements.AchievementService.NoteTurnEnded(winRes, ctx);
+                        LogTurnResult(winRes);
+                        FinishCombat();
+                        _stepResult = winRes;
+                        return true;
+                    }
+                }
+            }
             return false;
         }
     }

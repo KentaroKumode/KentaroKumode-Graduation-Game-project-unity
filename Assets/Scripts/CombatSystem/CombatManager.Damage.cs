@@ -184,8 +184,12 @@ namespace CombatSystem
             if (_termDamageMul != 1f && totalDmg > 0) totalDmg = Mathf.Max(1, Mathf.RoundToInt(totalDmg * _termDamageMul));
             totalDmg = EnemyDamage.ProbeMain(totalDmg);
             // 最終与ダメージ倍率 (2026-11-20・GAME.md §23-32・〈防人の軍標〉): すべての倍率の後・敵の軽減パッシブと防御の前 (怠惰の直前)。
+            //   〈総攻撃の軍配〉は毒・出血・臨界爆発・反射への汚染を防ぐため ctx.finalDamagePct には混ぜず、主攻撃の最終与ダメ% にのみ加算する (非援護ランでは 0)。
             //   主攻撃以外は敵の HP を減らす口 (EnemyDamage.Apply) で掛ける
-            totalDmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamage(ctx, totalDmg, ctx.hitFinalDamagePct);   // この 1 撃だけの上乗せ (〈血桜〉〈血の楔〉・オーバークロック) も足す
+            int marshalMainPct = SupportCore.MarshalPct(in ctx.supportState);
+            if (comboRec && marshalMainPct > 0)
+                ComboAttribution.NoteHitFinalPct(GameLoop.ItemIds.SupportWarFan, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.SupportWarFan), true, marshalMainPct);
+            totalDmg = ItemSystem.PassiveSkills.Keywords.Kw.ApplyFinalDamage(ctx, totalDmg, ctx.hitFinalDamagePct + marshalMainPct);   // この 1 撃だけの上乗せ (〈血桜〉〈血の楔〉・オーバークロック) と〈総攻撃の軍配〉を足す
             // 〈徒労〉の戦闘のデバフ (旧 大罪:怠惰の枠・怠惰の与ダメ −30% は 2026-11-22 に撤去) (2026-11-14・GameHooks.ToilDamageDownPct・既定 50): 主攻撃の最終ダメージ −N%
             //   (すべての倍率の後・敵の防御の前)。 2 つが重なったら厳しい方 1 つ (BattleBoonRule.OutgoingCutPct)
             int comboToilCut = (comboRec && totalDmg > 0) ? MetaProgression.MetaDebuffApplicator.GetOutgoingCutPct() : 0;
@@ -199,7 +203,7 @@ namespace CombatSystem
                 float downMul = BossDown.TakenMulNow ? BossDown.MulNow : 1f;
                 bool downIsBig = BossDown.ExtraNotchesNow > 0 || BossDown.TakenBonusPctNow > 0;
                 float despMul = LethalParry.DesperateCountNow > 0 ? LethalParry.DesperateMulNow : 1f;
-                ComboAttribution.NoteHitWinModifiers(outMul, _termDamageMul, ctx.finalDamagePct + ctx.hitFinalDamagePct,
+                ComboAttribution.NoteHitWinModifiers(outMul, _termDamageMul, ctx.finalDamagePct + ctx.hitFinalDamagePct + marshalMainPct,
                     comboToilCut, downMul, downIsBig, despMul, totalDmg);
             }
 

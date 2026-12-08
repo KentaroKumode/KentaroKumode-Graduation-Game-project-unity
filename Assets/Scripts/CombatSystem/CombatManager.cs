@@ -405,6 +405,10 @@ namespace CombatSystem
         private bool _inPrimaryMirrorWindow;
         /// <summary>配線解決より後 (またはターン開始時) に〈制圧の煙幕弾〉が発動し、このターンの敵直接攻撃にまだ減算を掛けていないか。</summary>
         private bool _supportSmokePendingThisTurn;
+        /// <summary>このターン既に <c>FireEnemyTrigger(OnTurnStart)</c> が走ったか (ヴェスカ〈解析演算〉の再使用待ち減算との前後関係同期用)。</summary>
+        private bool _enemyTurnStartFiredThisTurn;
+        /// <summary>配線解決より後に援護軸が足したブロック量 (<c>lateBlock</c> での <see cref="FinalBlockSum"/> 再評価判定用)。</summary>
+        private int _supportLateBlockThisTurn;
 
         /// <summary>直近ターンの【援護】発射イベント列 (Wave 2 UI/VFX 連携用・無ければ空)。</summary>
         public IReadOnlyList<SupportShotRecord> LastSupportShots
@@ -468,6 +472,8 @@ namespace CombatSystem
             secondaryHP = 0;
             _inPrimaryMirrorWindow = false;
             _supportSmokePendingThisTurn = false;
+            _enemyTurnStartFiredThisTurn = false;
+            _supportLateBlockThisTurn = 0;
             // ADR-0011 〈富〉(目 9) の報酬加算は戦闘ごと。 持ち越さない。
             { var goldRun = GameLoop.GameManager.Instance?.Run; if (goldRun != null) goldRun.roleGoldBonusPct = 0; }
 
@@ -793,10 +799,9 @@ namespace CombatSystem
                     combatCtx.shieldKeepBonusPct += GameLoop.GateBoons.ShieldKeepPct(rt);
                 }
 
-                // 援護の軸 (SupportCore) の戦闘初期化 (OnBattleStart の秘宝発火より前に立てる)
+                // 援護の軸 (SupportCore) の戦闘初期化 (開幕効果は敵 OnBattleStart の直後に ApplySupportBattleStart で一括発火する)
                 combatCtx.supportShots.Clear();
                 combatCtx.supportShotsThisTurn.Clear();
-                combatCtx.supportMarshalAppliedPct = 0;
                 combatCtx.supportState = new SupportCore.State
                 {
                     items = _deck != null ? _deck.state.supportItems : SupportCore.ItemsOf(GameLoop.GameManager.Instance?.Run),
@@ -807,32 +812,12 @@ namespace CombatSystem
                             ? GameLoop.GateBoons.SupportDmgPct(GameLoop.GateBoons.RelicTier(gBoon)) : 0,
                     supplyFireBlock = CardRules.SupportFireBlock,
                 };
-                if (SupportCore.Has(combatCtx.supportState.items, SupportItems.WarFan)
-                    && (combatCtx.currentEnemyKind == EnemyKind.Elite || combatCtx.currentEnemyKind == EnemyKind.Boss || Escalation.BossFight))
-                {
-                    SupportCore.FillAmmoToCap(ref combatCtx.supportState);
-                }
             }
 
-            // 魔王の威圧 等の戦闘開始時スキル処理
+            // 魔王の威圧 等の戦闘開始時スキル処理 (他 7 軸の発火順は完全維持)
             psm.FireTrigger(PassiveSkillTrigger.OnBattleStart);
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnBattleStart);
-            if (combatCtx != null)
-            {
-                combatCtx.supportState.enemyDefense = combatCtx.enemyDefense;
-                int sparkAmmo = MetaProgression.MetaBuffApplicator.GetSparkSupportOpeningAmmo();
-                if (sparkAmmo > 0)
-                {
-                    SupportCore.EnqueueGainAmmo(ref combatCtx.supportState, sparkAmmo);
-                    DrainSupportQueue(combatCtx);
-                }
-                int cardAmmo = CardRules.SupportStartAmmo;
-                if (cardAmmo > 0)
-                {
-                    SupportCore.EnqueueGainAmmo(ref combatCtx.supportState, cardAmmo);
-                    DrainSupportQueue(combatCtx);
-                }
-            }
+            ApplySupportBattleStart(combatCtx);
             // 充電の種火 r2: 戦闘開始時の充電 (2026-11-07)
             if (combatCtx != null && MetaProgression.MetaBuffApplicator.GetChargeOpening() > 0)
                 combatCtx.AddCharge(MetaProgression.MetaBuffApplicator.GetChargeOpening());
@@ -876,6 +861,88 @@ namespace CombatSystem
             if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] ===== COMBAT START: {enemy.displayName} =====");
             if (Debug.unityLogger.logEnabled) Debug.Log($"  Player HP: {playerHP}/{this.playerMaxHP}, Dice: {playerDiceCount}d{playerDiceMax}, Crit: {playerCritBaseRate * 100f:F1}%");
             if (Debug.unityLogger.logEnabled) Debug.Log($"  Enemy  HP: {enemyHP}/{enemy.maxHP}, Dice: {enemy.DiceNotation}, Threat: {enemy.threat}");
+
+            // 開幕援護射撃等で T0 の時点で敵 HP が 0 になった場合は即勝利処理へ繋ぐ
+            if (enemyHP <= 0 && playerHP > 0)
+            {
+                TryAdvanceVescaChain();
+                if (enemyHP <= 0 && secondaryHP > 0) secondaryHP = 0;
+                if (enemyHP <= 0) FinishCombat();
+            }
+        }
+
+        /// <summary>援護の軸の戦闘開始効果 (敵 OnBattleStart の直後 = 開幕防御・構えが立った後に一括実行し、一番最後に〈総攻撃の軍配〉で上限充填する)。</summary>
+        private void ApplySupportBattleStart(CombatContext ctx)
+        {
+            if (ctx == null) return;
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            var items = ctx.supportState.items;
+
+            if (SupportCore.Has(items, SupportItems.Beacon))
+            {
+                if (enemyHP > 0)
+                {
+                    SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BeaconBase, SupportCore.BeaconPenPct);
+                    DrainSupportQueue(ctx);
+                }
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BeaconAmmo, fromOtherRelic: true);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBeacon);
+            }
+            if (SupportCore.Has(items, SupportItems.RivetPauldron))
+            {
+                YachtRoleEffects.AddNextTurn(ctx, YachtRoleEffects.BlockNextKey, SupportCore.PauldronStartBlock);
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PauldronStartAmmo, fromOtherRelic: true);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportRivetPauldron);
+            }
+            if (SupportCore.Has(items, SupportItems.Pedometer))
+            {
+                int st = ItemSystem.PassiveSkills.Effects.SupportPedometerEffect.Stored;
+                if (st > 0)
+                {
+                    if (enemyHP > 0)
+                    {
+                        SupportCore.EnqueueArrows(ref ctx.supportState, st, SupportCore.PedometerBase, SupportCore.PedometerPenPct);
+                        DrainSupportQueue(ctx);
+                    }
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, st, fromOtherRelic: true);
+                    if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportPedometer);
+                }
+            }
+            if (SupportCore.Has(items, SupportItems.Bugle))
+            {
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BugleStartAmmo, fromOtherRelic: true);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBugle);
+            }
+            if (SupportCore.Has(items, SupportItems.SpareSheaf) && enemyHP > 0)
+            {
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.SpareSheafBase, SupportCore.SpareSheafPenPct);
+                DrainSupportQueue(ctx);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSpareSheaf);
+            }
+
+            int sparkAmmo = MetaProgression.MetaBuffApplicator.GetSparkSupportOpeningAmmo();
+            if (sparkAmmo > 0)
+            {
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, sparkAmmo, fromOtherRelic: false);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+            }
+            int cardAmmo = CardRules.SupportStartAmmo;
+            if (cardAmmo > 0)
+            {
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, cardAmmo, fromOtherRelic: false);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+            }
+
+            if (SupportCore.Has(items, SupportItems.WarFan)
+                && (ctx.currentEnemyKind == EnemyKind.Elite || ctx.currentEnemyKind == EnemyKind.Boss || Escalation.BossFight))
+            {
+                SupportCore.FillAmmoToCap(ref ctx.supportState);
+                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportWarFan);
+            }
         }
 
         /// <summary>コルヴェンの憤怒 (挑戦カード IV): 現在 HP −N% (四捨五入・1 は残る)。 札が無ければ何もしない。 削ったら true。</summary>
@@ -1055,15 +1122,6 @@ namespace CombatSystem
                 {
                     ctx.mutualAttackBonus += atk;
                     if (ComboAttribution.Recording) ComboAttribution.NoteTurnBaseAll("", "門の調律", false, atk);
-                }
-            }
-            else if (rk == GameLoop.GateBoons.KindRole)
-            {
-                int ga = GameLoop.GateBoons.SupportTurnAmmo(rt);
-                if (ga > 0)
-                {
-                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, ga);
-                    DrainSupportQueue(ctx);
                 }
             }
         }

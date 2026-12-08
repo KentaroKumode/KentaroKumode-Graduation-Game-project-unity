@@ -214,13 +214,18 @@ namespace CombatSystem
         public bool JustGuardForecast(CombatContext ctx, TerminalOutcome o, in TerminalEnv env, out int enemyAttack, out int guard)
         {
             enemyAttack = ShieldCore.EnemyAttackAfter(o, env.enemyAttack); guard = 0;
+            if (o != null && o.supportSmokeTriggered)
+            {
+                float smokeMul = (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f;
+                enemyAttack = Math.Max(0, Mathf.RoundToInt(enemyAttack * smokeMul));
+            }
             if (o == null || ctx == null || ctx.enemyAttackIgnoresGuard || enemyAttack <= 0) return false;
             guard = FinalBlockSum(ctx, o.blockAdd, o.blockDice, enemyAttack, log: false) + ShieldCore.ShieldAfterWiring(o, in env);
             return ShieldCore.IsJustGuard(enemyAttack, guard, ShieldCore.Width(_deck?.state.shieldItems ?? ShieldItems.None));
         }
 
         /// <summary>端子の結果のうち、 攻撃・防御・充電の合計以外を戦闘へ反映する (合計は呼び手が受け取る)。</summary>
-        private void ApplyTerminalOutcome(CombatContext ctx, TerminalOutcome o, ref int enemyAtkValue)
+        private void ApplyTerminalOutcome(CombatContext ctx, TerminalOutcome o, ref int enemyAtkValue, ref int enemyAtkBeforeDefense, ref int secondaryAtkBeforeDefense)
         {
             _termDamageMul = o.damageMul;
             DeckDisposeFired += o.disposedNow;      // [計装]
@@ -258,7 +263,7 @@ namespace CombatSystem
             //   臨界: 配線フェーズの臨界（端子・5g秘宝群・攻撃出目の半分）を一括でメーターに足してから爆発判定（2026-11-26・HeatCore.Forecast と同じ一括式。ここで閾値をまたげばそのターンの攻撃すべてに【過熱】が乗る）
             ItemSystem.PassiveSkills.Keywords.Kw.AddWiredHeat(ctx, o);
             //   援護: 配線フェーズのカード発動・専用カード・条件達成秘宝を実戦の敵 HP へ反映する
-            ApplyWiredSupport(ctx, o, ref enemyAtkValue);
+            ApplyWiredSupport(ctx, o, out bool wiredSmokeTriggered);
             for (int r = 0; r < o.retreatStage; r++) YachtRoleEffects.AddEscalationDelay(ctx, YachtRoleEffects.TurnsToRetreatOneStage(ctx));
             if (o.escalationDelay > 0)      // 時計の賽 (ADR-0015)
             {
@@ -277,6 +282,14 @@ namespace CombatSystem
                 // 2 体目の攻撃・〈連撃〉の 2 回目にも同じだけ掛ける (「このターンの敵の攻撃」なので)
                 _secondaryAtkThisTurn = Math.Max(0, Mathf.RoundToInt(_secondaryAtkThisTurn * o.enemyAttackMul));
             }
+            if (wiredSmokeTriggered)
+            {
+                float smokeMul = (100 - SupportCore.SmokeCutPctFor(Escalation.IsHeavyTurn(currentEnemy, ctx.currentTurn))) / 100f;
+                enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * smokeMul));
+                enemyAtkBeforeDefense = Math.Max(0, Mathf.RoundToInt(enemyAtkBeforeDefense * smokeMul));
+                _secondaryAtkThisTurn = Math.Max(0, Mathf.RoundToInt(_secondaryAtkThisTurn * smokeMul));
+                secondaryAtkBeforeDefense = Math.Max(0, Mathf.RoundToInt(secondaryAtkBeforeDefense * smokeMul));
+            }
 
             if (_deck != null && Debug.unityLogger.logEnabled)
             {
@@ -289,49 +302,49 @@ namespace CombatSystem
             }
         }
 
-        /// <summary>配線フェーズの援護軸処理 (カード発動ごとの【装填】・〈装填台〉・〈号令の一矢〉・〈斉射のメトロノーム〉・配線条件秘宝) を実戦の ctx / enemyHP へ適用する。</summary>
-        private void ApplyWiredSupport(CombatContext ctx, TerminalOutcome o, ref int enemyAtkValue)
+        /// <summary>配線フェーズの援護軸処理 (カード通常発動ごとの【装填】・〈装填台〉・〈号令の一矢〉・〈斉射のメトロノーム〉・配線条件秘宝) を実戦の ctx / enemyHP へ適用する。
+        /// 【再起動】では発火せず、〈装填台〉〈号令の一矢〉は〈残響〉(<see cref="TerminalOutcome.supportDoubler"/>) でも 1 回固定。</summary>
+        private void ApplyWiredSupport(CombatContext ctx, TerminalOutcome o, out bool wiredSmokeTriggered)
         {
+            wiredSmokeTriggered = false;
             if (ctx == null || o == null || _deck == null) return;
             ctx.supportState.enemyDefense = ctx.enemyDefense;
             var liveFx = default(SupportCore.StepEffects);
             var board = _deck.board;
 
-            void RunCard(int slot, int sum, int times)
+            void RunCard(int slot, int sum)
             {
+                if (enemyHP <= 0 || ctx.supportState.turnShotsFired >= SupportCore.HardShotFusePerTurn) return;
                 if (slot < 0 || slot >= board.Count) return;
                 var d = TerminalCards.Get(board[slot]);
                 if (d == null) return;
 
                 if (ctx.supportState.items != SupportItems.None)
                 {
-                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, 1);
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, 1, fromOtherRelic: false);
                     var fx0 = DrainSupportQueueRaw(ctx);
                     liveFx.Merge(in fx0);
                 }
-                for (int t = 0; t < times; t++)
+                if (d.baseId == TerminalIds.ReloadStand)
                 {
-                    if (d.baseId == TerminalIds.ReloadStand)
+                    int halfUp = (sum + 1) / 2;
+                    int gain = d.upgraded ? Math.Min(SupportCore.ReloadStandMaxUp, halfUp + SupportCore.ReloadStandUpBonus) : Math.Min(SupportCore.ReloadStandMax, halfUp);
+                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, gain, fromOtherRelic: false);
+                    var fx1 = DrainSupportQueueRaw(ctx);
+                    liveFx.Merge(in fx1);
+                }
+                else if (d.baseId == TerminalIds.CommandArrow && enemyHP > 0)
+                {
+                    int maxSpend = d.upgraded ? SupportCore.CommandArrowMaxSpendUp : SupportCore.CommandArrowMaxSpend;
+                    int spend = Math.Min(maxSpend, ctx.supportState.ammo);
+                    if (spend > 0)
                     {
-                        int halfUp = (sum + 1) / 2;
-                        int gain = d.upgraded ? Math.Min(SupportCore.ReloadStandMaxUp, halfUp + SupportCore.ReloadStandUpBonus) : Math.Min(SupportCore.ReloadStandMax, halfUp);
-                        SupportCore.EnqueueGainAmmo(ref ctx.supportState, gain);
-                        var fx1 = DrainSupportQueueRaw(ctx);
-                        liveFx.Merge(in fx1);
-                    }
-                    else if (d.baseId == TerminalIds.CommandArrow && enemyHP > 0)
-                    {
-                        int maxSpend = d.upgraded ? SupportCore.CommandArrowMaxSpendUp : SupportCore.CommandArrowMaxSpend;
-                        int spend = Math.Min(maxSpend, ctx.supportState.ammo);
-                        if (spend > 0)
-                        {
-                            ctx.supportState.ammo -= spend;
-                            int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
-                            int bp = d.upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
-                            SupportCore.EnqueueArrows(ref ctx.supportState, shots, bp, SupportCore.CommandArrowPenPct);
-                            var fx2 = DrainSupportQueueRaw(ctx);
-                            liveFx.Merge(in fx2);
-                        }
+                        ctx.supportState.ammo -= spend;
+                        int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
+                        int bp = d.upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
+                        SupportCore.EnqueueSpendArrows(ref ctx.supportState, shots, bp, SupportCore.CommandArrowPenPct);
+                        var fx2 = DrainSupportQueueRaw(ctx);
+                        liveFx.Merge(in fx2);
                     }
                 }
                 if (enemyHP > 0)
@@ -356,21 +369,7 @@ namespace CombatSystem
                 if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
                 if (d.kind == TerminalKind.Block) blkAct++;
                 int sum = i < o.firedSums.Count ? o.firedSums[i] : 0;
-                int times = o.supportDoubler && d.baseId != TerminalIds.Doubler ? 2 : 1;
-                RunCard(s, sum, times);
-            }
-            for (int r = 0; r < o.rebooted.Count; r++)
-            {
-                int s = o.rebooted[r];
-                if (s < 0 || s >= board.Count) continue;
-                var d = TerminalCards.Get(board[s]);
-                if (d == null) continue;
-                totalAct++;
-                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
-                if (d.kind == TerminalKind.Block) blkAct++;
-                int fi = o.fired.IndexOf(s);
-                int sum = fi >= 0 && fi < o.firedSums.Count ? o.firedSums[fi] : 0;
-                RunCard(s, sum, 1);
+                RunCard(s, sum);
             }
 
             int unallocated = 0;
@@ -390,7 +389,7 @@ namespace CombatSystem
                 ctx.supportState.signalTagUsedTurn = true;
                 SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.SignalTagShots, SupportCore.SignalTagBase, SupportCore.SignalTagPenPct);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
-                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.SignalTagAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.SignalTagAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSignalTag);
             }
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.Bandolier) && !ctx.supportState.bandolierUsedTurn && atkAct >= SupportCore.BandolierAttackCardsNeed)
@@ -398,7 +397,7 @@ namespace CombatSystem
                 ctx.supportState.bandolierUsedTurn = true;
                 SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BandolierBase, SupportCore.BandolierPenPct);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
-                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BandolierAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BandolierAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBandolier);
             }
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.HammerBuckle) && !ctx.supportState.hammerBuckleUsedTurn && totalAct >= SupportCore.HammerBuckleCardsNeed)
@@ -413,7 +412,7 @@ namespace CombatSystem
                 ctx.supportState.pouchActionUsedTurn = true;
                 SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.PouchBase, SupportCore.PouchPenPct);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
-                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PouchAmmo); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
+                if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PouchAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportPowderPouch);
             }
 
@@ -422,8 +421,7 @@ namespace CombatSystem
             if (blkDelta != 0) ctx.itemBlockBonus = Math.Max(0, ctx.itemBlockBonus + blkDelta);
             int drawDelta = liveFx.extraDrawNext - o.supportWiredExtraDrawAdded;
             if (drawDelta != 0) _deck.state.extraDrawNext = Math.Max(0, _deck.state.extraDrawNext + drawDelta);
-            if (liveFx.smokeTriggered && !o.supportSmokeCutApplied)
-                _supportSmokePendingThisTurn = true;
+            wiredSmokeTriggered = liveFx.smokeTriggered;
         }
 
         /// <summary>配線の解決の直後 (<see cref="ApplyTerminalOutcome"/> の後・OnWired の前): 端子の出来事を配る (2026-11-20・段 1-e・item-overhaul-spec §2-2)。
@@ -663,7 +661,8 @@ namespace CombatSystem
         public static float NaiveScore(TerminalOutcome o, TerminalEnv env)
         {
             float atk = o.attackDice > 0 ? o.attackAdd * o.damageMul * (1f + o.outgoingPctAdd) + o.critMultAdd * 4f : 0f;
-            float enemy = env.enemyAttack * o.enemyAttackMul;
+            float smokeMul = o.supportSmokeTriggered ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
+            float enemy = env.enemyAttack * o.enemyAttackMul * smokeMul;
             float through = Math.Max(0f, enemy - o.blockAdd - o.shield) * o.takenMul;
             float saved = env.enemyAttack - through;
             return atk + saved + o.chargeAdd * 0.3f + o.heal * 0.5f - o.selfDamage * 0.8f - o.chargeSpend * 0.3f

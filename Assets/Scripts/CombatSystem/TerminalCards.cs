@@ -346,9 +346,9 @@ namespace CombatSystem
         public int supportWiredShots, supportWiredDmg;
         /// <summary>援護の軸のターン全体予測発射数・ダメージ (配線分 + 攻撃命中時の〈腰だめの矢筒〉〈轟きの鉄球〉見込み)。</summary>
         public int supportForecastShots, supportForecastDmg;
-        /// <summary>Resolve が <see cref="blockAdd"/> / <see cref="TerminalBattleState.extraDrawNext"/> / <see cref="enemyAttackMul"/> に織り込み済みの援護配線副次効果 (実戦側の二重計上防止用)。</summary>
+        /// <summary>Resolve が <see cref="blockAdd"/> / <see cref="TerminalBattleState.extraDrawNext"/> に織り込み済みの援護配線副次効果、および配線中〈制圧の煙幕弾〉発動フラグ。</summary>
         public int supportWiredBlockAdded, supportWiredExtraDrawAdded;
-        public bool supportSmokeCutApplied, supportDoubler;
+        public bool supportSmokeTriggered, supportDoubler;
         /// <summary>エスカレーションの段階を戻す数 (〈氷結瓶〉・溜まりが届いた〈鎮静香〉。 〈残響〉の 2 回目・1 ターンに 2 回届いた〈鎮静香〉も数える・2026-11-20〜 旧: 真偽で 1 段だけ)。</summary>
         public int retreatStage;
         /// <summary>時計の賽の端子: エスカレーションの次の段階を何ターン先へ送るか (挿した出目の合計)。</summary>
@@ -1444,19 +1444,8 @@ namespace CombatSystem
                 totalAct++;
                 if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
                 if (d.kind == TerminalKind.Block) blkAct++;
-                int times = doubler && d.baseId != TerminalIds.Doubler ? 2 : 1;
                 int sum = i < o.firedSums.Count ? o.firedSums[i] : fSum[s];
-                SupportCore.QueueCardActivation(ref sup, d.baseId, d.upgraded, sum, times, ref simHp, ref wiredFx);
-            }
-            for (int r = 0; r < o.rebooted.Count; r++)
-            {
-                int s = o.rebooted[r];
-                var d = defs[s];
-                if (d == null) continue;
-                totalAct++;
-                if (d.kind == TerminalKind.Attack) atkAct++; else nonAtkAct++;
-                if (d.kind == TerminalKind.Block) blkAct++;
-                SupportCore.QueueCardActivation(ref sup, d.baseId, d.upgraded, fSum[s], 1, ref simHp, ref wiredFx);
+                SupportCore.QueueCardActivation(ref sup, d.baseId, d.upgraded, sum, 1, ref simHp, ref wiredFx);
             }
 
             int unallocated = 0;
@@ -1477,8 +1466,7 @@ namespace CombatSystem
             }
             if (wiredFx.smokeTriggered)
             {
-                o.enemyAttackMul *= (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f;
-                o.supportSmokeCutApplied = true;
+                o.supportSmokeTriggered = true;
             }
 
             o.supportAmmoAfter = sup.ammo;

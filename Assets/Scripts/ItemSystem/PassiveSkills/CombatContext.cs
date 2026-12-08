@@ -722,10 +722,12 @@ namespace ItemSystem.PassiveSkills
         public string pendingEnemySwapLabel;
 
         // ===== 援護の軸 (SupportCore) の戦闘状態 =====
-        /// <summary>[persistent] 援護の軸の戦闘盤面 (装填・着弾数・角笛・単眼鏡・銀杯・歯車・弾幕完成・前ターン与ダメ)。</summary>
+        /// <summary>[persistent] 援護の軸の戦闘盤面 (装填・着弾数・中継ゲージ・角笛・単眼鏡・銀杯・歯車・前ターン与ダメ)。</summary>
         public CombatSystem.SupportCore.State supportState;
-        /// <summary>[persistent] 〈総攻撃の軍配〉がこの戦闘で <see cref="finalDamagePct"/> に加算済みの % (援護射撃側での二重適用防止用)。</summary>
-        public int supportMarshalAppliedPct;
+        /// <summary>[perTurn] ヴェスカ〈解析演算〉の 1 ターン最大 1 回の回避判定をこのターン既に消費したか。 BeginNewTurn で false。</summary>
+        public bool vescaDodgeCheckedThisTurn;
+        /// <summary>[perTurn] ヴェスカ〈解析演算〉の回避がこのターン発動したか (援護射撃と主攻撃の両方で共有)。 BeginNewTurn で false。</summary>
+        public bool vescaDodgedThisTurn;
         /// <summary>[persistent] この戦闘で発射された全【援護】イベント履歴 (VFX・診断連携用)。</summary>
         public readonly List<CombatSystem.SupportShotRecord> supportShots = new List<CombatSystem.SupportShotRecord>();
         /// <summary>[perTurn] 直近ターン (T1 は開幕先制射撃を含む) の【援護】発射イベント列 (Wave 2 UI/VFX 再生用)。</summary>
@@ -1090,6 +1092,8 @@ namespace ItemSystem.PassiveSkills
             // enemyDodgeChance) は 4 連戦を通じて持続するのでここでは触らない。
             playerHighDiceCrushed = false;
             vescaHalvesDamageThisTurn = false;
+            vescaDodgeCheckedThisTurn = false;
+            vescaDodgedThisTurn = false;
             playerAttackPowerPenalty = 0;
             playerBlockIgnored = false;
             lightningRodArmed = false;
