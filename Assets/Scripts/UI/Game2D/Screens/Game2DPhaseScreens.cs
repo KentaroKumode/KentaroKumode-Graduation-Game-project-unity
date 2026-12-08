@@ -84,7 +84,7 @@ namespace UI.Game2D
             bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evPlan != null && Game2DEventScreen.Showing && !modal.IsOpen;
             GameManager.EventKeysByScreen = evKeys;
             if (evKeys && !Game2DLoadingScreen.Blocking) EventKeys(gm);
-            if (ph != _shown) { _shown = ph; _dirty = true; _shopSell = false; _shopSupply = false; _robArmed = false; _sellPage = 0; _shopTerm = false; _shopAxis = false; _termPick = TermPick.None; _termDeckPage = 0; if (ph != GameManager.GamePhase.EventEncounter) _eventResult = null; if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
+            if (ph != _shown) { _shown = ph; _dirty = true; _shopSell = false; _shopSupply = false; _robArmed = false; _sellPage = 0; _shopTerm = false; _shopAxis = false; _termPick = TermPick.None; _termDeckPage = 0; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph != GameManager.GamePhase.EventEncounter) _eventResult = null; if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
             if (coins != _lastCoins || hp != _lastHp) { _lastCoins = coins; _lastHp = hp; if (_open || Game2DEventScreen.Showing) _dirty = true; }
@@ -102,7 +102,7 @@ namespace UI.Game2D
             var evNow = ph == GameManager.GamePhase.EventEncounter && EventEncounter.Instance != null ? EventEncounter.Instance.Current : null;
             if (evNow != _evSeen || (evNow != null && gm.EventChoiceResolved != _evSeenResolved)) { _evSeen = evNow; _evSeenResolved = gm.EventChoiceResolved; _dirty = true; }
             // 作り直しの依頼 (RequestRebuild・QA の口が同じイベント・同じフェーズのまま層や所持金を替えて出し直した時): 最初の頁から作り直す
-            if (_rebuildSeen != _rebuildSerial) { _rebuildSeen = _rebuildSerial; _evKey = null; _evSelFor = null; _dirty = true; }
+            if (_rebuildSeen != _rebuildSerial) { _rebuildSeen = _rebuildSerial; _evKey = null; _evSelFor = null; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; _dirty = true; }
             // エンディングの画面 (#328) の間は窓を出さない。 同じフレームで先に開いていたら閉じて、 読み終わってから作り直す
             if (Game2DEndingScreen.Blocking && !Game2DEndingScreen.FadingOut) { if (_open || Game2DEventScreen.Showing) { CloseIfOpen(); _dirty = true; } return; }
             if (_endingSerial != Game2DEndingScreen.ClosedSerial) { _endingSerial = Game2DEndingScreen.ClosedSerial; _dirty = true; }      // 読み終わった: 今のフェーズの窓 (踏破) を必ず作り直す
@@ -276,7 +276,15 @@ namespace UI.Game2D
                     bool clear = ph == GameManager.GamePhase.RunClear;
                     if (_endView == null || _endRun != run)
                     {
-                        _endRun = run; _endView = new Game2DRunEndView { clear = clear, title = clear ? "踏破" : "力尽きた", onDone = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DBoot.Replay(); Refresh(); } };      // 板は滑らせずに消し、 液晶を点け直してタイトルへ
+                        _endRun = run;
+                        _endView = new Game2DRunEndView
+                        {
+                            clear = clear,
+                            title = clear ? "踏破" : "力尽きた",
+                            onRetry = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); gm.StartNewRun(); Refresh(); },
+                            onBoard = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DMetaPanel.Open(); Refresh(); },
+                            onDone  = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DBoot.Replay(); Refresh(); },
+                        };      // 板は滑らせずに消し、 タイトルへ戻る時だけ液晶を点け直す
                         if (run != null)
                         {
                             if (!clear) _endView.sub = "第 " + run.currentFloor + " 層で倒れた";
@@ -412,7 +420,9 @@ namespace UI.Game2D
             bool canTerm = gm.CanRemoveTerminal; int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
             int upCost = GameManager.TerminalUpgradeCost(run); bool anyUp = GameManager.HasUpgradableTerminal(run), canUp = anyUp && run.weaponMaterials >= upCost;
             int healAmt = gm.RestHealPreview;
-            var v = _restView; v.hp = run.playerHP; v.maxHp = run.playerMaxHP; v.provision = run.provision; v.materials = run.weaponMaterials;
+            var v = _restView;
+            if (_restInitSel) { _restInitSel = false; v.ResetForVisit(DefaultRestSel(run, canUp, canTerm)); }
+            v.hp = run.playerHP; v.maxHp = run.playerMaxHP; v.provision = run.provision; v.materials = run.weaponMaterials;
             v.opts = new List<Game2DRestView.Opt>
             {
                 new Game2DRestView.Opt { name = "休む", icon = "rest_heal", hpGain = Mathf.Max(1, healAmt), desc = "ターンも物資も使わない",
@@ -451,6 +461,19 @@ namespace UI.Game2D
         }
 
         private readonly Game2DRestView _restView = new Game2DRestView();
+        private bool _restInitSel;
+
+        /// <summary>休憩フェーズ初回表示時の自動フォーカス先:
+        /// HP 減なら 0 (休む)、 HP 満タン時は 2 (鍛える) → 4 (カードを強化する) → 3 (山札から抜く) → 0 (休む) の順。</summary>
+        private static int DefaultRestSel(RunState run, bool canUp, bool canTerm)
+        {
+            if (run == null || run.playerHP < run.playerMaxHP) return 0;
+            int wcost = GameManager.WeaponUpgradeCost(run);
+            if (wcost != int.MaxValue && run.weaponMaterials >= wcost) return 2;
+            if (canUp) return 4;
+            if (canTerm) return 3;
+            return 0;
+        }
 
         // ── ショップ ──
         //   買う画面: 棚の品 + どの店にもある売り物 (物資の包・囮罠)。 売る画面: 所持品 (パッシブ・消耗品・強化素材) を頁で送る。
@@ -473,7 +496,7 @@ namespace UI.Game2D
             if (run.ownedConsumables != null)
                 for (int i = 0; i < run.ownedConsumables.Count; i++) l.Add(Entry(ShopManager.SellSource.Consumable, i, run.ownedConsumables[i]));
             if (run.weaponMaterials > 0)
-                l.Add(new SellEntry { src = ShopManager.SellSource.WeaponMaterial, index = 0, name = "強化素材 (所持 " + run.weaponMaterials + ")", desc = "1 つ売る。", icon = "", price = ShopManager.WeaponMaterialSellPrice + "G" });
+                l.Add(new SellEntry { src = ShopManager.SellSource.WeaponMaterial, index = 0, name = "強化素材 (所持 " + run.weaponMaterials + ")", desc = "1 つ売る。", icon = Game2DModal.MaterialIconToken, price = ShopManager.WeaponMaterialSellPrice + "G" });
             return l;
         }
 
@@ -962,13 +985,14 @@ namespace UI.Game2D
         private static CompleteItemData SlotItemData(ShopSlot s)
             => s.kind == ShopSlotKind.WeaponMaterial || string.IsNullOrEmpty(s.itemId) ? null : ItemDatabase.Instance?.GetItem(s.itemId);
 
-        /// <summary>行の左のアイコン: 品は id (Resources/Game2D/Icons/Items)、 素材は枠だけ ("")。</summary>
+        /// <summary>行の左のアイコン: 品は id (Resources/Game2D/Icons/Items)、 強化素材は専用トークン、 空枠は ""。</summary>
         /// <summary>行の枠のレアリティ (2026-11-08)。 素材・品の無い枠は null (従来の灰色の枠)。</summary>
         private static ItemRarity? SlotRarity(ShopSlot s) => SlotItemData(s)?.rarity;
 
         private static string SlotIcon(ShopSlot s)
         {
-            if (s.kind == ShopSlotKind.WeaponMaterial || string.IsNullOrEmpty(s.itemId)) return "";
+            if (s.kind == ShopSlotKind.WeaponMaterial) return Game2DModal.MaterialIconToken;
+            if (string.IsNullOrEmpty(s.itemId)) return "";
             return SlotItemData(s)?.id ?? s.itemId;
         }
 

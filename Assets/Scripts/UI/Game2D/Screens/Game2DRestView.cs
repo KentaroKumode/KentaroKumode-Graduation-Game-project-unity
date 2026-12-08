@@ -24,6 +24,15 @@ namespace UI.Game2D
         public System.Action<int> onPick;
         private int _hover = -1; private bool _hoverGo;
 
+        /// <summary>休憩フェーズ進入時の初回表示で、 初期選択と前回休憩のホバー・演出状態を初期化する。</summary>
+        public void ResetForVisit(int initialSel)
+        {
+            sel = initialSel;
+            _hover = -1;
+            _hoverGo = false;
+            _healT0 = -1f;
+        }
+
         private const int BtnY = 194, BtnW = 84, BtnH = 68, PanelX = 18, PanelY = 140, PanelW = 444, PanelH = 48;
         private static readonly int[] BtnX = { 18, 106, 202, 290, 378 };
         private static readonly string[] Heart = { "##.##", "#####", "#####", ".###.", "..#.." };

@@ -328,15 +328,8 @@ namespace UI.Game2D
                 var cells = MetaBoard.CellsOf(Ghost);
                 if (cells != null) DrawShape(p, cells, ok ? FaceOf(Selected) : MetaBoardArt.Get("ghost_bad"), 0.5f, ok ? Game2DKit.Ivory : Game2DKit.Red, 0.9f);
             }
-            // 盤全体の効果の合計
-            var e = st.BoardEffects;
-            var parts = new List<string>();
-            if (e.hp > 0) parts.Add("HP+" + e.hp); if (e.defense > 0) parts.Add("防御+" + e.defense); if (e.damagePct > 0) parts.Add("与ダメ+" + e.damagePct + "%");
-            if (e.saleSlots > 0) parts.Add("特売+" + e.saleSlots); if (e.gold > 0) parts.Add("開幕+" + e.gold + "G");
-            var mods = new List<string>();
-            foreach (var q in st.ValidPlacements) { var d = MetaBoard.Get(q.id); if (d?.Module != null) mods.Add(d.name); }
-            string sum = (parts.Count > 0 ? string.Join(" ", parts) : "効果なし") + (mods.Count > 0 ? "\n" + string.Join("・", mods) : "");
-            Game2DJpFont.Wrap(p, sum, SumX, SumY, SumW, _fx == Fx.Place && FxT < 20 && _fxChanged ? Game2DKit.Green : Game2DKit.Ink, 4);      // はめて効果が変わった時は、 しばらく緑で出す
+            // 盤全体の効果の合計 (全 BoardStats 18 項目 + 稼働中モジュール)
+            DrawBoardSummary(p, st, _fx == Fx.Place && FxT < 20 && _fxChanged ? Game2DKit.Green : Game2DKit.Ink);      // はめて効果が変わった時は、 しばらく緑で出す
             // 上: トークンと挑戦
             bool spend = (_fx == Fx.Open || _fx == Fx.Buy) && FxT < 12;      // 払った直後: 一度に変わらず、 赤い字で減っていく
             string tok = (spend ? _fxTokens - Mathf.Min(_fxSpent, (FxT + 1) * Mathf.Max(1, (_fxSpent + 7) / 8)) : st.tokens).ToString(); int tw2 = Game2DKit.TextWidth(st.tokens.ToString());
@@ -463,11 +456,83 @@ namespace UI.Game2D
                 }
             }
         }
+        /// <summary>盤全体の BoardStats 全 18 項目 (0 以外) と稼働モジュール名を集める。</summary>
+        private static void CollectBoardSummary(MetaProgressState st, List<string> parts, List<string> mods)
+        {
+            parts.Clear(); mods.Clear();
+            if (st == null) return;
+            var e = st.BoardEffects;
+            if (e != null)
+            {
+                if (e.hp > 0) parts.Add("HP+" + e.hp);
+                if (e.defense > 0) parts.Add("防御+" + e.defense);
+                if (e.damagePct > 0) parts.Add("与ダメ+" + e.damagePct + "%");
+                if (e.critPct > 0) parts.Add("会心+" + e.critPct + "%");
+                if (e.chargeOpening > 0) parts.Add("開始充電+" + e.chargeOpening);
+                if (e.blockTurn1 > 0) parts.Add("1Tブロック+" + e.blockTurn1);
+                if (e.handTurn1 > 0) parts.Add("1T手札+" + e.handTurn1);
+                if (e.freeRerolls > 0) parts.Add("無料振直+" + e.freeRerolls);
+                if (e.saleSlots > 0) parts.Add("特売+" + e.saleSlots);
+                if (e.gold > 0) parts.Add("開幕+" + e.gold + "G");
+                if (e.skipCashPct > 0) parts.Add("見送換金+" + e.skipCashPct + "%");
+                if (e.materialCutPct > 0) parts.Add("素材-" + e.materialCutPct + "%");
+                if (e.restHealPct > 0) parts.Add("休憩回復+" + e.restHealPct + "%");
+                if (e.outpostSupplyPct > 0) parts.Add("基地補給+" + e.outpostSupplyPct + "%");
+                if (e.vision > 0) parts.Add("視界+" + e.vision);
+                if (e.openerFights > 0) parts.Add(e.openerAtkCutPct > 0 ? "初戦" + e.openerFights + "回敵-" + e.openerAtkCutPct + "%" : "初戦" + e.openerFights + "回");
+                if (e.farmOffer > 0) parts.Add("支給提示+" + e.farmOffer);
+                if (e.lockHp > 0) parts.Add("ロックHP+" + e.lockHp);
+            }
+            foreach (var q in st.ValidPlacements) { var d = MetaBoard.Get(q.id); if (d?.Module != null) mods.Add(d.name); }
+        }
+
+        /// <summary>トークン単位で幅 maxW に収まるよう行詰めする (項目の途中で不自然に折り返さない)。</summary>
+        private static void PackSummaryTokens(List<string> tokens, string sep, int maxW, List<string> dst)
+        {
+            string cur = "";
+            foreach (var tok in tokens)
+            {
+                if (string.IsNullOrEmpty(tok)) continue;
+                if (cur.Length == 0) cur = tok;
+                else if (Game2DJpFont.Width(cur + sep + tok) <= maxW) cur += sep + tok;
+                else { dst.Add(cur); cur = tok; }
+            }
+            if (cur.Length > 0) dst.Add(cur);
+        }
+
+        /// <summary>盤左下ボックス (SumX, SumY, SumW, 下端 H - 14) の領域内に収まるよう全効果合計を描画する。</summary>
+        private static void DrawBoardSummary(KitPix p, MetaProgressState st, Color32 col)
+        {
+            var parts = new List<string>();
+            var mods = new List<string>();
+            CollectBoardSummary(st, parts, mods);
+            var lines = new List<string>();
+            if (parts.Count == 0 && mods.Count == 0) lines.Add("効果なし");
+            else
+            {
+                if (parts.Count > 0) PackSummaryTokens(parts, " ", SumW, lines);
+                if (mods.Count > 0) PackSummaryTokens(mods, "・", SumW, lines);
+            }
+            int sumH = (H - 14) - SumY;      // 244 - 172 = 72 dot (窓枠内・右ボタン下端と揃う領域)
+            int fontH = Game2DJpFont.Cell, pitch = Game2DJpFont.LineH;
+            if (lines.Count > 1 && (lines.Count - 1) * pitch + fontH > sumH)
+                pitch = Mathf.Max(fontH + 1, (sumH - fontH) / (lines.Count - 1));
+            int maxLines = Mathf.Max(1, (sumH - fontH) / pitch + 1);
+            int nl = Mathf.Min(lines.Count, maxLines);
+            for (int i = 0; i < nl; i++)
+            {
+                string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", SumW) : Game2DJpFont.Clip(lines[i], SumW);
+                Game2DJpFont.Draw(p, s, SumX, SumY + i * pitch, col);
+            }
+        }
+
         /// <summary>盤の下の効果の行 (はめる前の文を覚えて、 変わったかを見る)。</summary>
         private static string SumText()
         {
             var st = St; if (st == null) return "";
-            var e = st.BoardEffects; return e.hp + "/" + e.defense + "/" + e.damagePct + "/" + e.saleSlots + "/" + e.gold + "/" + st.ValidPlacements.Count;
+            var parts = new List<string>(); var mods = new List<string>();
+            CollectBoardSummary(st, parts, mods);
+            return string.Join("|", parts) + "||" + string.Join("|", mods);
         }
 
         public void DrawOverlay(KitPix p)
