@@ -38,8 +38,8 @@ namespace UI.Game2D
         public const int HandX0 = 96, HandX1 = 426, HandStep = 66, HandY = 207;      // 2026-11-16: 216 → 207 (真ん中の札の底 y 258・端の札は弧で y 260)
         /// <summary>弧 (端ほど下げる) の最大。 5 枚の時に見本の [2, 1, 0, 1, 2]。</summary>
         public const int Arc = 2;
-        /// <summary>手札に触っていない間に下げる量 (2026-12-06 作者): 名前の帯 (<see cref="BandH"/>) だけを画面の下の端に残す。 マウスを手札に乗せる・出目や札をつかむ、 で上がる。</summary>
-        public const int HandPeek = 43;
+        /// <summary>手札に触っていない間に下げる量 (2026-12-08 B-1: 名前帯 14px + 絵の上部 12px が常時見え、 敵の足もと y 232 に被らない半顔出し位置 y 233)。 マウスを手札に乗せる・出目や札を押す、 で上がる。</summary>
+        public const int HandPeek = 26;
         /// <summary>敵の立ち位置を、 演出の元の床 (BattleMotion.FloorY) から下げる量 (2026-12-06 作者・手札を隠す代わり)。 武器の絵と当たりの演出も同じだけ下げる (Game2DBattleFx)。</summary>
         public const int EnemyDrop = 28;
         /// <summary>解決の間に手札を引っ込める距離 (下へ・画面の外まで)。</summary>

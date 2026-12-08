@@ -118,8 +118,8 @@ namespace UI.Game2D
             _spHand.Step(dt); _spStow.Step(dt); _spExtra.Step(dt);
             float ex = Mathf.Max(_spStow.Value(1f, 0f), _spExtra.Value(1f, 0f));
             _handOff = StepTo(_handOff, Mathf.RoundToInt(_spHand.Value(1f, 0f) * BattleLcdLayout.HandHide));
-            // 手札は、 触っていない間は名前の帯だけ残して下げる (前のコマのマウスの位置で決める)。 今の札の上の端より下にマウスがある・出目か札をつかんでいる間は上げる
-            bool handTouch = _dragDie >= 0 || _dragCard >= 0 || _pressCard >= 0
+            // 手札は、 触っていない間は半顔出し位置へ下げる (前のコマのマウスの位置で決める)。 今の札の上の端より下にマウスがある・出目か札を押す/つかんでいる間は即展開する
+            bool handTouch = _dragDie >= 0 || _pressDie >= 0 || _dragCard >= 0 || _pressCard >= 0
                 || (_hasMouse && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.Lift - 4);
             _peekOff = Mathf.RoundToInt(_peekF = Mathf.SmoothDamp(_peekF, handTouch ? 0 : BattleLcdLayout.HandPeek, ref _peekVel, PeekEase, Mathf.Infinity, dt));      // 出だしと止まり際をゆるめる
             _gather = live && _sim.phase == Game2DBattleSim.P.PRoll ? 1f : Mathf.Max(0f, _gather - dt / GatherBack);      // 振っている間は中央・止まったら床へ戻る
@@ -409,11 +409,112 @@ namespace UI.Game2D
             }
             var cc = C(col); Game2DJpFont.Draw((px, py) => Put(px, py, cc), s, x, y);
         }
-        /// <summary>吹き出しの本文の 1 行: ゲーム内用語を強調する (<see cref="TermText"/> と同じ色・吹き出しはポインタに付いて動くので、 用語の説明の吹き出しは出さない)。</summary>
-        private void TxtTerms(string s, int x, int y, Color32 col)
+        private static readonly string[] CapNoteKeys = { "最大", "上限", "下限", "1 ターン", "1ターン", "1 戦闘", "1戦闘", "回まで", "ターンに 1 回", "各層", "最小" };
+
+        private static bool IsCapNote(string s, int start, int len)
         {
-            int cx = x;
-            foreach (var (t, term) in KeywordGlossary.Spans(s)) { Txt(t, cx, y, term != null ? TermText.Col : col, false); cx += Game2DJpFont.Width(t); }
+            if (len <= 0) return false;
+            for (int i = 0; i < CapNoteKeys.Length; i++)
+                if (s.IndexOf(CapNoteKeys[i], start, len, System.StringComparison.Ordinal) >= 0) return true;
+            return false;
+        }
+
+        /// <summary>ツールチップ本文行 lines[head..n-1] の各文字について、 括弧内の安全弁注記 (最大・上限・1 ターン・1 戦闘など) に属するかを返す。
+        /// 入れ子括弧・行またぎにも対応し、 括弧が無ければ null (0 割り当て)。</summary>
+        private static bool[] BuildCapDimMask(List<string> lines, int head, int n, out int[] lineOff)
+        {
+            lineOff = null;
+            bool hasOpen = false;
+            int total = 0;
+            for (int i = head; i < n; i++)
+            {
+                var s = lines[i];
+                if (string.IsNullOrEmpty(s)) continue;
+                total += s.Length;
+                if (!hasOpen && (s.IndexOf('（') >= 0 || s.IndexOf('(') >= 0)) hasOpen = true;
+            }
+            if (!hasOpen || total == 0) return null;
+            lineOff = new int[n];
+            var buf = new char[total];
+            int cur = 0;
+            for (int i = head; i < n; i++)
+            {
+                lineOff[i] = cur;
+                var s = lines[i];
+                if (!string.IsNullOrEmpty(s)) { s.CopyTo(0, buf, cur, s.Length); cur += s.Length; }
+            }
+            string joined = new string(buf);
+            bool[] mask = null;
+            int depth = 0, start = -1;
+            for (int idx = 0; idx < joined.Length; idx++)
+            {
+                char ch = joined[idx];
+                if (ch == '（' || ch == '(')
+                {
+                    if (depth == 0) start = idx;
+                    depth++;
+                }
+                else if (ch == '）' || ch == ')')
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                        if (depth == 0 && start >= 0)
+                        {
+                            if (IsCapNote(joined, start + 1, idx - start - 1))
+                            {
+                                if (mask == null) mask = new bool[total];
+                                for (int k = start; k <= idx; k++) mask[k] = true;
+                            }
+                            start = -1;
+                        }
+                    }
+                }
+            }
+            if (depth > 0 && start >= 0 && IsCapNote(joined, start + 1, joined.Length - start - 1))
+            {
+                if (mask == null) mask = new bool[total];
+                for (int k = start; k < joined.Length; k++) mask[k] = true;
+            }
+            return mask;
+        }
+
+        /// <summary>吹き出しの本文の 1 行: ゲーム内用語を強調する (<see cref="TermText"/> と同じ色・吹き出しはポインタに付いて動くので、 用語の説明の吹き出しは出さない)。
+        /// dimMask が指定された括弧内安全弁注記は DimC で淡色描画する。</summary>
+        private void TxtTerms(string s, int x, int y, Color32 col, bool[] dimMask = null, int dimOff = 0)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            int cx = x, pos = 0;
+            foreach (var (t, term) in KeywordGlossary.Spans(s))
+            {
+                var baseCol = term != null ? TermText.Col : col;
+                if (dimMask == null)
+                {
+                    Txt(t, cx, y, baseCol, false);
+                    cx += Game2DJpFont.Width(t);
+                    pos += t.Length;
+                    continue;
+                }
+                int i = 0;
+                while (i < t.Length)
+                {
+                    int gi = dimOff + pos + i;
+                    bool dim = gi >= 0 && gi < dimMask.Length && dimMask[gi];
+                    int j = i + 1;
+                    while (j < t.Length)
+                    {
+                        int gj = dimOff + pos + j;
+                        bool dimJ = gj >= 0 && gj < dimMask.Length && dimMask[gj];
+                        if (dimJ != dim) break;
+                        j++;
+                    }
+                    string seg = (i == 0 && j == t.Length) ? t : t.Substring(i, j - i);
+                    Txt(seg, cx, y, dim ? DimC : baseCol, false);
+                    cx += Game2DJpFont.Width(seg);
+                    i = j;
+                }
+                pos += t.Length;
+            }
         }
         private void TxtC(string s, int cx, int y, Color32 col, bool edge = true) => Txt(s, cx - Game2DJpFont.Width(s) / 2, y, col, edge);
         private void TxtR(string s, int right, int y, Color32 col, bool edge = true) => Txt(s, right - Game2DJpFont.Width(s), y, col, edge);
@@ -1060,15 +1161,15 @@ namespace UI.Game2D
         private void DrawTip()
         {
             if (_dragDie >= 0 || _dragCard >= 0 || !_hasMouse) return;
-            List<string> lines = null; int head = 1; Color32 edge = DimC, headCol = Bone; RectInt anchor = default; bool above = true;
+            List<string> lines = null; int head = 1; Color32 edge = DimC, headCol = Bone; RectInt anchor = default; bool above = true, dimCaps = false;
             if (_hoverCard >= 0 && _hoverCard < _sim.board.Count && HandUp)
             {
                 var d = TerminalCards.Get(_sim.board[_hoverCard]); if (d == null) return;
-                lines = CardTipLines(_hoverCard, d, out head); edge = headCol = Game2DTerminalLook.KindColor(d.kind); anchor = CardRect(_hoverCard);
+                lines = CardTipLines(_hoverCard, d, out head); edge = headCol = Game2DTerminalLook.KindColor(d.kind); anchor = CardRect(_hoverCard); dimCaps = true;
             }
             else if (_hoverRelic >= 0 && _hoverRelic < _relics.Count && ExtrasUp)
             {
-                lines = RelicTipLines(_relics[_hoverRelic], out head); edge = headCol = Chg; anchor = RelicRect(_hoverRelic); above = false;
+                lines = RelicTipLines(_relics[_hoverRelic], out head); edge = headCol = Chg; anchor = RelicRect(_hoverRelic); above = false; dimCaps = true;
             }
             else if (_hoverZone == Zone.Head) { lines = EnemyTipLines(); edge = RedC; headCol = Bone; anchor = HeadRect(); above = false; }
             else if (_hoverZone == Zone.Hp) { lines = HpTipLines(); edge = GreenC; headCol = Bone; anchor = HpRect(); }
@@ -1090,7 +1191,13 @@ namespace UI.Game2D
                 if (new RectInt(x, y, w, h).Overlaps(hr)) y = hr.yMax + 1;
             }
             Rect(x - 1, y - 1, w + 2, h + 2, Edge); Box(x, y, w, h, TipBg, edge);
-            for (int i = 0; i < n; i++) { if (i < head) Txt(lines[i], x + 5, y + 4 + i * lh, headCol, false); else TxtTerms(lines[i], x + 5, y + 4 + i * lh, Bone); }
+            int[] capOff = null;
+            bool[] capMask = dimCaps ? BuildCapDimMask(lines, head, n, out capOff) : null;
+            for (int i = 0; i < n; i++)
+            {
+                if (i < head) Txt(lines[i], x + 5, y + 4 + i * lh, headCol, false);
+                else TxtTerms(lines[i], x + 5, y + 4 + i * lh, Bone, capMask, capOff != null ? capOff[i] : 0);
+            }
         }
 
         /// <summary>カードの全文 (旧画面の説明の帯と同じ中身): 名前 → 印 (種類・条件・レア・使い捨て・常設・軸) → 効果 → 止まっている / 残す / 対象。</summary>

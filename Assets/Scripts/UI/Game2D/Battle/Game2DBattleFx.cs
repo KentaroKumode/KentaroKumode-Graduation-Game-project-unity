@@ -84,8 +84,8 @@ namespace UI.Game2D.Battle
         private sealed class Spark { public float x, y, vx, vy, t, life; public Col c; }
         private sealed class Debris { public float x, y, vx, vy, t, life, spin; public int sz; }
         private sealed class Gather { public float x, y, tx, ty, t, life; public bool big; }
-        /// <summary>cnt = 数え上げの長さ (秒・0 = 無し。 倍率の前の値から v まで)。 slam = 会心の「決め」(数え上げの終わり) を済ませたか。</summary>
-        private sealed class Dmg { public float x, y, t, cnt, life = 1.2f; public int v, pct; public Col c; public bool crit, slam, holo, multi; }
+        /// <summary>cnt = 数え上げの長さ (秒・0 = 無し。 倍率の前の値から v まで)。 slam = 会心の「決め」(数え上げの終わり) を済ませたか。 subHitKick = 連撃 subHits[1..] 着弾時に軽量フラッシュ＋1dot 反動を発火するか。</summary>
+        private sealed class Dmg { public float x, y, t, cnt, life = 1.2f; public int v, pct; public Col c; public bool crit, slam, holo, multi, subHitKick; }
 
         private enum Phase { Idle, PAttack, EAttack, Dying, Won, Intro, Dot }
 
@@ -97,6 +97,11 @@ namespace UI.Game2D.Battle
         /// <summary>会心インパクトフレーム (案B: 0..0.04s 白地×黒閃 → 0.04..0.08s 漆黒×白芯+固有色/ホロシアン → 残り暗転維持 → 解放後 0.22s 回復)。 本体・再起動とも会心が含まれる回に発動。</summary>
         private bool _impactActive, _impactHologram, _critHolo;
         private float _impactElapsed, _impactReleaseT = -1f;
+        /// <summary>敵ローカル硬質反動 (ヒットストップ明けから整数 dot の横ズレで減衰復帰)。 -1 = 停止。</summary>
+        private float _recoilT = -1f;
+        private bool _recoilHeavy;
+        private const float RecoilHeavyDur = 0.11f, RecoilLightDur = 0.08f;
+        private void TriggerRecoil(bool heavy) { _recoilT = 0f; _recoilHeavy = heavy; }
         private const float CritImpactFreeze = 0.12f, ImpactPhase1End = 0.04f, ImpactPhase2End = 0.08f, ImpactRecoverDur = 0.22f;
         private static bool[] _borderRays;
         private static readonly int[,] ImpactShakeSeq = { { 0, 0 }, { -5, 3 }, { 4, -3 }, { -4, 2 }, { 3, -2 }, { -3, 1 }, { 2, -1 }, { -2, 1 }, { 1, -1 }, { -1, 0 }, { 1, 0 } };
@@ -167,7 +172,7 @@ namespace UI.Game2D.Battle
         // ── 絵の読み込み (2026-11-15〜 層の頭で全部読む・FxLayerPreload。 ここでは読まない) ──
 
         /// <summary>戦闘の画面を離れた時: 持っている絵の参照を放す (キャッシュからは FxSheet.UnloadAfterBattle が、 層の一覧に無い物だけ外す)。</summary>
-        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; }
+        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; }
 
         // ── 大技の間の 1 フレームの最大時間 (確認用) ──
         /// <summary>直近の大技 (BossHeavy から大技が終わるまで) の間の、 1 フレームの最大時間 (ミリ秒・Time.unscaledDeltaTime) と、 この部品の処理 (LateUpdate) の最大時間。</summary>
@@ -368,7 +373,7 @@ namespace UI.Game2D.Battle
             Init(); FlushDot();
             _wi = Mathf.Clamp(weaponIndex, 0, Weapons.Length - 1);
             _crit = crit; _dealt = dealt; _dealtSoFar = 0; _hitIdx = 0; _hitAgo = null; _critT = -999f;
-            _isHologram = isHologram; _subHits = subHits; _weaponPlay = null; _impactActive = false; _impactHologram = false; _impactElapsed = 0f;
+            _isHologram = isHologram; _subHits = subHits; _weaponPlay = null; _impactActive = false; _impactHologram = false; _impactElapsed = 0f; _recoilT = -1f; _recoilHeavy = false;
             var w = Weapons[_wi];
             _weaponSheet = WeaponSheetFamily != null && !IsDragon(_wi) ? FxSheet.Load("weapon-" + WeaponSheetFamily + (crit ? "-crit" : "-normal")) : null;
             _weaponSheetDone = false;
@@ -547,7 +552,7 @@ namespace UI.Game2D.Battle
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; }
 
         private void Init()
         {
@@ -649,6 +654,16 @@ namespace UI.Game2D.Battle
             for (int i = 0; i < _dmgs.Count; i++)
             {
                 var d = _dmgs[i]; d.t += dt;
+                if (d.subHitKick && d.t >= 0f)
+                {
+                    d.subHitKick = false;
+                    if (_phase != Phase.Dying && _phase != Phase.Won)
+                    {
+                        if (d.holo) _flashCyan = Mathf.Max(_flashCyan, 0.55f);
+                        else _flashE = Mathf.Max(_flashE, 0.55f);
+                        TriggerRecoil(false);
+                    }
+                }
                 if (d.crit && !d.holo && d.cnt > 0 && !d.slam && d.t >= d.cnt)      // 会心の決め: 数え上げが終わった瞬間 (= 止めが解ける瞬間) にもう一度揺らして、 数字から火花
                 { d.slam = true; _shake = Mathf.Max(_shake, 1.6f); _guiShake = Mathf.Max(_guiShake, 0.6f); Burst(d.x, d.y + 8, 14, Yel); }
             }
@@ -671,6 +686,11 @@ namespace UI.Game2D.Battle
                 return;
             }
             _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashCyan = Mathf.Max(0, _flashCyan - dt * 6f); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
+            if (_recoilT >= 0f)
+            {
+                _recoilT += dt;
+                if (_recoilT >= (_recoilHeavy ? RecoilHeavyDur : RecoilLightDur)) _recoilT = -1f;
+            }
             if (_impactReleaseT >= 0f)
             {
                 _impactReleaseT += dt;
@@ -729,7 +749,8 @@ namespace UI.Game2D.Battle
                 if (h.kind == "cut")
                 {
                     if (h.fs && _hitAgo == null) _hitAgo = 0;
-                    if (_isHologram) _flashCyan = Mathf.Max(_flashCyan, 0.35f); else _flashE = 0.35f;
+                    if (_isHologram) _flashCyan = Mathf.Max(_flashCyan, 0.55f); else _flashE = Mathf.Max(_flashE, 0.55f);
+                    TriggerRecoil(false);
                     var o = h.off ?? new float[] { 0, 0, 15 };
                     var m = new Streak { a = h.angFixed ? h.ang : isSword ? BattleMotion.TipAngle(A, h.t) : h.ang, t = 0, life = 9, w = 3, thin = true, hold = true, sc = isSword ? 2 : 1, cx = EX + o[0], cy = EY + o[1], bow = o[2] };
                     if (_weaponSheet == null) { _streaks.Add(m); _marks.Add(m); }      // 武器の絵を流す時は、 手描きの痕を出さない
@@ -782,6 +803,7 @@ namespace UI.Game2D.Battle
                 {
                     _flashE = 1f; _shake = (big ? 1.8f : 0.7f) * c; _freeze = big ? 0.05f : 0.03f;
                 }
+                TriggerRecoil(big || _crit);
                 if (_crit && first)
                 {
                     // 本体・【再起動】のどちらであっても会心が含まれていれば決めコマで 0.12s ヒットストップ + 案B 白黒反転インパクト
@@ -809,7 +831,7 @@ namespace UI.Game2D.Battle
                         _dmgs.Add(new Dmg
                         {
                             x = hx, y = hy, t = -delay, v = hv, c = col,
-                            pct = si == 0 ? pct : 0, crit = hc, holo = _isHologram, multi = true, cnt = 0f,
+                            pct = si == 0 ? pct : 0, crit = hc, holo = _isHologram, multi = true, subHitKick = si >= 1, cnt = 0f,
                             life = hc ? 1.45f : 1.2f
                         });
                     }
@@ -902,11 +924,21 @@ namespace UI.Game2D.Battle
         private struct EPose { public int y, dx; public float glow; }
         private EPose EnemyPose()
         {
-            if (_phase != Phase.EAttack) return new EPose();
-            float t = _t;
-            if (t < EWind) { float u = t / EWind; return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(0, -6, u * u * (3 - 2 * u))), glow = u, dx = Mathf.RoundToInt(Mathf.Lerp(0, -4, u * u * (3 - 2 * u))) }; }
-            if (t < EWind + ELunge) { float u = (t - EWind) / ELunge; return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(-6, 30, u * u)), glow = 1 }; }
-            float v = Mathf.Clamp01((t - EWind - ELunge) / ERecover); return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(30, 0, 1 - (1 - v) * (1 - v))), glow = 1 - v };
+            if (_phase == Phase.EAttack)
+            {
+                float t = _t;
+                if (t < EWind) { float u = t / EWind; return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(0, -6, u * u * (3 - 2 * u))), glow = u, dx = Mathf.RoundToInt(Mathf.Lerp(0, -4, u * u * (3 - 2 * u))) }; }
+                if (t < EWind + ELunge) { float u = (t - EWind) / ELunge; return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(-6, 30, u * u)), glow = 1 }; }
+                float v = Mathf.Clamp01((t - EWind - ELunge) / ERecover); return new EPose { y = Mathf.RoundToInt(Mathf.Lerp(30, 0, 1 - (1 - v) * (1 - v))), glow = 1 - v };
+            }
+            if (_recoilT >= 0f && _freeze <= 0f && (_phase == Phase.PAttack || _phase == Phase.Idle))
+            {
+                int rdx = _recoilHeavy
+                    ? (_recoilT < 0.045f ? 2 : _recoilT < 0.085f ? -1 : 0)
+                    : (_recoilT < 0.05f ? 1 : 0);
+                return new EPose { dx = rdx };
+            }
+            return new EPose();
         }
 
         private void UpdateEnemyAttack()
@@ -1032,6 +1064,7 @@ namespace UI.Game2D.Battle
         private void Art(int cx, int feet, float flash, float glow, float cyan, float darkMul, float sil = 0f, Col? solid = null, Col? rim = null, bool[] mask = null)
         {
             var s = _art; int bx = cx - _artW, by = feet - _artH * 2;
+            bool pureWhite = flash > 0.75f;
             float ga = 0.32f * glow, fa = flash > 0.05f ? 0.7f * flash : 0f, ca = cyan > 0.02f ? Mathf.Min(1f, 0.55f * cyan) : 0f;
             for (int j = 0; j < _artH; j++)
                 for (int i = 0; i < _artW; i++)
@@ -1041,6 +1074,10 @@ namespace UI.Game2D.Battle
                     if (solid != null)
                     {
                         var c = rim != null && (_artY0 + j == 0 || s.d[o - s.w * 4 + 3] < 128) ? rim.Value : solid.Value; r = c.r; g = c.g; b = c.b;
+                    }
+                    else if (pureWhite)
+                    {
+                        r = 255f; g = 255f; b = 255f;
                     }
                     else
                     {
@@ -1107,7 +1144,8 @@ namespace UI.Game2D.Battle
             for (int i = 0; i < 26; i++) _c.Put(x + 6 + ((i * 37) % (w - 12)), y + d + 8 + ((i * 53) % (h - d - 16)), new Col(0, 0, 0), 0.18f);
             var amber = new Col(255 * darkMul, 160 * darkMul, 70 * darkMul); _c.Rect(x, y + d, w, h - d, amber, 0.1f); _c.Rect(x + 4, y, w + 3, d, amber, 0.1f);
             if (glow > 0) { var red = new Col(255, 60, 40); _c.Rect(x, y + d, w, h - d, red, 0.32f * glow); _c.Rect(x + 4, y, w + 3, d, red, 0.32f * glow); }
-            if (flash > 0.05f) { var wh = new Col(255, 248, 226); float fa = 0.7f * flash; _c.Rect(x, y + d, w, h - d, wh, fa); _c.Rect(x + 4, y, w + 3, d, wh, fa); _c.Rect(x + w, y + d, 7, h - d, wh, fa); }
+            if (flash > 0.75f) { _c.Rect(x, y + d, w, h - d, White, 1f); _c.Rect(x + 4, y, w + 3, d, White, 1f); _c.Rect(x + w, y + d, 7, h - d, White, 1f); }
+            else if (flash > 0.05f) { var wh = new Col(255, 248, 226); float fa = 0.7f * flash; _c.Rect(x, y + d, w, h - d, wh, fa); _c.Rect(x + 4, y, w + 3, d, wh, fa); _c.Rect(x + w, y + d, 7, h - d, wh, fa); }
             if (flashCyan > 0.02f) { var cy = new Col(140, 242, 255); float fa = Mathf.Min(1f, 0.55f * flashCyan); _c.Rect(x, y + d, w, h - d, cy, fa); _c.Rect(x + 4, y, w + 3, d, cy, fa); _c.Rect(x + w, y + d, 7, h - d, cy, fa); }
         }
 
