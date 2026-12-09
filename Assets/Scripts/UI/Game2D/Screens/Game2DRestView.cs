@@ -71,10 +71,31 @@ namespace UI.Game2D
                     if (maxHp > 0) { p.Rect(midX, PanelY + 28, midW * after / maxHp, 6, GreenLo); p.Rect(midX, PanelY + 28, midW * hp / maxHp, 6, Game2DKit.Green); }
                 }
             }
-            else      // 回復しない選択肢: 説明を 2 行まで
+            else      // 回復しない選択肢: 説明を 2 行まで (1 行目は選択肢名の右から始まるため GoRect に被らない幅で折り返す)
             {
-                var lines = Game2DJpFont.Lines(o.desc ?? "", PanelW - 104 - 30);
-                for (int i = 0; i < lines.Count && i < 2; i++) Game2DJpFont.Draw(p, lines[i], PanelX + 10 + (i == 0 ? Game2DJpFont.Width(o.name) + 12 : 0), PanelY + 7 + i * 18, o.off ? Game2DKit.Red : Game2DKit.Dim);
+                string desc = o.desc ?? "";
+                int nameShift = Game2DJpFont.Width(o.name) + 12;
+                int baseW = PanelW - 104 - 18;
+                int firstW = Mathf.Max(40, baseW - nameShift);
+                var firstLines = Game2DJpFont.Lines(desc, firstW);
+                Color32 descCol = o.off ? Game2DKit.Red : Game2DKit.Dim;
+                if (firstLines.Count > 0)
+                {
+                    string line1 = firstLines[0];
+                    Game2DJpFont.Draw(p, line1, PanelX + 10 + nameShift, PanelY + 7, descCol);
+                    if (firstLines.Count > 1)
+                    {
+                        int consumed = line1.Length;
+                        while (consumed < desc.Length && (desc[consumed] == '\n' || desc[consumed] == '\r' || desc[consumed] == ' ' || desc[consumed] == '　')) consumed++;
+                        string rest = consumed < desc.Length ? desc.Substring(consumed) : "";
+                        var restLines = Game2DJpFont.Lines(rest, baseW);
+                        if (restLines.Count > 0)
+                        {
+                            string line2 = restLines.Count > 1 ? Game2DJpFont.Clip(rest.Replace("\r", "").Replace("\n", " "), baseW) : restLines[0];
+                            Game2DJpFont.Draw(p, line2, PanelX + 10, PanelY + 7 + 18, descCol);
+                        }
+                    }
+                }
             }
             var go = GoRect;
             if (o.off) p.PlateB(go.x, go.y, go.width, go.height, Game2DKit.OffBody, Game2DKit.Dim, Game2DKit.PlateLo);

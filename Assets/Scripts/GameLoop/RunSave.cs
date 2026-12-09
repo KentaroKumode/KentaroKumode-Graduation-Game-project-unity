@@ -289,6 +289,7 @@ namespace GameLoop
         }
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        private const string RunEarnedTokensFieldName = "runEarnedTokens";
 
         /// <summary>写せない型のフィールドがあれば例外 (黙って抜かすと、 再開したランが別のランになる)。</summary>
         public static List<Field> CaptureRun(RunState run)
@@ -302,6 +303,8 @@ namespace GameLoop
                 object v = f.GetValue(run);
                 list.Add(new Field { name = f.Name, kind = kind, isNull = v == null, value = v == null ? "" : Encode(kind, v) });
             }
+            // [H10] RunSave.Schema() 後方互換を保ったまま当ラン獲得トークン累計を永続化
+            list.Add(new Field { name = RunEarnedTokensFieldName, kind = KInt, isNull = false, value = Math.Max(0, run.runEarnedTokens).ToString(Inv) });
             return list;
         }
 
@@ -311,9 +314,16 @@ namespace GameLoop
             var live = new Dictionary<string, FieldInfo>(StringComparer.Ordinal);
             foreach (var f in RunFields()) live[f.Name] = f;
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            run.runEarnedTokens = 0;
             foreach (var e in fields ?? new List<Field>())
             {
                 if (e == null) continue;
+                // [H10] 任意後方互換フィールド (旧セーブに無くてもエラーにしない)
+                if (e.name == RunEarnedTokensFieldName && e.kind == KInt)
+                {
+                    run.runEarnedTokens = e.isNull ? 0 : Math.Max(0, (int)Decode(KInt, typeof(int), e.value));
+                    continue;
+                }
                 if (!live.TryGetValue(e.name, out var f)) throw new InvalidOperationException($"セーブに知らないフィールド RunState.{e.name} がある");
                 string kind = KindOf(f.FieldType);
                 if (kind != e.kind) throw new InvalidOperationException($"RunState.{e.name} の型が違う ({e.kind} / いま {kind})");
@@ -322,10 +332,56 @@ namespace GameLoop
             }
             foreach (var name in live.Keys)
                 if (!seen.Contains(name)) throw new InvalidOperationException($"セーブに RunState.{name} が無い");
-            // 山札に今の端子に無い名前 (改名前の旧 id など・対応表は 2026-11-14 に削除) があれば外す。 品の id は外さない
+
+            // [M7] 旧 meta-board セーブ互換: lockedAxes から廃止済みの旧 "役" など Ranked 外の枠を解放する
+            if (run.lockedAxes != null && run.lockedAxes.Count > 0)
+            {
+                var cleanedAxes = new List<string>(run.lockedAxes.Count);
+                var seenAxes = new HashSet<string>(StringComparer.Ordinal);
+                int removedAxes = 0;
+                for (int i = 0; i < run.lockedAxes.Count; i++)
+                {
+                    string ax = run.lockedAxes[i];
+                    if (ItemSystem.AxisPool.IsRanked(ax) && seenAxes.Add(ax)) cleanedAxes.Add(ax);
+                    else removedAxes++;
+                }
+                if (removedAxes > 0)
+                {
+                    run.lockedAxes.Clear();
+                    run.lockedAxes.AddRange(cleanedAxes);
+                    Debug.LogWarning($"[RunSave] 旧セーブの無効な出現枠 (旧 \"役\" 等) を {removedAxes} 枠解放した");
+                }
+            }
+
+            // 山札に今の端子に無い名前 (改名前の旧 id・廃止端子 "役落とし"/"賽振り台" など) があれば外す。 品の id は外さない
             //   ── 品の消費側は ItemDatabase.GetItem の null (警告) を「無い品」として読み飛ばす
+            if (run.terminalDeck == null) run.terminalDeck = CombatSystem.TerminalCards.StartingDeck();
             int droppedTerminals = CombatSystem.TerminalCards.DropUnknownIds(run.terminalDeck);
             if (droppedTerminals > 0) Debug.LogWarning($"[RunSave] 山札から今の端子に無い名前を {droppedTerminals} 枚外した (旧い版のセーブ)");
+
+            // [M7] 廃止端子除去後に攻撃カード 0 枚または最小枚数 (3) 未満になった場合、基本〈攻撃〉を補填してソフトロックを防止
+            bool hasAttack = false;
+            for (int i = 0; i < run.terminalDeck.Count; i++)
+            {
+                if (CombatSystem.TerminalCards.Get(run.terminalDeck[i])?.kind == CombatSystem.TerminalKind.Attack)
+                {
+                    hasAttack = true;
+                    break;
+                }
+            }
+            int addedAttacks = 0;
+            if (!hasAttack)
+            {
+                run.terminalDeck.Add(CombatSystem.TerminalIds.Attack);
+                addedAttacks++;
+            }
+            while (run.terminalDeck.Count < CombatSystem.TerminalCards.MinDeckSize)
+            {
+                run.terminalDeck.Add(CombatSystem.TerminalIds.Attack);
+                addedAttacks++;
+            }
+            if (addedAttacks > 0)
+                Debug.LogWarning($"[RunSave] 山札保護のため基本〈{CombatSystem.TerminalIds.Attack}〉を {addedAttacks} 枚補填した (山札 {run.terminalDeck.Count} 枚)");
         }
 
         private static string Encode(string kind, object v)

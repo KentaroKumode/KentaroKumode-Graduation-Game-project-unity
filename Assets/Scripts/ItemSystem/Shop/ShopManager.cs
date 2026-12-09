@@ -750,6 +750,74 @@ namespace ItemSystem.Shop
             return cap <= 0 || run.ownedConsumables == null || run.ownedConsumables.Count < cap;
         }
 
+        /// <summary>スロット index の実効購入価格（強化素材の逓増・〈合札〉-10G 値引き・武器下取り差額をすべて反映）。</summary>
+        public int EffectiveSlotPrice(int slotIndex, RunState run)
+            => EffectiveSlotPrice(slotIndex, run, out _, out _);
+
+        /// <summary>スロット index の実効購入価格と〈合札〉適用有無・武器下取り額を算出する（TryBuy と UI の単一正本）。</summary>
+        public int EffectiveSlotPrice(int slotIndex, RunState run, out bool tallyApplied, out int tradeIn)
+        {
+            tallyApplied = false;
+            tradeIn = 0;
+            if (Current == null || slotIndex < 0 || slotIndex >= Current.slots.Count) return 0;
+            var slot = Current.slots[slotIndex];
+            if (slot.kind == ShopSlotKind.WeaponMaterial) return Current.CurrentMaterialPrice;
+
+            int pay = slot.price;
+            tallyApplied = run != null && Current.purchaseCount >= 1 && run.OwnsPassive(ItemIds.TrialTossToken);
+            if (tallyApplied) pay = Mathf.Max(Mathf.Min(pay, 1), pay - TallyDiscount);
+            tradeIn = WeaponTradeIn(slotIndex, run);
+            if (tradeIn > 0) pay = Mathf.Max(0, pay - tradeIn);
+            return pay;
+        }
+
+        /// <summary>スロット index が現在購入可能か（売切・消耗品所持上限・既所持パッシブ・実効価格に対する ProvisionPayment.Affordable を一括判定）。</summary>
+        public bool CanBuySlot(int slotIndex, RunState run, out string blockReason)
+        {
+            if (Current == null || run == null || slotIndex < 0 || slotIndex >= Current.slots.Count)
+            {
+                blockReason = "売り切れ";
+                return false;
+            }
+            var slot = Current.slots[slotIndex];
+            if (slot.kind == ShopSlotKind.WeaponMaterial)
+            {
+                int price = Current.CurrentMaterialPrice;
+                if (GameLoop.ProvisionPayment.Affordable(run) < price)
+                {
+                    blockReason = "所持金が足りない";
+                    return false;
+                }
+                blockReason = null;
+                return true;
+            }
+            if (slot.sold || string.IsNullOrEmpty(slot.itemId))
+            {
+                blockReason = "売り切れ";
+                return false;
+            }
+            if (slot.kind == ShopSlotKind.Consumable && !CanAddConsumable(run))
+            {
+                blockReason = "消耗品の所持上限";
+                return false;
+            }
+            if (slot.kind == ShopSlotKind.Passive
+                && (run.OwnsPassive(slot.itemId)
+                    || (run.seenPassiveItemIds != null && run.seenPassiveItemIds.Contains(slot.itemId))))
+            {
+                blockReason = "所持済み";
+                return false;
+            }
+            int pay = EffectiveSlotPrice(slotIndex, run);
+            if (GameLoop.ProvisionPayment.Affordable(run) < pay)
+            {
+                blockReason = "所持金が足りない";
+                return false;
+            }
+            blockReason = null;
+            return true;
+        }
+
         /// <summary>スロット index の商品を購入。</summary>
         public bool TryBuy(int slotIndex, RunState run)
         {
@@ -787,13 +855,8 @@ namespace ItemSystem.Shop
                 Log("既所持パッシブ");
                 return false;
             }
-            // 〈合札〉: 同じショップで 2 品目以降を買うとき 10G 安い (下限 1G)。
-            int pay = slot.price;
-            bool tally = Current.purchaseCount >= 1 && run.OwnsPassive(ItemIds.TrialTossToken);
-            if (tally) pay = Mathf.Max(Mathf.Min(pay, 1), pay - TallyDiscount);
-            // 武器は 1 本だけ (2026-11-11): 人が別の武器を持って武器を買う時は、 今の武器を下取りに出して差額で乗り換える
-            int tradeIn = WeaponTradeIn(slotIndex, run);
-            if (tradeIn > 0) pay = Mathf.Max(0, pay - tradeIn);
+            // 〈合札〉(2 品目以降 -10G・下限 1G) と武器下取り差額を一元算出
+            int pay = EffectiveSlotPrice(slotIndex, run, out bool tally, out int tradeIn);
             // 兵站 r10 を含めた支払い可能額で判定する。 未解禁なら run.coins と同じ。
             if (GameLoop.ProvisionPayment.Affordable(run) < pay)
             {

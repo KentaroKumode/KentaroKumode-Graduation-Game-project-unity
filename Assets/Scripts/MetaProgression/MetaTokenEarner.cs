@@ -17,14 +17,28 @@ namespace MetaProgression
         public const int TokensPerEnemy = 2;
         public const int TokensPerEvent = 3;
 
-        /// <summary>現在のランで獲得したトークン累計（リザルト表示用）。</summary>
-        public static int RunEarnedTokens { get; private set; }
+        private static int _fallbackRunEarnedTokens;
+
+        /// <summary>現在のランで獲得したトークン累計（リザルト表示用・RunState.runEarnedTokens に永続化）。</summary>
+        public static int RunEarnedTokens
+        {
+            get
+            {
+                var run = GameLoop.GameManager.Instance?.Run;
+                return run != null ? run.runEarnedTokens : _fallbackRunEarnedTokens;
+            }
+        }
 
         /// <summary>新規ラン開始時に当ラン獲得トークン累計を 0 へ戻す。</summary>
-        public static void ResetRunEarned() => RunEarnedTokens = 0;
+        public static void ResetRunEarned()
+        {
+            _fallbackRunEarnedTokens = 0;
+            var run = GameLoop.GameManager.Instance?.Run;
+            if (run != null) run.runEarnedTokens = 0;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => RunEarnedTokens = 0;
+        private static void ResetStatics() => _fallbackRunEarnedTokens = 0;
 
         public static void OnFloorReached(int floor)
         {
@@ -53,7 +67,9 @@ namespace MetaProgression
         {
             var mgr = MetaProgressManager.Instance;
             if (mgr == null || GameLoop.RunSpec.NoRewards) return;   // ラン指定の「報酬なし」(チュートリアル) はトークンも出さない
-            RunEarnedTokens += amount;
+            var run = GameLoop.GameManager.Instance?.Run;
+            if (run != null) run.runEarnedTokens += amount;
+            else _fallbackRunEarnedTokens += amount;
             mgr.AddTokens(amount);
             Debug.Log($"[MetaToken] +{amount} ({reason})  累計={mgr.State.tokens}");
         }

@@ -29,10 +29,13 @@ namespace UI.Game2D.Battle
         private ItemSystem.PassiveSkills.CombatContext _battleCtx;
         private ItemSystem.PassiveSkills.CombatContext LiveCtx => Ctx ?? _battleCtx;
 
-        private enum SupNext { None, BeginTurn, StartPRoll, WeaponOrAfter, AfterEnemy }
+        private enum SupNext { None, BeginTurn, StartPRoll, WeaponOrAfter, AfterEnemy, TurnStartFinish, VescaTurnStartTransition }
         private SupNext _supNext;
         private int _supPlayedIdx;
         private int _pendingTsSupStart, _pendingTsSupCount;
+        private int _pendingVescaPostSwapStart, _pendingVescaPostSwapCount;
+        private bool _pendingVescaPostTurnStartFx;
+        private EnemyData _displayedEnemy;
         private bool _hasEnemyAtDecision;
         private int _enemyAtDecision;
         private bool _turnCaptureActive, _atkHitSupFired, _powderPouchSupFired;
@@ -40,6 +43,15 @@ namespace UI.Game2D.Battle
         private int _postWeaponSupStart, _postWeaponSupCount;
         private int _turnEndSupStart, _turnEndSupCount, _turnEndSupHp;
         private int _queuedWeaponDealt;
+
+        /// <summary>解決・援護・被弾・登場の演出再生中か（敵パネル・ツールチップの先行ジャンプ抑止に使用）。</summary>
+        public bool Animating => phase == P.Support || phase == P.PAttack || phase == P.Dot || phase == P.EAttack || (fx != null && fx.IsIntro);
+        /// <summary>現在画面に表示中の敵データ（演出・形態移行完了前の先行切替を防ぐ）。</summary>
+        public EnemyData DisplayedEnemy => _displayedEnemy ?? CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy;
+        /// <summary>現在画面に表示中の敵 HP（演出中は fx 側の着弾同期値、それ以外は本体値）。</summary>
+        public int DisplayedEnemyHp => fx != null && (Animating || phase == P.ERoll) ? fx.EnemyHp : (CombatManager.Instance != null ? CombatManager.Instance.EnemyHP : (fx != null ? fx.EnemyHp : 0));
+        /// <summary>現在画面に表示中の敵最大 HP（演出中は fx 側のスナップショット値、それ以外は本体値）。</summary>
+        public int DisplayedEnemyMaxHp => fx != null && (Animating || phase == P.ERoll) ? Mathf.Max(1, fx.EnemyMax) : Mathf.Max(1, CombatManager.Instance != null ? CombatManager.Instance.EnemyMaxHP : (fx != null ? fx.EnemyMax : 1));
 
         public P phase = P.ERoll;
         public float t;
@@ -256,6 +268,8 @@ namespace UI.Game2D.Battle
         {
             _supNext = SupNext.None;
             _pendingTsSupStart = _pendingTsSupCount = 0;
+            _pendingVescaPostSwapStart = _pendingVescaPostSwapCount = 0;
+            _pendingVescaPostTurnStartFx = false;
             _hasEnemyAtDecision = false; _enemyAtDecision = 0;
             _turnCaptureActive = _atkHitSupFired = _powderPouchSupFired = false;
             _wiredRelicSupEnd = _atkHitSupEnd = 0; _preTurnEndSupEnd = -1;
@@ -274,7 +288,7 @@ namespace UI.Game2D.Battle
             Unsubscribe();
             ClearDragHover();
             _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f;
-            ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0;
+            ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0; _displayedEnemy = null;
             if (fx != null) fx.ClearComboState();
             _lastButtonFrame = -1;
             Active = false; GameManager.CombatInputByScreen = false;
@@ -311,7 +325,7 @@ namespace UI.Game2D.Battle
             GameManager.BattleResultHeldByScreen = want && Active && phase != P.Won && phase != P.Lost;
             if (!want)
             {
-                if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
+                if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0; _displayedEnemy = null; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
                 return;
             }
             if (!Active)
@@ -367,7 +381,7 @@ namespace UI.Game2D.Battle
                 {
                     if (t > 0.04f && (fx.IsIdle || fx.IsWon))
                     {
-                        if (_supNext == SupNext.StartPRoll && _pendingTsSupCount > 0)
+                        if ((_supNext == SupNext.StartPRoll || _supNext == SupNext.TurnStartFinish || _supNext == SupNext.VescaTurnStartTransition) && _pendingTsSupCount > 0)
                         {
                             var tsShots = LiveCtx?.supportShots;
                             int st = _pendingTsSupStart, cnt = _pendingTsSupCount;
@@ -394,7 +408,52 @@ namespace UI.Game2D.Battle
                                 else { phase = P.ERoll; t = 0; }
                                 Touch();
                                 break;
+                            case SupNext.VescaTurnStartTransition:
+                            {
+                                bool moved = VescaStageMoved(cm);
+                                _displayedEnemy = cm.CurrentEnemy;
+                                if (_pendingVescaPostSwapCount > 0 && cm.IsCombatActive)
+                                {
+                                    int newMax = Mathf.Max(1, cm.EnemyMaxHP);
+                                    int postHp = SumSupportHp(LiveCtx?.supportShots, _pendingVescaPostSwapStart, _pendingVescaPostSwapCount);
+                                    fx.SetEnemyHp(Mathf.Clamp(cm.EnemyHP + postHp, 1, newMax), newMax);
+                                    _pendingTsSupStart = _pendingVescaPostSwapStart;
+                                    _pendingTsSupCount = _pendingVescaPostSwapCount;
+                                    _pendingVescaPostSwapCount = 0;
+                                }
+                                else
+                                {
+                                    _pendingVescaPostSwapCount = 0;
+                                    if (!moved && cm.IsCombatActive) fx.SetEnemyHp(cm.EnemyHP, cm.EnemyMaxHP);
+                                }
+                                if (!cm.IsCombatActive)
+                                {
+                                    if (moved) { _supNext = SupNext.TurnStartFinish; phase = P.Support; t = 0; }
+                                    else FinishTurnEnd(cm);
+                                }
+                                else if (moved || _pendingTsSupCount > 0)
+                                {
+                                    _supNext = SupNext.StartPRoll;
+                                    phase = P.Support; t = 0;
+                                }
+                                else
+                                {
+                                    if (_pendingVescaPostTurnStartFx) { _pendingVescaPostTurnStartFx = false; TurnStartFx(cm, 0); }
+                                    Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
+                                    phase = P.PRoll; t = 0; rollSeq = null;
+                                }
+                                Touch();
+                                break;
+                            }
+                            case SupNext.TurnStartFinish:
+                                FinishTurnEnd(cm);
+                                break;
                             case SupNext.StartPRoll:
+                                if (_pendingVescaPostTurnStartFx)
+                                {
+                                    _pendingVescaPostTurnStartFx = false;
+                                    TurnStartFx(cm, 0);
+                                }
                                 Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
                                 phase = P.PRoll; t = 0; rollSeq = null;
                                 Touch();
@@ -535,6 +594,7 @@ namespace UI.Game2D.Battle
             int initEnemyHp = openHp > 0 ? Mathf.Clamp(cm.EnemyHP + openHp, 1, Mathf.Max(1, cm.EnemyMaxHP)) : cm.EnemyHP;
             fx.SetEnemyHp(initEnemyHp, cm.EnemyMaxHP);
             fx.SetEnemyArt(cm.CurrentEnemy?.id);
+            _displayedEnemy = cm.CurrentEnemy;
             fx.SetBackdrop(BattleBackdrops.NameForCurrent(cm.CurrentEnemy?.id));      // 層とボスの背景 (見せる層の番号 currentFloor で引く・2026-11-16)
             fx.WeaponIndex = WeaponIndexOf(GameManager.Instance?.Run?.equippedWeaponId);
             fx.WeaponSheetFamily = FxLayerPreload.WeaponFamilyOf(GameManager.Instance?.Run?.equippedWeaponId);      // 絵は層の頭で読んである (FxLayerPreload・戦闘の入りには読まない)
@@ -592,14 +652,17 @@ namespace UI.Game2D.Battle
             _supPlayedIdx = supBeforeTs;
             BeginTurnCapture();
             _hpBefore = cm.PlayerHP; _enemyBefore = cm.EnemyHP; _enemyMaxBefore = cm.EnemyMaxHP; _chipBefore = LiveCtx?.dbgChipToHp ?? 0;
+            if (_displayedEnemy == null) _displayedEnemy = cm.CurrentEnemy;
             rolled = false; _eHit = false; roles.Clear();
             _countDots = true; _poisonSeen = _bleedSeen = 0;
             bool paused = cm.BeginInteractiveTurn();
             if (Ctx != null) _battleCtx = Ctx;
             var tsShots = LiveCtx?.supportShots;
-            int tsSupCount = paused && tsShots != null ? Mathf.Max(0, tsShots.Count - supBeforeTs) : 0;
+            int tsSupCount = tsShots != null ? Mathf.Max(0, tsShots.Count - supBeforeTs) : 0;
             int tsSupHp = tsSupCount > 0 ? SumSupportHp(tsShots, supBeforeTs, tsSupCount) : 0;
-            int regen = cm.EnemyHP - _enemyBefore + _poisonSeen + tsSupHp;      // ターン頭に敵が回復した量 (毒・ターン開始援護で減った分を足し戻す・〈灰の再生〉の絵を出すか)
+            var tsVescaPrev = cm.TurnStartVescaPrevEnemy;
+            bool vescaTsSwapped = tsVescaPrev != null && tsSupCount > 0 && tsShots != null;
+            int regen = vescaTsSwapped ? 0 : cm.EnemyHP - _enemyBefore + _poisonSeen + tsSupHp;      // ターン頭に敵が回復した量 (毒・ターン開始援護で減った分を足し戻す・〈灰の再生〉の絵を出すか)
             // 端子の山札: このターンの場 (常設 + 手札) を写す。 判断なしで解決したターンも、 発動の表示はこの並びの添字で読む
             TakeBoard(cm);
             // ターンの頭の毒: ここで見せて HP の表示を先に減らす (本当の HP は攻撃と一緒に減るので、 尽きる分は残す)
@@ -607,6 +670,49 @@ namespace UI.Game2D.Battle
             _poisonSeen = _bleedSeen = 0;      // ここから先は判断への答えで入った分 (Resolve で読む)
             if (!paused)
             {
+                if (tsSupCount > 0 && tsShots != null)
+                {
+                    _turnCaptureActive = false;
+                    _countDots = false;
+                    _supPlayedIdx = supBeforeTs + tsSupCount;
+                    lastOutcome = null; preview = null;
+                    _hitQ.Clear(); _combo.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
+                    _tr = cm.LastInteractiveResult ?? new TurnResult
+                    {
+                        playerHPAfter = cm.PlayerHP,
+                        enemyHPAfter = cm.EnemyHP,
+                        playerWon = cm.PlayerHP > 0 && cm.EnemyHP <= 0,
+                    };
+                    fx.FlushDot(); fx.FlushSupportVolley();
+                    if (vescaTsSwapped)
+                    {
+                        _displayedEnemy = tsVescaPrev;
+                        int prevMax = Mathf.Max(1, cm.TurnStartVescaPrevMaxHp > 0 ? cm.TurnStartVescaPrevMaxHp : _enemyMaxBefore);
+                        int prevHp = cm.TurnStartVescaPrevHp > 0 ? cm.TurnStartVescaPrevHp : Mathf.Max(1, tsSupHp);
+                        fx.SetEnemyHp(Mathf.Clamp(prevHp + _poisonShown, 1, prevMax), prevMax);
+                        _supNext = SupNext.VescaTurnStartTransition;
+                    }
+                    else
+                    {
+                        int startMax = Mathf.Max(1, _enemyMaxBefore);
+                        int startHp = Mathf.Clamp(cm.EnemyHP + _poisonShown + tsSupHp, 1, startMax);
+                        fx.SetEnemyHp(startHp, startMax);
+                        _supNext = SupNext.TurnStartFinish;
+                    }
+                    phase = P.Support; t = 0;
+                    if (_poisonShown > 0)
+                    {
+                        fx.DotTick(false, _poisonShown);
+                        _pendingTsSupStart = supBeforeTs;
+                        _pendingTsSupCount = tsSupCount;
+                    }
+                    else
+                    {
+                        fx.PlaySupportVolley(tsShots, supBeforeTs, tsSupCount);
+                    }
+                    Touch();
+                    return;
+                }
                 if (_poisonShown > 0) fx.DotTick(false, _poisonShown);
                 Resolve(cm);
                 return;
@@ -614,12 +720,50 @@ namespace UI.Game2D.Battle
             _turnCaptureActive = false;
             _hasEnemyAtDecision = true;
             _enemyAtDecision = cm.EnemyHP;
+            _enemyMaxBefore = cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore;
             _supPlayedIdx = supBeforeTs + tsSupCount;
-            if (_poisonShown > 0 || tsSupHp > 0 || regen > 0)
-                fx.SetEnemyHp(Mathf.Clamp(cm.EnemyHP + _poisonShown + tsSupHp, 1, Mathf.Max(1, cm.EnemyMaxHP)), cm.EnemyMaxHP);
             if (board.Count > 0) Game2DTutorial.Request(TutorialTopics.Deck);      // 手引き「端子の山札」: 最初の手札 (issue #86)
             SyncDecision(cm, true);
+            if (vescaTsSwapped)
+            {
+                _displayedEnemy = tsVescaPrev;
+                int prevMax = Mathf.Max(1, cm.TurnStartVescaPrevMaxHp > 0 ? cm.TurnStartVescaPrevMaxHp : (tsVescaPrev.maxHP > 0 ? tsVescaPrev.maxHP : _enemyMaxBefore));
+                int newStageDealt = Mathf.Max(0, cm.EnemyMaxHP - cm.EnemyHP);
+                int prevVolleyHp = cm.TurnStartVescaPrevHp > 0 ? cm.TurnStartVescaPrevHp : Mathf.Max(1, tsSupHp - newStageDealt);
+                int stage1Count = tsSupCount;
+                if (newStageDealt > 0 && tsSupCount > 1)
+                {
+                    int acc = 0;
+                    for (int i = 0; i < tsSupCount; i++)
+                    {
+                        acc += Mathf.Max(0, tsShots[supBeforeTs + i].hpDealt);
+                        if (acc >= prevVolleyHp) { stage1Count = i + 1; break; }
+                    }
+                }
+                _pendingVescaPostSwapStart = supBeforeTs + stage1Count;
+                _pendingVescaPostSwapCount = Mathf.Max(0, tsSupCount - stage1Count);
+                _pendingVescaPostTurnStartFx = true;
+                fx.FlushDot(); fx.FlushSupportVolley();
+                fx.SetEnemyHp(Mathf.Clamp(prevVolleyHp + _poisonShown, 1, prevMax), prevMax);
+                _supNext = SupNext.VescaTurnStartTransition;
+                phase = P.Support; t = 0;
+                if (_poisonShown > 0)
+                {
+                    fx.DotTick(false, _poisonShown);
+                    _pendingTsSupStart = supBeforeTs;
+                    _pendingTsSupCount = stage1Count;
+                }
+                else
+                {
+                    fx.PlaySupportVolley(tsShots, supBeforeTs, stage1Count);
+                }
+                Touch();
+                return;
+            }
+            if (_poisonShown > 0 || tsSupHp > 0 || regen > 0)
+                fx.SetEnemyHp(Mathf.Clamp(cm.EnemyHP + _poisonShown + tsSupHp, 1, Mathf.Max(1, cm.EnemyMaxHP)), cm.EnemyMaxHP);
             TurnStartFx(cm, regen);
+            _displayedEnemy = cm.CurrentEnemy;
             if (tsSupCount > 0 && tsShots != null)
             {
                 _supNext = SupNext.StartPRoll;
@@ -1734,9 +1878,19 @@ namespace UI.Game2D.Battle
             int totalSup = shots != null ? shots.Count : _supPlayedIdx;
             int s0 = Mathf.Clamp(_supPlayedIdx, 0, totalSup), s1 = s0, s2 = s0, s3 = totalSup;
             int firedCards = lastOutcome != null ? lastOutcome.fired.Count : 0;
-            if (_atkHitSupFired)
+            if (ctx != null && ctx.supportWiredEndIdx >= s0)
             {
-                s2 = Mathf.Clamp(_atkHitSupEnd, s0, s3);
+                s1 = Mathf.Clamp(ctx.supportWiredEndIdx, s0, s3);
+                if (_atkHitSupFired)
+                    s2 = Mathf.Clamp(Mathf.Max(_atkHitSupEnd, _preTurnEndSupEnd), s1, s3);
+                else if (_preTurnEndSupEnd >= s1)
+                    s2 = Mathf.Clamp(_preTurnEndSupEnd, s1, s3);
+                else
+                    s2 = s1;
+            }
+            else if (_atkHitSupFired)
+            {
+                s2 = Mathf.Clamp(Mathf.Max(_atkHitSupEnd, _preTurnEndSupEnd), s0, s3);
                 int forecastWired = s0 + (lastOutcome != null ? Mathf.Max(0, lastOutcome.supportWiredShots) : 0);
                 s1 = Mathf.Clamp(Mathf.Max(forecastWired, _wiredRelicSupEnd), s0, s2);
                 if (shots != null)
@@ -2146,6 +2300,7 @@ namespace UI.Game2D.Battle
             int st = BossIds.VescaStageOf(cm.CurrentEnemy?.id);
             if (st <= 0 || _vescaStage <= 0 || st <= _vescaStage) { if (st > 0) _vescaStage = st; return false; }
             _vescaStage = st;
+            _displayedEnemy = cm.CurrentEnemy;
             fx.VescaTransition(st == 4, BattleBackdrops.NameForCurrent(cm.CurrentEnemy?.id), cm.CurrentEnemy?.id);      // 4 段へは信号が切れた所で背景も替える
             fx.SetEnemyHp(cm.EnemyHP, cm.EnemyMaxHP);
             return true;
