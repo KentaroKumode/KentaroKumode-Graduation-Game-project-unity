@@ -339,6 +339,7 @@ namespace AutoTest
         {
             if (raw == null || raw.Length < UltraWirePolicy.ExpectedUmacBytes) return false;
             if (raw[0] != (byte)'U' || raw[1] != (byte)'M' || raw[2] != (byte)'A' || raw[3] != (byte)'C') return false;
+            raw = MaybeRemapLegacyVocabBytes(raw);
             int vocab, emb, msd, mcd, h;
             float[] itemEmb, enc0W, enc0B, enc2W, enc2B, sc0W, sc0B, sc2W, sc2B;
             try
@@ -483,6 +484,229 @@ namespace AutoTest
                 if (File.Exists(p2)) return File.ReadAllBytes(p2);
             }
             return null;
+        }
+
+        // =====================================================================
+        //  [C2] Legacy meta-board (73f5081b) -> Support-Axis 512-Vocab Remapper
+        //  冪等性保証: 未使用パッシブ拡張スロット (503..509) が全て 0 なら既に新語彙とみなし無変換。
+        //  旧 4 段階 GateRelicBoon (470..509) を持つ旧重みのみ 1 回だけ厳密パーミュテーションする。
+        // =====================================================================
+
+        private static readonly string[] LegacyRemovedPassives =
+        {
+            "万象の賽盆", "宿命の音叉", "小口の錠前", "揃いのメトロノーム", "擦り切れた賽袋",
+            "曇りの合わせ鏡", "欠け目の見立て", "潮目の木札", "煙玉", "連勝の銀杯",
+        };
+        private static readonly HashSet<string> LegacyReusedSupportNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "轟きの鉄球", "追撃の弾帯", "進軍の角笛",
+        };
+        private static readonly string[] LegacyRemovedTerminals = { "役落とし", "賽振り台" };
+        private static readonly HashSet<string> LegacyAddedTerminals = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "号令の一矢", "装填台",
+        };
+
+        /// <summary>
+        /// 旧 meta-board (73f5081b) 512 語彙で学習済みの 4 頭 .bytes を検出した場合のみ、
+        /// 現 512 語彙 ID へ埋め込み行パーミュテーション再配置したコピーを返す (冪等: 既に新語彙なら無変換)。
+        /// 継続パッシブ 216 品・継続端子 68×2 枚・武器/賽/消耗品・継続門恩恵 9×2 枠を完全移植し、
+        /// 援護 26 秘宝・新端子 2×2 枚・門恩恵 rk=8 (484..485)・空き枠 503..509 をゼロ化する。
+        /// </summary>
+        public static byte[] MaybeRemapLegacyVocabBytes(byte[] raw)
+        {
+            if (raw == null || raw.Length < UltraWirePolicy.ExpectedUmacBytes) return raw;
+            if (raw[0] != (byte)'U' || raw[1] != (byte)'M' || raw[2] != (byte)'A' || raw[3] != (byte)'C') return raw;
+            var db = ItemSystem.ItemDatabase.Instance;
+            if (db == null) return raw;
+
+            var newPassives = new List<ItemSystem.CompleteItemData>();
+            foreach (var it in db.GetAllItems())
+                if (it != null && it.IsPassive && !string.IsNullOrEmpty(it.id)) newPassives.Add(it);
+            newPassives.Sort((a, b) => StringComparer.Ordinal.Compare(a.id, b.id));
+            int nPass = newPassives.Count;
+            if (nPass <= 229) return raw;
+            int freeStart = PassiveOverflowStart + (nPass - 229);
+            if (freeStart >= PassiveOverflowEnd) return raw;
+
+            // 冪等チェック: 空きスロット [freeStart..509] (現行 503..509) に非ゼロ埋め込みが残っていなければ既に新語彙
+            bool isLegacy = HasNonZeroRows(raw, 24, 32, freeStart, PassiveOverflowEnd);
+            if (!isLegacy)
+            {
+                int scan = UltraWirePolicy.ExpectedUmacBytes;
+                while (scan + 32 <= raw.Length)
+                {
+                    byte b0 = raw[scan], b1 = raw[scan + 1], b2 = raw[scan + 2], b3 = raw[scan + 3];
+                    if (b0 == (byte)'U' && b1 == (byte)'W' && b2 == (byte)'I' && b3 == (byte)'R' && scan + UltraWirePolicy.ExpectedUwirBytes <= raw.Length)
+                    {
+                        if (HasNonZeroRows(raw, scan + 32, 32, freeStart, PassiveOverflowEnd)) { isLegacy = true; break; }
+                        scan += UltraWirePolicy.ExpectedUwirBytes;
+                    }
+                    else if (b0 == (byte)'U' && b1 == (byte)'N' && b2 == (byte)'A' && b3 == (byte)'V' && scan + UltraNavPolicy.ExpectedUnavBytes <= raw.Length)
+                    {
+                        if (HasNonZeroRows(raw, scan + 32, 32, freeStart, PassiveOverflowEnd)) { isLegacy = true; break; }
+                        scan += UltraNavPolicy.ExpectedUnavBytes;
+                    }
+                    else if (b0 == (byte)'U' && b1 == (byte)'A' && b2 == (byte)'T' && b3 == (byte)'T' && scan + ExpectedUattBytes <= raw.Length)
+                    {
+                        if (HasNonZeroRows(raw, scan + 32, AttD, freeStart, PassiveOverflowEnd)
+                            || HasNonZeroRows(raw, scan + 32 + 512 * AttD * 4, AttD, freeStart, PassiveOverflowEnd)) { isLegacy = true; break; }
+                        scan += ExpectedUattBytes;
+                    }
+                    else break;
+                }
+            }
+            if (!isLegacy) return raw;
+
+            BuildLegacyVocabRemapPlan(newPassives, out int[] singleSrc, out int[] avgSrcA, out int[] avgSrcB);
+
+            var dst = (byte[])raw.Clone();
+            RemapEmbeddingMatrix(raw, dst, 24, 32, singleSrc, avgSrcA, avgSrcB);
+            int off = UltraWirePolicy.ExpectedUmacBytes;
+            while (off + 32 <= raw.Length)
+            {
+                byte b0 = raw[off], b1 = raw[off + 1], b2 = raw[off + 2], b3 = raw[off + 3];
+                if (b0 == (byte)'U' && b1 == (byte)'W' && b2 == (byte)'I' && b3 == (byte)'R' && off + UltraWirePolicy.ExpectedUwirBytes <= raw.Length)
+                {
+                    RemapEmbeddingMatrix(raw, dst, off + 32, 32, singleSrc, avgSrcA, avgSrcB);
+                    off += UltraWirePolicy.ExpectedUwirBytes;
+                }
+                else if (b0 == (byte)'U' && b1 == (byte)'N' && b2 == (byte)'A' && b3 == (byte)'V' && off + UltraNavPolicy.ExpectedUnavBytes <= raw.Length)
+                {
+                    RemapEmbeddingMatrix(raw, dst, off + 32, 32, singleSrc, avgSrcA, avgSrcB);
+                    off += UltraNavPolicy.ExpectedUnavBytes;
+                }
+                else if (b0 == (byte)'U' && b1 == (byte)'A' && b2 == (byte)'T' && b3 == (byte)'T' && off + ExpectedUattBytes <= raw.Length)
+                {
+                    RemapEmbeddingMatrix(raw, dst, off + 32, AttD, singleSrc, avgSrcA, avgSrcB);
+                    RemapEmbeddingMatrix(raw, dst, off + 32 + 512 * AttD * 4, AttD, singleSrc, avgSrcA, avgSrcB);
+                    off += ExpectedUattBytes;
+                }
+                else break;
+            }
+            return dst;
+        }
+
+        private static bool HasNonZeroRows(byte[] raw, int matByteOff, int dim, int rowStart, int rowEnd)
+        {
+            int stride = dim * 4;
+            for (int r = rowStart; r < rowEnd; r++)
+            {
+                int pos = matByteOff + r * stride;
+                for (int j = 0; j < dim; j++)
+                {
+                    if (BitConverter.ToSingle(raw, pos + j * 4) != 0f) return true;
+                }
+            }
+            return false;
+        }
+
+        private static void BuildLegacyVocabRemapPlan(
+            List<ItemSystem.CompleteItemData> newPassives,
+            out int[] singleSrc, out int[] avgSrcA, out int[] avgSrcB)
+        {
+            singleSrc = new int[512];
+            avgSrcA = new int[512];
+            avgSrcB = new int[512];
+            for (int i = 0; i < 512; i++) singleSrc[i] = avgSrcA[i] = avgSrcB[i] = -1;
+
+            // 1. 旧 73f5081b パッシブ 229 品の Ordinal ID (1..229) を再構成
+            var oldPassiveSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var it in newPassives)
+            {
+                bool isSup = it.axis == ItemSystem.PassiveSkills.AxisRules.Support;
+                if (!isSup || LegacyReusedSupportNames.Contains(it.id)) oldPassiveSet.Add(it.id);
+            }
+            foreach (var rem in LegacyRemovedPassives) oldPassiveSet.Add(rem);
+            var oldPassList = new List<string>(oldPassiveSet);
+            oldPassList.Sort(StringComparer.Ordinal);
+            var oldPassTok = new Dictionary<string, int>(oldPassList.Count, StringComparer.Ordinal);
+            for (int i = 0; i < oldPassList.Count && i < 229; i++) oldPassTok[oldPassList[i]] = i + 1;
+
+            for (int i = 0; i < newPassives.Count; i++)
+            {
+                int dstTok = i < 229 ? (i + 1) : (PassiveOverflowStart + (i - 229));
+                if (dstTok >= PassiveOverflowEnd) break;
+                var it = newPassives[i];
+                // 援護軸 26 秘宝 (新規 23 + 旧役から完全刷新の 3 品) はゼロ化、継続 216 品は完全移植
+                if (it.axis == ItemSystem.PassiveSkills.AxisRules.Support) continue;
+                if (oldPassTok.TryGetValue(it.id, out int srcTok)) singleSrc[dstTok] = srcTok;
+            }
+
+            // 2. 武器 (230..255)・賽 (256..275)・固定トークン (276..299, 466..469, 510..511)・消耗品 (440..465) は旧新同一順序
+            for (int t = 230; t < 300; t++) singleSrc[t] = t;
+            for (int t = 440; t < 470; t++) singleSrc[t] = t;
+            singleSrc[510] = 510;
+            singleSrc[511] = 511;
+
+            // 3. 端子カード base (300..369) および強化＋ (370..439)
+            var newTermSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in CombatSystem.TerminalCards.All)
+                if (d != null && !string.IsNullOrEmpty(d.baseId)) newTermSet.Add(d.baseId);
+            var newTermList = new List<string>(newTermSet);
+            newTermList.Sort(StringComparer.Ordinal);
+
+            var oldTermSet = new HashSet<string>(newTermSet, StringComparer.Ordinal);
+            foreach (var addT in LegacyAddedTerminals) oldTermSet.Remove(addT);
+            foreach (var remT in LegacyRemovedTerminals) oldTermSet.Add(remT);
+            var oldTermList = new List<string>(oldTermSet);
+            oldTermList.Sort(StringComparer.Ordinal);
+            var oldTermTok = new Dictionary<string, int>(oldTermList.Count, StringComparer.Ordinal);
+            for (int i = 0; i < oldTermList.Count && 300 + i < 370; i++) oldTermTok[oldTermList[i]] = 300 + i;
+
+            for (int i = 0; i < newTermList.Count && 300 + i < 370; i++)
+            {
+                if (oldTermTok.TryGetValue(newTermList[i], out int srcTok))
+                {
+                    singleSrc[300 + i] = srcTok;
+                    singleSrc[370 + i] = srcTok + 70;
+                }
+            }
+
+            // 4. 門恩恵 GateRelicBoon: 旧 4 段階 470..509 -> 新 2 帯 470..489 (rk=8 役->援護のみゼロ化)
+            for (int rk = 1; rk <= 10; rk++)
+            {
+                if (rk == GameLoop.GateBoons.KindRole) continue;
+                int oldBase = 470 + (rk - 1) * 4;
+                int newBase = 470 + (rk - 1) * 2;
+                avgSrcA[newBase]     = oldBase;
+                avgSrcB[newBase]     = oldBase + 1;
+                avgSrcA[newBase + 1] = oldBase + 2;
+                avgSrcB[newBase + 1] = oldBase + 3;
+            }
+        }
+
+        private static void RemapEmbeddingMatrix(
+            byte[] src, byte[] dst, int matByteOff, int dim,
+            int[] singleSrc, int[] avgSrcA, int[] avgSrcB)
+        {
+            int stride = dim * 4;
+            var tmp = new float[dim];
+            for (int tok = 0; tok < 512; tok++)
+            {
+                int dstPos = matByteOff + tok * stride;
+                int s = singleSrc[tok];
+                if (s >= 0)
+                {
+                    Buffer.BlockCopy(src, matByteOff + s * stride, dst, dstPos, stride);
+                }
+                else if (avgSrcA[tok] >= 0 && avgSrcB[tok] >= 0)
+                {
+                    int posA = matByteOff + avgSrcA[tok] * stride;
+                    int posB = matByteOff + avgSrcB[tok] * stride;
+                    for (int j = 0; j < dim; j++)
+                    {
+                        float a = BitConverter.ToSingle(src, posA + j * 4);
+                        float b = BitConverter.ToSingle(src, posB + j * 4);
+                        tmp[j] = (a + b) * 0.5f;
+                    }
+                    Buffer.BlockCopy(tmp, 0, dst, dstPos, stride);
+                }
+                else
+                {
+                    Array.Clear(dst, dstPos, stride);
+                }
+            }
         }
 
         // =====================================================================

@@ -107,11 +107,18 @@ namespace GpuSim
         {
             RunRef.InitReal(Path.Combine(Program.Work, log));
             var ar = RunRef.MakeRunner(0, 1, Path.Combine(RunRef.DataRoot, "out_rungpu"));
+            if (ActiveDiffs != null && ActiveDiffs.Length > 0 && ActiveDiffs[0] > 0)
+                ar.challengeScoreTarget = ActiveDiffs[0] * 5;
             ar.Begin(); ar.StopAllCoroutines();
             UnityEngine.Debug.unityLogger.logEnabled = false;
-            TermBotTables.Check(ar); PassBotTables.Check(); ShopBotTables.Check(ar);
             MetaProgression.MetaProgressManager.Instance?.ResetAll();
             MetaAllocationPresets.ApplyLoadout(ar.rankMarginWorkerSpec, "gpu_ref");
+            // [C1] RunOne (AutoRunner.Step.cs:214) と同一の帯・ITT 状態を確定してから GPU 静的テーブル (PT/ST/UFT) を焼き込む
+            int bandScore = ar.botLearningBandOverride >= 0
+                ? ar.botLearningBandOverride
+                : (ActiveDiffs != null && ActiveDiffs.Length > 0 ? ActiveDiffs[0] * 5 : 0);
+            LearnedPriorityProvider.SwitchToChallengeScore(bandScore);
+            TermBotTables.Check(ar); PassBotTables.Check(); ShopBotTables.Check(ar);
             TileVerify.ApplyMapHooks(ar);
             RunTables.Build(); EventTables.Build(); PassBotTables.Build(); PostTables.Build(); ShopBotTables.Build(ar); EventRoomTables.Build(ar); TileTables.Build(ar);
             UltraTables.Build();   // [まとめ 9]

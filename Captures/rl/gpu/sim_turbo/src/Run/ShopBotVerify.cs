@@ -90,9 +90,10 @@ namespace GpuSim
             var ar = RunRef.MakeRunner(0, 1, Path.Combine(RunRef.DataRoot, "out_shopverify"));
             ar.Begin(); ar.StopAllCoroutines();
             UnityEngine.Debug.unityLogger.logEnabled = false;
-            TermBotTables.Check(ar); PassBotTables.Check(); ShopBotTables.Check(ar);
             MetaProgression.MetaProgressManager.Instance?.ResetAll();
             MetaAllocationPresets.ApplyLoadout(ar.rankMarginWorkerSpec, "gpu_ref");
+            LearnedPriorityProvider.SwitchToChallengeScore(ar.botLearningBandOverride >= 0 ? ar.botLearningBandOverride : 0);
+            TermBotTables.Check(ar); PassBotTables.Check(); ShopBotTables.Check(ar);
             RunTables.Build(); PassBotTables.Build(); ShopBotTables.Build(ar);
 
             // 店の対 (入口, 出口) を集める

@@ -425,6 +425,66 @@ def resolve_learning_dir(repo_root: str, common_root: str | None, override: str)
     return None
 
 
+def newest_source_mtime(roots: list[str], exts: tuple[str, ...] = (".cs", ".csproj")) -> tuple[float, str]:
+    """指定ディレクトリ配下 (bin/obj/work を除く) の最新ソース更新時刻とパスを返す。"""
+    skip_dirs = {"bin", "obj", "work", ".git", "Library", "Temp"}
+    best_m = 0.0
+    best_p = ""
+    for root in roots:
+        if not root:
+            continue
+        if os.path.isfile(root):
+            m = os.path.getmtime(root)
+            if m > best_m:
+                best_m, best_p = m, root
+            continue
+        if not os.path.isdir(root):
+            continue
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in skip_dirs and not d.startswith("obj_") and not d.startswith("bin_")]
+            for fn in fns:
+                if fn.lower().endswith(exts):
+                    fp = os.path.join(dp, fn)
+                    try:
+                        m = os.path.getmtime(fp)
+                        if m > best_m:
+                            best_m, best_p = m, fp
+                    except OSError:
+                        pass
+    return best_m, best_p
+
+
+def build_headless_isolated(
+    dotnet_bin: str,
+    csproj: str,
+    repo_root: str,
+    stage_dir: str,
+    protected_roots: list[str],
+    reason: str,
+) -> tuple[str, str]:
+    """Tools/headless/bin を上書きせず隔離一時出力先へ DiceBoundHeadless をビルドする ([M3])。"""
+    if not os.path.isfile(csproj):
+        raise FileNotFoundError(f"DiceBoundHeadless.csproj が見つかりません: {csproj}")
+    build_out = os.path.join(stage_dir, "_build_out")
+    build_obj = os.path.join(stage_dir, "_build_obj")
+    assert_not_protected(build_out, protected_roots)
+    assert_not_protected(build_obj, protected_roots)
+    print(f"[headless] {reason} -> 隔離出力先へビルド中 ({build_out})...")
+    subprocess.run(
+        [
+            dotnet_bin, "build", csproj, "-c", "Release", "-v", "q", "--nologo",
+            f"-p:GameRoot={repo_root}{os.sep}",
+            f"-p:BaseIntermediateOutputPath={build_obj}{os.sep}",
+            f"-p:BaseOutputPath={build_out}{os.sep}",
+            "-o", build_out,
+        ],
+        cwd=repo_root,
+        check=True,
+    )
+    exe_name = "DiceBoundHeadless.exe" if os.name == "nt" else "DiceBoundHeadless"
+    return build_out, os.path.join(build_out, exe_name)
+
+
 def stage_headless_runtime(
     repo_root: str,
     common_root: str | None,
@@ -435,7 +495,7 @@ def stage_headless_runtime(
     learning_dir: str | None,
     protected_roots: list[str],
 ) -> tuple[str, dict[str, Any] | None]:
-    """隔離ディレクトリへ DiceBoundHeadless 実行環境を組み立てる (保護領域・既存 bin 非改変)。"""
+    """隔離ディレクトリへ DiceBoundHeadless 実行環境を組み立てる (保護領域・既存 bin 非改変・mtime 鮮度検査付き)。"""
     assert_not_protected(stage_dir, protected_roots)
     if os.path.exists(stage_dir):
         shutil.rmtree(stage_dir)
@@ -449,50 +509,41 @@ def stage_headless_runtime(
         if os.path.isfile(r"C:\Program Files\dotnet\dotnet.exe")
         else "dotnet"
     )
+    src_mtime, src_newest = newest_source_mtime(
+        [os.path.join(repo_root, "Assets", "Scripts"), os.path.join(repo_root, "Tools", "headless")]
+    )
 
     if headless_exe_arg:
         src_exe = os.path.abspath(headless_exe_arg)
         if not os.path.isfile(src_exe):
             raise FileNotFoundError(f"--headless-exe が見つかりません: {src_exe}")
+        exe_mtime = os.path.getmtime(src_exe)
+        if src_mtime > exe_mtime + 1e-3:
+            print(
+                f"[WARN] 指定 --headless-exe ({src_exe}) は最新 C# ソース "
+                f"({os.path.relpath(src_newest, repo_root)}) より古いため鮮度不整合の恐れがあります。"
+            )
         src_bin_dir = os.path.dirname(src_exe)
     elif rebuild_headless:
-        if not os.path.isfile(csproj):
-            raise FileNotFoundError(f"DiceBoundHeadless.csproj が見つかりません: {csproj}")
-        print("[headless] --rebuild-headless: 最新 Assets から DiceBoundHeadless をビルド中...")
-        subprocess.run(
-            [
-                dotnet_bin, "build", csproj, "-c", "Release", "-v", "q", "--nologo",
-                f"-p:GameRoot={repo_root}{os.sep}",
-            ],
-            cwd=repo_root,
-            check=True,
+        src_bin_dir, src_exe = build_headless_isolated(
+            dotnet_bin, csproj, repo_root, stage_dir, protected_roots,
+            "--rebuild-headless 指定",
         )
-        src_bin_dir = default_bin_dir
-        src_exe = default_exe
     elif os.path.isfile(default_exe):
-        src_bin_dir = default_bin_dir
-        src_exe = default_exe
+        exe_mtime = os.path.getmtime(default_exe)
+        if src_mtime > exe_mtime + 1e-3:
+            src_bin_dir, src_exe = build_headless_isolated(
+                dotnet_bin, csproj, repo_root, stage_dir, protected_roots,
+                f"既存 DiceBoundHeadless.exe が最新 C# ソース ({os.path.relpath(src_newest, repo_root)}) より古いため自動再ビルド",
+            )
+        else:
+            src_bin_dir = default_bin_dir
+            src_exe = default_exe
     else:
-        if not os.path.isfile(csproj):
-            raise FileNotFoundError(f"DiceBoundHeadless.exe も csproj も見つかりません: {default_exe}")
-        build_out = os.path.join(stage_dir, "_build_out")
-        build_obj = os.path.join(stage_dir, "_build_obj")
-        assert_not_protected(build_out, protected_roots)
-        assert_not_protected(build_obj, protected_roots)
-        print("[headless] DiceBoundHeadless.exe 未ビルドのため隔離先へ自動ビルド中...")
-        subprocess.run(
-            [
-                dotnet_bin, "build", csproj, "-c", "Release", "-v", "q", "--nologo",
-                f"-p:GameRoot={repo_root}{os.sep}",
-                f"-p:BaseIntermediateOutputPath={build_obj}{os.sep}",
-                f"-p:BaseOutputPath={build_out}{os.sep}",
-                "-o", build_out,
-            ],
-            cwd=repo_root,
-            check=True,
+        src_bin_dir, src_exe = build_headless_isolated(
+            dotnet_bin, csproj, repo_root, stage_dir, protected_roots,
+            "DiceBoundHeadless.exe 未ビルドのため自動ビルド",
         )
-        src_bin_dir = build_out
-        src_exe = os.path.join(build_out, "DiceBoundHeadless.exe")
 
     runtime_dir = os.path.join(stage_dir, "runtime")
     os.makedirs(os.path.join(runtime_dir, "Data"), exist_ok=True)
@@ -751,20 +802,129 @@ def run_parallel_headless(
 
 def run_optional_gpu_diag(
     gpu_sim_exe: str,
+    repo_root: str,
     out_dir: str,
     runs: int,
     seed0: int,
     bot: str,
     weights_path: str | None,
+    learning_dir: str | None,
     protected_roots: list[str],
-) -> dict[str, Any]:
-    exe = os.path.abspath(gpu_sim_exe)
-    if not os.path.isfile(exe):
-        raise FileNotFoundError(f"--gpu-sim が見つかりません: {exe}")
-    out_md = os.path.join(out_dir, "gpu_diag_balance.md")
-    assert_not_protected(out_md, protected_roots)
+) -> dict[str, Any] | None:
+    # [M3] --bot naive / optimal は GpuSim に該当 BOT が存在しないため super 混入を防ぎ CPU フォールバックする
+    if bot not in ("super", "ultra"):
+        print(
+            f"[gpu-sim] --bot {bot} は GpuSim 非対応 (super/ultra のみ) のため GPU カード診断をスキップし、"
+            "CPU 正本集計にフォールバックします (異種 BOT 混入防止)。"
+        )
+        return None
 
-    gpu_bot = "super" if bot in ("naive", "optimal", "super") else "ultra"
+    out_md = os.path.join(out_dir, "gpu_diag_balance.md")
+    work_dir = os.path.join(out_dir, "_gpu_diag_work")
+    gpu_data_dir = os.path.join(work_dir, "data")
+    gpu_rt_dir = os.path.join(work_dir, "runtime")
+    for p in (out_md, work_dir, gpu_data_dir, gpu_rt_dir):
+        assert_not_protected(p, protected_roots)
+    if os.path.exists(work_dir):
+        shutil.rmtree(work_dir)
+    os.makedirs(gpu_data_dir, exist_ok=True)
+    os.makedirs(gpu_rt_dir, exist_ok=True)
+
+    # [M3] GPUSIM_DATA 未設定による親ワークスペース保護パスへのフォールバック読み書きを完全に防止
+    if learning_dir and os.path.isdir(learning_dir):
+        dst_learn = os.path.join(gpu_data_dir, "AutoRunLogs", "learning", "buffOn_debuffOff")
+        os.makedirs(dst_learn, exist_ok=True)
+        for fn in ESSENTIAL_LEARNING_FILES:
+            sp = os.path.join(learning_dir, fn)
+            if os.path.isfile(sp):
+                shutil.copy2(sp, os.path.join(dst_learn, fn))
+        boss_tuning = os.path.join(os.path.dirname(learning_dir), "boss_tuning.json")
+        if os.path.isfile(boss_tuning):
+            shutil.copy2(boss_tuning, os.path.join(gpu_data_dir, "AutoRunLogs", "learning", "boss_tuning.json"))
+
+    # [M3] GpuSim バイナリ鮮度検査 + 古い場合は隔離出力先へ自動再ビルド (保護パス非改変)
+    sim_turbo_dir = os.path.join(repo_root, "Captures", "rl", "gpu", "sim_turbo")
+    sim_csproj = os.path.join(sim_turbo_dir, "GpuSim.csproj")
+    src_mtime, src_newest = newest_source_mtime(
+        [
+            os.path.join(repo_root, "Assets", "Scripts"),
+            os.path.join(sim_turbo_dir, "src"),
+            sim_csproj,
+        ]
+    )
+    dotnet_bin = (
+        r"C:\Program Files\dotnet\dotnet.exe"
+        if os.path.isfile(r"C:\Program Files\dotnet\dotnet.exe")
+        else "dotnet"
+    )
+
+    need_build = gpu_sim_exe.strip().lower() == "auto"
+    src_exe = "" if need_build else os.path.abspath(gpu_sim_exe)
+    if not need_build:
+        if not os.path.isfile(src_exe):
+            raise FileNotFoundError(f"--gpu-sim が見つかりません: {src_exe}")
+        if src_mtime > os.path.getmtime(src_exe) + 1e-3:
+            if os.path.isfile(sim_csproj):
+                print(
+                    f"[gpu-sim] 指定バイナリ ({src_exe}) が最新ソース "
+                    f"({os.path.relpath(src_newest, repo_root)}) より古いため、隔離先へ再ビルドします..."
+                )
+                need_build = True
+            else:
+                print(
+                    f"[WARN] 指定 --gpu-sim ({src_exe}) は最新ソース "
+                    f"({os.path.relpath(src_newest, repo_root)}) より古いため鮮度不整合の恐れがあります。"
+                )
+
+    if need_build:
+        if not os.path.isfile(sim_csproj):
+            raise FileNotFoundError(f"GpuSim.csproj が見つかりません: {sim_csproj}")
+        gpu_obj = os.path.join(work_dir, "_gpu_obj")
+        gpu_bin = os.path.join(work_dir, "_gpu_bin")
+        assert_not_protected(gpu_obj, protected_roots)
+        assert_not_protected(gpu_bin, protected_roots)
+        subprocess.run(
+            [
+                dotnet_bin, "build", sim_csproj, "-c", "Release", "-v", "q", "--nologo",
+                "-p:NoRl=true",
+                f"-p:GameRoot={repo_root}{os.sep}",
+                f"-p:BaseIntermediateOutputPath={gpu_obj}{os.sep}",
+                f"-p:BaseOutputPath={gpu_bin}{os.sep}",
+                "-o", gpu_rt_dir,
+            ],
+            cwd=sim_turbo_dir,
+            check=True,
+        )
+        exe = os.path.join(gpu_rt_dir, "GpuSim.exe" if os.name == "nt" else "GpuSim")
+    else:
+        src_dir = os.path.dirname(src_exe)
+        for fn in os.listdir(src_dir):
+            fp = os.path.join(src_dir, fn)
+            if os.path.isfile(fp):
+                shutil.copy2(fp, os.path.join(gpu_rt_dir, fn))
+        exe = os.path.join(gpu_rt_dir, os.path.basename(src_exe))
+
+    # 最新 Assets データを隔離ランタイムへ常に同期
+    os.makedirs(os.path.join(gpu_rt_dir, "Data"), exist_ok=True)
+    os.makedirs(os.path.join(gpu_rt_dir, "Resources", "Events"), exist_ok=True)
+    shutil.copy2(
+        os.path.join(repo_root, "Assets", "Data", "InventorySystem", "items.json"),
+        os.path.join(gpu_rt_dir, "Data", "items.json"),
+    )
+    shutil.copy2(
+        os.path.join(repo_root, "Assets", "Resources", "enemies.json"),
+        os.path.join(gpu_rt_dir, "Resources", "enemies.json"),
+    )
+    shutil.copy2(
+        os.path.join(repo_root, "Assets", "Resources", "meta_board_panels.json"),
+        os.path.join(gpu_rt_dir, "Resources", "meta_board_panels.json"),
+    )
+    ev_src = os.path.join(repo_root, "Assets", "Resources", "Events")
+    for fn in os.listdir(ev_src):
+        if fn.endswith(".txt"):
+            shutil.copy2(os.path.join(ev_src, fn), os.path.join(gpu_rt_dir, "Resources", "Events", fn))
+
+    gpu_bot = bot
     cmd = [
         exe, "--diag-balance", str(runs),
         "--seed0", str(seed0),
@@ -776,10 +936,8 @@ def run_optional_gpu_diag(
     if weights_path and gpu_bot == "ultra":
         cmd.extend(["--weights", os.path.abspath(weights_path)])
 
-    work_dir = os.path.join(out_dir, "_gpu_diag_work")
-    assert_not_protected(work_dir, protected_roots)
-    os.makedirs(work_dir, exist_ok=True)
     env = os.environ.copy()
+    env["GPUSIM_DATA"] = gpu_data_dir
     env["GPUSIM_WORK"] = work_dir
 
     print(f"[gpu-sim] 追加診断実行中: {' '.join(cmd)}")
@@ -2022,11 +2180,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.gpu_sim:
             gpu_diag = run_optional_gpu_diag(
                 gpu_sim_exe=args.gpu_sim,
+                repo_root=repo_root,
                 out_dir=out_dir,
                 runs=args.runs,
                 seed0=args.seed0,
                 bot=args.bot,
                 weights_path=args.weights or (weights_info["path"] if weights_info else None),
+                learning_dir=learning_dir,
                 protected_roots=protected_roots,
             )
 

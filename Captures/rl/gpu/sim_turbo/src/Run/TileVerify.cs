@@ -89,9 +89,10 @@ namespace GpuSim
             var ar = RunRef.MakeRunner(0, 1, Path.Combine(RunRef.DataRoot, "out_tileverify"));
             ar.Begin(); ar.StopAllCoroutines();
             UnityEngine.Debug.unityLogger.logEnabled = false;
-            TermBotTables.Check(ar); PassBotTables.Check();
             MetaProgression.MetaProgressManager.Instance?.ResetAll();
             AutoTest.MetaAllocationPresets.ApplyLoadout(ar.rankMarginWorkerSpec, "gpu_ref");
+            AutoTest.LearnedPriorityProvider.SwitchToChallengeScore(ar.botLearningBandOverride >= 0 ? ar.botLearningBandOverride : 0);
+            TermBotTables.Check(ar); PassBotTables.Check();
             ApplyMapHooks(ar);
             RunTables.Build(); PassBotTables.Build(); TileTables.Build(ar);
             var RT = RunTables.RT; var PT = PassBotTables.PT; var TT = TileTables.TT;

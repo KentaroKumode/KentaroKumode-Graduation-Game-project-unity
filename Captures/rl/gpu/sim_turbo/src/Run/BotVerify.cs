@@ -37,10 +37,10 @@ namespace GpuSim
             var ar = RunRef.MakeRunner(0, 1, Path.Combine(RunRef.DataRoot, "out_botverify"));
             ar.Begin(); ar.StopAllCoroutines();   // 学習の読み込みと BOT の旗 (Begin) だけ使う
             UnityEngine.Debug.unityLogger.logEnabled = false;
-            TermBotTables.Check(ar); PassBotTables.Check();
-            // 本番のラン (RunOne) と同じ整備盤 (FullProgression の _metaAblationSpec → ApplyLoadout) を当ててから表を作る
             MetaProgression.MetaProgressManager.Instance?.ResetAll();
             MetaAllocationPresets.ApplyLoadout(ar.rankMarginWorkerSpec, "gpu_ref");
+            LearnedPriorityProvider.SwitchToChallengeScore(ar.botLearningBandOverride >= 0 ? ar.botLearningBandOverride : 0);
+            TermBotTables.Check(ar); PassBotTables.Check();
             RunTables.Build(); PassBotTables.Build();
             var RT = RunTables.RT; var PT = PassBotTables.PT;
             var t = typeof(AutoRunner); const BindingFlags P = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, PS = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
