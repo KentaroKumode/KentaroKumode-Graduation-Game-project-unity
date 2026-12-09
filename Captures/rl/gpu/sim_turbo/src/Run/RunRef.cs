@@ -162,12 +162,52 @@ namespace GpuSim
             var recF = typeof(AutoRunner).GetField("_records", P);
             var curF = typeof(AutoRunner).GetField("_cur", P);
             FieldInfo idxF = null;
+            // 集計 (報告用): 局面の数・戦闘の始めに持っていた消耗品・戦闘の中で減った消耗品
+            var phaseN = new Dictionary<string, long>(); var heldAtCombat = new Dictionary<string, long>(); var usedInCombat = new Dictionary<string, long>();
+            var enemyN = new Dictionary<string, long>();
+            List<string> consAtStart = null;
+            var prev = GameManager.GamePhase.Title;
+            // T0 開幕即死 (turns==0) 対策: StartCombatInternal 内で FinishCombat → OnCombatEnd が同期発火した場合、
+            //   Tick 末尾の ph != prev ポーリングが Combat を見逃すため、OnCombatStart 時点のスナップを控えておき
+            //   OnCombatEnd 発火時にまだ prev != Combat のときだけ直前に prev>Combat 行を補完する。
+            bool hasPendingCombatStart = false;
+            RunSt pendingCmbSt = default; ulong pendingCmbHash = 0; int pendingCmbDepth = 0, pendingCmbNode = -1;
+            List<string> pendingCmbCons = null; string pendingCmbEnemy = null;
+            CombatSystem.CombatManager.Instance.OnCombatStart += enemyId =>
+            {
+                if (_cur == null || gm.Run == null || gm.CurrentPhase != GameManager.GamePhase.Combat) return;
+                var stC = RunRefHarness.Capture(gm);
+                CmbCapture.ApplyPre(ref stC.cmb);
+                pendingCmbSt = stC;
+                pendingCmbHash = RunSum.Hash(ref stC);
+                pendingCmbDepth = gm.Run.Depth;
+                pendingCmbNode = MapSystem.MapManager.Instance?.Sim != null ? MapSystem.MapManager.Instance.Sim.Me : -1;
+                pendingCmbCons = new List<string>(gm.Run.ownedConsumables);
+                pendingCmbEnemy = enemyId ?? CombatSystem.CombatManager.Instance?.CurrentEnemy?.id ?? "?";
+                hasPendingCombatStart = true;
+            };
             // 戦闘の終わりの擬似の行 (CombatEnd = 100): CombatManager.Finish の OnCombatEnd で、 GameManager.HandleCombatEnd より前に記録する
             //   (戦闘の部屋を「戦闘のカーネル (Finish まで)」と「戦闘の後 (HandleCombatEnd → 報酬)」に分けて突き合わせるため)。
             //   GameManager は StartNewRun のたびに -= してから += するので、 ここで 1 回入れれば毎ランこちらが先に呼ばれる。
             CombatSystem.CombatManager.Instance.OnCombatEnd += res =>
             {
                 if (_cur == null || gm.Run == null) return;
+                if (hasPendingCombatStart && prev != GameManager.GamePhase.Combat)
+                {
+                    hasPendingCombatStart = false;
+                    _cur.rows.Add((int)prev); _cur.rows.Add((int)GameManager.GamePhase.Combat);
+                    _cur.rows.Add(pendingCmbDepth); _cur.rows.Add(pendingCmbNode);
+                    _cur.rows.Add((int)(uint)pendingCmbHash); _cur.rows.Add((int)(uint)(pendingCmbHash >> 32));
+                    if (Full) { _cur.snaps.Add(pendingCmbSt); _cur.tags.Add(TagOf(gm, GameManager.GamePhase.Combat) + _navIn); }
+                    string pkC = prev + ">" + GameManager.GamePhase.Combat;
+                    phaseN[pkC] = phaseN.TryGetValue(pkC, out var pvC) ? pvC + 1 : 1;
+                    if (pendingCmbDepth > _cur.depthMax) _cur.depthMax = pendingCmbDepth;
+                    _cur.cls = (int)gm.Run.playerClass;
+                    consAtStart = pendingCmbCons;
+                    if (consAtStart != null) foreach (var c in consAtStart.Distinct()) heldAtCombat[c] = heldAtCombat.TryGetValue(c, out var hv) ? hv + 1 : 1;
+                    enemyN[pendingCmbEnemy ?? "?"] = enemyN.TryGetValue(pendingCmbEnemy ?? "?", out var evC) ? evC + 1 : 1;
+                    prev = GameManager.GamePhase.Combat;
+                }
                 var st2 = RunRefHarness.Capture(gm); ulong h2 = RunSum.Hash(ref st2);
                 int nd = MapSystem.MapManager.Instance?.Sim != null ? MapSystem.MapManager.Instance.Sim.Me : -1;
                 _cur.rows.Add((int)GameManager.GamePhase.Combat); _cur.rows.Add(CombatEndPhase); _cur.rows.Add(gm.Run.Depth); _cur.rows.Add(nd);
@@ -204,11 +244,6 @@ namespace GpuSim
             var recs = (System.Collections.IList)recF.GetValue(ar);
             var runs = new List<Run>();
             Run cur = null; int curIdx = -1; _cur = null;
-            var prev = GameManager.GamePhase.Title;
-            // 集計 (報告用): 局面の数・戦闘の始めに持っていた消耗品・戦闘の中で減った消耗品
-            var phaseN = new Dictionary<string, long>(); var heldAtCombat = new Dictionary<string, long>(); var usedInCombat = new Dictionary<string, long>();
-            var enemyN = new Dictionary<string, long>();
-            List<string> consAtStart = null;
             long ticks = 0;
             int stuck = 0;
             var obsLines = new List<string>();   // [F-run]
@@ -228,7 +263,7 @@ namespace GpuSim
                 if (idx != curIdx && idx >= 0)
                 {
                     if (cur != null) { FinishRun(cur, recs); runs.Add(cur); }
-                    cur = new Run { index = idx }; curIdx = idx; prev = GameManager.GamePhase.Title; _cur = cur;
+                    cur = new Run { index = idx }; curIdx = idx; prev = GameManager.GamePhase.Title; _cur = cur; hasPendingCombatStart = false;
                     obsLines.Add($"{idx} {ObservatoryState.Meetings} {(ObservatoryState.CopyHeld ? 1 : 0)}");   // [F-run] ランの頭のランの外の記録 (観測所)
                     if (_startValid)   // [F-tile] ランの始まりの層の入りの終わり (最初の航行の手より前) を 0 行目に
                     {   // [F-tile]
@@ -258,6 +293,7 @@ namespace GpuSim
                     cur.cls = (int)r.playerClass;
                     if (ph == GameManager.GamePhase.Combat)
                     {
+                        hasPendingCombatStart = false;
                         consAtStart = new List<string>(r.ownedConsumables);
                         foreach (var c in consAtStart.Distinct()) heldAtCombat[c] = heldAtCombat.TryGetValue(c, out var hv) ? hv + 1 : 1;
                         string en = CombatSystem.CombatManager.Instance?.CurrentEnemy?.id ?? "?";

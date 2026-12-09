@@ -216,13 +216,15 @@ namespace GpuSim
             if (!anyP && cp == 0) return 0;
             bool wantPassive = RunRng.Value(ref s.rng, RK, GpuSim.RK.TreasureKind) < Tf(TT, TTI.TreasurePassBits);
             bool kindHas = wantPassive ? anyP : cp != 0;
-            // 種類のプールが空なら混ぜたまま (本物: kindPool が空なら pool のまま)
-            if (!kindHas) return Stop(ref s, SOffer);
+            // 種類のプールが空なら残っている側のプールをそのまま使う (GameManager.Rewards.cs:613-615: kindPool が空なら pool のまま・AxisPool.Narrow は wantPassive && kindHas のみ)
+            bool pickPassive = kindHas ? wantPassive : anyP;
             int minR = -1;
             if (s.nextLootMinRarity >= 0) { minR = s.nextLootMinRarity; s.nextLootMinRarity = -1; }
-            if (wantPassive)
+            if (pickPassive)
             {
-                BitSet512 nar = LootPool.AxisNarrow(ref s, pp, GpuSim.RK.TreasureAxisCat, GpuSim.RK.TreasureAxisAx, 0, false, RT, RK);
+                BitSet512 nar = (wantPassive && kindHas)
+                    ? LootPool.AxisNarrow(ref s, pp, GpuSim.RK.TreasureAxisCat, GpuSim.RK.TreasureAxisAx, 0, false, RT, RK)
+                    : pp;
                 int got = 0;
                 if (minR >= 0) got = LootPool.RarityPick(ref s, nar, minR, 0f, RT, RK);
                 if (got <= 0) got = LootPool.RarityPick(ref s, nar, -1, 0f, RT, RK);
