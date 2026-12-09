@@ -61,7 +61,7 @@ namespace GpuSim
         public ulong payA, payB;               // chargePays (16 bit × 8・払った順)
         public int killMaxHp, killWhet, killGold, killChoices, killRefund, overheal, capAdd, shieldSpend, parryBlock, parryStore, chargeFill;
         public int poison, heat, bleedOnHit, stunNext, ignoreDef, armorPen, roleNow, retreat;
-        public int supDbl, supAmmo0, supAmmo1, supBlk, supDraw, supSmoke, supShots, supDmg;
+        public int supDbl, supAmmo0, supAmmo1, supBlk, supDraw, supSmoke, supShots, supDmg, supPostBlk, supPostSmoke;
         public uint fired, reload;             // 発動した端子 (場の添字のビット)・〈緊急再装填〉が戻す端子
         public int firedNonBasic, disposedNow, copyTarget, burnTarget, recall, oscC, gearUsed;
         // 撃 (attackHits・attackHitDice・attackHitSlot・撃の端子に挿した振った目の最小と最大・5f の撃ごとの出血 attackHitBleed)
@@ -861,6 +861,7 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)] static void Support6d(ArrayView<int> T, ref St s, ref TS st, ref Pk board, int nd, bool doubler, ref TEnv env, ref TO o)
         {
             AxRole.LoadSup(ref s, out var sup);
+            if (Fx.Owns(ref s, AxWeapon.Muga) && o.nHit >= 2) sup.weaponAtk = 0;
             if (sup.turn <= 0) sup.turn = st.tturn > 0 ? st.tturn : 1;
             int simHp = env.eHp > 0 ? env.eHp : int.MaxValue;
             var wiredFx = default(SupportCore.StepEffects);
@@ -879,8 +880,10 @@ namespace GpuSim
             }
             int unalloc = 0;
             for (int i = 0; i < nd; i++) if (SD(ref o, i) < 0) unalloc++;
-            AxRole.FinishSupport6d(ref sup, totalAct, atkAct, nonAtkAct, blkAct, s.rrTurn > 0, unalloc, env.heavy != 0, o.nHit,
-                ref simHp, ref wiredFx, out o.supBlk, out o.supDraw, out o.supSmoke, out o.supAmmo1, out o.supShots, out o.supDmg);
+            int forecastHits = (o.attackDice > 0 && o.attackAdd > 0) ? o.nHit : 0;
+            AxRole.FinishSupport6d(ref sup, totalAct, atkAct, nonAtkAct, blkAct, s.rrTurn > 0, unalloc, env.heavy != 0, forecastHits,
+                ref simHp, ref wiredFx, out o.supBlk, out o.supDraw, out o.supSmoke, out o.supAmmo1, out o.supShots, out o.supDmg,
+                out o.supPostBlk, out o.supPostSmoke);
             if (o.supBlk > 0) o.blockAdd += o.supBlk;
             if (o.supDraw > 0) st.extraNext += o.supDraw;
         }

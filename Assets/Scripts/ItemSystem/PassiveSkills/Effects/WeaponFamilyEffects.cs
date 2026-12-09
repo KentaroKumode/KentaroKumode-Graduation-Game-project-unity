@@ -559,7 +559,7 @@ namespace ItemSystem.PassiveSkills.Effects
             var o = cm?.LastTerminalOutcome;
             int n = o?.attackHits.Count ?? 0;
             if (n <= 0) return;
-            if (n >= 2) { ctx.AddPlayerAttackOrDiceBonus(-cm.PlayerAttackPower); Rw.Log($"[無我無心] 攻撃の端子 {n} 枚 → 武器の攻撃力 0"); return; }
+            if (n >= 2) { ctx.AddPlayerAttackOrDiceBonus(-cm.PlayerAttackPower); ctx.supportState.weaponAtk = 0; Rw.Log($"[無我無心] 攻撃の端子 {n} 枚 → 武器の攻撃力 0"); return; }
             int block = CombatRules.MugaBlock(o.blockDice);
             if (block > 0) { ctx.itemBlockBonus += block; Rw.Log($"[無我無心] 攻撃の端子 1 枚: 防御の出目 {o.blockDice} 個 → ブロック +{block}"); }
             int other = 0;

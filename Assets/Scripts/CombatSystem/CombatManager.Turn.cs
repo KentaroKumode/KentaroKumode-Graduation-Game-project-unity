@@ -290,6 +290,13 @@ namespace CombatSystem
         {
             var fx = default(SupportCore.StepEffects);
             if (ctx == null || !isCombatActive) return fx;
+            bool resolving = ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey) > 0;
+            // [C4] ResolvingKey == 0 窓 (OnBattleStart / OnTurnEnd) で先行秘宝が ctx.enemyCurrentHP を削った直後に正本を一本化する
+            if (!resolving)
+            {
+                EnemyHpLedger.CtxSync(enemyHP, ctx.enemyCurrentHP);
+                enemyHP = ctx.enemyCurrentHP;
+            }
             ctx.supportState.enemyDefense = ctx.enemyDefense;
             if (enemyHP <= 0)
             {
@@ -299,7 +306,6 @@ namespace CombatSystem
 
             int startSwap = _swapSeq;
             var psm = PassiveSkillManager.Instance;
-            bool resolving = ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey) > 0;
 
             while (enemyHP > 0 && _swapSeq == startSwap && string.IsNullOrEmpty(ctx.pendingEnemySwapId))
             {
@@ -359,6 +365,7 @@ namespace CombatSystem
                         isInfiniteLoop = shot.isInfiniteLoop,
                         sourceId = shot.sourceId,
                         packetId = shot.packetId,
+                        dodged = true,
                     };
                     ctx.supportShots.Add(dodgeRec);
                     ctx.supportShotsThisTurn.Add(dodgeRec);
@@ -394,11 +401,9 @@ namespace CombatSystem
 
                 int beforeHp = enemyHP;
                 int afterHp = Math.Max(0, beforeHp - d);
-                if (!resolving)
-                {
-                    int maxHp = currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP;
-                    afterHp = Math.Min(beforeHp, ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(ctx, afterHp, maxHp));
-                }
+                // [C4][H3] 援護射撃は解決中/解決外を問わず 1 発ごとに〈天与の才〉閾値と Lv9〈鋼の皮膚〉を通す (役〈極〉の貫通仕様は Turn 側で独立維持)
+                int maxHp = currentEnemy != null ? currentEnemy.maxHP : ctx.enemyMaxHP;
+                afterHp = Math.Min(beforeHp, ItemSystem.PassiveSkills.Effects.DivineTalent.ClampToThreshold(ctx, afterHp, maxHp));
                 if (afterHp == 0 && !metaLethalSurviveUsed && MetaProgression.MetaDebuffApplicator.EnemySurvivesFirstLethal())
                 {
                     afterHp = Math.Min(beforeHp, 1);
@@ -407,7 +412,7 @@ namespace CombatSystem
                 }
                 int hpDealt = beforeHp - afterHp;
                 enemyHP = afterHp;
-                ctx.enemyCurrentHP = Math.Max(0, ctx.enemyCurrentHP - hpDealt);
+                ctx.enemyCurrentHP = resolving ? Math.Max(0, ctx.enemyCurrentHP - hpDealt) : afterHp;
                 if (!_inPrimaryMirrorWindow && secondaryEnemy != null && secondaryHP > 0 && hpDealt > 0)
                     secondaryHP = Math.Max(0, secondaryHP - hpDealt);
 
@@ -429,6 +434,7 @@ namespace CombatSystem
                     isInfiniteLoop = shot.isInfiniteLoop,
                     sourceId = shot.sourceId,
                     packetId = shot.packetId,
+                    dodged = false,
                 };
                 ctx.supportShots.Add(rec);
                 ctx.supportShotsThisTurn.Add(rec);
@@ -628,15 +634,19 @@ namespace CombatSystem
             _supportSmokePendingThisTurn = false;
             _enemyTurnStartFiredThisTurn = false;
             _supportLateBlockThisTurn = 0;
+            _secondaryAtkThisTurn = 0;
+            _twinStrikeThisTurn = false;
+            TurnStartVescaPrevEnemy = null;
+            TurnStartVescaPrevHp = 0;
+            TurnStartVescaPrevMaxHp = 0;
             if (ctx != null) ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 1;
             if (ComboAttribution.Recording) ComboAttribution.BeginTurn();
             psm.BeginTurn();
+            if (ctx != null) ctx.supportState.weaponAtk = playerAttackPower;
             ApplyGateTurnStart(ctx, GameLoop.GameManager.Instance?.Run);
             LethalParry.BeginTurn(GameLoop.GameManager.Instance?.Run?.lethalParrySuccessCount ?? 0);
             GameLoop.Consumables.ApplyRapierRelease(ctx);   // 〈シュヴァリエのレイピア〉を解いた次のターン: 攻撃は会心確定 (BeginNewTurn が戻した後に立てる)
             BeginBossDownTurn(ctx);   // ボスのダウン (2026-11-13): 待っているダウンがあれば、 このターンは行動不能・受けるダメージ ×1.5 (ターン番号を進めた後・敵が振る前)
-            if (ApplySupportTurnStart(ctx, GameLoop.GameManager.Instance?.Run))
-                yield break;
             DrawTerminalHand(ctx);   // 端子の山札 (ADR-0014): 5 枚引く (振り直しの判断より前 ── 手札を見て振り直すか決められる)
             if (ctx != null && _deck != null)
             {
@@ -726,6 +736,11 @@ namespace CombatSystem
             _enemyTurnStartFiredThisTurn = true;
             SyncHPFromContext(ctx);
             ApplyGuardCycle(ctx);
+            // [M8] 敵 OnTurnStart の playerAttackPowerPenalty を援護の武器素攻撃力へ同期 (通常 mutualAttackBonus は混ぜない)
+            if (ctx != null) ctx.supportState.weaponAtk = Math.Max(0, playerAttackPower - ctx.playerAttackPowerPenalty);
+            // [H1] 援護のターン開始処理はドロー・敵 OnTurnStart・構え周期確定後、かつ敵予告生成前に実行する
+            if (ApplySupportTurnStart(ctx, GameLoop.GameManager.Instance?.Run))
+                yield break;
 
             // フロアデバフ: 敵の毎ターンHP回復 (旧法と同一)
             var floorMod = GameLoop.GameManager.Instance?.ActiveModifier;
@@ -888,6 +903,9 @@ namespace CombatSystem
                 for (int i = 0; i < secDiceTele.Length; i++) secTotalTele += secDiceTele[i];
                 secondaryAtkBeforeDefense =
                     Math.Max(0, Escalation.EnemyAttackValue(secondaryEnemy, escTurn, secTotalTele, ctx.currentTurn));
+                // [M11] ターン開始時〈制圧の煙幕弾〉等による enemyAtkCutPct を 2 体目の予告攻撃にも適用する
+                if (ctx.enemyAtkCutPct > 0f)
+                    secondaryAtkBeforeDefense = Math.Max(0, Mathf.RoundToInt(secondaryAtkBeforeDefense * (1f - Mathf.Min(1f, ctx.enemyAtkCutPct))));
                 _secondaryAtkThisTurn = ApplyPlayerDefense(ctx, secondaryAtkBeforeDefense,
                     GameLoop.GameHooks.EnemyArmorPen(secondaryEnemy.id, secondaryEnemy.armorPen));
             }
@@ -2006,12 +2024,16 @@ namespace CombatSystem
             EnemyHpLedger.CtxOverwritten();
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;   // 以降は品が HP を直接減らす
 
+            // [M10] ターン中の援護与ダメージ (開始・配線・攻撃命中分) を航行 DPR (navDealt) および収支 (balance) へ算入する
+            int supTurnDmg = ctx.supportState.turnDamage;
+            if (supTurnDmg > 0) ctx.lastPlayerDamage += supTurnDmg;
+
             AccumulateRunCombatTotals(ctx);
             CombatStats.RecordTurn(ctx, attackDiceCount, blockDiceCount, chargeDiceCount, blockSum, enemyAtkValue);
             EnemyHpLedger.NoteWiring(attackDiceCount, blockDiceCount, chargeDiceCount);   // [計装 2026-11-10] 戦闘ごとの配線の集計
 
             // --- 収支トリガー (柱2: OnRollWin/Lose の再定義 = 収支±のターン。解決後に発火) ---
-            int balance = (dealtDmg + dealtFixed) - takenApplied;
+            int balance = (dealtDmg + dealtFixed + supTurnDmg) - takenApplied;
             // [計装] 対象層のボス戦だけターン単位で残す (BossCombatTrace)。 既定は無効。
             //   **収支が確定した後**に置く ── 与ダメ/被ダメの最終値がここで揃う。
             BossCombatTrace.NoteTurn(ctx.currentTurn, traceAtk, traceBlock, traceThrough,
@@ -2163,20 +2185,58 @@ namespace CombatSystem
             return false;
         }
 
-        /// <summary>援護の軸のターン開始処理 (<see cref="BeginBossDownTurn"/> の直後・<see cref="DrawTerminalHand"/> の直前)。
+        /// <summary>開幕援護中にヴェスカ段階 HP が 0 へ達した場合、旧敵スナップショットを保存して次段階へ進める。</summary>
+        private bool TryAdvanceVescaAtTurnStart(CombatContext ctx, int boon, ref int stageEntryHp)
+        {
+            if (enemyHP > 0 || playerHP <= 0) return false;
+            var prevEnemy = currentEnemy;
+            int prevMaxHp = EnemyMaxHP;
+            int prevHp = stageEntryHp;
+            if (!TryAdvanceVescaChain()) return false;
+            if (TurnStartVescaPrevEnemy == null)
+            {
+                TurnStartVescaPrevEnemy = prevEnemy;
+                TurnStartVescaPrevHp = prevHp;
+                TurnStartVescaPrevMaxHp = prevMaxHp;
+            }
+            ctx.phaseStartTurn = ctx.currentTurn;
+            Escalation.PhaseStartTurn = ctx.phaseStartTurn;
+            TenyoHeavy.OnStageSwap(currentEnemy, Math.Max(0, ctx.currentTurn - 1));
+            if (boon != 0)
+            {
+                int ss = GameLoop.GateBoons.StageShield(boon);
+                if (ss > 0) ctx.consShield += ss;
+                int sc = GameLoop.GateBoons.StageCharge(boon);
+                if (sc > 0) ctx.AddCharge(sc);
+            }
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            stageEntryHp = enemyHP;
+            return true;
+        }
+
+        /// <summary>援護の軸のターン開始処理 (<see cref="ApplyGuardCycle"/> の直後・敵予告生成の直前)。
         /// 1. 〈無尽の矢筒〉毎ターン【装填】+1 → 2. 〈残響の音叉〉支援砲火 → 3. 5 層〈門〉号令の毎ターン【装填】。
-        /// ここで敵 HP が 0 になった場合は〈天与の才〉・形態移行を確認し、敵死亡なら即座にターンを勝利終了させて true を返す。</summary>
+        /// 各段でヴェスカ段階移行を評価し、〈天与の才〉常時クランプ後に敵死亡なら即座にターンを勝利終了させて true を返す。</summary>
         private bool ApplySupportTurnStart(CombatContext ctx, GameLoop.RunState run)
         {
             if (ctx == null) return false;
-            ctx.supportState.enemyDefense = ctx.enemyDefense;
             var items = ctx.supportState.items;
+            int boon = run?.gateBoon ?? 0;
+            int gateAmmo = boon != 0 && GameLoop.GateBoons.RelicKind(boon) == GameLoop.GateBoons.KindRole
+                ? GameLoop.GateBoons.SupportTurnAmmo(GameLoop.GateBoons.RelicTier(boon)) : 0;
+            if (items == SupportItems.None && gateAmmo <= 0) return false;
+            if (enemyHP <= 0) return false;
+
+            ctx.supportState.enemyDefense = ctx.enemyDefense;
+            int stageEntryHp = enemyHP;
+            int shotsBefore = ctx.supportState.battleShotsFired;
 
             if (SupportCore.Has(items, SupportItems.BottomlessQuiver))
             {
                 SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BottomlessTurnStartAmmo, fromOtherRelic: false);
                 if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBottomlessQuiver);
+                if (enemyHP <= 0) TryAdvanceVescaAtTurnStart(ctx, boon, ref stageEntryHp);
             }
 
             if (enemyHP > 0 && SupportCore.Has(items, SupportItems.TuningFork) && ctx.supportState.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
@@ -2185,18 +2245,16 @@ namespace CombatSystem
                 {
                     DrainSupportQueue(ctx);
                     RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTuningFork);
+                    // [H1] 音叉でヴェスカ段階を撃破した直後に次段階へ進め、後続の門恩恵 KindRole 装填・余剰射撃の消失を防ぐ
+                    if (enemyHP <= 0) TryAdvanceVescaAtTurnStart(ctx, boon, ref stageEntryHp);
                 }
             }
 
-            int boon = run?.gateBoon ?? 0;
-            if (boon != 0 && GameLoop.GateBoons.RelicKind(boon) == GameLoop.GateBoons.KindRole)
+            if (gateAmmo > 0)
             {
-                int ga = GameLoop.GateBoons.SupportTurnAmmo(GameLoop.GateBoons.RelicTier(boon));
-                if (ga > 0)
-                {
-                    SupportCore.EnqueueGainAmmo(ref ctx.supportState, ga, fromOtherRelic: false);
-                    if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
-                }
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, gateAmmo, fromOtherRelic: false);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+                if (enemyHP <= 0) TryAdvanceVescaAtTurnStart(ctx, boon, ref stageEntryHp);
             }
 
             // ターン開始時の発射で〈制圧の煙幕弾〉が立った場合は予告生成より前に enemyAtkCutPct へ織り込む
@@ -2207,47 +2265,36 @@ namespace CombatSystem
                 ctx.enemyAtkCutPct = 1f - (1f - ctx.enemyAtkCutPct) * (1f - cutRatio);
             }
 
-            if (enemyHP <= 0)
+            // [H3] ターン開始時の援護着弾後（HP > 0 のまま閾値未満に落ちた場合を含む）も常時〈天与の才〉をクランプする
+            if (ctx.supportState.battleShotsFired > shotsBefore)
             {
                 ClampDivineTalentThreshold(ctx);
                 ctx.enemyCurrentHP = enemyHP;
                 EnemyHpLedger.CtxOverwritten();
+            }
 
-                if (enemyHP <= 0 && playerHP > 0)
+            if (enemyHP <= 0 && playerHP > 0)
+            {
+                TryAdvanceVescaAtTurnStart(ctx, boon, ref stageEntryHp);
+                if (enemyHP <= 0)
                 {
-                    if (TryAdvanceVescaChain())
+                    if (secondaryHP > 0) secondaryHP = 0;
+                    ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;
+                    var winRes = new TurnResult
                     {
-                        ctx.phaseStartTurn = ctx.currentTurn;
-                        Escalation.PhaseStartTurn = ctx.phaseStartTurn;
-                        TenyoHeavy.OnStageSwap(currentEnemy, Math.Max(0, ctx.currentTurn - 1));
-                        if (boon != 0)
-                        {
-                            int ss = GameLoop.GateBoons.StageShield(boon);
-                            if (ss > 0) ctx.consShield += ss;
-                            int sc = GameLoop.GateBoons.StageCharge(boon);
-                            if (sc > 0) ctx.AddCharge(sc);
-                        }
-                    }
-                    if (enemyHP <= 0)
-                    {
-                        if (secondaryHP > 0) secondaryHP = 0;
-                        ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;
-                        var winRes = new TurnResult
-                        {
-                            turnNumber = ctx.currentTurn,
-                            playerWon = true,
-                            isDraw = false,
-                            playerHPAfter = playerHP,
-                            enemyHPAfter = 0,
-                        };
-                        turnLog.Add(winRes);
-                        OnTurnEnd?.Invoke(winRes);
-                        MetaProgression.Achievements.AchievementService.NoteTurnEnded(winRes, ctx);
-                        LogTurnResult(winRes);
-                        FinishCombat();
-                        _stepResult = winRes;
-                        return true;
-                    }
+                        turnNumber = ctx.currentTurn,
+                        playerWon = true,
+                        isDraw = false,
+                        playerHPAfter = playerHP,
+                        enemyHPAfter = 0,
+                    };
+                    turnLog.Add(winRes);
+                    OnTurnEnd?.Invoke(winRes);
+                    MetaProgression.Achievements.AchievementService.NoteTurnEnded(winRes, ctx);
+                    LogTurnResult(winRes);
+                    FinishCombat();
+                    _stepResult = winRes;
+                    return true;
                 }
             }
             return false;

@@ -119,12 +119,14 @@ namespace GpuSim
             (1UL << E_VacuumTube) | (1UL << E_Resonator) | (1UL << E_Foundry) | (1UL << E_Coolant) |
             (1UL << E_Mains) | (1UL << E_Sight) | (1UL << E_VitalRead) | (1UL << E_BloodTap) |
             (1UL << E_BigDischarge) | (1UL << E_ShieldPush) | (1UL << E_ReliefValve) |
-            (1UL << E_Copier) | (1UL << E_BurnOut) | (1UL << E_Reload) | (1UL << E_ReloadStand) | (1UL << E_CommandArrow);
-        const ulong NonPureEffMaskHi = 1UL << (E_Gear - 64);
+            (1UL << E_Copier) | (1UL << E_BurnOut) | (1UL << E_Reload);
+        const ulong NonPureEffMaskHi =
+            (1UL << (E_Gear - 64)) | (1UL << (E_ReloadStand - 64)) | (1UL << (E_CommandArrow - 64));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static bool SplitIsPureEffect(int eff)
-            => eff < 64 ? ((NonPureEffMaskLo >> eff) & 1UL) == 0UL : ((NonPureEffMaskHi >> (eff - 64)) & 1UL) == 0UL;
+            => (uint)eff < 64u ? ((NonPureEffMaskLo >> eff) & 1UL) == 0UL
+             : (uint)eff < 128u && ((NonPureEffMaskHi >> (eff - 64)) & 1UL) == 0UL;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static int SplitGetBlkMask(ulong b0, ulong b1, ulong b2, ulong b3, int sl)

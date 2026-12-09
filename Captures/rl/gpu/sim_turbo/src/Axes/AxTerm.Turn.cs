@@ -264,6 +264,7 @@ namespace GpuSim
             }
             if (s.sup.items == 0 && s.sup.supplyBlk == 0 && !hasSupCard) return false;
 
+            if (Fx.Owns(ref s, AxWeapon.Muga) && o.nHit >= 2) s.mugaZero = 1;
             AxRole.LoadSup(ref s, out var sup);
             var liveFx = default(SupportCore.StepEffects);
             int totalAct = 0, atkAct = 0, nonAtkAct = 0, blkAct = 0;
@@ -282,7 +283,7 @@ namespace GpuSim
             int unalloc = 0;
             for (int i = 0; i < nd; i++) if (SD(ref o, i) < 0) unalloc++;
             AxRole.FinishWiredLive(ref s, ref sup, T, totalAct, atkAct, nonAtkAct, blkAct, unalloc,
-                o.supBlk, o.supDraw, ref liveFx);
+                o.supBlk, o.supDraw, ref liveFx, ref o.blockAdd);
             AxRole.SaveSup(ref s, ref sup);
             return liveFx.smokeTriggered;
         }

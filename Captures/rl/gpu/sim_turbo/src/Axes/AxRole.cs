@@ -29,7 +29,8 @@ namespace GpuSim
         public float rlYachtPct, rlExtra;
         public int rlGold;                                  // 役〈富〉の勝利報酬 +% [persistent]
         public SupSt sup;                                   // 援護の戦闘状態 [persistent]
-        public int supSmokePend, supLateBlk, wiredBlkAdd, earlyWin, cmEhp0; // _supportSmokePendingThisTurn / _supportLateBlockThisTurn / term.blockAdd / T頭即勝利フラグ / T1 SyncHPFromContext前のenemyHP
+        public int supSmokePend, supLateBlk, wiredBlkAdd, earlyWin, cmEhp0; // _supportSmokePendingThisTurn / _supportLateBlockThisTurn / term.blockAdd / T頭即勝利フラグ / (unused legacy for CmbBridge)
+        public int atkPen, mugaZero;                        // [M8] このターンの playerAttackPowerPenalty / 竜閃〈無我無心〉weaponAtk=0 フラグ
         public int ehpMirror, inMirror;                     // primaryHpBeforeDamage / _inPrimaryMirrorWindow (2 体戦の削り写し境界)
     }
 
@@ -91,6 +92,15 @@ namespace GpuSim
         static int I(ArrayView<int> T, int k) => T[RB(T) + k];
         static float F(ArrayView<int> T, int k) => Interop.IntAsFloat((uint)I(T, k));
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int EffectiveWeaponAtk(ref St s)
+        {
+            if (s.mugaZero != 0) return 0;
+            int b = s.atkPow > 0 ? s.atkPow : 2;
+            int eff = b - s.atkPen;
+            return eff > 0 ? eff : 0;
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void LoadSup(ref St s, out SupportCore.State sup)
         {
@@ -100,7 +110,7 @@ namespace GpuSim
             sup.turn = s.sup.turn;
             sup.ammo = s.sup.ammo;
             sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
-            sup.weaponAtk = s.atkPow > 0 ? s.atkPow : 2;
+            sup.weaponAtk = EffectiveWeaponAtk(ref s);
             sup.weaponDef = s.defW;
             sup.weaponPen = s.penBase;
             sup.sparkFlat = s.sup.sparkFlat;
@@ -193,7 +203,7 @@ namespace GpuSim
                       | ((s.sup.fl & FL_TwinMortarSelf) != 0 ? 2 : 0)
                       | ((s.sup.fl & FL_MortarPanFollow) != 0 ? 4 : 0)
                       | ((s.sup.fl & FL_Heavy) != 0 ? 8 : 0);
-            int wAtk = s.atkPow > 0 ? s.atkPow : 2;
+            int wAtk = EffectiveWeaponAtk(ref s);
             return MarshalPct(ref s) | (supFl << 8) | ((wAtk & 0xFF) << 16) | ((s.defW & 0xFF) << 24);
         }
 
@@ -297,6 +307,8 @@ namespace GpuSim
             s.wiredBlkAdd = 0;
             s.earlyWin = 0;
             s.cmEhp0 = -1;
+            s.atkPen = 0;
+            s.mugaZero = 0;
             s.sup.items = f;
             s.sup.sparkFlat = sparkFlat;
             s.sup.gatePct = gatePct;
@@ -315,20 +327,20 @@ namespace GpuSim
 
             if (SupportCore.Has(items, SupportItems.Beacon))
             {
-                if (VescaFx.CmHp(ref s) > 0)
+                if (s.ehp > 0)
                 {
                     SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.BeaconOffset), SupportCore.BeaconPenPct, SupportCore.SrcBeacon);
                     DrainLive(ref s, ref sup, T);
                 }
                 SupportCore.EnqueueGainAmmo(ref sup, SupportCore.BeaconAmmo, fromOtherRelic: true);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
                 Fx.Mark(ref s, Beacon);
             }
             if (SupportCore.Has(items, SupportItems.RivetPauldron))
             {
                 s.nbBlock += SupportCore.PauldronStartBlock;
                 SupportCore.EnqueueGainAmmo(ref sup, SupportCore.PauldronStartAmmo, fromOtherRelic: true);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
                 Fx.Mark(ref s, RivetPauldron);
             }
             if (SupportCore.Has(items, SupportItems.Pedometer))
@@ -336,23 +348,23 @@ namespace GpuSim
                 int st = s.steps < 0 ? 0 : (s.steps > SupportCore.PedometerMaxSteps ? SupportCore.PedometerMaxSteps : s.steps);
                 if (st > 0)
                 {
-                    if (VescaFx.CmHp(ref s) > 0)
+                    if (s.ehp > 0)
                     {
                         SupportCore.EnqueueArrows(ref sup, st, SupportCore.ArrowBase(in sup, SupportCore.PedometerOffset), SupportCore.PedometerPenPct, SupportCore.SrcPedometer);
                         DrainLive(ref s, ref sup, T);
                     }
                     SupportCore.EnqueueGainAmmo(ref sup, st, fromOtherRelic: true);
-                    if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                    if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
                     Fx.Mark(ref s, Pedometer);
                 }
             }
             if (SupportCore.Has(items, SupportItems.Bugle))
             {
                 SupportCore.EnqueueGainAmmo(ref sup, SupportCore.BugleStartAmmo, fromOtherRelic: true);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
                 Fx.Mark(ref s, Bugle);
             }
-            if (SupportCore.Has(items, SupportItems.SpareSheaf) && VescaFx.CmHp(ref s) > 0)
+            if (SupportCore.Has(items, SupportItems.SpareSheaf) && s.ehp > 0)
             {
                 SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.SpareSheafOffset), SupportCore.SpareSheafPenPct, SupportCore.SrcSpareSheaf);
                 DrainLive(ref s, ref sup, T);
@@ -363,17 +375,17 @@ namespace GpuSim
                 if (sup.weaponDef >= SupportCore.SiegeAmmoBonusMinRaw && SupportCore.Has(items, SupportItems.SiegeCannon))
                     Fx.Mark(ref s, SiegeCannon);
                 SupportCore.EnqueueGainAmmo(ref sup, sup.weaponDef, fromOtherRelic: false);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
             }
             if (sparkOpenAmmo > 0)
             {
                 SupportCore.EnqueueGainAmmo(ref sup, sparkOpenAmmo, fromOtherRelic: false);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
             }
             if (cardStartAmmo > 0)
             {
                 SupportCore.EnqueueGainAmmo(ref sup, cardStartAmmo, fromOtherRelic: false);
-                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
             }
             if (isEliteOrBoss && SupportCore.Has(items, SupportItems.WarFan))
             {
@@ -387,14 +399,13 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void CheckBattleStartKill(ref St s, ArrayView<int> T)
         {
-            if (VescaFx.CmHp(ref s) <= 0 && s.php > 0)
+            if (s.ehp <= 0 && s.php > 0)
             {
                 VescaFx.TryAdvance(ref s, T);
-                if (VescaFx.CmHp(ref s) <= 0 && s.shp > 0) s.shp = 0;
-                if (VescaFx.CmHp(ref s) <= 0)
+                if (s.ehp <= 0 && s.shp > 0) s.shp = 0;
+                if (s.ehp <= 0)
                 {
                     s.ehp = 0;
-                    s.cmEhp0 = -1;
                     s.done = 1;
                     CxFx.End(ref s);
                     Fx.Fire(ref s, Fx.TBattleEnd, 0, false, T);
@@ -419,40 +430,78 @@ namespace GpuSim
             SaveSup(ref s, ref sup);
         }
 
-        /// <summary>CombatManager.ApplySupportTurnStart (BeginBossDownTurn の直後・DrawTerminalHand の直前: 無尽の矢筒 +1 → 残響の音叉 → 5 層門 KindRole → 煙幕反映 → T頭撃破/形態移行判定)。 敵死亡で即勝利終結したら true。</summary>
+        static bool TryAdvanceVescaMidTurnStart(ref St s, ArrayView<int> T, int boon, ref int enemy, ref int eb, ref int flags)
+        {
+            if (s.ehp > 0 || s.php <= 0) return false;
+            int prevEIdx = s.eIdx;
+            VescaFx.TryAdvance(ref s, T);
+            if (s.eIdx == prevEIdx) return false;
+            s.phaseStart = s.turn;
+            int ebNew = TI.EnemyBase + s.eIdx * TI.EnemyStride;
+            if (T[ebNew + TI.E_HeavyPeriod] > 0) s.bOff = s.turn - 1 > 0 ? s.turn - 1 : 0;
+            s.cx.stageStart = 0;
+            if (boon != 0)
+            {
+                int ss = GameLoop.GateBoons.StageShield(boon);
+                if (ss > 0) AxShield.GainTop(ref s, ss, T);
+                int sc = GameLoop.GateBoons.StageCharge(boon);
+                if (sc > 0) AxCharge.AddCharge(ref s, sc, T);
+            }
+            enemy = s.eIdx;
+            eb = ebNew;
+            flags = PairFx.Flags(ref s, T, T[ebNew + TI.E_Flags]);
+            return true;
+        }
+
+        /// <summary>CombatManager.ApplySupportTurnStart (ApplyGuardCycle の直後・敵予告生成の直前: 無尽の矢筒 +1 → 残響の音叉 → 5 層門 KindRole → 煙幕反映 → 〈天与の才〉常時クランプ → T頭撃破判定)。 敵死亡で即勝利終結したら true。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static bool ApplyTurnStart(ref St s, ArrayView<int> T, ref int enemy, ref int eb, ref int flags)
         {
             int boon = s.cx.boon;
             int gateAmmo = boon != 0 && GameLoop.GateBoons.RelicKind(boon) == GameLoop.GateBoons.KindRole
                 ? GameLoop.GateBoons.SupportTurnAmmo(GameLoop.GateBoons.RelicTier(boon)) : 0;
+            if (s.sup.items == 0 && gateAmmo <= 0) return false;
+            if (s.ehp <= 0) return false;
 
-            if (s.sup.items != 0 || gateAmmo > 0)
+            int shotsBefore = s.sup.battleShots;
+            LoadSup(ref s, out var sup);
+            var items = sup.items;
+
+            if (SupportCore.Has(items, SupportItems.BottomlessQuiver))
             {
-                LoadSup(ref s, out var sup);
-                var items = sup.items;
-
-                if (SupportCore.Has(items, SupportItems.BottomlessQuiver))
+                SupportCore.EnqueueGainAmmo(ref sup, SupportCore.BottomlessTurnStartAmmo, fromOtherRelic: false);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                Fx.Mark(ref s, BottomlessQuiver);
+                if (s.ehp <= 0 && TryAdvanceVescaMidTurnStart(ref s, T, boon, ref enemy, ref eb, ref flags))
                 {
-                    SupportCore.EnqueueGainAmmo(ref sup, SupportCore.BottomlessTurnStartAmmo, fromOtherRelic: false);
-                    if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
-                    Fx.Mark(ref s, BottomlessQuiver);
+                    SupportCore.ClearPending(ref sup);
+                    sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
                 }
-                if (VescaFx.CmHp(ref s) > 0 && SupportCore.Has(items, SupportItems.TuningFork) && sup.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
+            }
+            if (s.ehp > 0 && SupportCore.Has(items, SupportItems.TuningFork) && sup.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
+            {
+                if (SupportCore.EnqueueTuningForkEcho(ref sup) > 0)
                 {
-                    if (SupportCore.EnqueueTuningForkEcho(ref sup) > 0)
+                    DrainLive(ref s, ref sup, T);
+                    Fx.Mark(ref s, TuningFork);
+                    if (s.ehp <= 0 && TryAdvanceVescaMidTurnStart(ref s, T, boon, ref enemy, ref eb, ref flags))
                     {
-                        DrainLive(ref s, ref sup, T);
-                        Fx.Mark(ref s, TuningFork);
+                        SupportCore.ClearPending(ref sup);
+                        sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
                     }
                 }
-                if (gateAmmo > 0)
-                {
-                    SupportCore.EnqueueGainAmmo(ref sup, gateAmmo, fromOtherRelic: false);
-                    if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
-                }
-                SaveSup(ref s, ref sup);
             }
+            if (gateAmmo > 0)
+            {
+                SupportCore.EnqueueGainAmmo(ref sup, gateAmmo, fromOtherRelic: false);
+                if (s.ehp > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
+                if (s.ehp <= 0 && TryAdvanceVescaMidTurnStart(ref s, T, boon, ref enemy, ref eb, ref flags))
+                {
+                    SupportCore.ClearPending(ref sup);
+                    sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
+                }
+            }
+            SaveSup(ref s, ref sup);
 
             if (s.supSmokePend != 0)
             {
@@ -461,51 +510,32 @@ namespace GpuSim
                 s.atkCut = FX.Sub(1f, FX.Mul(FX.Sub(1f, s.atkCut), FX.Sub(1f, cutRatio)));
             }
 
-            if (VescaFx.CmHp(ref s) <= 0)
+            // [H3] ターン開始時の援護着弾後は常時〈天与の才〉をクランプする
+            if (s.sup.battleShots > shotsBefore)
             {
-                int cl = VescaFx.ClampHp(ref s, T, VescaFx.CmHp(ref s));
-                if (s.cmEhp0 >= 0) s.cmEhp0 = cl;
+                int cl = VescaFx.ClampHp(ref s, T, s.ehp);
                 s.ehp = cl;
                 s.ehpCtx = cl;
+            }
 
-                if (cl <= 0 && s.php > 0)
+            if (s.ehp <= 0 && s.php > 0)
+            {
+                TryAdvanceVescaMidTurnStart(ref s, T, boon, ref enemy, ref eb, ref flags);
+                if (s.ehp <= 0)
                 {
-                    int prevEIdx = s.eIdx;
-                    VescaFx.TryAdvance(ref s, T);
-                    if (s.eIdx != prevEIdx)
-                    {
-                        s.phaseStart = s.turn;
-                        int ebNew = TI.EnemyBase + s.eIdx * TI.EnemyStride;
-                        if (T[ebNew + TI.E_HeavyPeriod] > 0) s.bOff = s.turn - 1 > 0 ? s.turn - 1 : 0;
-                        s.cx.stageStart = 0;
-                        if (boon != 0)
-                        {
-                            int ss = GameLoop.GateBoons.StageShield(boon);
-                            if (ss > 0) AxShield.GainTop(ref s, ss, T);
-                            int sc = GameLoop.GateBoons.StageCharge(boon);
-                            if (sc > 0) AxCharge.AddCharge(ref s, sc, T);
-                        }
-                        enemy = s.eIdx;
-                        eb = ebNew;
-                        flags = PairFx.Flags(ref s, T, T[ebNew + TI.E_Flags]);
-                    }
-                    if (VescaFx.CmHp(ref s) <= 0)
-                    {
-                        s.ehp = 0;
-                        s.cmEhp0 = -1;
-                        if (s.shp > 0) s.shp = 0;
-                        s.resolving = 0;
-                        s.done = 1;
-                        s.earlyWin = 1;
-                        CxFx.End(ref s);
-                        Fx.Fire(ref s, Fx.TBattleEnd, 0, false, T);
-                        s.desperateNow = 0;
-                        s.pendingDesperate = 0;
-                        BossFx.EndBattle(ref s);
-                        Tac.BattleEnd(ref s);
-                        RestB.BattleEnd(ref s);
-                        return true;
-                    }
+                    s.ehp = 0;
+                    if (s.shp > 0) s.shp = 0;
+                    s.resolving = 0;
+                    s.done = 1;
+                    s.earlyWin = 1;
+                    CxFx.End(ref s);
+                    Fx.Fire(ref s, Fx.TBattleEnd, 0, false, T);
+                    s.desperateNow = 0;
+                    s.pendingDesperate = 0;
+                    BossFx.EndBattle(ref s);
+                    Tac.BattleEnd(ref s);
+                    RestB.BattleEnd(ref s);
+                    return true;
                 }
             }
             return false;
@@ -516,16 +546,18 @@ namespace GpuSim
         public static SupportCore.StepEffects DrainRaw(ref St s, ref SupportCore.State sup, ArrayView<int> T)
         {
             var fx = default(SupportCore.StepEffects);
+            bool resolving = s.resolving != 0;
+            // [C4] ResolvingKey == 0 窓 (OnTurnEnd 等) で先行秘宝が s.ehp を削った直後に正本を一本化する
+            if (!resolving && s.vCmOn != 0) s.vCmHp = s.ehp;
             sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
-            if (VescaFx.CmHp(ref s) <= 0)
+            if (s.ehp <= 0)
             {
                 SupportCore.ClearPending(ref sup);
                 return fx;
             }
-            bool resolving = s.resolving != 0;
             int eb = TI.EnemyBase + s.eIdx * TI.EnemyStride, ef = PairFx.Flags(ref s, T, T[eb + TI.E_Flags]);
 
-            while (VescaFx.CmHp(ref s) > 0 && s.vSwap == 0)
+            while (s.ehp > 0 && s.vSwap == 0)
             {
                 sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
                 int slitBefore = sup.arrowSlitBlockTurn;
@@ -583,34 +615,27 @@ namespace GpuSim
                     }
                 }
 
-                int beforeHp = VescaFx.CmHp(ref s);
+                int beforeHp = s.ehp;
                 int afterHp = beforeHp - d > 0 ? beforeHp - d : 0;
-                if (!resolving)
-                {
-                    int cl = VescaFx.ClampHp(ref s, T, afterHp);
-                    afterHp = cl < beforeHp ? cl : beforeHp;
-                }
+                // [C4][H3] 援護射撃は解決中/解決外を問わず 1 発ごとに〈天与の才〉閾値と Lv9〈鋼の皮膚〉を通す
+                int cl = VescaFx.ClampHp(ref s, T, afterHp);
+                afterHp = cl < beforeHp ? cl : beforeHp;
                 if (afterHp == 0 && Chal.Active(ref s.chal) && !Chal.SteelUsed(ref s.chal) && Chal.HasSteel(s.chal.debT))
                 {
                     afterHp = beforeHp < 1 ? beforeHp : 1;
                     Chal.SetSteelUsed(ref s.chal);
                 }
                 int hpDealt = beforeHp - afterHp;
-                if (s.vCmOn != 0)
+                s.ehp = afterHp;
+                if (!resolving)
                 {
-                    s.vCmHp = afterHp;
-                    s.ehp = s.ehp - hpDealt > 0 ? s.ehp - hpDealt : 0;
-                }
-                else if (s.cmEhp0 >= 0)
-                {
-                    s.cmEhp0 = afterHp;
-                    s.ehp = s.ehp - hpDealt > 0 ? s.ehp - hpDealt : 0;
+                    if (s.vCmOn != 0) s.vCmHp = afterHp;
+                    s.ehpCtx = afterHp;
                 }
                 else
                 {
-                    s.ehp = afterHp;
+                    s.ehpCtx = s.ehpCtx - hpDealt > 0 ? s.ehpCtx - hpDealt : 0;
                 }
-                s.ehpCtx = s.ehpCtx - hpDealt > 0 ? s.ehpCtx - hpDealt : 0;
                 if (s.inMirror == 0 && PairFx.Alive(ref s) && hpDealt > 0)
                     s.shp = s.shp - hpDealt > 0 ? s.shp - hpDealt : 0;
 
@@ -618,7 +643,7 @@ namespace GpuSim
                 bool smokeBefore = sup.smokeUsedTurn;
                 bool fletchBefore = sup.fletchingActiveTurn;
                 bool flashBefore = sup.flashPanUsedTurn;
-                bool aliveAfter = VescaFx.CmHp(ref s) > 0 && s.vSwap == 0;
+                bool aliveAfter = s.ehp > 0 && s.vSwap == 0;
 
                 SupportCore.CompleteShotLanding(ref sup, in shot, d, ref fx, targetAlive: aliveAfter);
                 if (fx.marshalPctDelta != 0)
@@ -697,22 +722,27 @@ namespace GpuSim
             switch (code)
             {
                 case RivetPauldron:
-                    if (VescaFx.CmHp(ref s) > 0 && s.kPreDef > 0)
+                    if (s.kPreDef > 0)
                     {
-                        SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.PauldronOffset), SupportCore.PauldronPenPct, SupportCore.SrcRivetPauldron);
-                        DrainInEffect(ref s, ref sup, T);
-                        Fx.Mark(ref s, RivetPauldron);
+                        if (s.ehp > 0)
+                        {
+                            SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.PauldronOffset), SupportCore.PauldronPenPct, SupportCore.SrcRivetPauldron);
+                            DrainInEffect(ref s, ref sup, T);
+                            Fx.Mark(ref s, RivetPauldron);
+                        }
+                        else if (s.vCmOn != 0) s.vCmHp = s.ehp;
                     }
                     break;
                 case WatchBow:
                     if (sup.watchBowArmedTurn)
                     {
                         sup.watchBowArmedTurn = false;
-                        if (VescaFx.CmHp(ref s) > 0)
+                        if (s.ehp > 0)
                         {
                             SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.WatchBowOffset), SupportCore.WatchBowPenPct, SupportCore.SrcWatchBow);
                             DrainInEffect(ref s, ref sup, T);
                         }
+                        else if (s.vCmOn != 0) s.vCmHp = s.ehp;
                         Fx.Mark(ref s, WatchBow);
                     }
                     break;
@@ -720,8 +750,8 @@ namespace GpuSim
                     if (!sup.heavyFiredTurn)
                     {
                         SupportCore.EnqueueGainAmmo(ref sup, SupportCore.AimGearAmmo, fromOtherRelic: true);
-                        if (VescaFx.CmHp(ref s) > 0) DrainInEffect(ref s, ref sup, T);
-                        else SupportCore.ClearPending(ref sup);
+                        if (s.ehp > 0) DrainInEffect(ref s, ref sup, T);
+                        else { SupportCore.ClearPending(ref sup); if (s.vCmOn != 0) s.vCmHp = s.ehp; }
                         int ap = sup.aimPct + SupportCore.AimGearPctAdd;
                         sup.aimPct = ap < SupportCore.AimGearPctMax ? ap : SupportCore.AimGearPctMax;
                         Fx.Mark(ref s, AimGear);
@@ -844,7 +874,7 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void FinishWiredLive(ref St s, ref SupportCore.State sup, ArrayView<int> T,
             int totalAct, int atkAct, int nonAtkAct, int blkAct, int unallocated,
-            int wiredBlkAdded, int wiredDrawAdded, ref SupportCore.StepEffects liveFx)
+            int wiredBlkAdded, int wiredDrawAdded, ref SupportCore.StepEffects liveFx, ref int blockAdd)
         {
             var sItems = sup.items;
             if (SupportCore.Has(sItems, SupportItems.WatchBow) && !sup.watchBowArmedTurn && blkAct > 0)
@@ -895,12 +925,14 @@ namespace GpuSim
                 Fx.Mark(ref s, PowderPouch);
             }
 
-            int blkDelta = liveFx.blockAdd - wiredBlkAdded;
-            if (blkDelta != 0)
+            // [H2] プレビュー用 blockAdd から見込み援護ブロックを引き戻し、実測 liveFx.blockAdd を s.itemBlock へ一本化する
+            if (wiredBlkAdded > 0)
             {
-                int nb = s.itemBlock + blkDelta;
-                s.itemBlock = nb > 0 ? nb : 0;
+                blockAdd -= wiredBlkAdded;
+                if (blockAdd < 0) blockAdd = 0;
             }
+            if (liveFx.blockAdd > 0)
+                s.itemBlock += liveFx.blockAdd;
             int drawDelta = liveFx.extraDrawNext - wiredDrawAdded;
             if (drawDelta != 0)
             {
@@ -958,27 +990,35 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void FinishSupport6d(ref SupportCore.State sup, int totalAct, int atkAct, int nonAtkAct, int blkAct,
             bool rerolled, int unallocated, bool heavyTurn, int attackHitsCount, ref int simHp, ref SupportCore.StepEffects wiredFx,
-            out int supBlk, out int supDraw, out int supSmokePct, out int ammoAfter, out int forecastShots, out int forecastDmg)
+            out int supBlk, out int supDraw, out int supSmokePct, out int ammoAfter, out int forecastShots, out int forecastDmg,
+            out int postHitBlk, out int postHitSmokePct)
         {
             SupportCore.ResolvePostWiringConditionsPure(ref sup, totalAct, atkAct, nonAtkAct, blkAct, rerolled, unallocated, ref simHp, ref wiredFx);
-            supBlk = wiredFx.blockAdd > 0 ? wiredFx.blockAdd : 0;
+            int wiredBlk = wiredFx.blockAdd;
+            bool wiredSmoke = wiredFx.smokeTriggered;
+            supBlk = wiredBlk > 0 ? wiredBlk : 0;
             supDraw = wiredFx.extraDrawNext > 0 ? wiredFx.extraDrawNext : 0;
-            supSmokePct = wiredFx.smokeTriggered ? SupportCore.SmokeCutPctFor(heavyTurn) : 0;
+            supSmokePct = wiredSmoke ? SupportCore.SmokeCutPctFor(heavyTurn) : 0;
             ammoAfter = sup.ammo;
             SupportCore.ForecastAttackHitTriggersPure(ref sup, attackHitsCount, ref simHp, ref wiredFx);
             forecastShots = wiredFx.shotsFired;
             forecastDmg = wiredFx.totalLanded;
+            int phb = wiredFx.blockAdd - wiredBlk;
+            postHitBlk = phb > 0 ? phb : 0;
+            postHitSmokePct = (!wiredSmoke && wiredFx.smokeTriggered) ? SupportCore.SmokeCutPctFor(heavyTurn) : 0;
         }
 
         /// <summary>基本山札 5 枚 (term = false) の 6d 純粋予測 (SuperWire.ChoosePrepped 用 ── 再起動は援護を発火しない)。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Support6dBasic(ref St s, int aFired, int bFired, int cFired, int nRbA,
             int unallocated, int enemyHp, bool heavyTurn,
-            out int ammo0, out int ammo1, out int supBlk, out int supDraw, out int supSmokePct, out int supShots, out int supDmg)
+            out int ammo0, out int ammo1, out int supBlk, out int supDraw, out int supSmokePct, out int supShots, out int supDmg,
+            out int supPostBlk, out int supPostSmokePct)
         {
-            ammo0 = s.sup.ammo; ammo1 = ammo0; supBlk = 0; supDraw = 0; supSmokePct = 0; supShots = 0; supDmg = 0;
+            ammo0 = s.sup.ammo; ammo1 = ammo0; supBlk = 0; supDraw = 0; supSmokePct = 0; supShots = 0; supDmg = 0; supPostBlk = 0; supPostSmokePct = 0;
             if (s.sup.items == 0 && s.sup.supplyBlk == 0) return;
             LoadSup(ref s, out var sup);
+            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired + nRbA >= 2) sup.weaponAtk = 0;
             if (sup.turn <= 0) sup.turn = s.turn > 0 ? s.turn : 1;
             int simHp = enemyHp > 0 ? enemyHp : int.MaxValue;
             var wiredFx = default(SupportCore.StepEffects);
@@ -989,8 +1029,10 @@ namespace GpuSim
             int atkAct = aFired;
             int blkAct = bFired;
             int nonAtkAct = totalAct - atkAct;
-            FinishSupport6d(ref sup, totalAct, atkAct, nonAtkAct, blkAct, s.rrTurn > 0, unallocated, heavyTurn, aFired + nRbA,
-                ref simHp, ref wiredFx, out supBlk, out supDraw, out supSmokePct, out ammo1, out supShots, out supDmg);
+            int forecastHits = aFired > 0 ? aFired + nRbA : 0;
+            FinishSupport6d(ref sup, totalAct, atkAct, nonAtkAct, blkAct, s.rrTurn > 0, unallocated, heavyTurn, forecastHits,
+                ref simHp, ref wiredFx, out supBlk, out supDraw, out supSmokePct, out ammo1, out supShots, out supDmg,
+                out supPostBlk, out supPostSmokePct);
         }
 
         /// <summary>基本山札 5 枚 (term = false) の実戦配線解決 (SimKernel.TurnBasicWire 用)。</summary>
@@ -1000,10 +1042,11 @@ namespace GpuSim
         {
             if (s.sup.items == 0 && s.sup.supplyBlk == 0) return;
             Support6dBasic(ref s, aFired, bFired, cFired, nRbA, unallocated, s.ehp, heavyTurn,
-                out _, out _, out int supBlk, out int supDraw, out _, out _, out _);
+                out _, out _, out int supBlk, out int supDraw, out _, out _, out _, out _, out _);
             if (supBlk > 0) blockAdd += supBlk;
             if (supDraw > 0) s.ts.extraNext += supDraw;
 
+            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired + nRbA >= 2) s.mugaZero = 1;
             LoadSup(ref s, out var sup);
             var liveFx = default(SupportCore.StepEffects);
             int firedCards = aFired + bFired + cFired;
@@ -1013,7 +1056,7 @@ namespace GpuSim
             int atkAct = aFired;
             int blkAct = bFired;
             int nonAtkAct = totalAct - atkAct;
-            FinishWiredLive(ref s, ref sup, T, totalAct, atkAct, nonAtkAct, blkAct, unallocated, supBlk, supDraw, ref liveFx);
+            FinishWiredLive(ref s, ref sup, T, totalAct, atkAct, nonAtkAct, blkAct, unallocated, supBlk, supDraw, ref liveFx, ref blockAdd);
             SaveSup(ref s, ref sup);
 
             if (liveFx.smokeTriggered)
@@ -1041,13 +1084,13 @@ namespace GpuSim
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void SightSupport(ref St s, int aHits, int blkFired, int ammoBefore, int ammoAfter, int forecastShots, int forecastDmg,
+        public static void SightSupport(ref St s, int aHits, int rawHits, int blkFired, int ammoBefore, int ammoAfter, int forecastShots, int forecastDmg,
             ref float sightFlat, ref int extraDmg, out int supHold)
         {
             supHold = 0;
             if (s.sup.items == 0 && forecastDmg <= 0 && ammoAfter == ammoBefore) return;
-            extraDmg += forecastDmg;
             LoadSup(ref s, out var sup);
+            if (Fx.Owns(ref s, AxWeapon.Muga) && rawHits >= 2) sup.weaponAtk = 0;
             var si = sup.items;
             if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && blkFired > 0)
             {

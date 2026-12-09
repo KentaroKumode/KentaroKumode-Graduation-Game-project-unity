@@ -99,7 +99,8 @@ namespace AutoTest
             var ids = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.ActivePlayerSkillIds;
             if (ids == null || ctx == null || o == null) return 0;
             int hits = o.attackHits.Count, perHit = 0, once = 0;
-            int supGauge = SupportGaugeEstimate(in ctx.supportState, o.supportForecastDmg, o.supportAmmoAfter, hits);
+            int supHits = (o.attackDice > 0 && o.attackAdd > 0) ? hits : 0;
+            int supGauge = SupportGaugeEstimate(in ctx.supportState, o.supportForecastDmg, o.supportAmmoAfter, supHits);
             if (hits <= 0) return supGauge;
             for (int lv = 0; lv < ItemSystem.PassiveSkills.Effects.Fervor.Ids.Length; lv++)
                 if (Has(ids, ItemSystem.PassiveSkills.Effects.Fervor.Ids[lv])) perHit += ItemSystem.PassiveSkills.Effects.Fervor.NotchPct[lv];
@@ -163,7 +164,9 @@ namespace AutoTest
             ch = Math.Min(cap, ch + o.chargeAdd);
             ws.chargeUnits = (ch - env.charge) / DeckChargePipsPerDie;
             // ---- 今ターンの追加の効果 (効用の Core が本体の位置で掛ける) ----
-            float smokeMul = o.supportSmokeTriggered ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
+            bool anySmoke = o.supportSmokeTriggered || o.supportPostHitSmokeTriggered;
+            float smokeMul = anySmoke ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
+            ws.supportPostHitBlock = o.supportPostHitBlockAdd;
             ws.damageMul = o.damageMul; ws.outPctAdd = o.outgoingPctAdd; ws.critMultAdd = o.critMultAdd; ws.forceCrit = o.forceCrit;
             ws.ignoreDefense = o.ignoreDefense; ws.armorPen = o.armorPen; ws.takenMul = o.takenMul; ws.enemyAtkMul = o.enemyAttackMul * smokeMul;
             //   〈急所突きの針〉: 新しい式 (readOut) は最初の 1 撃だけで見る (ReadOutOneHit)。 旧の式は撃を分けないので、 攻撃するターン全体を会心・防御無視と見る (多段では過大)
@@ -394,13 +397,13 @@ namespace AutoTest
                                    * DeckPerTurnDamage(in s, k);
                 }
             }
-            // 援護の BOT の規則 (2026-12-09): 配線時発射 + 攻撃命中発射 (腰だめの矢筒 → 轟きの鉄球 → 二連の臼砲自力重砲 → 導火の火皿自力散弾) の見込みダメージ o.supportForecastDmg を extraDmg に足し、
+            // 援護の BOT の規則 (2026-12-09): 配線時発射 + 攻撃命中発射の見込みダメージは ws.supportDmg 経由で OptimalUtilityCore 側で〈徒労〉・ダウン・ヴェスカ防御を織り込む。
             //   ターン終了発射 (見張りの短弓)、 照準の歯車のT末装填(巨砲+2・無尽再点火を含む)&未発射チャージ、 装填の増減 (重砲系・純矢消費系・火皿単体・腰矢筒6) を武器3能力連動で sightFlat に評価する。
             if (env.support.items != SupportItems.None || o.supportForecastDmg > 0 || o.supportAmmoAfter != o.supportAmmoBefore)
             {
-                ws.extraDmg += o.supportForecastDmg;
                 var sup = env.support;
-                if (sup.weaponAtk <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
+                if (sup.weaponAtk <= 0 && sup.turn <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
+                if (s.rung.muga && o.attackHits.Count >= 2) sup.weaponAtk = 0;
                 var si = sup.items;
                 if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && o.blockTerminals > 0)
                 {
@@ -408,7 +411,7 @@ namespace AutoTest
                     int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct, sup.weaponPen);
                     sightFlat += (float)wbLand;
                 }
-                int aHits = o.attackHits.Count;
+                int aHits = (o.attackDice > 0 && o.attackAdd > 0) ? o.attackHits.Count : 0;
                 bool ironFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && aHits > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
                 bool mortarSelfFires = !ironFires && (si & SupportItems.TwinMortar) != 0 && !sup.heavyFiredTurn && !sup.twinMortarSelfFiredTurn && aHits > 0 && o.supportAmmoAfter >= SupportCore.TwinMortarSelfMinAmmo;
                 bool heavyFires = ironFires || mortarSelfFires;

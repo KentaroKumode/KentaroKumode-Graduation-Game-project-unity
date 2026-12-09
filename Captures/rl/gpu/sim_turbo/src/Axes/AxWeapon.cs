@@ -216,7 +216,7 @@ namespace GpuSim
                 {
                     int n = s.kHits;
                     if (n <= 0) return;
-                    if (n >= 2) { s.atkBonus -= s.atkPow; return; }
+                    if (n >= 2) { s.atkBonus -= s.atkPow; s.mugaZero = 1; return; }
                     s.itemBlock += CombatRules.MugaBlock(s.kBlockDice);
                     s.atkBonus += CombatRules.MugaBonus(s.wOther);
                     return;

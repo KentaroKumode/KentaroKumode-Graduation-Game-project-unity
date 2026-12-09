@@ -51,6 +51,12 @@ namespace GpuSim
             int sb = Eb(ref s), lo = T[sb + TI.E_RollLo], hi = T[sb + TI.E_RollHi];
             int tot = SimKernel.Range(lo, hi + 1, SimKernel.Draw(s.salt, K[TI.K_EnemyAtk + s.sIdx - 1 + s.sKeyOff /* [F-cmb] 同じ敵の 2 体目 = "#2" の鍵 */], SimKernel.EnemyRngIdx(s.combatSeq, s.turn, 0)));   // RollEnemyAttack(secondaryEnemy, 0) = 1 回
             int a = EnemyFx.AttackValue(ref s, T, sb, escTurn, tot, s.turn, mode, BossFx.HeavyBits(ref s, T, sb, s.turn), s.rwOff);   // [rest-c] 段階の戻し
+            // [M11] ターン開始時〈制圧の煙幕弾〉等による enemyAtkCutPct (s.atkCut) を 2 体目の予告攻撃にも適用する
+            if (s.atkCut > 0f)
+            {
+                a = FX.RoundEven(FX.Mul((float)a, FX.Sub(1f, s.atkCut < 1f ? s.atkCut : 1f)));
+                if (a < 0) a = 0;
+            }
             s.sPre = a;
             if (a > 0)   // ApplyPlayerDefense (Mechanics.cs:120・〈狂暴化〉でも掛ける)
             {

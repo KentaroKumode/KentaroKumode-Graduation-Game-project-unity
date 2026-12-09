@@ -78,6 +78,8 @@ namespace CombatSystem
         public byte sourceId;
         /// <summary>1 回の攻撃権パケットごとに一意の連番 (1, 2, 3...)。</summary>
         public ushort packetId;
+        /// <summary>ヴェスカ〈解析演算〉等の回避により着弾不成立となった弾か (シールドによる 0 ダメージ吸収時は false)。</summary>
+        public bool dodged;
     }
 
     /// <summary>
@@ -634,24 +636,18 @@ namespace CombatSystem
         public static int EffectivePenPct(SupportItems items, int penPct)
             => Math.Min(100, Math.Max(0, penPct) + (Has(items, SupportItems.Monocle) ? MonoclePenAddPct : 0));
 
-        /// <summary>【援護】1 発の敵防御適用前ダメージ (単一 % 加算プール)。</summary>
-        public static int CalcShotDamage(in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy)
-            => CalcShotDamageInternal(in s, basePower, kind, ammoConsumed, aimPctForHeavy, inFlightLanding: false, isPrimaryOrEcho: kind == SupportShotKind.Arrow);
-
+        /// <summary>【援護】1 発の敵防御適用前ダメージ (単一 % 加算プール・既に着弾済みの着弾カウント基準で CPU/GPU/BOT を統一)。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static int CalcShotDamageInternal(
-            in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy,
-            bool inFlightLanding, bool isPrimaryOrEcho)
+        public static int CalcShotDamage(in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy)
         {
             if (basePower <= 0) return 0;
 
-            int lTurn = s.landedTurn + (inFlightLanding ? 1 : 0);
-            int lBattle = s.landedBattle + (inFlightLanding ? 1 : 0);
-            int lWeight = s.weightedLandedBattle + (inFlightLanding ? 1 : 0);
+            int lTurn = s.landedTurn;
+            int lBattle = s.landedBattle;
+            int lWeight = s.weightedLandedBattle;
 
             int bugle = Has(s.items, SupportItems.Bugle) ? Math.Min(BugleFlatMax, (lWeight / BugleEvery) * BugleFlatAdd) : 0;
-            bool fletch = Has(s.items, SupportItems.Fletching) && s.turn > 0
-                       && (s.fletchingActiveTurn || (inFlightLanding && kind == SupportShotKind.Arrow && isPrimaryOrEcho && s.windProgress + 1 >= FletchingLandingsNeed));
+            bool fletch = Has(s.items, SupportItems.Fletching) && s.turn > 0 && s.fletchingActiveTurn;
 
             int flat = (kind == SupportShotKind.HeavyCannon ? bugle * BugleHeavyMul : bugle)
                      + s.sparkFlat
@@ -987,9 +983,7 @@ namespace CombatSystem
                     s.aimPct = 0;
                     s.heavyFiredTurn = true;
                 }
-                shot.damage = CalcShotDamageInternal(
-                    in s, shot.basePower, shot.kind, shot.ammoConsumed, usedAim,
-                    inFlightLanding: true, isPrimaryOrEcho: shot.isPrimaryOrEcho);
+                shot.damage = CalcShotDamage(in s, shot.basePower, shot.kind, shot.ammoConsumed, usedAim);
                 shot.landed = VsDefense(shot.damage, s.enemyDefense, s.items, shot.penPct, s.weaponPen);
             }
 

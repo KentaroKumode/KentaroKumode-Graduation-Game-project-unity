@@ -732,6 +732,8 @@ namespace ItemSystem.PassiveSkills
         public readonly List<CombatSystem.SupportShotRecord> supportShots = new List<CombatSystem.SupportShotRecord>();
         /// <summary>[perTurn] 直近ターン (T1 は開幕先制射撃を含む) の【援護】発射イベント列 (Wave 2 UI/VFX 再生用)。</summary>
         public readonly List<CombatSystem.SupportShotRecord> supportShotsThisTurn = new List<CombatSystem.SupportShotRecord>();
+        /// <summary>[perTurn] ApplyWiredSupport 完了直後の supportShots.Count (未実行時は -1・VFX 分割点 s1 同期用)。</summary>
+        public int supportWiredEndIdx = -1;
 
         // ===== 消費アイテム由来（この1戦闘のみ。ctxは戦闘毎に生成→破棄で自動消去） =====
         /// <summary>[persistent] 攻撃+X（CombatManager.Turn.cs が攻撃値へ足す）。 書くのは〈痛覚遮断剤〉の発動 (BeginNewTurn Phase A) だけ</summary>
@@ -1149,6 +1151,7 @@ namespace ItemSystem.PassiveSkills
 
             // 援護の軸: ターン内カウンタのリセットと前ターン与ダメ確定 (T1 は開幕 OnBattleStart の発射記録を保持し、T2 以降でクリア)
             if (currentTurn > 1) supportShotsThisTurn.Clear();
+            supportWiredEndIdx = -1;
             CombatSystem.SupportCore.BeginTurn(ref supportState, currentTurn);
 
             // ADR-0009 相互攻撃モデル用の一時ボーナス
