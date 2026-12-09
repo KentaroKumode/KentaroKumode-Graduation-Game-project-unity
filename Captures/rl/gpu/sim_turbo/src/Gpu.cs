@@ -1740,7 +1740,7 @@ namespace GpuSim
             long nItems = 0; int maxItems = 0;   // 持たせた品の数 (平均・最大)
             var eHeld = new int[EnemyTables.Names.Length]; var eFired = new int[EnemyTables.Names.Length];   // 第 2 波: 敵のパッシブの網羅
             var bHeld = new int[BossTables.Names.Length]; var bFiredN = new int[BossTables.Names.Length]; var bMech = new int[BossTables.MechNames.Length]; int bFights = 0;   // 第 3 波: ボスの網羅
-            var wHeld = new int[AxWeapon.WMax + 1];   // 第 3 波: 武器の網羅
+            var wHeld = new int[(AxWeapon.WMax + 1) * AxWeapon.WPlus];   // 第 3 波: 武器の網羅 (+強化スロット対応)
             var vFiredN = new int[64]; int vFights = 0;   // 第 4 波: ヴェスカの網羅 (vFired 32 + vFired2 32)
             for (int b0 = First; b0 < First + n; b0 += Batch)
             {
@@ -1797,7 +1797,12 @@ namespace GpuSim
             {
                 // 第 3 波: 武器ごとの持たせた戦闘と、 技ごとの網羅 (持たせた戦闘 / GPU で状態を動かした戦闘)
                 var sb = new StringBuilder("武器ごとの戦闘:");
-                for (int w = 1; w <= AxWeapon.WMax; w++) sb.Append($" {AxWeapon.Ids[w]} {wHeld[w]}");
+                for (int w = 1; w < wHeld.Length; w++)
+                {
+                    if (w == AxWeapon.WMax + 1) continue;
+                    if (w > AxWeapon.WMax && wHeld[w] == 0) continue;
+                    sb.Append($" {AxWeapon.LabelOf(w)} {wHeld[w]}");
+                }
                 sb.Append("\n技ごとの網羅 (持たせた戦闘 / GPU で状態を動かした戦闘):");
                 int zero = 0; var zl = new List<string>();
                 for (int code = Band.Weapon; code <= AxWeapon.Last; code++)
@@ -1882,7 +1887,7 @@ namespace GpuSim
         static void Dump(int c, List<int[]> tr, int[] gt, int i)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"戦闘 {c} ({Program.EnemyOf(c)})・持ち物 (所持の順): " + string.Join("・", Loadout.Ids(c, SimTables.T)) + "・武器: " + (AxWeapon.Ids[AxWeapon.Of(c, SimTables.T)] ?? "なし"));
+            sb.AppendLine($"戦闘 {c} ({Program.EnemyOf(c)})・持ち物 (所持の順): " + string.Join("・", Loadout.Ids(c, SimTables.T)) + "・武器: " + (AxWeapon.LabelOf(AxWeapon.Of(c, SimTables.T)) ?? "なし"));
             sb.AppendLine(string.Join(" | ", Snap.Names));
             for (int t = 0; t < Math.Max(tr.Count, 1) && t < SimKernel.MaxTrace; t++)
             {

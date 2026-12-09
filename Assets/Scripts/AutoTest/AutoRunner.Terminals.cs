@@ -84,10 +84,12 @@ namespace AutoTest
             int g = 0;
             if ((si & SupportItems.SpareSheaf) != 0 && !sup.spareSheafUsedTurn && sup.sheafDmgProgress + forecastDmg >= SupportCore.SpareSheafDamageNeed)
                 g += SupportCore.SpareSheafBossGauge;
-            bool heavy = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            bool ironHeavy = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            bool mortarHeavy = !ironHeavy && (si & SupportItems.TwinMortar) != 0 && !sup.heavyFiredTurn && !sup.twinMortarSelfFiredTurn && hits > 0 && ammoAfter >= SupportCore.TwinMortarSelfMinAmmo;
+            bool heavy = ironHeavy || mortarHeavy;
             if (heavy && (si & SupportItems.SiegeCannon) != 0 && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed)
                 g += SupportCore.SiegeHeavyBossGauge;
-            if ((si & SupportItems.FlashPan) != 0 && !sup.flashPanUsedTurn && sup.panDmgProgress + forecastDmg >= SupportCore.FlashPanDamageNeed)
+            if ((si & SupportItems.FlashPan) != 0 && !sup.flashPanUsedTurn && hits > 0 && (heavy || (!sup.heavyFiredTurn && ammoAfter >= SupportCore.FlashPanSelfAmmoCost)))
                 g += SupportCore.FlashPanBossGauge;
             return g;
         }
@@ -392,21 +394,32 @@ namespace AutoTest
                                    * DeckPerTurnDamage(in s, k);
                 }
             }
-            // 援護の BOT の規則 (2026-12-08): 配線時発射 + 攻撃命中発射 (腰だめの矢筒・轟きの鉄球) の見込みダメージ o.supportForecastDmg を extraDmg に足し、
-            //   ターン終了発射 (見張りの短弓)、 照準の歯車のT末装填(巨砲+2・無尽再点火を含む)&未発射チャージ、 装填の増減 (鉄球+巨砲/臼砲・メトロノーム/無尽+合わせ鏡・腰矢筒6・号令の一矢の原資) を sightFlat で評価する。
+            // 援護の BOT の規則 (2026-12-09): 配線時発射 + 攻撃命中発射 (腰だめの矢筒 → 轟きの鉄球 → 二連の臼砲自力重砲 → 導火の火皿自力散弾) の見込みダメージ o.supportForecastDmg を extraDmg に足し、
+            //   ターン終了発射 (見張りの短弓)、 照準の歯車のT末装填(巨砲+2・無尽再点火を含む)&未発射チャージ、 装填の増減 (重砲系・純矢消費系・火皿単体・腰矢筒6) を武器3能力連動で sightFlat に評価する。
             if (env.support.items != SupportItems.None || o.supportForecastDmg > 0 || o.supportAmmoAfter != o.supportAmmoBefore)
             {
                 ws.extraDmg += o.supportForecastDmg;
                 var sup = env.support;
+                if (sup.weaponAtk <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
                 var si = sup.items;
                 if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && o.blockTerminals > 0)
                 {
-                    int wbRaw = SupportCore.CalcShotDamage(in sup, SupportCore.WatchBowBase, SupportShotKind.Arrow, 0, 0);
-                    int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct);
+                    int wbRaw = SupportCore.CalcShotDamage(in sup, SupportCore.ArrowBase(in sup, SupportCore.WatchBowOffset), SupportShotKind.Arrow, 0, 0);
+                    int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct, sup.weaponPen);
                     sightFlat += (float)wbLand;
                 }
-                bool heavyFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && o.attackHits.Count > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
-                int endAmmo = heavyFires ? 0 : o.supportAmmoAfter;
+                int aHits = o.attackHits.Count;
+                bool ironFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && aHits > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
+                bool mortarSelfFires = !ironFires && (si & SupportItems.TwinMortar) != 0 && !sup.heavyFiredTurn && !sup.twinMortarSelfFiredTurn && aHits > 0 && o.supportAmmoAfter >= SupportCore.TwinMortarSelfMinAmmo;
+                bool heavyFires = ironFires || mortarSelfFires;
+                int hitSpend = 0;
+                if (ironFires)
+                    hitSpend = o.supportAmmoAfter;
+                else if (mortarSelfFires)
+                    hitSpend = ((si & SupportItems.SiegeCannon) != 0 && o.supportAmmoAfter >= SupportCore.SiegeHeavyAmmoNeed) ? SupportCore.SiegeHeavyAmmoNeed : SupportCore.TwinMortarSelfMinAmmo;
+                else if ((si & SupportItems.FlashPan) != 0 && !sup.heavyFiredTurn && !sup.flashPanUsedTurn && aHits > 0 && o.supportAmmoAfter >= SupportCore.FlashPanSelfAmmoCost)
+                    hitSpend = SupportCore.FlashPanSelfAmmoCost;
+                int endAmmo = o.supportAmmoAfter - hitSpend > 0 ? o.supportAmmoAfter - hitSpend : 0;
                 if ((si & SupportItems.AimGear) != 0 && !heavyFires && !sup.heavyFiredTurn)
                 {
                     int capA = SupportCore.AmmoCap(si);
@@ -416,39 +429,71 @@ namespace AutoTest
                     if ((si & SupportItems.BottomlessQuiver) != 0 && endAmmo >= SupportCore.BottomlessAmmoCost)
                     {
                         endAmmo -= SupportCore.BottomlessAmmoCost;
-                        int bqRaw = SupportCore.CalcShotDamage(in sup, SupportCore.BottomlessBase, SupportShotKind.Arrow, 0, 0);
-                        int bqLand = SupportCore.VsDefense(bqRaw, sup.enemyDefense, si, SupportCore.BottomlessPenPct);
+                        int bqRaw = SupportCore.CalcShotDamage(in sup, SupportCore.ArrowBase(in sup, SupportCore.BottomlessOffset), SupportShotKind.Arrow, 0, 0);
+                        int bqLand = SupportCore.VsDefense(bqRaw, sup.enemyDefense, si, SupportCore.BottomlessPenPct, sup.weaponPen);
                         sightFlat += (float)(bqLand * SupportCore.BottomlessShots);
                     }
                     if ((si & SupportItems.IronBall) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !s.enemyDown && endAmmo >= SupportCore.IronBallMinAmmo)
-                        sightFlat += 0.25f * (float)(SupportCore.IronBallBase + SupportCore.IronBallPerAmmo * endAmmo);
+                    {
+                        float aimVal = 0.25f * (float)SupportCore.IronBallHeavyBase(in sup, endAmmo);
+                        sightFlat += aimVal;
+                    }
+                    else if ((si & SupportItems.TwinMortar) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !s.enemyDown && endAmmo >= SupportCore.TwinMortarSelfMinAmmo)
+                    {
+                        int mCons = ((si & SupportItems.SiegeCannon) != 0 && endAmmo >= SupportCore.SiegeHeavyAmmoNeed) ? SupportCore.SiegeHeavyAmmoNeed : SupportCore.TwinMortarSelfMinAmmo;
+                        float aimVal = 0.25f * (float)SupportCore.TwinMortarHeavyBase(in sup, mCons);
+                        sightFlat += aimVal;
+                    }
                 }
                 int ammoDelta = endAmmo - o.supportAmmoBefore;
-                if ((si & SupportItems.IronBall) != 0)
+                if ((si & (SupportItems.IronBall | SupportItems.TwinMortar)) != 0)
                 {
                     if (ammoDelta != 0)
                     {
-                        float perAmmo = (si & SupportItems.SiegeCannon) != 0 ? 6.5f : ((si & SupportItems.TwinMortar) != 0 ? 5.5f : 4.5f);
-                        sightFlat += (float)ammoDelta * perAmmo;
+                        float perAmmo = (si & SupportItems.SiegeCannon) != 0 ? 6.5f
+                            : ((si & (SupportItems.IronBall | SupportItems.TwinMortar)) == (SupportItems.IronBall | SupportItems.TwinMortar) ? 5.5f
+                            : ((si & SupportItems.FlashPan) != 0 ? 5.0f : 4.5f));
+                        float dVal = (float)ammoDelta * perAmmo;
+                        sightFlat += dVal;
                     }
                 }
                 else if ((si & (SupportItems.Metronome | SupportItems.BottomlessQuiver)) != 0)
                 {
                     if (ammoDelta != 0)
-                        sightFlat += (float)ammoDelta * ((si & SupportItems.TwinMirror) != 0 ? 3.25f : 2.5f);
+                    {
+                        float dVal = (float)ammoDelta * ((si & SupportItems.TwinMirror) != 0 ? 3.25f : 2.5f);
+                        sightFlat += dVal;
+                    }
+                }
+                else if ((si & SupportItems.FlashPan) != 0)
+                {
+                    if (ammoDelta != 0)
+                    {
+                        float dVal = (float)ammoDelta * 2.0f;
+                        sightFlat += dVal;
+                    }
                 }
                 else if ((si & SupportItems.HipQuiver) != 0)
                 {
                     int b6 = o.supportAmmoBefore < SupportCore.HipQuiverExtraAmmoAt ? o.supportAmmoBefore : SupportCore.HipQuiverExtraAmmoAt;
                     int a6 = endAmmo < SupportCore.HipQuiverExtraAmmoAt ? endAmmo : SupportCore.HipQuiverExtraAmmoAt;
-                    if (a6 != b6) sightFlat += (float)(a6 - b6) * 1.5f;
+                    if (a6 != b6)
+                    {
+                        float d6 = (float)(a6 - b6) * 1.5f;
+                        sightFlat += d6;
+                    }
                     int over0 = o.supportAmmoBefore > SupportCore.HipQuiverExtraAmmoAt ? o.supportAmmoBefore - SupportCore.HipQuiverExtraAmmoAt : 0;
                     int over1 = endAmmo > SupportCore.HipQuiverExtraAmmoAt ? endAmmo - SupportCore.HipQuiverExtraAmmoAt : 0;
-                    if (over1 != over0) sightFlat += (float)(over1 - over0) * 0.5f;
+                    if (over1 != over0)
+                    {
+                        float dOv = (float)(over1 - over0) * 0.5f;
+                        sightFlat += dOv;
+                    }
                 }
                 else if (ammoDelta != 0)
                 {
-                    sightFlat += (float)ammoDelta * 0.75f;
+                    float dVal = (float)ammoDelta * 0.75f;
+                    sightFlat += dVal;
                 }
                 if ((si & SupportItems.BottomlessQuiver) != 0)
                 {
@@ -457,7 +502,8 @@ namespace AutoTest
                     if (readyAfter && !readyBefore) sightFlat += 3f;
                 }
                 ws.supportDmg = o.supportForecastDmg;
-                ws.supportHoldAim = (si & (SupportItems.IronBall | SupportItems.AimGear)) == (SupportItems.IronBall | SupportItems.AimGear)
+                ws.supportHoldAim = (si & (SupportItems.IronBall | SupportItems.TwinMortar)) != 0
+                    && (si & SupportItems.AimGear) != 0
                     && !sup.heavyFiredTurn && sup.aimPct == 0 && !s.enemyDown;
             }
             ws.specFlat = flat + sightFlat * dw + sightHp;

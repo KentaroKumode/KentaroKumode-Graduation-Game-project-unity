@@ -143,6 +143,21 @@ namespace GpuSim
             return b;
         }
 
+        static bool HasSupCardInPile(ref St s, ArrayView<int> T, Pk p)
+        {
+            int n = PN(p);
+            for (int i = 0; i < n; i++)
+            {
+                int eff = CFL(T, ref s, PG(p, i), CF_Eff);
+                if (eff == E_ReloadStand || eff == E_CommandArrow) return true;
+            }
+            return false;
+        }
+
+        /// <summary>山札 (deck0 / draw / perm / hand) に援護専用カード (〈装填台〉・〈号令の一矢〉、強化版含む) が 1 枚以上あるか (CombatManager.ApplySupportBattleStart と完全一致)。</summary>
+        public static bool HasSupportCard(ref St s, ArrayView<int> T)
+            => s.termOn != 0 && (HasSupCardInPile(ref s, T, s.deck0) || HasSupCardInPile(ref s, T, s.draw) || HasSupCardInPile(ref s, T, s.perm) || HasSupCardInPile(ref s, T, s.hand));
+
         // =====================================================================
         //  戦闘の始め (TerminalDeckState.BeginBattle・CombatManager.BeginTerminalDeck)
         // =====================================================================

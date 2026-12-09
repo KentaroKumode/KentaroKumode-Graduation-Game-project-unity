@@ -172,8 +172,6 @@ namespace CombatSystem
         public const int IronBallMinAmmo = 4, IronBallFlatBase = 32, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 20, IronBallPenPct = 100, IronBallBlock = 8;
         public const int AimGearAmmo = 3, AimGearPctAdd = 70, AimGearPctMax = 140;
         public const int FlashPanSelfAmmoCost = 4, FlashPanShots = 3, FlashPanFlat = 6, FlashPanBase = FlashPanFlat + DefaultWeaponAtk, FlashPanPenPct = 100, FlashPanBossGauge = 2;
-        /// <summary>旧ダメージ中継閾値 (次段 AutoTest 同期までのビルド互換定数・矢ダメージ誘発は完全廃止済み)。</summary>
-        public const int FlashPanDamageNeed = 999999;
 
         // ── LEGENDARY (21..26) ──
         public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 90, ChaliceEvery = 7, ChaliceAmmoGain = 1;
@@ -224,9 +222,6 @@ namespace CombatSystem
             public int aimPct;
             /// <summary>前ターンに【援護】で与えた合計ダメージ (〈残響の音叉〉がターン開始時に参照)。</summary>
             public int prevTurnDamage;
-
-            /// <summary>旧ダメージ中継ゲージの互換読み取り口 (フィールド保持ゼロ・常に 0)。</summary>
-            public int panDmgProgress => 0;
 
             // ── ターン内カウンタ (BeginTurn で 0 / false にリセット) ──
             public int turnShotsFired;
@@ -795,6 +790,7 @@ namespace CombatSystem
         }
 
         /// <summary>B/S 直接誘発などの基本射撃 (<see cref="PktTrig"/>・装填非消費) をキュー末尾に積む。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void EnqueueArrows(ref State s, int count, int basePower, int penPct, byte sourceId = SrcNone)
         {
             if (count <= 0 || basePower <= 0) return;
@@ -807,6 +803,7 @@ namespace CombatSystem
         }
 
         /// <summary>【装填】を消費して発射する援護矢 (<see cref="PktSpend"/>: 〈斉射のメトロノーム〉〈無尽の矢筒〉〈号令の一矢〉) をキュー末尾に積む。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void EnqueueSpendArrows(ref State s, int count, int basePower, int penPct, bool isNewLap = false, byte sourceId = SrcNone)
         {
             if (count <= 0 || basePower <= 0) return;

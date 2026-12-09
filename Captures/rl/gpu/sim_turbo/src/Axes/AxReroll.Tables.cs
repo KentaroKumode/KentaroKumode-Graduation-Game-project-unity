@@ -32,8 +32,16 @@ namespace GpuSim
         {
             int Nb(string key) => ctx.nextTurnBuffs.TryGetValue(key, out float v) ? (int)v : 0;
             int Cb(string key) => ctx.currentBuffs.TryGetValue(key, out float v) ? (int)v : 0;
+            int supFl = (ctx.supportState.flashPanUsedTurn ? 1 : 0)
+                      | (ctx.supportState.twinMortarSelfFiredTurn ? 2 : 0)
+                      | (ctx.supportState.mortarPanFollowUsedTurn ? 4 : 0)
+                      | (ctx.supportState.heavyFiredTurn ? 8 : 0);
+            int snap113 = SupportCore.MarshalPct(in ctx.supportState)
+                        | (supFl << 8)
+                        | ((ctx.supportState.weaponAtk & 0xFF) << 16)
+                        | ((ctx.supportState.weaponDef & 0xFF) << 24);
             return new[] { ctx.rerollsThisTurn, ctx.rerollsThisCombat, Cb(YachtRoleEffects.FreeRerollKey), Nb(YachtRoleEffects.FreeRerollKey),
-                           (int)ctx.GetAccumulated(_rerolledKey), SupportCore.MarshalPct(in ctx.supportState) | (ctx.supportState.panDmgProgress << 8) | (ctx.supportState.mortarDmgProgress << 20),
+                           (int)ctx.GetAccumulated(_rerolledKey), snap113,
                            RefSuper.KeyTurn == ctx.currentTurn ? RefSuper.KeyCur : 0, RefSuper.KeyTurn == ctx.currentTurn ? RefSuper.KeyEv : 0 };
         }
     }

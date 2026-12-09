@@ -1963,7 +1963,8 @@ namespace AutoTest
                 st.downNextAtk = ExpectedEnemyAttackAt(cm.CurrentEnemy, ctxRoles, in tele, tele.turn + 1, 0);
                 st.downEraseAtk = st.downNextAtk; st.downAfterAtk = st.downNextAtk;
                 var botRule = BotDownRule;
-                float hpRatio = (float)cm.EnemyHP / st.downMaxHp;
+                // ターン頭の BeginBossDownTurn 後に〈残響の音叉〉等で敵 HP が 50% を跨いでも、今ターンの周期・割った瞬間の種別は Escalation.HeavyHpRatio 基準で決まる
+                float hpRatio = CombatSystem.Escalation.HeavyHpRatio;
                 if (botRule == CombatSystem.DownCancelRule.Instant)
                 {
                     // [2026-11-26] 割った瞬間に効く規則: このターンに割ったら何が起きるか (本体と同じ関数) と、 割って捨てる機会の見込み

@@ -1097,7 +1097,7 @@ namespace GpuSim
                 // 第 4 波: 山札 101〜107 (帯の順・AxDeck.SnapField)
                 case 101: case 102: case 103: case 104: case 105: case 106: case 107: return AxDeck.SnapField(ref s, f - 101);
                 // 第 4 波: 振り直し 108〜115 (帯の外の流れ・AxReroll.Capture と同じ並び)
-                case 108: return s.rrTurn; case 109: return s.rrCombat; case 110: return s.cbFree; case 111: return s.nbFree; case 112: return s.rrDone; case 113: return AxRole.MarshalPct(ref s) | (s.sup.panProg << 8) | (s.sup.mortarProg << 20);
+                case 108: return s.rrTurn; case 109: return s.rrCombat; case 110: return s.cbFree; case 111: return s.nbFree; case 112: return s.rrDone; case 113: return AxRole.Snap113(ref s);
                 case 114: return s.rrUs != 0 ? s.rrCur : 0; case 115: return s.rrUs != 0 ? s.rrEv : 0;   // [診断] 大事なターンの効用 (--us の時だけ・本物の側の出し直しが重い)
                 // 第 4 波: ヴェスカ 116〜137 (帯の外の流れ・VescaTables.Capture と同じ並び)
                 case 116: return s.eIdx; case 117: return s.vShield; case 118: return s.vAbs; case 119: return (int)Interop.FloatAsInt(s.vRefl); case 120: return s.vMBleed;

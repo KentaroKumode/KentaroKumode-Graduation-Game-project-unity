@@ -136,11 +136,15 @@ namespace GpuSim
 
         /// <summary>突き合わせの持たせ方:
         /// "role" / "support" = 援護 26 品から 1〜3 個、
-        /// "role+" / "support+" / "supbarrage" = 分岐 A (弾幕完成・無限ループ構成) 5 品 + 1〜3 個、
-        /// "supheavy" = 分岐 B (重砲構成) 5 品 + 1〜3 個。</summary>
+        /// "role+" / "support+" / "supbarrage" = 分岐 A (純矢多段リレー・無限ループ構成) 5 品 + 1〜3 個、
+        /// "suparrow" = 分岐 A 純矢フルリレー + 音叉 7 品 + 1〜3 個 (砲弾軸抜き)、
+        /// "supheavy" = 分岐 B (重砲・鉄球軸) 5 品 + 1〜3 個、
+        /// "supmortar" = 分岐 B (鉄球抜き・二連の臼砲 自力重砲 + 火皿連鎖) 4 品 + 1〜3 個 (鉄球除外)、
+        /// "suppan" = 分岐 B (鉄球/臼砲抜き・導火の火皿 自力散弾) 2 品 + 1〜3 個 (鉄球・臼砲除外)。</summary>
         public static bool Pool(string mode, int[] it)
         {
-            if (mode != "role" && mode != "role+" && mode != "support" && mode != "support+" && mode != "supbarrage" && mode != "supheavy")
+            if (mode != "role" && mode != "role+" && mode != "support" && mode != "support+" && mode != "supbarrage"
+                && mode != "suparrow" && mode != "supheavy" && mode != "supmortar" && mode != "suppan")
                 return false;
             it[TI.I_Mode] = 1;
             if (mode == "role+" || mode == "support+" || mode == "supbarrage")
@@ -148,12 +152,34 @@ namespace GpuSim
                 foreach (int kc in new[] { Metronome, TwinMirror, Chalice, BottomlessQuiver, Bugle })
                     it[TI.I_Kit + it[TI.I_KitCount]++] = kc;
             }
+            else if (mode == "suparrow")
+            {
+                foreach (int kc in new[] { Metronome, TwinMirror, Fletching, SpareSheaf, Chalice, BottomlessQuiver, TuningFork })
+                    it[TI.I_Kit + it[TI.I_KitCount]++] = kc;
+            }
             else if (mode == "supheavy")
             {
                 foreach (int kc in new[] { IronBall, AimGear, SiegeCannon, TwinMortar, FlashPan })
                     it[TI.I_Kit + it[TI.I_KitCount]++] = kc;
             }
-            for (int c = Band.Role; c < Band.Gold; c++) if (ItemReg.Id[c] != null) ItemReg.AddPool(it, c);
+            else if (mode == "supmortar")
+            {
+                foreach (int kc in new[] { TwinMortar, FlashPan, SiegeCannon, AimGear })
+                    it[TI.I_Kit + it[TI.I_KitCount]++] = kc;
+            }
+            else if (mode == "suppan")
+            {
+                foreach (int kc in new[] { FlashPan, SiegeCannon })
+                    it[TI.I_Kit + it[TI.I_KitCount]++] = kc;
+            }
+            for (int c = Band.Role; c < Band.Gold; c++)
+            {
+                if (ItemReg.Id[c] == null) continue;
+                if (mode == "suparrow" && (c == IronBall || c == AimGear || c == FlashPan || c == SiegeCannon || c == TwinMortar)) continue;
+                if (mode == "supmortar" && c == IronBall) continue;
+                if (mode == "suppan" && (c == IronBall || c == TwinMortar)) continue;
+                ItemReg.AddPool(it, c);
+            }
             return true;
         }
     }

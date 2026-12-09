@@ -16,7 +16,7 @@ namespace GpuSim
     {
         public int items, turn, ammo, sparkFlat, gatePct, supplyBlk;
         public int battleShots, landedBattle, weightedLanded;
-        public int windProg, sheafProg, panProg, mortarProg, chaliceProg, aimPct, prevTurnDmg;
+        public int windProg, sheafProg, chaliceProg, aimPct, prevTurnDmg;
         public int turnShots, landedTurn, heavyLanded, turnDmg, overflowTurn, slitBlk, metroUsed, reignitions, fl;
     }
 
@@ -81,9 +81,11 @@ namespace GpuSim
             FL_Smoke      = 1 << 9,
             FL_Fletch     = 1 << 10,
             FL_SupplyBlk  = 1 << 11,
-            FL_WatchArm   = 1 << 12,
-            FL_Reignited  = 1 << 13,
-            FL_FlashPan   = 1 << 14;
+            FL_WatchArm        = 1 << 12,
+            FL_Reignited       = 1 << 13,
+            FL_FlashPan        = 1 << 14,
+            FL_TwinMortarSelf  = 1 << 15,
+            FL_MortarPanFollow = 1 << 16;
 
         static int RB(ArrayView<int> T) => T[TI.ItemBase] + TI.I_Role;
         static int I(ArrayView<int> T, int k) => T[RB(T) + k];
@@ -98,6 +100,9 @@ namespace GpuSim
             sup.turn = s.sup.turn;
             sup.ammo = s.sup.ammo;
             sup.enemyDefense = s.enemyDef > 0 ? s.enemyDef : 0;
+            sup.weaponAtk = s.atkPow > 0 ? s.atkPow : 2;
+            sup.weaponDef = s.defW;
+            sup.weaponPen = s.penBase;
             sup.sparkFlat = s.sup.sparkFlat;
             sup.gatePct = s.sup.gatePct;
             sup.supplyFireBlock = s.sup.supplyBlk;
@@ -106,8 +111,6 @@ namespace GpuSim
             sup.weightedLandedBattle = s.sup.weightedLanded;
             sup.windProgress = s.sup.windProg;
             sup.sheafDmgProgress = s.sup.sheafProg;
-            sup.panDmgProgress = s.sup.panProg;
-            sup.mortarDmgProgress = s.sup.mortarProg;
             sup.chaliceProgress = s.sup.chaliceProg;
             sup.aimPct = s.sup.aimPct;
             sup.prevTurnDamage = s.sup.prevTurnDmg;
@@ -134,6 +137,8 @@ namespace GpuSim
             sup.watchBowArmedTurn = (fl & FL_WatchArm) != 0;
             sup.reignitedTurn = (fl & FL_Reignited) != 0;
             sup.flashPanUsedTurn = (fl & FL_FlashPan) != 0;
+            sup.twinMortarSelfFiredTurn = (fl & FL_TwinMortarSelf) != 0;
+            sup.mortarPanFollowUsedTurn = (fl & FL_MortarPanFollow) != 0;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -150,8 +155,6 @@ namespace GpuSim
             s.sup.weightedLanded = sup.weightedLandedBattle;
             s.sup.windProg = sup.windProgress;
             s.sup.sheafProg = sup.sheafDmgProgress;
-            s.sup.panProg = sup.panDmgProgress;
-            s.sup.mortarProg = sup.mortarDmgProgress;
             s.sup.chaliceProg = sup.chaliceProgress;
             s.sup.aimPct = sup.aimPct;
             s.sup.prevTurnDmg = sup.prevTurnDamage;
@@ -179,7 +182,19 @@ namespace GpuSim
             if (sup.watchBowArmedTurn) fl |= FL_WatchArm;
             if (sup.reignitedTurn) fl |= FL_Reignited;
             if (sup.flashPanUsedTurn) fl |= FL_FlashPan;
+            if (sup.twinMortarSelfFiredTurn) fl |= FL_TwinMortarSelf;
+            if (sup.mortarPanFollowUsedTurn) fl |= FL_MortarPanFollow;
             s.sup.fl = fl;
+        }
+
+        public static int Snap113(ref St s)
+        {
+            int supFl = ((s.sup.fl & FL_FlashPan) != 0 ? 1 : 0)
+                      | ((s.sup.fl & FL_TwinMortarSelf) != 0 ? 2 : 0)
+                      | ((s.sup.fl & FL_MortarPanFollow) != 0 ? 4 : 0)
+                      | ((s.sup.fl & FL_Heavy) != 0 ? 8 : 0);
+            int wAtk = s.atkPow > 0 ? s.atkPow : 2;
+            return MarshalPct(ref s) | (supFl << 8) | ((wAtk & 0xFF) << 16) | ((s.defW & 0xFF) << 24);
         }
 
         /// <summary>〈総攻撃の軍配〉の最終与ダメージ +% (主攻撃と援護にのみ適用・他軸の DoT/固定/爆発には足さない)。</summary>
@@ -288,11 +303,13 @@ namespace GpuSim
             s.sup.supplyBlk = supplyBlk;
         }
 
-        /// <summary>CombatManager.ApplySupportBattleStart (敵の OnBattleStart 発火直後: 狼煙 → 肩盾 → 歩測器 → 角笛 → 矢束 → 種火 → 補給線 → 最後に軍配の上限充填)。</summary>
+        /// <summary>CombatManager.ApplySupportBattleStart (敵の OnBattleStart 発火直後: 狼煙 → 肩盾 → 歩測器 → 角笛 → 矢束 → 武器 defense 開幕装填 → 種火 → 補給線 → 最後に軍配の上限充填)。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void ApplyBattleStart(ref St s, ArrayView<int> T, bool isEliteOrBoss, int sparkOpenAmmo, int cardStartAmmo)
         {
-            if (s.sup.items == 0 && sparkOpenAmmo <= 0 && cardStartAmmo <= 0) return;
+            bool hasSupDeck = AxTerm.HasSupportCard(ref s, T);
+            bool hasLoadout = s.sup.items != 0 || hasSupDeck || sparkOpenAmmo > 0 || cardStartAmmo > 0 || s.sup.gatePct > 0;
+            if (!hasLoadout) return;
             LoadSup(ref s, out var sup);
             var items = sup.items;
 
@@ -300,7 +317,7 @@ namespace GpuSim
             {
                 if (VescaFx.CmHp(ref s) > 0)
                 {
-                    SupportCore.EnqueueArrows(ref sup, 1, SupportCore.BeaconBase, SupportCore.BeaconPenPct);
+                    SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.BeaconOffset), SupportCore.BeaconPenPct, SupportCore.SrcBeacon);
                     DrainLive(ref s, ref sup, T);
                 }
                 SupportCore.EnqueueGainAmmo(ref sup, SupportCore.BeaconAmmo, fromOtherRelic: true);
@@ -321,7 +338,7 @@ namespace GpuSim
                 {
                     if (VescaFx.CmHp(ref s) > 0)
                     {
-                        SupportCore.EnqueueArrows(ref sup, st, SupportCore.PedometerBase, SupportCore.PedometerPenPct);
+                        SupportCore.EnqueueArrows(ref sup, st, SupportCore.ArrowBase(in sup, SupportCore.PedometerOffset), SupportCore.PedometerPenPct, SupportCore.SrcPedometer);
                         DrainLive(ref s, ref sup, T);
                     }
                     SupportCore.EnqueueGainAmmo(ref sup, st, fromOtherRelic: true);
@@ -337,9 +354,16 @@ namespace GpuSim
             }
             if (SupportCore.Has(items, SupportItems.SpareSheaf) && VescaFx.CmHp(ref s) > 0)
             {
-                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.SpareSheafBase, SupportCore.SpareSheafPenPct);
+                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.SpareSheafOffset), SupportCore.SpareSheafPenPct, SupportCore.SrcSpareSheaf);
                 DrainLive(ref s, ref sup, T);
                 Fx.Mark(ref s, SpareSheaf);
+            }
+            if (SupportCore.HasSupportLoadout(in sup, hasSupDeck, sparkOpenAmmo, cardStartAmmo) && sup.weaponDef > 0)
+            {
+                if (sup.weaponDef >= SupportCore.SiegeAmmoBonusMinRaw && SupportCore.Has(items, SupportItems.SiegeCannon))
+                    Fx.Mark(ref s, SiegeCannon);
+                SupportCore.EnqueueGainAmmo(ref sup, sup.weaponDef, fromOtherRelic: false);
+                if (VescaFx.CmHp(ref s) > 0) DrainLive(ref s, ref sup, T); else SupportCore.ClearPending(ref sup);
             }
             if (sparkOpenAmmo > 0)
             {
@@ -416,12 +440,11 @@ namespace GpuSim
                 }
                 if (VescaFx.CmHp(ref s) > 0 && SupportCore.Has(items, SupportItems.TuningFork) && sup.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
                 {
-                    int dmg = sup.prevTurnDamage * SupportCore.TuningForkPct / 100;
-                    if (dmg < 1) dmg = 1;
-                    if (dmg > SupportCore.TuningForkMaxDmg) dmg = SupportCore.TuningForkMaxDmg;
-                    SupportCore.EnqueueFixedAftershock(ref sup, dmg);
-                    DrainLive(ref s, ref sup, T);
-                    Fx.Mark(ref s, TuningFork);
+                    if (SupportCore.EnqueueTuningForkEcho(ref sup) > 0)
+                    {
+                        DrainLive(ref s, ref sup, T);
+                        Fx.Mark(ref s, TuningFork);
+                    }
                 }
                 if (gateAmmo > 0)
                 {
@@ -519,12 +542,12 @@ namespace GpuSim
                 if (shot.pktTag == SupportCore.PktSheaf) Fx.Mark(ref s, SpareSheaf);
                 if (shot.pktTag == SupportCore.PktPan) Fx.Mark(ref s, FlashPan);
                 if (shot.pktTag == SupportCore.PktMortar) Fx.Mark(ref s, TwinMortar);
+                if (shot.pktTag == SupportCore.PktEcho) Fx.Mark(ref s, TuningFork);
 
                 int d = shot.landed;
                 if (shot.isFixedDamage)
                 {
                     d = CxFx.Toil(ref s, d);
-                    if (d > SupportCore.TuningForkMaxDmg) d = SupportCore.TuningForkMaxDmg;
                 }
                 else
                 {
@@ -549,8 +572,6 @@ namespace GpuSim
                         d = EnemyFx.PreReceiveRaw(ref s, ef, d);
                         d = RestB.PreReceiveRaw(ref s, d);
                         s.isWon = prevWon;
-                        if (shot.isFixedDamage && d > SupportCore.TuningForkMaxDmg)
-                            d = SupportCore.TuningForkMaxDmg;
                     }
                     if (!shot.piercedShield && s.vShield > 0 && d > 0)
                     {
@@ -678,7 +699,7 @@ namespace GpuSim
                 case RivetPauldron:
                     if (VescaFx.CmHp(ref s) > 0 && s.kPreDef > 0)
                     {
-                        SupportCore.EnqueueArrows(ref sup, 1, SupportCore.PauldronBase, SupportCore.PauldronPenPct);
+                        SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.PauldronOffset), SupportCore.PauldronPenPct, SupportCore.SrcRivetPauldron);
                         DrainInEffect(ref s, ref sup, T);
                         Fx.Mark(ref s, RivetPauldron);
                     }
@@ -689,7 +710,7 @@ namespace GpuSim
                         sup.watchBowArmedTurn = false;
                         if (VescaFx.CmHp(ref s) > 0)
                         {
-                            SupportCore.EnqueueArrows(ref sup, 1, SupportCore.WatchBowBase, SupportCore.WatchBowPenPct);
+                            SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.WatchBowOffset), SupportCore.WatchBowPenPct, SupportCore.SrcWatchBow);
                             DrainInEffect(ref s, ref sup, T);
                         }
                         Fx.Mark(ref s, WatchBow);
@@ -710,17 +731,14 @@ namespace GpuSim
             SaveSup(ref s, ref sup);
         }
 
-        /// <summary>主攻撃の撃が当たった直後の〈腰だめの矢筒〉・〈轟きの鉄球〉発火 (CombatManager.Turn.cs:1464-1482)。</summary>
+        /// <summary>主攻撃の撃が当たった直後の ①〈腰だめの矢筒〉→ ②〈轟きの鉄球〉→ ③〈二連の臼砲〉自力重砲 → ④〈導火の火皿〉自力散弾 発火 (CombatManager.Turn.cs:1464-1494)。</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void OnAttackHit(ref St s, ArrayView<int> T)
         {
-            if (s.ehp <= 0 || (s.sup.items & (int)(SupportItems.HipQuiver | SupportItems.IronBall)) == 0) return;
+            if (s.ehp <= 0 || (s.sup.items & (int)(SupportItems.HipQuiver | SupportItems.IronBall | SupportItems.TwinMortar | SupportItems.FlashPan)) == 0) return;
             LoadSup(ref s, out var sup);
-            if (SupportCore.Has(sup.items, SupportItems.HipQuiver) && !sup.hipQuiverUsedTurn)
+            if (SupportCore.TryEnqueueHipQuiverOnAttackHit(ref sup) > 0)
             {
-                sup.hipQuiverUsedTurn = true;
-                int shots = sup.ammo >= SupportCore.HipQuiverExtraAmmoAt ? SupportCore.HipQuiverShotsHigh : SupportCore.HipQuiverShotsLow;
-                SupportCore.EnqueueArrows(ref sup, shots, SupportCore.HipQuiverBase, SupportCore.HipQuiverPenPct);
                 DrainLive(ref s, ref sup, T);
                 Fx.Mark(ref s, HipQuiver);
             }
@@ -730,6 +748,21 @@ namespace GpuSim
                 s.supLateBlk += heavyBlk;
                 DrainLive(ref s, ref sup, T);
                 Fx.Mark(ref s, IronBall);
+            }
+            if (s.ehp > 0 && SupportCore.TryEnqueueTwinMortarSelfHeavy(ref sup) > 0)
+            {
+                DrainLive(ref s, ref sup, T);
+                Fx.Mark(ref s, TwinMortar);
+            }
+            if (s.ehp > 0 && SupportCore.TryEnqueueFlashPanSelf(ref sup, out int panGauge) > 0)
+            {
+                if (panGauge > 0)
+                {
+                    if (BossFx.Enabled(ref s)) s.bFired |= BossFx.FItemGauge;
+                    BossFx.AddGauge(ref s, T, s.bEb, panGauge, false);
+                }
+                DrainLive(ref s, ref sup, T);
+                Fx.Mark(ref s, FlashPan);
             }
             SaveSup(ref s, ref sup);
         }
@@ -790,8 +823,8 @@ namespace GpuSim
                 {
                     sup.ammo -= spend;
                     int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
-                    int bp = upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
-                    SupportCore.EnqueueSpendArrows(ref sup, shots, bp, SupportCore.CommandArrowPenPct);
+                    int bp = SupportCore.ArrowBase(in sup, upgraded ? SupportCore.CommandArrowUpOffset : SupportCore.CommandArrowOffset);
+                    SupportCore.EnqueueSpendArrows(ref sup, shots, bp, SupportCore.CommandArrowPenPct, isNewLap: false, sourceId: SupportCore.SrcCommandArrow);
                     var fx2 = DrainRawLive(ref s, ref sup, T);
                     liveFx.Merge(in fx2);
                     if (s.ehp <= 0) return;
@@ -823,7 +856,7 @@ namespace GpuSim
             if (s.ehp > 0 && SupportCore.Has(sItems, SupportItems.SignalTag) && !sup.signalTagUsedTurn && atkAct > 0 && nonAtkAct > 0)
             {
                 sup.signalTagUsedTurn = true;
-                SupportCore.EnqueueArrows(ref sup, SupportCore.SignalTagShots, SupportCore.SignalTagBase, SupportCore.SignalTagPenPct);
+                SupportCore.EnqueueArrows(ref sup, SupportCore.SignalTagShots, SupportCore.ArrowBase(in sup, SupportCore.SignalTagOffset), SupportCore.SignalTagPenPct, SupportCore.SrcSignalTag);
                 var fx = DrainRawLive(ref s, ref sup, T); liveFx.Merge(in fx);
                 if (s.ehp > 0) { SupportCore.EnqueueGainAmmo(ref sup, SupportCore.SignalTagAmmo, fromOtherRelic: true); fx = DrainRawLive(ref s, ref sup, T); liveFx.Merge(in fx); }
                 Fx.Mark(ref s, SignalTag);
@@ -831,7 +864,7 @@ namespace GpuSim
             if (s.ehp > 0 && SupportCore.Has(sItems, SupportItems.Bandolier) && !sup.bandolierUsedTurn && atkAct >= SupportCore.BandolierAttackCardsNeed)
             {
                 sup.bandolierUsedTurn = true;
-                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.BandolierBase, SupportCore.BandolierPenPct);
+                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.BandolierOffset), SupportCore.BandolierPenPct, SupportCore.SrcBandolier);
                 var fx = DrainRawLive(ref s, ref sup, T); liveFx.Merge(in fx);
                 if (s.ehp > 0)
                 {
@@ -844,14 +877,14 @@ namespace GpuSim
             if (s.ehp > 0 && SupportCore.Has(sItems, SupportItems.HammerBuckle) && !sup.hammerBuckleUsedTurn && totalAct >= SupportCore.HammerBuckleCardsNeed)
             {
                 sup.hammerBuckleUsedTurn = true;
-                SupportCore.EnqueueArrows(ref sup, SupportCore.HammerBuckleShots, SupportCore.HammerBuckleBase, SupportCore.HammerBucklePenPct);
+                SupportCore.EnqueueArrows(ref sup, SupportCore.HammerBuckleShots, SupportCore.ArrowBase(in sup, SupportCore.HammerBuckleOffset), SupportCore.HammerBucklePenPct, SupportCore.SrcHammerBuckle);
                 var fx = DrainRawLive(ref s, ref sup, T); liveFx.Merge(in fx);
                 Fx.Mark(ref s, HammerBuckle);
             }
             if (s.ehp > 0 && SupportCore.Has(sItems, SupportItems.PowderPouch) && !sup.pouchActionUsedTurn && (s.rrTurn > 0 || unallocated > 0))
             {
                 sup.pouchActionUsedTurn = true;
-                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.PouchBase, SupportCore.PouchPenPct);
+                SupportCore.EnqueueArrows(ref sup, 1, SupportCore.ArrowBase(in sup, SupportCore.PouchOffset), SupportCore.PouchPenPct, SupportCore.SrcPowderPouch);
                 var fx = DrainRawLive(ref s, ref sup, T); liveFx.Merge(in fx);
                 if (s.ehp > 0)
                 {
@@ -909,8 +942,8 @@ namespace GpuSim
                 {
                     sup.ammo -= spend;
                     int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
-                    int bp = upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
-                    SupportCore.EnqueueSpendArrows(ref sup, shots, bp, SupportCore.CommandArrowPenPct);
+                    int bp = SupportCore.ArrowBase(in sup, upgraded ? SupportCore.CommandArrowUpOffset : SupportCore.CommandArrowOffset);
+                    SupportCore.EnqueueSpendArrows(ref sup, shots, bp, SupportCore.CommandArrowPenPct, isNewLap: false, sourceId: SupportCore.SrcCommandArrow);
                     var fx2 = SupportCore.DrainPure(ref sup, ref simHp);
                     totalFx.Merge(in fx2);
                     if (simHp <= 0) return;
@@ -993,13 +1026,16 @@ namespace GpuSim
         {
             uint si = (uint)s.sup.items;
             if (si == 0u) return 0;
+            int fl = s.sup.fl;
             int g = 0;
-            if ((si & (uint)SupportItems.SpareSheaf) != 0u && (s.sup.fl & FL_Spare) == 0 && s.sup.sheafProg + forecastDmg >= SupportCore.SpareSheafDamageNeed)
+            if ((si & (uint)SupportItems.SpareSheaf) != 0u && (fl & FL_Spare) == 0 && s.sup.sheafProg + forecastDmg >= SupportCore.SpareSheafDamageNeed)
                 g += SupportCore.SpareSheafBossGauge;
-            bool heavy = (si & (uint)SupportItems.IronBall) != 0u && (s.sup.fl & FL_Iron) == 0 && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            bool ironHeavy = (si & (uint)SupportItems.IronBall) != 0u && (fl & FL_Iron) == 0 && hits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            bool mortarHeavy = !ironHeavy && (si & (uint)SupportItems.TwinMortar) != 0u && (fl & (FL_Heavy | FL_TwinMortarSelf)) == 0 && hits > 0 && ammoAfter >= SupportCore.TwinMortarSelfMinAmmo;
+            bool heavy = ironHeavy || mortarHeavy;
             if (heavy && (si & (uint)SupportItems.SiegeCannon) != 0u && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed)
                 g += SupportCore.SiegeHeavyBossGauge;
-            if ((si & (uint)SupportItems.FlashPan) != 0u && (s.sup.fl & FL_FlashPan) == 0 && s.sup.panProg + forecastDmg >= SupportCore.FlashPanDamageNeed)
+            if ((si & (uint)SupportItems.FlashPan) != 0u && (fl & FL_FlashPan) == 0 && hits > 0 && (heavy || ((fl & FL_Heavy) == 0 && ammoAfter >= SupportCore.FlashPanSelfAmmoCost)))
                 g += SupportCore.FlashPanBossGauge;
             return g;
         }
@@ -1015,13 +1051,22 @@ namespace GpuSim
             var si = sup.items;
             if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && blkFired > 0)
             {
-                int wbRaw = SupportCore.CalcShotDamage(in sup, SupportCore.WatchBowBase, SupportShotKind.Arrow, 0, 0);
-                int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct);
+                int wbRaw = SupportCore.CalcShotDamage(in sup, SupportCore.ArrowBase(in sup, SupportCore.WatchBowOffset), SupportShotKind.Arrow, 0, 0);
+                int wbLand = SupportCore.VsDefense(wbRaw, sup.enemyDefense, si, SupportCore.WatchBowPenPct, sup.weaponPen);
                 sightFlat = FX.Add(sightFlat, (float)wbLand);
             }
             bool eDown = (s.wFl & 1) != 0;
-            bool heavyFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && aHits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
-            int endAmmo = heavyFires ? 0 : ammoAfter;
+            bool ironFires = (si & SupportItems.IronBall) != 0 && !sup.ironBallUsedTurn && aHits > 0 && ammoAfter >= SupportCore.IronBallMinAmmo;
+            bool mortarSelfFires = !ironFires && (si & SupportItems.TwinMortar) != 0 && !sup.heavyFiredTurn && !sup.twinMortarSelfFiredTurn && aHits > 0 && ammoAfter >= SupportCore.TwinMortarSelfMinAmmo;
+            bool heavyFires = ironFires || mortarSelfFires;
+            int hitSpend = 0;
+            if (ironFires)
+                hitSpend = ammoAfter;
+            else if (mortarSelfFires)
+                hitSpend = ((si & SupportItems.SiegeCannon) != 0 && ammoAfter >= SupportCore.SiegeHeavyAmmoNeed) ? SupportCore.SiegeHeavyAmmoNeed : SupportCore.TwinMortarSelfMinAmmo;
+            else if ((si & SupportItems.FlashPan) != 0 && !sup.heavyFiredTurn && !sup.flashPanUsedTurn && aHits > 0 && ammoAfter >= SupportCore.FlashPanSelfAmmoCost)
+                hitSpend = SupportCore.FlashPanSelfAmmoCost;
+            int endAmmo = ammoAfter - hitSpend > 0 ? ammoAfter - hitSpend : 0;
             if ((si & SupportItems.AimGear) != 0 && !heavyFires && !sup.heavyFiredTurn)
             {
                 int capA = SupportCore.AmmoCap(si);
@@ -1031,19 +1076,26 @@ namespace GpuSim
                 if ((si & SupportItems.BottomlessQuiver) != 0 && endAmmo >= SupportCore.BottomlessAmmoCost)
                 {
                     endAmmo -= SupportCore.BottomlessAmmoCost;
-                    int bqRaw = SupportCore.CalcShotDamage(in sup, SupportCore.BottomlessBase, SupportShotKind.Arrow, 0, 0);
-                    int bqLand = SupportCore.VsDefense(bqRaw, sup.enemyDefense, si, SupportCore.BottomlessPenPct);
+                    int bqRaw = SupportCore.CalcShotDamage(in sup, SupportCore.ArrowBase(in sup, SupportCore.BottomlessOffset), SupportShotKind.Arrow, 0, 0);
+                    int bqLand = SupportCore.VsDefense(bqRaw, sup.enemyDefense, si, SupportCore.BottomlessPenPct, sup.weaponPen);
                     sightFlat = FX.Add(sightFlat, (float)(bqLand * SupportCore.BottomlessShots));
                 }
                 if ((si & SupportItems.IronBall) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !eDown && endAmmo >= SupportCore.IronBallMinAmmo)
-                    sightFlat = FX.Add(sightFlat, FX.Mul(0.25f, (float)(SupportCore.IronBallBase + SupportCore.IronBallPerAmmo * endAmmo)));
+                    sightFlat = FX.Add(sightFlat, FX.Mul(0.25f, (float)SupportCore.IronBallHeavyBase(in sup, endAmmo)));
+                else if ((si & SupportItems.TwinMortar) != 0 && sup.aimPct < SupportCore.AimGearPctMax && !eDown && endAmmo >= SupportCore.TwinMortarSelfMinAmmo)
+                {
+                    int mCons = ((si & SupportItems.SiegeCannon) != 0 && endAmmo >= SupportCore.SiegeHeavyAmmoNeed) ? SupportCore.SiegeHeavyAmmoNeed : SupportCore.TwinMortarSelfMinAmmo;
+                    sightFlat = FX.Add(sightFlat, FX.Mul(0.25f, (float)SupportCore.TwinMortarHeavyBase(in sup, mCons)));
+                }
             }
             int ammoDelta = endAmmo - ammoBefore;
-            if ((si & SupportItems.IronBall) != 0)
+            if ((si & (SupportItems.IronBall | SupportItems.TwinMortar)) != 0)
             {
                 if (ammoDelta != 0)
                 {
-                    float perAmmo = (si & SupportItems.SiegeCannon) != 0 ? 6.5f : ((si & SupportItems.TwinMortar) != 0 ? 5.5f : 4.5f);
+                    float perAmmo = (si & SupportItems.SiegeCannon) != 0 ? 6.5f
+                        : ((si & (SupportItems.IronBall | SupportItems.TwinMortar)) == (SupportItems.IronBall | SupportItems.TwinMortar) ? 5.5f
+                        : ((si & SupportItems.FlashPan) != 0 ? 5.0f : 4.5f));
                     sightFlat = FX.Add(sightFlat, FX.Mul((float)ammoDelta, perAmmo));
                 }
             }
@@ -1051,6 +1103,11 @@ namespace GpuSim
             {
                 if (ammoDelta != 0)
                     sightFlat = FX.Add(sightFlat, FX.Mul((float)ammoDelta, (si & SupportItems.TwinMirror) != 0 ? 3.25f : 2.5f));
+            }
+            else if ((si & SupportItems.FlashPan) != 0)
+            {
+                if (ammoDelta != 0)
+                    sightFlat = FX.Add(sightFlat, FX.Mul((float)ammoDelta, 2.0f));
             }
             else if ((si & SupportItems.HipQuiver) != 0)
             {
@@ -1071,7 +1128,8 @@ namespace GpuSim
                 bool readyAfter = endAmmo >= SupportCore.BottomlessAmmoCost;
                 if (readyAfter && !readyBefore) sightFlat = FX.Add(sightFlat, 3f);
             }
-            if ((si & (SupportItems.IronBall | SupportItems.AimGear)) == (SupportItems.IronBall | SupportItems.AimGear)
+            if ((si & (SupportItems.IronBall | SupportItems.TwinMortar)) != 0
+                && (si & SupportItems.AimGear) != 0
                 && !sup.heavyFiredTurn && sup.aimPct == 0 && !eDown)
                 supHold = 1;
         }

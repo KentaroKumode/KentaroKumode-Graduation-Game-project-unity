@@ -34,10 +34,12 @@ namespace AutoTest
                     GameLoop.ItemIds.SupportMetronome,
                     GameLoop.ItemIds.SupportTwinMirror,
                     GameLoop.ItemIds.SupportFletching,
+                    GameLoop.ItemIds.SupportSpareSheaf,
                     GameLoop.ItemIds.SupportChalice,
                     GameLoop.ItemIds.SupportBottomlessQuiver,
+                    GameLoop.ItemIds.SupportTuningFork,
                 },
-                "援護分岐A（多段リレー・装填還流）。メトロノーム・合わせ鏡で着弾数を稼ぎ、矢羽根中継・銀杯還流から無尽の矢筒の再点火ループへ繋ぐ。"),
+                "援護分岐A（純矢多段リレー・装填還流・残響矢）。メトロノーム・合わせ鏡で消費援護矢を伸ばし、矢羽根5着弾・矢束75ダメ中継・銀杯7着弾還流から無尽の矢筒の再点火とT頭残響の音叉へ繋ぐ。"),
             new Group("support_heavy", "[援護・重砲]", new[]
                 {
                     GameLoop.ItemIds.SupportIronBall,
@@ -45,19 +47,19 @@ namespace AutoTest
                     GameLoop.ItemIds.SupportFlashPan,
                     GameLoop.ItemIds.SupportSiegeCannon,
                     GameLoop.ItemIds.SupportTwinMortar,
+                    GameLoop.ItemIds.SupportWarFan,
                 },
-                "援護分岐B（装填増幅・重砲一撃・累積ダメ中継）。攻城の巨砲(案C)で上限24・獲得+2に拡張し、轟きの鉄球・照準・火皿・二連臼砲で増幅する。"),
+                "援護分岐B（装填圧縮・純砲撃チェーン）。攻城の巨砲・総攻撃の軍配・照準の歯車で装填と威力を蓄え、轟きの鉄球または二連の臼砲の自力重砲から徹甲2連→導火の火皿の焼夷散弾3連→散弾末徹甲1発へ連鎖する。"),
             new Group("support_engine", "[援護・基幹]", new[]
                 {
                     GameLoop.ItemIds.SupportBugle,
                     GameLoop.ItemIds.SupportMonocle,
-                    GameLoop.ItemIds.SupportWarFan,
-                    GameLoop.ItemIds.SupportSpareSheaf,
-                    GameLoop.ItemIds.SupportTuningFork,
                     GameLoop.ItemIds.SupportArrowSlit,
                     GameLoop.ItemIds.SupportSmokeBomb,
+                    GameLoop.ItemIds.SupportPowderPouch,
+                    GameLoop.ItemIds.SupportBandolier,
                 },
-                "援護共通エンジン（基礎成長・貫通加算・主攻援護双方の軍配増幅・矢束中継・音叉残響・攻防一体）。両分岐の土台。"),
+                "援護共通エンジン（基礎成長・貫通+25%・発射ブロック・煙幕減衰・装填供給）。純矢軸・純砲弾軸の双方を支える土台。"),
         };
     }
 }

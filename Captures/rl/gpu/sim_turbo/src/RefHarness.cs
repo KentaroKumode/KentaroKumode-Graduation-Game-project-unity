@@ -103,7 +103,7 @@ namespace GpuSim
             // 第 3 波: この戦闘の武器 (GPU と同じ式・AxWeapon.Of)。 技は所持の順に入れた並びで署名する (GPU の Equip と同じ)
             int wpn = AxWeapon.Of(combatIndex, SimTables.T);
             AxWeapon.Cur = wpn;
-            run.equippedWeaponId = AxWeapon.Ids[wpn]; run.weaponPlus = 0;
+            run.equippedWeaponId = AxWeapon.BaseIdOf(wpn); run.weaponPlus = AxWeapon.PlusOf(wpn);
             var codes = AxWeapon.WithSkills(combatIndex, SimTables.T, owned.ConvertAll(id => ItemReg.Code[id]));
             if (codes.Count > Fx.MaxItems) throw new Exception("持ち物と武器の技が St.fx の " + Fx.MaxItems + " 枠を超えた: " + codes.Count);
             _fx = Loadout.SignOf(codes);   // 持ち物の並びの署名 (GPU の Loadout.Sign と同じ式)

@@ -19,14 +19,14 @@ namespace GpuSim
         public const int H_SaleHi = 9, H_SaleLo = 10, H_StockMax = 11, H_RerollCostRatio = 12, H_OProvFloor = 13, H_Wanderer = 14, H_SurplusReserve = 15;
         public const int H_WeaponGate = 16, H_PassiveGate = 17, H_MaterialGate = 18, H_OBoot = 19, H_NonCritPen = 20, H_AxisPer = 21, H_AxisCap = 22, H_Trace = 23, H_RerollCap = 24, H_N = 26;
         // 品 (秘宝・武器: id 1..N)
-        public const int IStride = 8, I_Raw = 0, I_Pow = 1, I_Fl = 2, I_SynAx = 3, I_Insight = 4, I_Crit = 5, I_Wtb = 6;
+        public const int IStride = 8, I_Raw = 0, I_Pow = 1, I_Fl = 2, I_SynAx = 3, I_Insight = 4, I_Crit = 5, I_Wtb = 6, I_WStats = 7;
         // 消耗品 (0..N-1)
         public const int CStride = 8, C_Raw = 0, C_Pow = 1, C_Fl = 2, C_SynAx = 3, C_Tier = 4, C_SellMin = 5, C_SellMax = 6;
         // 賽 (0..N-1)
         public const int DStride = 6, D_Raw = 0, D_Pow = 1, D_Fl = 2, D_SynAx = 3, D_RawRound = 4;
         // 旗
         public const int F_S = 1, F_A = 2, F_Learned = 4, F_NonCrit = 8, F_CanSell = 16, F_SellNothing = 32, F_Heal = 64, F_Shield = 128, F_Dance = 256, F_Weapon = 512,
-                         F_SupA = 1024, F_SupB = 2048, F_SupIron = 4096, F_SupNeedIron = 8192, F_SupQuiver = 16384, F_SupEngine = 32768, F_SupSiege = 65536;
+                         F_SupA = 1024, F_SupB = 2048, F_SupHeavy = 4096, F_SupNeedIron = 8192, F_SupQuiver = 16384, F_SupEngine = 32768, F_SupFlexB = 65536;
     }
 
     public static class ShopBotTables
@@ -81,11 +81,11 @@ namespace GpuSim
             if (BuildSynergy.IsNonCritOnly(name)) fl |= SBI.F_NonCrit;
             if (BuildSynergy.IsSupportBranchA(name)) fl |= SBI.F_SupA;
             if (BuildSynergy.IsSupportBranchB(name)) fl |= SBI.F_SupB;
-            if (name == ItemIds.SupportIronBall) fl |= SBI.F_SupIron;
+            if (BuildSynergy.IsSupportHeavyLauncher(name)) fl |= SBI.F_SupHeavy;
             if (BuildSynergy.IsSupportNeedIron(name)) fl |= SBI.F_SupNeedIron;
             if (name == ItemIds.SupportBottomlessQuiver) fl |= SBI.F_SupQuiver;
             if (BuildSynergy.IsSupportEngine(name)) fl |= SBI.F_SupEngine;
-            if (name == ItemIds.SupportSiegeCannon) fl |= SBI.F_SupSiege;
+            if (BuildSynergy.IsSupportFlexB(name)) fl |= SBI.F_SupFlexB;
             return fl;
         }
 
@@ -156,6 +156,17 @@ namespace GpuSim
                 buf[o + SBI.I_Insight] = ins;
                 buf[o + SBI.I_Crit] = d != null ? B(d.critRatePct / 100f) : 0;
                 buf[o + SBI.I_Wtb] = (int)wtb.Invoke(null, new object[] { name });
+                int wStats = 0;
+                if (d != null && d.category == ItemCategory.Weapon)
+                {
+                    int wa = d.attackPower > 0 ? d.attackPower : 2;
+                    int wd0 = d.DefenseAt(0), wd1 = d.DefenseAt(1);
+                    int wp0 = d.ArmorPenAt(0), wp1 = d.ArmorPenAt(1);
+                    if (wa > 63 || wd0 > 31 || wd1 > 31 || wp0 > 127 || wp1 > 127 || wd0 < 0 || wd1 < 0 || wp0 < 0 || wp1 < 0)
+                        throw new Exception("[F-shop] 武器能力値のパック幅超過: " + name);
+                    wStats = (wa & 0x3F) | ((wd0 & 0x1F) << 6) | ((wd1 & 0x1F) << 11) | ((wp0 & 0x7F) << 16) | ((wp1 & 0x7F) << 23);
+                }
+                buf[o + SBI.I_WStats] = wStats;
                 // 売値の幅は RunTables の IF_SellMin/Max を使う (本物の SellRange と同じか確かめる)
                 ItemSystem.Shop.ShopManager.SellRange(name, out int smin, out int smax);
                 int io = RT[RTI.O_Items] + id * RTI.ItemStride;
@@ -375,11 +386,23 @@ namespace GpuSim
             }
             adj = FX.Add(adj, aff);
             // SupportAffinity (BuildSynergy.cs と 1-bit 一致)
-            if ((cfl & (SBI.F_SupA | SBI.F_SupB | SBI.F_SupEngine)) != 0)
+            if (ax == 8 && (cfl & (SBI.F_SupA | SBI.F_SupB | SBI.F_SupEngine)) != 0)
             {
-                int cntA = 0, cntB = 0;
-                bool hasIron = false, skippedSelf = false;
                 int oi = ST[SBI.H_OItems];
+                int wAtk = 2, wDef = 0, wPen = 0;
+                if (s.equippedWeaponId > 0)
+                {
+                    int ws = ST[oi + s.equippedWeaponId * SBI.IStride + SBI.I_WStats];
+                    if (ws != 0)
+                    {
+                        wAtk = ws & 0x3F;
+                        bool p1 = s.weaponPlus > 0;
+                        wDef = p1 ? ((ws >> 11) & 0x1F) : ((ws >> 6) & 0x1F);
+                        wPen = p1 ? ((ws >> 23) & 0x7F) : ((ws >> 16) & 0x7F);
+                    }
+                }
+                int cntA = 0, cntB = 0;
+                bool hasHeavy = false, skippedSelf = false;
                 for (int i = 0; i < s.nfx; i++)
                 {
                     int fid = RunStOps.GetFx(ref s, i);
@@ -387,7 +410,7 @@ namespace GpuSim
                     int ffl = ST[oi + fid * SBI.IStride + SBI.I_Fl];
                     if ((ffl & SBI.F_SupA) != 0) cntA++;
                     else if ((ffl & SBI.F_SupB) != 0) cntB++;
-                    if ((ffl & SBI.F_SupIron) != 0) hasIron = true;
+                    if ((ffl & SBI.F_SupHeavy) != 0) hasHeavy = true;
                 }
                 float sup = 0f;
                 if ((cfl & SBI.F_SupA) != 0)
@@ -395,34 +418,52 @@ namespace GpuSim
                     float bA = FX.Mul((float)cntA, 0.04f);
                     if (bA > 0.16f) bA = 0.16f;
                     sup = FX.Add(sup, bA);
+                    if (wAtk >= 7 || wPen >= 6) sup = FX.Add(sup, 0.03f);
                     if ((cfl & SBI.F_SupQuiver) != 0 && cntA == 0 && supOwned < 2) sup = FX.Sub(sup, 0.06f);
-                    if (cntB >= 2 && cntA == 0) sup = FX.Sub(sup, 0.04f);
+                    if (cntB >= 2 && cntA == 0) sup = FX.Sub(sup, 0.05f);
                 }
                 else if ((cfl & SBI.F_SupB) != 0)
                 {
-                    if ((cfl & SBI.F_SupIron) != 0)
+                    if ((cfl & SBI.F_SupHeavy) != 0)
                     {
                         if (cntB > 0) sup = FX.Add(sup, 0.10f);
-                        else if (supOwned >= 2) sup = FX.Add(sup, 0.04f);
+                        else if (supOwned >= 1 || wDef >= 3) sup = FX.Add(sup, 0.04f);
                     }
-                    else
+                    else if ((cfl & SBI.F_SupNeedIron) != 0)
                     {
-                        if (hasIron)
+                        if (hasHeavy)
                         {
                             float bB = FX.Mul((float)cntB, 0.05f);
                             if (bB > 0.15f) bB = 0.15f;
                             sup = FX.Add(sup, bB);
                         }
-                        else if (supOwned >= 2)
+                        else if (cntB == 0 && supOwned < 2)
                         {
-                            if ((cfl & SBI.F_SupNeedIron) == 0) sup = FX.Add(sup, 0.04f);
-                        }
-                        else if ((cfl & SBI.F_SupNeedIron) == 0)
-                        {
-                            sup = FX.Sub(sup, 0.06f);
+                            sup = FX.Sub(sup, 0.04f);
                         }
                     }
-                    if (cntA >= 2 && cntB == 0 && (cfl & SBI.F_SupSiege) == 0) sup = FX.Sub(sup, 0.04f);
+                    else
+                    {
+                        if (hasHeavy)
+                        {
+                            float bB = FX.Mul((float)cntB, 0.05f);
+                            if (bB > 0.15f) bB = 0.15f;
+                            sup = FX.Add(sup, bB);
+                        }
+                        else if (cntB > 0)
+                        {
+                            float bB = FX.Mul((float)cntB, 0.04f);
+                            if (bB > 0.12f) bB = 0.12f;
+                            sup = FX.Add(sup, bB);
+                        }
+                        else if (supOwned >= 2)
+                        {
+                            sup = FX.Add(sup, 0.03f);
+                        }
+                    }
+                    if (wDef >= 5) sup = FX.Add(sup, 0.05f);
+                    else if (wDef >= 3) sup = FX.Add(sup, 0.03f);
+                    if (cntA >= 2 && cntB == 0 && (cfl & SBI.F_SupFlexB) == 0) sup = FX.Sub(sup, 0.05f);
                 }
                 else if ((cfl & SBI.F_SupEngine) != 0)
                 {

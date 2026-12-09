@@ -17,8 +17,11 @@ namespace GpuSim
         public static string WeaponSet;
         /// <summary>武器の番号 (1..13 = items.json の Weapon の順) → 品の id。</summary>
         public static readonly List<string> Ids = new List<string> { null };
-        static readonly List<int>[] _skills = new List<int>[WMax + 1];
-        static readonly bool[] _first = new bool[WMax + 1];
+        static readonly List<int>[] _skills = new List<int>[(WMax + 1) * WPlus];
+        static readonly bool[] _first = new bool[(WMax + 1) * WPlus];
+        public static string BaseIdOf(int w) => w <= 0 ? null : (w > WMax ? Ids[w - (WMax + 1)] : Ids[w]);
+        public static int PlusOf(int w) => w > WMax ? 1 : 0;
+        public static string LabelOf(int w) => w <= 0 ? null : BaseIdOf(w) + (PlusOf(w) > 0 ? "+" : "");
         public static bool On => _on;
         /// <summary>本物の側: いま回している戦闘の武器の番号 (RefHarness が戦闘の頭に入れる)。</summary>
         public static int Cur;
@@ -103,8 +106,9 @@ namespace GpuSim
                 var codes = new List<int>();
                 bool unported = false;   // [F-cmb] 段 1 の移していない技は止める印 (W_NSk = −1)
                 foreach (var nm in names) { if (!ItemReg.Code.TryGetValue(nm, out int code) || code < Band.Weapon) { if (plus == 0) throw new Exception("移していない武器の技: " + nm + " (" + id + ")"); unported = true; continue; } codes.Add(code); if (plus == 0) used.Add(code); }   // [F-cmb]
-                if (plus == 0) { _skills[w] = codes; _first[w] = !prog; }   // [F-cmb]
-                int x = b + WBase + (w + plus * (WMax + 1)) * WS;   // [F-cmb]
+                int slot = w + plus * (WMax + 1);
+                _skills[slot] = codes; _first[slot] = !prog;   // [F-cmb]
+                int x = b + WBase + slot * WS;   // [F-cmb]
                 run.equippedWeaponId = id; run.weaponPlus = plus;   // [F-cmb]
                 var (dc, _, cr, _, _, _) = ((int, int, float, int[], GameLoop.DiceFaceParts.Tier[], bool))gather.Invoke(GameLoop.GameManager.Instance, null);
                 it[x + W_Atk] = d.attackPower > 0 ? d.attackPower : 2;   // CombatManager.cs:569
@@ -150,8 +154,19 @@ namespace GpuSim
             int n = 0;
             if (WeaponSet != null)
             {
-                var pick = WeaponSet == "all" ? Ids.GetRange(1, WMax) : new List<string>(WeaponSet.Split(','));
-                foreach (var id in pick) { int w = Ids.IndexOf(id); if (w <= 0) throw new Exception("武器が無い: " + id); it[b + WList + n++] = w; }
+                if (WeaponSet == "all+")
+                {
+                    for (int w = 1; w <= WMax; w++)
+                    {
+                        int slot = w + (WMax + 1);
+                        if (it[b + WBase + slot * WS + W_NSk] >= 0) it[b + WList + n++] = slot;
+                    }
+                }
+                else
+                {
+                    var pick = WeaponSet == "all" ? Ids.GetRange(1, WMax) : new List<string>(WeaponSet.Split(','));
+                    foreach (var id in pick) { int w = Ids.IndexOf(id); if (w <= 0) throw new Exception("武器が無い: " + id); it[b + WList + n++] = w; }
+                }
             }
             it[b] = n; _on = n > 0;
             // 武器の道で、 移していない本体の分岐が素通しであること
@@ -195,7 +210,7 @@ namespace GpuSim
             var t = SimTables.T; int x = t[TI.ItemBase] + TI.I_Wpn + WBase + w * WS;
             if (w > 0 && (cm.PlayerAttackPower != t[x + W_Atk] || ctx.playerDefenseBase != t[TI.PlayerDefBase] + t[x + W_Def] || ctx.playerArmorPenBase != t[x + W_Pen]
                           || Bits(cm.PlayerCritBaseRate) != t[x + W_Crit]))
-                throw new Exception("武器の能力値が表と違う: " + Ids[w]);
+                throw new Exception("武器の能力値が表と違う: " + BaseIdOf(w) + (PlusOf(w) > 0 ? "+" : ""));
             if (w == 0 && (cm.PlayerAttackPower != t[TI.AttackPower] || ctx.playerDefenseBase != t[TI.PlayerDefBase] || ctx.playerArmorPenBase != 0))
                 throw new Exception("武器なしの能力値が表と違う");
         }

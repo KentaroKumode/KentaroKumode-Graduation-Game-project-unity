@@ -108,8 +108,10 @@ namespace AutoTest
             ItemIds.SupportMetronome,
             ItemIds.SupportTwinMirror,
             ItemIds.SupportFletching,
+            ItemIds.SupportSpareSheaf,
             ItemIds.SupportChalice,
             ItemIds.SupportBottomlessQuiver,
+            ItemIds.SupportTuningFork,
         };
 
         private static readonly HashSet<string> SupportBranchB = new HashSet<string>
@@ -119,21 +121,23 @@ namespace AutoTest
             ItemIds.SupportFlashPan,
             ItemIds.SupportSiegeCannon,
             ItemIds.SupportTwinMortar,
+            ItemIds.SupportWarFan,
         };
 
         private static readonly HashSet<string> SupportEngines = new HashSet<string>
         {
             ItemIds.SupportBugle,
             ItemIds.SupportMonocle,
-            ItemIds.SupportWarFan,
-            ItemIds.SupportSpareSheaf,
-            ItemIds.SupportTuningFork,
+            ItemIds.SupportArrowSlit,
+            ItemIds.SupportSmokeBomb,
         };
 
         public static bool IsSupportBranchA(string id) => !string.IsNullOrEmpty(id) && SupportBranchA.Contains(id);
         public static bool IsSupportBranchB(string id) => !string.IsNullOrEmpty(id) && SupportBranchB.Contains(id);
         public static bool IsSupportEngine(string id) => !string.IsNullOrEmpty(id) && SupportEngines.Contains(id);
+        public static bool IsSupportHeavyLauncher(string id) => id == ItemIds.SupportIronBall || id == ItemIds.SupportTwinMortar;
         public static bool IsSupportNeedIron(string id) => id == ItemIds.SupportAimGear;
+        public static bool IsSupportFlexB(string id) => id == ItemIds.SupportSiegeCannon || id == ItemIds.SupportWarFan;
 
         /// <summary>購入スコアへの補正 (加算)。 噛み合わなければ負を返す。
         ///
@@ -150,17 +154,35 @@ namespace AutoTest
             return adj;
         }
 
-        /// <summary>援護軸内の分岐シナジー補正 (分岐A 多段リレー / 分岐B 重砲・累積中継 / 共通基幹)。
-        /// 攻城の巨砲(案C)・二連の臼砲・導火の火皿は援護枚数が揃えば轟きの鉄球なしでも機能し、鉄球所持時はさらに強く加点する。</summary>
+        /// <summary>援護軸内の分岐シナジー補正 (案1: 分岐A 純矢多段リレー / 分岐B 純砲撃チェーン / 共通基幹 + 装備武器3能力連動)。
+        /// 二連の臼砲は轟きの鉄球と並ぶ第2の重砲発射口として扱い、導火の火皿・攻城の巨砲・総攻撃の軍配は鉄球未所持でも単独成立する。</summary>
         public static float SupportAffinity(string itemId, RunState run)
         {
             var data = ItemDatabase.Instance?.GetItem(itemId);
             if (data == null || data.axis != AxisRules.Support) return 0f;
+            bool isA = SupportBranchA.Contains(itemId);
+            bool isB = !isA && SupportBranchB.Contains(itemId);
+            bool isE = !isA && !isB && SupportEngines.Contains(itemId);
+            if (!isA && !isB && !isE) return 0f;
+
             int supTotal = OwnedInAxis(run, AxisRules.Support);
             bool selfOwned = run?.ownedPassiveItems != null && run.ownedPassiveItems.Contains(itemId);
             if (selfOwned) supTotal--;
+
+            int wAtk = 2, wDef = 0, wPen = 0;
+            if (run != null && !string.IsNullOrEmpty(run.equippedWeaponId))
+            {
+                var wd = ItemDatabase.Instance?.GetItem(run.equippedWeaponId);
+                if (wd != null)
+                {
+                    if (wd.attackPower > 0) wAtk = wd.attackPower;
+                    wDef = wd.DefenseAt(run.weaponPlus);
+                    wPen = wd.ArmorPenAt(run.weaponPlus);
+                }
+            }
+
             int cntA = 0, cntB = 0;
-            bool hasIron = false;
+            bool hasHeavy = false;
             if (run?.ownedPassiveItems != null)
             {
                 bool skippedSelf = false;
@@ -170,45 +192,64 @@ namespace AutoTest
                     if (!skippedSelf && ow == itemId) { skippedSelf = true; continue; }
                     if (SupportBranchA.Contains(ow)) cntA++;
                     else if (SupportBranchB.Contains(ow)) cntB++;
-                    if (ow == ItemIds.SupportIronBall) hasIron = true;
+                    if (IsSupportHeavyLauncher(ow)) hasHeavy = true;
                 }
             }
+
             float supAdj = 0f;
-            if (SupportBranchA.Contains(itemId))
+            if (isA)
             {
                 float bA = cntA * 0.04f;
                 if (bA > 0.16f) bA = 0.16f;
                 supAdj += bA;
+                if (wAtk >= 7 || wPen >= 6) supAdj += 0.03f;
                 if (itemId == ItemIds.SupportBottomlessQuiver && cntA == 0 && supTotal < 2) supAdj -= 0.06f;
-                if (cntB >= 2 && cntA == 0) supAdj -= 0.04f;
+                if (cntB >= 2 && cntA == 0) supAdj -= 0.05f;
             }
-            else if (SupportBranchB.Contains(itemId))
+            else if (isB)
             {
-                if (itemId == ItemIds.SupportIronBall)
+                if (IsSupportHeavyLauncher(itemId))
                 {
                     if (cntB > 0) supAdj += 0.10f;
-                    else if (supTotal >= 2) supAdj += 0.04f;
+                    else if (supTotal >= 1 || wDef >= 3) supAdj += 0.04f;
                 }
-                else
+                else if (IsSupportNeedIron(itemId))
                 {
-                    if (hasIron)
+                    if (hasHeavy)
                     {
                         float bB = cntB * 0.05f;
                         if (bB > 0.15f) bB = 0.15f;
                         supAdj += bB;
                     }
-                    else if (supTotal >= 2)
+                    else if (cntB == 0 && supTotal < 2)
                     {
-                        if (!IsSupportNeedIron(itemId)) supAdj += 0.04f;
-                    }
-                    else if (!IsSupportNeedIron(itemId))
-                    {
-                        supAdj -= 0.06f;
+                        supAdj -= 0.04f;
                     }
                 }
-                if (cntA >= 2 && cntB == 0 && itemId != ItemIds.SupportSiegeCannon) supAdj -= 0.04f;
+                else
+                {
+                    if (hasHeavy)
+                    {
+                        float bB = cntB * 0.05f;
+                        if (bB > 0.15f) bB = 0.15f;
+                        supAdj += bB;
+                    }
+                    else if (cntB > 0)
+                    {
+                        float bB = cntB * 0.04f;
+                        if (bB > 0.12f) bB = 0.12f;
+                        supAdj += bB;
+                    }
+                    else if (supTotal >= 2)
+                    {
+                        supAdj += 0.03f;
+                    }
+                }
+                if (wDef >= 5) supAdj += 0.05f;
+                else if (wDef >= 3) supAdj += 0.03f;
+                if (cntA >= 2 && cntB == 0 && !IsSupportFlexB(itemId)) supAdj -= 0.05f;
             }
-            else if (SupportEngines.Contains(itemId))
+            else
             {
                 if (supTotal >= 2) supAdj += 0.04f;
             }
