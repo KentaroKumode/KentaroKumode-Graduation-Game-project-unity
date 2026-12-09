@@ -1613,7 +1613,7 @@ namespace UI.Game2D.Battle
                     {
                         _supLastHopSfxU = _clockU;
                         if (ev.isAmmoEvent)
-                            Game2DSfx.Play("coin_few_1", 0.46f, 1.22f);
+                            Game2DSfx.Play("sup_reload_click", 0.68f, 1.00f);
                         else
                             Game2DSfx.Play("count_tick", 0.38f, Mathf.Clamp(0.96f + i * 0.025f, 0.96f, 1.42f));
                     }
@@ -1721,14 +1721,14 @@ namespace UI.Game2D.Battle
                     p.launchedDone = true;
                     if (p.kind == SupportShotKind.HeavyCannon)
                     {
-                        Game2DSfx.Play("flare_launch", 0.88f, p.bigSiege ? 0.72f : 0.80f);
+                        Game2DSfx.Play("sup_cannon_launch", 0.86f, p.bigSiege ? 0.88f : 1.00f);
                         _supLastLaunchSfxU = _clockU;
                     }
                     else if (p.kind == SupportShotKind.Aftershock)
                     {
                         if (_clockU - _supLastLaunchSfxU >= SupSfxThrottleSec)
                         {
-                            Game2DSfx.Play("flare_launch", 0.70f, p.isIncendiary ? 1.08f : 0.95f);
+                            Game2DSfx.Play("sup_cannon_launch", 0.62f, p.isIncendiary ? 1.18f : 1.10f);
                             _supLastLaunchSfxU = _clockU;
                         }
                     }
@@ -1760,8 +1760,7 @@ namespace UI.Game2D.Battle
 
                         if (p.kind == SupportShotKind.HeavyCannon)
                         {
-                            Game2DSfx.Play("flare_burst", 0.95f, p.bigSiege ? 0.76f : 0.84f);
-                            Game2DSfx.Play("crit_axe", 0.86f, p.bigSiege ? 0.78f : 0.85f);
+                            Game2DSfx.Play("sup_cannon_boom", 0.92f, p.bigSiege ? 0.90f : 1.00f);
                             _supLastHitSfxU = _clockU;
 
                             _flashE = Mathf.Max(_flashE, 0.88f);
@@ -1775,8 +1774,10 @@ namespace UI.Game2D.Battle
                         {
                             if (_clockU - _supLastHitSfxU >= SupSfxThrottleSec)
                             {
-                                Game2DSfx.Play("flare_burst", p.isIncendiary ? 0.68f : 0.55f, p.isIncendiary ? 1.18f : 0.92f);
-                                if (!p.isIncendiary) Game2DSfx.Play("hit_axe", 0.82f, 0.94f);
+                                if (p.isIncendiary)
+                                    Game2DSfx.Play("sup_fire_pillar", 0.84f, 1.00f);
+                                else
+                                    Game2DSfx.Play("sup_ap_hit", 0.86f, 1.00f);
                                 _supLastHitSfxU = _clockU;
                             }
 
