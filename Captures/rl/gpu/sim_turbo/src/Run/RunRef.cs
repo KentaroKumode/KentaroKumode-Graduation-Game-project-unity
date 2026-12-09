@@ -110,7 +110,7 @@ namespace GpuSim
             "masterSeed", "0000000000000000", "challengeSpec", "", "metaBuffMode", "1", "metaBuildAxis", "0",
             "sweepAllMetaAxes", "False", "enableAllDebuffs", "False", "itemPickMode", "1", "wiringSkill", "2",
             "shieldAbsorbsUnmitigable", "True", "forceNoRelic", "True", "forceTheoreticalRelic", "False",
-            "lockWeaponFamily", "True", "useIttBeta", "True", "challengeScoreTarget", "0", "metaRankSpec", "",
+            "lockWeaponFamily", "True", "useIttBeta", "True", "ittTimingMul", "False", "challengeScoreTarget", "0", "metaRankSpec", "",
             "robberyBlocksShops", "False", "robberySurcharge", "0", "robberyFinalShopOnly", "False",
             "robberyProvisionCost", "-1", "bossTraceFloor", "0", "gateBotPaysBlood", "True", "gateBotPaysRelics", "True",
             "gateBotPaysTransfer", "True", "rawTierRatio", "0.5", "suppressFacePartOffers", "False", "fightTraceRuns", "0",
@@ -151,8 +151,12 @@ namespace GpuSim
             EventTables.Build();   // [F-ev] イベントの番号 (Capture の RunSt.ev)・イベントのフラグを先に登録
             var gm = GameManager.Instance;
             var ar = MakeRunner(seedStart, count, Path.Combine(DataRoot, "out_" + seedStart));
-            if (RunDriver.ActiveDiffs != null && RunDriver.ActiveDiffs.Length > 0 && RunDriver.ActiveDiffs[0] > 0)
-                ar.challengeScoreTarget = RunDriver.ActiveDiffs[0] * 5;
+            if (RunDriver.ActiveDiffs != null && RunDriver.ActiveDiffs.Length > 0)
+            {
+                if (RunDriver.ActiveDiffs[0] > 0)
+                    ar.challengeScoreTarget = RunDriver.ActiveDiffs[0] * 5;
+                ar.challengeDifficultyOverride = RunDriver.DiffOfSeed;
+            }
             ShopRef.Runner = ar;   // [F-shop]
             if (RunDriver.UMode != 0) UltraOn(ar);   // [まとめ 9] RL の口 (ワーカーの中の網) で Ultra を回す
             var recF = typeof(AutoRunner).GetField("_records", P);

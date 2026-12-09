@@ -327,6 +327,7 @@ namespace AutoTest
             _scoreByTime = null;
             _ranked.Clear();
             _scoreVersion++;
+            _loaded = true;
             _useFallback = true;
             _lastLoadedSummary = "(未読み込み)";
 
@@ -614,6 +615,7 @@ namespace AutoTest
                         }
                     }
                 }
+                InjectSupportBootstrapScores();
                 pool.Sort((x, y) => _itemContinuousScore[y.id].CompareTo(_itemContinuousScore[x.id]));
                 weaponPool.Sort((x, y) => _itemContinuousScore[y.id].CompareTo(_itemContinuousScore[x.id]));
                 _ranked.Clear();
@@ -869,6 +871,57 @@ namespace AutoTest
         /// <summary>[診断] 「絶対取得」「余裕時」の判定を丸める前の値で行う (順位だけ丸める腕)。</summary>
         public static bool GateRaw = false;
 
+        /// <summary>[H4] 統計 JSON 未収録の援護軸秘宝に対するレアリティ別の正のブートストラップスコア。
+        /// PowerCuts 基準で算出するため band 単位 / RawPt 単位の双方で一貫する。</summary>
+        private static bool TryGetSupportBootstrapScore(string id, out double score)
+        {
+            score = 0;
+            if (string.IsNullOrEmpty(id)) return false;
+            var d = ItemSystem.ItemDatabase.Instance?.GetItem(id);
+            if (d == null || !d.IsPassive || d.axis != ItemSystem.PassiveSkills.AxisRules.Support) return false;
+            switch (d.rarity)
+            {
+                case ItemSystem.ItemRarity.LEGENDARY:
+                case ItemSystem.ItemRarity.MYTHIC:
+                    score = PowerCuts[0];                                           // RawScore=4 (S帯)
+                    return true;
+                case ItemSystem.ItemRarity.GOLD:
+                    score = PowerCuts[1] + (PowerCuts[0] - PowerCuts[1]) * 0.25f;   // RawScore=3 (A帯)
+                    return true;
+                case ItemSystem.ItemRarity.SILVER:
+                    score = (PowerCuts[1] + PowerCuts[2]) * 0.5f;                   // RawScore=2 (B帯)
+                    return true;
+                case ItemSystem.ItemRarity.BRONZE:
+                default:
+                    score = (PowerCuts[2] + PowerCuts[3]) * 0.5f;                   // RawScore=1 (C帯・売却防止)
+                    return true;
+            }
+        }
+
+        /// <summary>[H4] 統計 JSON に実統計が未収録の援護軸秘宝へレアリティ別正スコアを注入し、
+        /// PowerScore / RawScore / Score / InventoryPower および GPU PT/ST/UFT 全域で一貫させる。
+        /// 再学習後に実統計が存在する品 (_itemContinuousScore / _baseScore に登録済み) は上書きしない。</summary>
+        private static void InjectSupportBootstrapScores()
+        {
+            var db = ItemSystem.ItemDatabase.Instance;
+            if (db == null) return;
+            foreach (var it in db.GetAllItems())
+            {
+                if (it == null || string.IsNullOrEmpty(it.id)) continue;
+                if (_itemContinuousScore.ContainsKey(it.id) || _baseScore.ContainsKey(it.id)) continue;
+                if (!TryGetSupportBootstrapScore(it.id, out double bootScore)) continue;
+                _itemContinuousScore[it.id] = bootScore;
+                if (_scoreByTime != null)
+                {
+                    for (int t = 0; t < _scoreByTime.Length; t++)
+                    {
+                        if (_scoreByTime[t] != null && !_scoreByTime[t].ContainsKey(it.id))
+                            _scoreByTime[t][it.id] = bootScore;
+                    }
+                }
+            }
+        }
+
         public static float PowerScore(string id)
         {
             if (string.IsNullOrEmpty(id)) return Unlearned;
@@ -877,6 +930,8 @@ namespace AutoTest
             {
                 if (PriorityItemList.IsSRank(id)) return PowerCuts[0];
                 if (PriorityItemList.IsARank(id)) return PowerCuts[1]; // フォールバックは A・B 区別なし
+                if (TryGetSupportBootstrapScore(id, out double fbBoot))
+                    return BuyTierCount > 0 ? TierValue((float)fbBoot) : (float)fbBoot;
                 return Unlearned;
             }
             if (!ScoresNow().TryGetValue(id, out double v))
@@ -885,16 +940,8 @@ namespace AutoTest
                 //   全品が足切りされ、 統計が永久に溜まらない。
                 if (!_baseScore.TryGetValue(id, out v))
                 {
-                    // 新設軸 (援護) でまだ item_stats.json に学習値が無い品は、手書き初期優先度を単位非依存 (PowerCuts 基準) で当てる。
-                    //   学習サンプルが MinAcq6F に達した品から自動的に実測スコアへ置き換わる。
-                    var d = ItemSystem.ItemDatabase.Instance?.GetItem(id);
-                    if (d != null && d.axis == ItemSystem.PassiveSkills.AxisRules.Support)
-                    {
-                        float boot = PriorityItemList.IsSRank(id) ? PowerCuts[0]
-                                   : PriorityItemList.IsARank(id) ? PowerCuts[1]
-                                   : (PowerCuts[1] + PowerCuts[2]) * 0.5f;
-                        return BuyTierCount > 0 ? TierValue(boot) : boot;
-                    }
+                    if (TryGetSupportBootstrapScore(id, out double boot))
+                        return BuyTierCount > 0 ? TierValue((float)boot) : (float)boot;
                     return Unlearned;
                 }
             }
@@ -948,13 +995,20 @@ namespace AutoTest
             {
                 if (PriorityItemList.IsSRank(id)) return 4;
                 if (PriorityItemList.IsARank(id)) return 3; // フォールバックは A・B 区別なし
+                if (TryGetSupportBootstrapScore(id, out double fbBoot))
+                {
+                    for (int i = 0; i < PowerCuts.Length; i++)
+                        if (fbBoot >= PowerCuts[i]) return PowerCuts.Length - i;
+                }
                 return 0;
             }
             // **学習値が無ければ 0。** ここは所持価値の合算 (InventoryPower) に入るので、
             //   未知の品に点を与えると Power 帯 (10/25/50/80) が丸ごとずれる。
             //   Lv 補正も入れない ── 旧 RawScore と同じく素の Tier 相当だけを見る。
+            //   ただし未収録の援護軸秘宝はスコアテーブル注入と同一のブートストラップ値を通す ([H4])。
             if (!ScoresNow().TryGetValue(id, out double v)
-                && !_baseScore.TryGetValue(id, out v)) return 0;
+                && !_baseScore.TryGetValue(id, out v)
+                && !TryGetSupportBootstrapScore(id, out v)) return 0;
             v = MaskIfHidden(id, v);
             for (int i = 0; i < PowerCuts.Length; i++)
                 if (v >= PowerCuts[i]) return PowerCuts.Length - i;   // [0]→4 … [3]→1

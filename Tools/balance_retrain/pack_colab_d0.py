@@ -20,6 +20,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -37,6 +38,20 @@ UMAC_BYTES = 24 + UMAC_FLOATS * 4
 UWIR_BYTES = 32 + UMAC_FLOATS * 4
 UNAV_BYTES = 32 + UMAC_FLOATS * 4
 UATT_BYTES = 32 + UATT_FLOATS * 4
+
+PASSIVE_OVERFLOW_START = 490
+PASSIVE_OVERFLOW_END = 510
+GATE_BOON_KIND_ROLE = 8
+UMAC_SC2_MIN_NORM_FOR_TEMPER = 1.5
+
+# Legacy meta-board (73f5081b) -> Support-Axis 512-Vocab delta constants (UltraMacroPolicy.cs と完全同期)
+LEGACY_REMOVED_PASSIVES = (
+    "万象の賽盆", "宿命の音叉", "小口の錠前", "揃いのメトロノーム", "擦り切れた賽袋",
+    "曇りの合わせ鏡", "欠け目の見立て", "潮目の木札", "煙玉", "連勝の銀杯",
+)
+LEGACY_REUSED_SUPPORT_NAMES = frozenset(("轟きの鉄球", "追撃の弾帯", "進軍の角笛"))
+LEGACY_REMOVED_TERMINALS = ("役落とし", "賽振り台")
+LEGACY_ADDED_TERMINALS = frozenset(("号令の一矢", "装填台"))
 
 PROTECTED_REL_DIRS = (
     os.path.join("Captures", "rl", "gpu", "sim_neon"),
@@ -307,14 +322,13 @@ def get_git_commit(repo_root: str) -> str:
     return "unknown"
 
 
-def validate_4head_weights(path: str) -> dict[str, Any]:
-    raw = open(path, "rb").read()
+def validate_4head_bytes(raw: bytes, label: str = "<bytes>") -> dict[str, Any]:
     if len(raw) != EXPECTED_4HEAD_BYTES:
         raise ValueError(
-            f"4 頭モデルサイズ不一致: {path} ({len(raw):,} B != {EXPECTED_4HEAD_BYTES:,} B)"
+            f"4 頭モデルサイズ不一致: {label} ({len(raw):,} B != {EXPECTED_4HEAD_BYTES:,} B)"
         )
     if raw[:4] != b"UMAC":
-        raise ValueError(f"先頭チャンクが UMAC ではありません: {path}")
+        raise ValueError(f"先頭チャンクが UMAC ではありません: {label}")
     umac_hdr = struct.unpack_from("<4s5i", raw, 0)
     if umac_hdr != (b"UMAC", 512, 32, 28, 20, 128):
         raise ValueError(f"UMAC 次元不正: {umac_hdr}")
@@ -328,42 +342,242 @@ def validate_4head_weights(path: str) -> dict[str, Any]:
         if tag == b"UWIR" and off + UWIR_BYTES <= len(raw):
             mg, fv, sc, voc, emb, msd, mcd, h = struct.unpack_from("<4s7i", raw, off)
             if (mg, fv, voc, emb, msd, mcd, h) != (b"UWIR", 1, 512, 32, 28, 20, 128):
-                raise ValueError(f"UWIR ヘッダ不正: {path}")
+                raise ValueError(f"UWIR ヘッダ不正: {label}")
             wire_scope = int(sc)
             uwir_w = np.frombuffer(raw, dtype="<f4", count=UMAC_FLOATS, offset=off + 32)
             off += UWIR_BYTES
         elif tag == b"UNAV" and off + UNAV_BYTES <= len(raw):
             mg, fv, sc, voc, emb, msd, mcd, h = struct.unpack_from("<4s7i", raw, off)
             if (mg, fv, voc, emb, msd, mcd, h) != (b"UNAV", 1, 512, 32, 28, 20, 128):
-                raise ValueError(f"UNAV ヘッダ不正: {path}")
+                raise ValueError(f"UNAV ヘッダ不正: {label}")
             nav_scope = int(sc)
             unav_w = np.frombuffer(raw, dtype="<f4", count=UMAC_FLOATS, offset=off + 32)
             off += UNAV_BYTES
         elif tag == b"UATT" and off + UATT_BYTES <= len(raw):
             mg, fv, fl, voc, dm, nh, he, hc = struct.unpack_from("<4s7i", raw, off)
             if (mg, fv, voc, dm, nh, he, hc) != (b"UATT", 1, 512, 64, 8, 192, 128):
-                raise ValueError(f"UATT ヘッダ不正: {path}")
+                raise ValueError(f"UATT ヘッダ不正: {label}")
             uatt_flags = int(fl)
             uatt_w = np.frombuffer(raw, dtype="<f4", count=UATT_FLOATS, offset=off + 32)
             off += UATT_BYTES
         else:
-            raise ValueError(f"未知チャンク {tag!r} at offset {off} in {path}")
+            raise ValueError(f"未知チャンク {tag!r} at offset {off} in {label}")
 
     if off != len(raw) or uwir_w is None or unav_w is None or uatt_w is None:
-        raise ValueError(f"4 頭チャンク欠損: {path}")
+        raise ValueError(f"4 頭チャンク欠損: {label}")
 
     for nm, arr in (("UMAC", umac_w), ("UWIR", uwir_w), ("UNAV", unav_w), ("UATT", uatt_w)):
         if not bool(np.all(np.isfinite(arr))):
-            raise ValueError(f"{nm} に NaN/Inf が含まれています: {path}")
+            raise ValueError(f"{nm} に NaN/Inf が含まれています: {label}")
 
+    # UMAC 末尾 129 floats = sc2_w (128) + sc2_b (1)
+    umac_sc2_w_norm = float(np.linalg.norm(umac_w[-129:-1].astype(np.float64)))
     return {
-        "path": os.path.abspath(path),
+        "path": label,
         "bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "uatt_flags": uatt_flags,
         "wire_scope": wire_scope,
         "wire_scope_low": int(wire_scope) & 0xFF,
         "nav_scope": nav_scope,
+        "umac_sc2_w_norm": umac_sc2_w_norm,
+    }
+
+
+def validate_4head_weights(path: str) -> dict[str, Any]:
+    raw = open(path, "rb").read()
+    info = validate_4head_bytes(raw, label=os.path.abspath(path))
+    return info
+
+
+def parse_terminal_base_ids(terminal_cards_cs_path: str) -> list[str]:
+    """Assets/Scripts/CombatSystem/TerminalCards.cs の TerminalIds 定数から全 70 種の baseId を Ordinal 昇順で抽出する。"""
+    txt = open(terminal_cards_cs_path, encoding="utf-8-sig").read()
+    m_cls = re.search(r"public\s+static\s+class\s+TerminalIds\s*\{(.*?)\n\s*\}", txt, re.S)
+    if not m_cls:
+        raise ValueError(f"TerminalIds クラス定義が見つかりません: {terminal_cards_cs_path}")
+    body = re.sub(r"/\*.*?\*/", "", m_cls.group(1), flags=re.S)
+    body = re.sub(r"//.*", "", body)
+    pairs = re.findall(r'(\w+)\s*=\s*"([^"]+)"', body)
+    ids = sorted({v for k, v in pairs if k != "UpgradeMark"})
+    if len(ids) != 70:
+        raise ValueError(f"TerminalIds 抽出件数が期待 70 と不一致です ({len(ids)}): {terminal_cards_cs_path}")
+    return ids
+
+
+def build_legacy_vocab_remap_plan(items_json_path: str, terminal_cards_cs_path: str) -> dict[str, Any]:
+    """旧 meta-board (73f5081b) 512 語彙 -> 現 援護軸 512 語彙の厳密パーミュテーション計画を構築する
+    (C# UltraMacroPolicy.BuildLegacyVocabRemapPlan と 100% 同一の規則)。"""
+    raw_items = json.load(open(items_json_path, encoding="utf-8-sig"))
+    items = raw_items["items"] if isinstance(raw_items, dict) else raw_items
+    new_passives = [
+        it for it in items
+        if isinstance(it, dict)
+        and str(it.get("category", "")).lower() in ("passive", "passiveitem")
+        and it.get("id")
+    ]
+    new_passives.sort(key=lambda it: str(it["id"]))
+    n_pass = len(new_passives)
+    if n_pass <= 229:
+        raise ValueError(f"パッシブ件数が 229 以下です ({n_pass}): {items_json_path}")
+    free_start = PASSIVE_OVERFLOW_START + (n_pass - 229)
+    if free_start >= PASSIVE_OVERFLOW_END:
+        raise ValueError(f"パッシブ拡張枠が満杯です (n_pass={n_pass}, free_start={free_start})")
+
+    single_src = [-1] * 512
+    avg_src_a = [-1] * 512
+    avg_src_b = [-1] * 512
+
+    # 1. 旧 73f5081b パッシブ 229 品の Ordinal ID (1..229) を再構成
+    old_passive_set: set[str] = set()
+    for it in new_passives:
+        pid = str(it["id"])
+        is_sup = (it.get("axis") == "援護")
+        if (not is_sup) or (pid in LEGACY_REUSED_SUPPORT_NAMES):
+            old_passive_set.add(pid)
+    for rem in LEGACY_REMOVED_PASSIVES:
+        old_passive_set.add(rem)
+    old_pass_list = sorted(old_passive_set)
+    old_pass_tok = {pid: i + 1 for i, pid in enumerate(old_pass_list[:229])}
+
+    n_pass_transplanted = 0
+    n_pass_zeroed_support = 0
+    for i, it in enumerate(new_passives):
+        dst_tok = (i + 1) if i < 229 else (PASSIVE_OVERFLOW_START + (i - 229))
+        if dst_tok >= PASSIVE_OVERFLOW_END:
+            break
+        if it.get("axis") == "援護":
+            n_pass_zeroed_support += 1
+            continue
+        src_tok = old_pass_tok.get(str(it["id"]), -1)
+        if src_tok >= 0:
+            single_src[dst_tok] = src_tok
+            n_pass_transplanted += 1
+
+    # 2. 武器 (230..255)・賽 (256..275)・固定トークン (276..299, 466..469, 510..511)・消耗品 (440..465)
+    for t in range(230, 300):
+        single_src[t] = t
+    for t in range(440, 470):
+        single_src[t] = t
+    single_src[510] = 510
+    single_src[511] = 511
+
+    # 3. 端子カード base (300..369) および強化＋ (370..439)
+    new_term_list = parse_terminal_base_ids(terminal_cards_cs_path)
+    old_term_set = set(new_term_list) - set(LEGACY_ADDED_TERMINALS)
+    old_term_set.update(LEGACY_REMOVED_TERMINALS)
+    old_term_list = sorted(old_term_set)
+    old_term_tok = {tid: 300 + i for i, tid in enumerate(old_term_list[:70])}
+
+    n_term_transplanted = 0
+    n_term_zeroed = 0
+    for i, tid in enumerate(new_term_list[:70]):
+        src_tok = old_term_tok.get(tid, -1)
+        if src_tok >= 0:
+            single_src[300 + i] = src_tok
+            single_src[370 + i] = src_tok + 70
+            n_term_transplanted += 2
+        else:
+            n_term_zeroed += 2
+
+    # 4. 門恩恵 GateRelicBoon: 旧 4 段階 470..509 -> 新 2 帯 470..489 (rk=8 役->援護のみゼロ化)
+    n_gate_averaged = 0
+    for rk in range(1, 11):
+        if rk == GATE_BOON_KIND_ROLE:
+            continue
+        old_base = 470 + (rk - 1) * 4
+        new_base = 470 + (rk - 1) * 2
+        avg_src_a[new_base] = old_base
+        avg_src_b[new_base] = old_base + 1
+        avg_src_a[new_base + 1] = old_base + 2
+        avg_src_b[new_base + 1] = old_base + 3
+        n_gate_averaged += 2
+
+    return {
+        "n_passives": n_pass,
+        "free_start": free_start,
+        "single_src": single_src,
+        "avg_src_a": avg_src_a,
+        "avg_src_b": avg_src_b,
+        "n_pass_transplanted": n_pass_transplanted,
+        "n_pass_zeroed_support": n_pass_zeroed_support,
+        "n_term_transplanted": n_term_transplanted,
+        "n_term_zeroed": n_term_zeroed,
+        "n_gate_averaged": n_gate_averaged,
+    }
+
+
+def _iter_embedding_matrices(raw: bytes) -> list[tuple[str, int, int]]:
+    if len(raw) < UMAC_BYTES or raw[:4] != b"UMAC":
+        return []
+    out: list[tuple[str, int, int]] = [("UMAC", 24, 32)]
+    off = UMAC_BYTES
+    while off + 32 <= len(raw):
+        tag = raw[off : off + 4]
+        if tag == b"UWIR" and off + UWIR_BYTES <= len(raw):
+            out.append(("UWIR", off + 32, 32))
+            off += UWIR_BYTES
+        elif tag == b"UNAV" and off + UNAV_BYTES <= len(raw):
+            out.append(("UNAV", off + 32, 32))
+            off += UNAV_BYTES
+        elif tag == b"UATT" and off + UATT_BYTES <= len(raw):
+            out.append(("UATT_AK", off + 32, 64))
+            out.append(("UATT_AV", off + 32 + 512 * 64 * 4, 64))
+            off += UATT_BYTES
+        else:
+            break
+    return out
+
+
+def remap_legacy_vocab_bytes(raw: bytes, plan: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+    """旧 meta-board (73f5081b) 512 語彙 .bytes を検出した場合のみ 1 回だけ現 512 語彙へ再配置する (冪等)。
+    空きスロット [free_start..509] (現行 503..509) が全 5 行列で 0 なら既に新語彙とみなし無変換。"""
+    mats = _iter_embedding_matrices(raw)
+    if not mats:
+        return raw, {"remapped": False, "reason": "not_umac"}
+    free_start = int(plan["free_start"])
+    max_free = 0.0
+    for _nm, moff, dim in mats:
+        m = np.frombuffer(raw, dtype="<f4", count=512 * dim, offset=moff).reshape(512, dim)
+        cur = float(np.abs(m[free_start:PASSIVE_OVERFLOW_END]).max())
+        if cur > max_free:
+            max_free = cur
+    if max_free == 0.0:
+        return raw, {
+            "remapped": False,
+            "reason": "already_new_vocab",
+            "free_slot_range": [free_start, PASSIVE_OVERFLOW_END - 1],
+            "free_slot_max_before": 0.0,
+        }
+
+    single_src = plan["single_src"]
+    avg_src_a = plan["avg_src_a"]
+    avg_src_b = plan["avg_src_b"]
+    dst = bytearray(raw)
+    half = np.float32(0.5)
+    for _nm, moff, dim in mats:
+        src_m = np.frombuffer(raw, dtype="<f4", count=512 * dim, offset=moff).reshape(512, dim)
+        dst_m = np.zeros((512, dim), dtype="<f4")
+        for tok in range(512):
+            s = single_src[tok]
+            if s >= 0:
+                dst_m[tok] = src_m[s]
+            elif avg_src_a[tok] >= 0 and avg_src_b[tok] >= 0:
+                # IEEE-754 FP32: C# (a + b) * 0.5f と 1-bit 完全一致
+                dst_m[tok] = (src_m[avg_src_a[tok]] + src_m[avg_src_b[tok]]) * half
+        dst[moff : moff + 512 * dim * 4] = dst_m.tobytes()
+
+    return bytes(dst), {
+        "remapped": True,
+        "reason": "legacy_meta_board_to_support_512",
+        "free_slot_range": [free_start, PASSIVE_OVERFLOW_END - 1],
+        "free_slot_max_before": max_free,
+        "free_slot_max_after": 0.0,
+        "passives_transplanted": int(plan["n_pass_transplanted"]),
+        "passives_zeroed_support": int(plan["n_pass_zeroed_support"]),
+        "terminals_transplanted": int(plan["n_term_transplanted"]),
+        "terminals_zeroed": int(plan["n_term_zeroed"]),
+        "gate_boons_averaged": int(plan["n_gate_averaged"]),
     }
 
 
@@ -382,14 +596,19 @@ def is_d0_expanded_weights(w_info: dict[str, Any]) -> bool:
 
 
 def render_env_common_sh(w_info: dict[str, Any]) -> str:
-    if is_d0_expanded_weights(w_info):
+    sc2_norm = float(w_info.get("umac_sc2_w_norm", 0.0))
+    if sc2_norm > UMAC_SC2_MIN_NORM_FOR_TEMPER:
         block = (
-            "# Bundled weights already expanded (flags=31, wire_scope_low=14, nav_scope=1): "
+            f"# Bundled weights have unscaled UMAC sc2_w (L2={sc2_norm:.4f} > {UMAC_SC2_MIN_NORM_FOR_TEMPER}): "
+            "enable FORCE_UMAC_SCALE=1 (norm guard in temper_umac_head prevents double-scaling on resume)\n"
+            'export FORCE_UMAC_SCALE="${FORCE_UMAC_SCALE:-1}"'
+        )
+    else:
+        block = (
+            f"# Bundled weights already tempered (sc2_w L2={sc2_norm:.4f} <= {UMAC_SC2_MIN_NORM_FOR_TEMPER}): "
             "prevent UMAC double-scaling when launching run_synapse_pbt_mps.sh\n"
             'export FORCE_UMAC_SCALE="${FORCE_UMAC_SCALE:-0}"'
         )
-    else:
-        block = "# Bundled weights pre-expansion: keep run_synapse_pbt_mps.sh FORCE_UMAC_SCALE default (auto)"
     return ENV_COMMON_SH.replace("__FORCE_UMAC_SCALE_BLOCK__", block)
 
 
@@ -624,16 +843,93 @@ def _replace_exact_once(txt: str, old: str, new: str, label: str) -> str:
     return txt
 
 
-def patch_and_verify_trainer(fn: str, raw_text: str) -> str:
-    """common_root 側の原本を書き換えずに、ステージ出力用のトレーナーへ 242 パッシブ語彙同期を確定適用し構文検証する。"""
+def _build_trainer_vocab_remap_code(plan: dict[str, Any]) -> str:
+    free_start = int(plan["free_start"])
+    s_src = tuple(int(x) for x in plan["single_src"])
+    a_src = tuple(int(x) for x in plan["avg_src_a"])
+    b_src = tuple(int(x) for x in plan["avg_src_b"])
+    return (
+        f"LEGACY_VOCAB_FREE_START = {free_start}\n"
+        f"LEGACY_VOCAB_SINGLE_SRC = {s_src!r}\n"
+        f"LEGACY_VOCAB_AVG_SRC_A = {a_src!r}\n"
+        f"LEGACY_VOCAB_AVG_SRC_B = {b_src!r}\n"
+        "\n"
+        "\n"
+        "def maybe_remap_legacy_vocab_raw(raw: bytes):\n"
+        "    \"\"\"Idempotent legacy meta-board (73f5081b) -> Support-axis 512-vocab row remapper.\"\"\"\n"
+        "    if len(raw) < UMAC_BYTES or raw[:4] != b'UMAC':\n"
+        "        return raw, False\n"
+        "    mats = [(24, 32)]\n"
+        "    off = UMAC_BYTES\n"
+        "    while off + 32 <= len(raw):\n"
+        "        tg = raw[off:off + 4]\n"
+        "        if tg == b'UWIR' and off + UWIR_BYTES <= len(raw):\n"
+        "            mats.append((off + 32, 32))\n"
+        "            off += UWIR_BYTES\n"
+        "        elif tg == b'UNAV' and off + UWIR_BYTES <= len(raw):\n"
+        "            mats.append((off + 32, 32))\n"
+        "            off += UWIR_BYTES\n"
+        "        elif tg == b'UATT' and off + UATT_BYTES <= len(raw):\n"
+        "            mats.append((off + 32, ATT_D))\n"
+        "            mats.append((off + 32 + 512 * ATT_D * 4, ATT_D))\n"
+        "            off += UATT_BYTES\n"
+        "        else:\n"
+        "            break\n"
+        "    is_legacy = False\n"
+        "    for moff, dim in mats:\n"
+        "        m = np.frombuffer(raw, dtype='<f4', count=512 * dim, offset=moff).reshape(512, dim)\n"
+        "        if float(np.abs(m[LEGACY_VOCAB_FREE_START:510]).max()) > 0.0:\n"
+        "            is_legacy = True\n"
+        "            break\n"
+        "    if not is_legacy:\n"
+        "        return raw, False\n"
+        "    dst = bytearray(raw)\n"
+        "    half = np.float32(0.5)\n"
+        "    for moff, dim in mats:\n"
+        "        src_m = np.frombuffer(raw, dtype='<f4', count=512 * dim, offset=moff).reshape(512, dim)\n"
+        "        dst_m = np.zeros((512, dim), dtype='<f4')\n"
+        "        for tok in range(512):\n"
+        "            s = LEGACY_VOCAB_SINGLE_SRC[tok]\n"
+        "            if s >= 0:\n"
+        "                dst_m[tok] = src_m[s]\n"
+        "            elif LEGACY_VOCAB_AVG_SRC_A[tok] >= 0 and LEGACY_VOCAB_AVG_SRC_B[tok] >= 0:\n"
+        "                dst_m[tok] = (src_m[LEGACY_VOCAB_AVG_SRC_A[tok]] + src_m[LEGACY_VOCAB_AVG_SRC_B[tok]]) * half\n"
+        "        dst[moff:moff + 512 * dim * 4] = dst_m.tobytes()\n"
+        "    return bytes(dst), True\n"
+        "\n"
+        "\n"
+    )
+
+
+def patch_and_verify_trainer(fn: str, raw_text: str, remap_plan: dict[str, Any] | None = None) -> str:
+    """common_root 側の原本を書き換えずに、ステージ出力用のトレーナーへ 242 パッシブ語彙同期・
+    [C2] 冪等語彙リマッパ・[H5] UMAC sc2_w ノルムガードを確定適用し構文検証する。"""
     txt = raw_text.replace("\r\n", "\n").replace("\r", "\n")
 
     if fn == "train_synapse_turbo.py":
+        if remap_plan is None:
+            raise ValueError("train_synapse_turbo.py のパッチ適用には remap_plan が必須です")
         txt = _replace_exact_once(
             txt,
             "for lo, hi in [(1, 230), (300, 370)]:\n",
             "for lo, hi in [(1, 230), (300, 370), (490, 510)]:\n",
             f"{fn}:_init_uatt_zero",
+        )
+        txt = _replace_exact_once(
+            txt,
+            (
+                "            ak_cpu[0].zero_()\n"
+                "            av_cpu[0].zero_()\n"
+                "            for tok_chk in (\n"
+            ),
+            (
+                "            ak_cpu[0].zero_()\n"
+                "            av_cpu[0].zero_()\n"
+                "            ak_cpu[LEGACY_VOCAB_FREE_START:510].zero_()\n"
+                "            av_cpu[LEGACY_VOCAB_FREE_START:510].zero_()\n"
+                "            for tok_chk in (\n"
+            ),
+            f"{fn}:_init_uatt_zero_free_slots",
         )
         txt = _replace_exact_once(
             txt,
@@ -646,6 +942,180 @@ def patch_and_verify_trainer(fn: str, raw_text: str) -> str:
             "umac_valid_cid = ((cand_ids_pad > 0) & (cand_ids_pad < 230)) | ((cand_ids_pad >= 300) & (cand_ids_pad < 370))\n",
             "umac_valid_cid = ((cand_ids_pad > 0) & (cand_ids_pad < 230)) | ((cand_ids_pad >= 300) & (cand_ids_pad < 370)) | ((cand_ids_pad >= 490) & (cand_ids_pad < 510))\n",
             f"{fn}:umac_valid_cid",
+        )
+        # [C2] 冪等 512 語彙リマッパを SynapseNet の直前に注入
+        txt = _replace_exact_once(
+            txt,
+            "        return logits.masked_fill(~cand_mask, -1e30)\n\n\nclass SynapseNet(nn.Module):\n",
+            "        return logits.masked_fill(~cand_mask, -1e30)\n\n\n"
+            + _build_trainer_vocab_remap_code(remap_plan)
+            + "class SynapseNet(nn.Module):\n",
+            f"{fn}:inject_vocab_remapper",
+        )
+        # [C2] load_bytes で旧語彙を安全に 1 回だけリマップ＋ゼロ化新規トークン行を N(0, 0.04) 初期化
+        txt = _replace_exact_once(
+            txt,
+            (
+                '        if len(raw) < UMAC_BYTES or raw[:4] != b"UMAC":\n'
+                '            raise ValueError(f"Invalid UMAC header: {path}")\n'
+                '        umac_arr = np.frombuffer(raw, dtype="<f4", count=UMAC_FLOATS, offset=24).copy()\n'
+            ),
+            (
+                '        if len(raw) < UMAC_BYTES or raw[:4] != b"UMAC":\n'
+                '            raise ValueError(f"Invalid UMAC header: {path}")\n'
+                "        raw, _did_vocab_remap = maybe_remap_legacy_vocab_raw(raw)\n"
+                "        if _did_vocab_remap:\n"
+                "            print(\n"
+                '                f"[vocab-remap] Legacy 512-vocab detected in {os.path.basename(str(path))}; "\n'
+                '                "remapped rows to Support-axis 512-vocab (idempotent)",\n'
+                "                flush=True,\n"
+                "            )\n"
+                '        umac_arr = np.frombuffer(raw, dtype="<f4", count=UMAC_FLOATS, offset=24).copy()\n'
+            ),
+            f"{fn}:load_bytes_vocab_remap",
+        )
+        txt = _replace_exact_once(
+            txt,
+            (
+                "        self.maybe_init_chal_vocab(init_seed=init_seed)\n"
+                "        return found_uatt\n"
+            ),
+            (
+                "        self.maybe_init_chal_vocab(init_seed=init_seed)\n"
+                "        self.maybe_init_zero_active_vocab(init_seed=init_seed)\n"
+                "        return found_uatt\n"
+                "\n"
+                "    def maybe_init_zero_active_vocab(self, init_seed: int = 20261202, std: float = 0.04) -> bool:\n"
+                '        """Initialize ONLY all-zero active token rows (e.g. new Support relics/terminals/boons) to N(0, std).\n'
+                '        Preserves all continuing non-zero tokens and keeps row 0 + unused [LEGACY_VOCAB_FREE_START:510] strictly 0.0."""\n'
+                "        active_tids = (\n"
+                "            list(range(1, 230))\n"
+                "            + list(range(490, LEGACY_VOCAB_FREE_START))\n"
+                "            + list(range(300, 440))\n"
+                "            + list(range(470, 490))\n"
+                "        )\n"
+                "        g = torch.Generator().manual_seed(int(init_seed) + 909)\n"
+                "        changed = False\n"
+                "        with torch.no_grad():\n"
+                "            for mat, dim in (\n"
+                "                (self.item_emb, 32),\n"
+                "                (self.uwir.item_emb, 32),\n"
+                "                (self.unav.item_emb, 32),\n"
+                "                (self.a_ak, ATT_D),\n"
+                "                (self.a_av, ATT_D),\n"
+                "            ):\n"
+                "                dev = mat.device\n"
+                "                m_cpu = mat.detach().cpu().clone()\n"
+                "                mod = False\n"
+                "                for tid in active_tids:\n"
+                "                    vec = torch.randn((dim,), dtype=torch.float32, generator=g) * float(std)\n"
+                "                    if float(m_cpu[tid].abs().max().item()) == 0.0:\n"
+                "                        m_cpu[tid].copy_(vec)\n"
+                "                        mod = True\n"
+                "                if mod:\n"
+                "                    m_cpu[0].zero_()\n"
+                "                    m_cpu[LEGACY_VOCAB_FREE_START:510].zero_()\n"
+                "                    mat.data.copy_(m_cpu.to(dev))\n"
+                "                    changed = True\n"
+                "        return changed\n"
+            ),
+            f"{fn}:maybe_init_zero_active_vocab",
+        )
+        # [H5] temper_umac_head へ sc2_w ノルム閾値ガードを追加 (チェックポイント再開・Gen6 での二重縮小を防止)
+        txt = _replace_exact_once(
+            txt,
+            (
+                "    def temper_umac_head(self, scale: float):\n"
+                "        if scale < 0.0 or abs(scale - 1.0) < 1e-7:\n"
+                "            return\n"
+                "        with torch.no_grad():\n"
+                "            self.sc2_w.mul_(float(scale))\n"
+                "            self.sc2_b.mul_(float(scale))\n"
+            ),
+            (
+                f"    def temper_umac_head(self, scale: float, min_norm: float = {UMAC_SC2_MIN_NORM_FOR_TEMPER}) -> bool:\n"
+                "        if scale < 0.0 or abs(scale - 1.0) < 1e-7:\n"
+                "            return False\n"
+                "        with torch.no_grad():\n"
+                "            cur_norm = float(self.sc2_w.detach().float().norm().item())\n"
+                "            if scale < 1.0 and min_norm > 0.0 and cur_norm <= float(min_norm):\n"
+                "                print(\n"
+                '                    f"[temper_umac_head] skipped (sc2_w L2={cur_norm:.4f} <= {min_norm:.2f}; already tempered)",\n'
+                "                    flush=True,\n"
+                "                )\n"
+                "                return False\n"
+                "            self.sc2_w.mul_(float(scale))\n"
+                "            self.sc2_b.mul_(float(scale))\n"
+                "            new_norm = float(self.sc2_w.detach().float().norm().item())\n"
+                "            print(\n"
+                '                f"[temper_umac_head] applied scale={scale:.3f} (sc2_w L2 {cur_norm:.4f} -> {new_norm:.4f})",\n'
+                "                flush=True,\n"
+                "            )\n"
+                "            return True\n"
+            ),
+            f"{fn}:temper_umac_head_norm_guard",
+        )
+        # [C2] export_bytes で未使用拡張スロット [LEGACY_VOCAB_FREE_START:510] を常に 0 保持し冪等性を永続化
+        txt = _replace_exact_once(
+            txt,
+            (
+                '        """Export unified 4-chunk binary (UMAC + UWIR + UNAV + UATT) in exact IEEE-754 FP32."""\n'
+                "        out_dir = os.path.dirname(os.path.abspath(out_path))\n"
+            ),
+            (
+                '        """Export unified 4-chunk binary (UMAC + UWIR + UNAV + UATT) in exact IEEE-754 FP32."""\n'
+                "        with torch.no_grad():\n"
+                "            for _emb_m in (self.item_emb, self.uwir.item_emb, self.unav.item_emb, self.a_ak, self.a_av):\n"
+                "                _emb_m.data[0].zero_()\n"
+                "                _emb_m.data[LEGACY_VOCAB_FREE_START:510].zero_()\n"
+                "        out_dir = os.path.dirname(os.path.abspath(out_path))\n"
+            ),
+            f"{fn}:export_bytes_preserve_free_zero",
+        )
+        # [C2] --remap-vocab CLI オプション対応
+        txt = _replace_exact_once(
+            txt,
+            (
+                '    ap.add_argument("--force-umac-scale", action="store_true", help="Apply --umac-scale even when --resume-weights already has a UATT chunk")\n'
+                '    ap.add_argument("--resume-weights", default="", help="Optional warm-start .bytes")\n'
+            ),
+            (
+                '    ap.add_argument("--force-umac-scale", action="store_true", help="Apply --umac-scale even when --resume-weights already has a UATT chunk")\n'
+                '    ap.add_argument("--remap-vocab", action="store_true", help="Verify/log idempotent legacy->Support 512-vocab row remapping on weight load")\n'
+                '    ap.add_argument("--resume-weights", default="", help="Optional warm-start .bytes")\n'
+            ),
+            f"{fn}:cli_remap_vocab",
+        )
+        # [H5] startup ログへ temper_umac_head の適用/スキップ結果を反映
+        txt = _replace_exact_once(
+            txt,
+            (
+                "                if (not has_uatt) or args.force_umac_scale:\n"
+                "                    net_start.temper_umac_head(args.umac_scale)\n"
+                '                    src_desc = f"resume({os.path.basename(args.resume_weights)}) + flags={eff_uatt_flags} + umac_scale={args.umac_scale:.2f}"\n'
+            ),
+            (
+                "                if (not has_uatt) or args.force_umac_scale:\n"
+                "                    _scaled = net_start.temper_umac_head(args.umac_scale)\n"
+                '                    _s_tag = f"umac_scale={args.umac_scale:.2f}" if _scaled else "umac_scale=skipped(already tempered)"\n'
+                '                    src_desc = f"resume({os.path.basename(args.resume_weights)}) + flags={eff_uatt_flags} + {_s_tag}"\n'
+            ),
+            f"{fn}:resume_temper_log",
+        )
+        txt = _replace_exact_once(
+            txt,
+            (
+                "                if (not has_uatt) or args.force_umac_scale:\n"
+                "                    net_start.temper_umac_head(args.umac_scale)\n"
+                '                    src_desc = f"{os.path.basename(seed_base)} + flags={eff_uatt_flags} + umac_scale={args.umac_scale:.2f}"\n'
+            ),
+            (
+                "                if (not has_uatt) or args.force_umac_scale:\n"
+                "                    _scaled = net_start.temper_umac_head(args.umac_scale)\n"
+                '                    _s_tag = f"umac_scale={args.umac_scale:.2f}" if _scaled else "umac_scale=skipped(already tempered)"\n'
+                '                    src_desc = f"{os.path.basename(seed_base)} + flags={eff_uatt_flags} + {_s_tag}"\n'
+            ),
+            f"{fn}:init_temper_log",
         )
     elif fn == "analyze_synapse.py":
         txt = _replace_exact_once(
@@ -759,6 +1229,7 @@ def main(argv: list[str] | None = None) -> int:
     enemies_src = os.path.join(repo_root, "Assets", "Resources", "enemies.json")
     meta_src = os.path.join(repo_root, "Assets", "Resources", "meta_board_panels.json")
     events_dir = os.path.join(repo_root, "Assets", "Resources", "Events")
+    terminal_cards_src = os.path.join(repo_root, "Assets", "Scripts", "CombatSystem", "TerminalCards.cs")
     weights_src = os.path.abspath(args.weights) if args.weights else os.path.join(
         repo_root, "Assets", "Resources", "rl_macro_ultra_max.bytes"
     )
@@ -768,10 +1239,10 @@ def main(argv: list[str] | None = None) -> int:
     train_turbo_dir = resolve_train_turbo_dir(repo_root, common_root, sim_turbo_dir)
     pbt_sh_src = resolve_pbt_sh(repo_root, common_root, sim_turbo_dir)
     raw_rl_root = resolve_rl_root(repo_root, common_root, sim_turbo_dir)
-    gen6_weights_src, gen6_info = resolve_gen6_weights(repo_root, common_root, train_turbo_dir)
+    gen6_weights_src, gen6_src_info = resolve_gen6_weights(repo_root, common_root, train_turbo_dir)
 
     required_files = [
-        items_src, enemies_src, meta_src, weights_src, base_weights_src, pbt_sh_src, csproj_path,
+        items_src, enemies_src, meta_src, terminal_cards_src, weights_src, base_weights_src, pbt_sh_src, csproj_path,
         os.path.join(raw_rl_root, "Assets", "Scripts", "AutoTest", "RlBridge.cs"),
     ]
     for fn in REQUIRED_TRAINERS:
@@ -788,20 +1259,38 @@ def main(argv: list[str] | None = None) -> int:
     if not event_txts:
         raise FileNotFoundError(f"Events/*.txt が見つかりません: {events_dir}")
 
-    # 4 頭重み検証
-    w_info = validate_4head_weights(weights_src)
-    bw_info = validate_4head_weights(base_weights_src)
+    # [C2] 512 語彙パーミュテーション計画の構築および 4 頭重み検証・冪等リマップ (原本読み取り専用・メモリ上変換)
+    remap_plan = build_legacy_vocab_remap_plan(items_src, terminal_cards_src)
+    w_src_info = validate_4head_weights(weights_src)
+    bw_src_info = validate_4head_weights(base_weights_src)
+    w_raw_packed, w_remap_info = remap_legacy_vocab_bytes(open(weights_src, "rb").read(), remap_plan)
+    bw_raw_packed, bw_remap_info = remap_legacy_vocab_bytes(open(base_weights_src, "rb").read(), remap_plan)
+    w_info = validate_4head_bytes(w_raw_packed, label=weights_src)
+    bw_info = validate_4head_bytes(bw_raw_packed, label=base_weights_src)
+    w_info["source_sha256"] = w_src_info["sha256"]
+    w_info["vocab_remap"] = w_remap_info
+    bw_info["source_sha256"] = bw_src_info["sha256"]
+    bw_info["vocab_remap"] = bw_remap_info
+
+    gen6_raw_packed: bytes | None = None
+    gen6_info: dict[str, Any] | None = None
+    if gen6_weights_src is not None and gen6_src_info is not None:
+        gen6_raw_packed, gen6_remap_info = remap_legacy_vocab_bytes(open(gen6_weights_src, "rb").read(), remap_plan)
+        gen6_info = validate_4head_bytes(gen6_raw_packed, label=gen6_weights_src)
+        gen6_info["source_sha256"] = gen6_src_info["sha256"]
+        gen6_info["vocab_remap"] = gen6_remap_info
+
     if w_info["uatt_flags"] != 31 or w_info["wire_scope_low"] != 14 or w_info["nav_scope"] != 1:
         print(
             f"[WARN] 難易度 0 標準ヘッダ (flags=31, ws_low=14, ns=1) と異なる重みです: "
             f"flags={w_info['uatt_flags']}, ws={w_info['wire_scope']} (low={w_info['wire_scope_low']}), ns={w_info['nav_scope']}"
         )
 
-    # トレーナー 242 パッシブ同期＆構文事前検証 (メモリ上のみ・原本読み取り専用)
+    # トレーナー 242 パッシブ同期＋[C2]語彙リマッパ＋[H5]ノルムガード＆構文事前検証 (メモリ上のみ・原本読み取り専用)
     staged_trainers: dict[str, str] = {}
     for fn in REQUIRED_TRAINERS:
         raw_py = open(os.path.join(train_turbo_dir, fn), encoding="utf-8-sig").read()
-        staged_trainers[fn] = patch_and_verify_trainer(fn, raw_py)
+        staged_trainers[fn] = patch_and_verify_trainer(fn, raw_py, remap_plan=remap_plan)
     compile(TRAIN_SYNAPSE_SHIM_PY, "train_synapse.py", "exec")
     compile(GTRJ_SHIM_PY, "gtrj.py", "exec")
 
@@ -830,14 +1319,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  Isolated Obj/Bin : {obj_dir} / {bin_dir}")
     print(f"  items.json SHA   : {items_sha}")
     print(f"  enemies.json SHA : {enemies_sha}")
+    _w_rm = "remapped(legacy->support512)" if w_remap_info.get("remapped") else "already_new_512"
     print(
         f"  Weights (Prod)   : {os.path.basename(weights_src)} ({w_info['bytes']:,} B, "
-        f"SHA={w_info['sha256'][:16]}..., flags={w_info['uatt_flags']}, ws={w_info['wire_scope']}, ns={w_info['nav_scope']})"
+        f"SHA={w_info['sha256'][:16]}..., sc2_L2={w_info['umac_sc2_w_norm']:.4f}, vocab={_w_rm}, "
+        f"flags={w_info['uatt_flags']}, ws={w_info['wire_scope']}, ns={w_info['nav_scope']})"
     )
     if gen6_info is not None and gen6_weights_src is not None:
+        _g6_rm = "remapped(legacy->support512)" if gen6_info.get("vocab_remap", {}).get("remapped") else "already_new_512"
         print(
             f"  Weights (Gen6)   : rl_macro_ultra_gen6.bytes <- {gen6_weights_src} ({gen6_info['bytes']:,} B, "
-            f"SHA={gen6_info['sha256'][:16]}..., flags={gen6_info['uatt_flags']}, ws={gen6_info['wire_scope']}, ns={gen6_info['nav_scope']})"
+            f"SHA={gen6_info['sha256'][:16]}..., sc2_L2={gen6_info['umac_sc2_w_norm']:.4f}, vocab={_g6_rm}, "
+            f"flags={gen6_info['uatt_flags']}, ws={gen6_info['wire_scope']}, ns={gen6_info['nav_scope']})"
         )
     else:
         print("  Weights (Gen6)   : 未検出 (rl_macro_ultra_max.bytes のみ同梱)")
@@ -856,8 +1349,20 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  Protected Exes   : {len(win_bin_exe_list)} 件 ({', '.join(win_bin_exe_list) if win_bin_exe_list else 'なし'})")
     print(f"  Learning Dir     : {learning_dir or '(未検出 — フォールバック注意)'}")
     print(f"  Events (*.txt)   : {len(event_txts)} ファイル")
-    _exp_lbl = "0 (拡張済み二重縮小防止)" if is_d0_expanded_weights(w_info) else "auto (未拡張重み)"
+    _need_temper = float(w_info["umac_sc2_w_norm"]) > UMAC_SC2_MIN_NORM_FOR_TEMPER
+    _exp_lbl = (
+        f"1 (sc2_w L2={w_info['umac_sc2_w_norm']:.4f} > {UMAC_SC2_MIN_NORM_FOR_TEMPER}, 未縮小・ノルムガード付)"
+        if _need_temper
+        else f"0 (sc2_w L2={w_info['umac_sc2_w_norm']:.4f} <= {UMAC_SC2_MIN_NORM_FOR_TEMPER}, 縮小済)"
+    )
     print(f"  env_common.sh    : VAL_SEED0=146000000, FORCE_UMAC_SCALE={_exp_lbl}")
+    print(
+        f"  Vocab Remap Plan : passives={remap_plan['n_passives']} "
+        f"(transplant={remap_plan['n_pass_transplanted']}, zero_support={remap_plan['n_pass_zeroed_support']}, "
+        f"free={remap_plan['free_start']}..{PASSIVE_OVERFLOW_END - 1}), "
+        f"terminals=(transplant={remap_plan['n_term_transplanted']}, zero={remap_plan['n_term_zeroed']}), "
+        f"gate_boon_avg={remap_plan['n_gate_averaged']}"
+    )
     print("  [GUARD] 全出力・中間パスは保護領域外であることを確認済み。")
 
     dotnet_bin = (
@@ -953,11 +1458,19 @@ def main(argv: list[str] | None = None) -> int:
             if os.path.isfile(bt):
                 shutil.copy2(bt, os.path.join(pkg_dir, "data", "AutoRunLogs", "learning", "boss_tuning.json"))
 
-        shutil.copy2(weights_src, os.path.join(pkg_dir, "weights", "rl_macro_ultra_max.bytes"))
-        shutil.copy2(base_weights_src, os.path.join(pkg_dir, "weights", "rl_macro_ultra_base.bytes"))
-        shutil.copy2(weights_src, os.path.join(pkg_dir, "weights", "prev_4head.bytes"))
-        if gen6_weights_src is not None and gen6_info is not None:
-            shutil.copy2(gen6_weights_src, os.path.join(pkg_dir, "weights", "rl_macro_ultra_gen6.bytes"))
+        with open(os.path.join(pkg_dir, "weights", "rl_macro_ultra_max.bytes"), "wb") as wf:
+            wf.write(w_raw_packed)
+        with open(os.path.join(pkg_dir, "weights", "rl_macro_ultra_base.bytes"), "wb") as wf:
+            wf.write(bw_raw_packed)
+        with open(os.path.join(pkg_dir, "weights", "prev_4head.bytes"), "wb") as wf:
+            wf.write(w_raw_packed)
+        gpusim_res_max = os.path.join(gpusim_out, "Resources", "rl_macro_ultra_max.bytes")
+        if os.path.isfile(gpusim_res_max):
+            with open(gpusim_res_max, "wb") as wf:
+                wf.write(w_raw_packed)
+        if gen6_raw_packed is not None and gen6_info is not None:
+            with open(os.path.join(pkg_dir, "weights", "rl_macro_ultra_gen6.bytes"), "wb") as wf:
+                wf.write(gen6_raw_packed)
 
         print("[3/5] 難易度 0 トレーナー (242 パッシブ同期済)・ランチャー・マニフェストを LF 統一で配置中...")
         for fn, txt in staged_trainers.items():
@@ -974,23 +1487,29 @@ def main(argv: list[str] | None = None) -> int:
         bundled_weights_map: dict[str, Any] = {
             "rl_macro_ultra_max.bytes": {
                 "sha256": w_info["sha256"],
+                "source_sha256": w_info["source_sha256"],
                 "bytes": w_info["bytes"],
                 "uatt_flags": w_info["uatt_flags"],
                 "wire_scope": w_info["wire_scope"],
                 "wire_scope_low": w_info["wire_scope_low"],
                 "nav_scope": w_info["nav_scope"],
+                "umac_sc2_w_norm": round(float(w_info["umac_sc2_w_norm"]), 6),
                 "already_expanded": expanded_flag,
+                "vocab_remap": w_info["vocab_remap"],
             }
         }
         if gen6_info is not None:
             bundled_weights_map["rl_macro_ultra_gen6.bytes"] = {
                 "sha256": gen6_info["sha256"],
+                "source_sha256": gen6_info["source_sha256"],
                 "bytes": gen6_info["bytes"],
                 "uatt_flags": gen6_info["uatt_flags"],
                 "wire_scope": gen6_info["wire_scope"],
                 "wire_scope_low": gen6_info["wire_scope_low"],
                 "nav_scope": gen6_info["nav_scope"],
+                "umac_sc2_w_norm": round(float(gen6_info["umac_sc2_w_norm"]), 6),
                 "already_expanded": is_d0_expanded_weights(gen6_info),
+                "vocab_remap": gen6_info["vocab_remap"],
             }
 
         manifest: dict[str, Any] = {
@@ -1003,7 +1522,10 @@ def main(argv: list[str] | None = None) -> int:
             "enemies_json_sha256": enemies_sha,
             "meta_board_panels_sha256": meta_sha,
             "weights_sha256": w_info["sha256"],
+            "weights_source_sha256": w_info["source_sha256"],
             "weights_bytes": w_info["bytes"],
+            "weights_umac_sc2_w_norm": round(float(w_info["umac_sc2_w_norm"]), 6),
+            "weights_vocab_remapped": bool(w_info["vocab_remap"].get("remapped")),
             "uatt_flags": w_info["uatt_flags"],
             "wire_scope": w_info["wire_scope"],
             "wire_scope_low": w_info["wire_scope_low"],
@@ -1012,7 +1534,7 @@ def main(argv: list[str] | None = None) -> int:
             "gen6_weights_bundled": gen6_info is not None,
             "bundled_weights": bundled_weights_map,
             "env_val_seed0_default": 146000000,
-            "env_force_umac_scale_default": "0" if expanded_flag else "auto",
+            "env_force_umac_scale_default": "1" if _need_temper else "0",
             "base_weights_sha256": bw_info["sha256"],
             "trainers": list(REQUIRED_TRAINERS),
             "events_count": len(event_txts),
@@ -1020,7 +1542,10 @@ def main(argv: list[str] | None = None) -> int:
         if gen6_info is not None:
             manifest["gen6_weights_name"] = "rl_macro_ultra_gen6.bytes"
             manifest["gen6_weights_sha256"] = gen6_info["sha256"]
+            manifest["gen6_weights_source_sha256"] = gen6_info["source_sha256"]
             manifest["gen6_weights_bytes"] = gen6_info["bytes"]
+            manifest["gen6_umac_sc2_w_norm"] = round(float(gen6_info["umac_sc2_w_norm"]), 6)
+            manifest["gen6_vocab_remapped"] = bool(gen6_info["vocab_remap"].get("remapped"))
             manifest["gen6_uatt_flags"] = gen6_info["uatt_flags"]
             manifest["gen6_wire_scope"] = gen6_info["wire_scope"]
             manifest["gen6_wire_scope_low"] = gen6_info["wire_scope_low"]
@@ -1046,7 +1571,7 @@ def main(argv: list[str] | None = None) -> int:
             for entry in sorted(os.listdir(pkg_dir)):
                 tf_out.add(os.path.join(pkg_dir, entry), arcname=entry, filter=reset_perm)
 
-        print("[5/5] アーカイブ整合性検証 (ELF / 実行権限 / LF / Python構文 / 保護領域不変)...")
+        print("[5/5] アーカイブ整合性検証 (ELF / 実行権限 / LF / Python構文 / 512語彙冪等性 / 保護領域不変)...")
         seen_elf = False
         seen_gen6 = False
         with tarfile.open(tar_path, "r:gz") as tf_chk:
@@ -1062,6 +1587,12 @@ def main(argv: list[str] | None = None) -> int:
                         raise RuntimeError(f"CR バイトが混入しています: {m.name}")
                     if m.name.endswith(".py"):
                         compile(data.decode("utf-8"), m.name, "exec")
+                if m.name.startswith("weights/") and m.name.endswith(".bytes"):
+                    w_buf = tf_chk.extractfile(m).read()
+                    validate_4head_bytes(w_buf, label=m.name)
+                    _, chk_rm = remap_legacy_vocab_bytes(w_buf, remap_plan)
+                    if chk_rm.get("remapped"):
+                        raise RuntimeError(f"アーカイブ内重みが旧語彙のまま未リマップです: {m.name}")
                 if m.name == "gpusim/GpuSim":
                     if tf_chk.extractfile(m).read(4) != b"\x7fELF":
                         raise RuntimeError("アーカイブ内 gpusim/GpuSim が ELF ではありません")

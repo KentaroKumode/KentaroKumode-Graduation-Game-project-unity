@@ -169,10 +169,23 @@ namespace GpuSim
         public static bool AttLoaded;
         public static int AttFlags = 0;
         public static int UFT_BuyScoreOff, UFT_CursePenOff;
+        private static string _pendingRemapPath;
+        private static int _pendingRemapVer;
 
         public static void LoadWeights(string path, int ver = 0)
         {
             byte[] raw = File.ReadAllBytes(path);
+            if (ItemSystem.ItemDatabase.Instance != null)
+            {
+                raw = UltraMacroPolicy.MaybeRemapLegacyVocabBytes(raw);
+                _pendingRemapPath = null;
+            }
+            else
+            {
+                // ParseBot 等で ItemDatabase 初期化前に呼ばれた場合は Build() 後に正規リマップを適用する
+                _pendingRemapPath = path;
+                _pendingRemapVer = ver;
+            }
             if (raw.Length < 24 || raw[0] != (byte)'U' || raw[1] != (byte)'M' || raw[2] != (byte)'A' || raw[3] != (byte)'C')
                 throw new Exception("UMAC ヘッダ不正: " + path);
             using var ms = new MemoryStream(raw);
@@ -234,6 +247,13 @@ namespace GpuSim
         {
             if (RunTables.RT == null) RunTables.Build();
             if (EventTables.EvTbl == null) EventTables.Build();
+            if (!string.IsNullOrEmpty(_pendingRemapPath) && ItemSystem.ItemDatabase.Instance != null)
+            {
+                string p = _pendingRemapPath;
+                int v = _pendingRemapVer;
+                _pendingRemapPath = null;
+                LoadWeights(p, v);
+            }
             int nItems = RunTables.RT[RTI.N_Items];
             int nCons  = RunTables.RT[RTI.N_Cons];
             int nTerms = RunTables.RT[RTI.N_Terms];

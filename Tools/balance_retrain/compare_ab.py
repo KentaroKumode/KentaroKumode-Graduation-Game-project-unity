@@ -21,7 +21,8 @@ from typing import Any
 import numpy as np
 
 Z_95 = 1.959963984540054
-RANKED_AXES = ["会心", "出血", "毒", "臨界", "充電", "シールド", "山札", "役"]
+RANKED_AXES = ["会心", "出血", "毒", "臨界", "充電", "シールド", "山札", "援護"]
+LEGACY_ROLE_AXIS = "役"
 ACTIVE_DEPTHS = [(1, "1層"), (3, "3層(画面2層)"), (5, "5層(画面3層)"), (6, "6層(画面4層)"), (7, "7層(決戦)")]
 
 
@@ -249,21 +250,36 @@ def compute_axis_diffs(rows_a: list[dict[str, str]], rows_b: list[dict[str, str]
     ar_b = collections.Counter(r.get("primary_axis") or "(軸なし)" for r in rows_b)
     aw_b = collections.Counter(r.get("primary_axis") or "(軸なし)" for r in rows_b if to_int(r.get("win")) == 1)
 
-    def shannon(cnt: collections.Counter) -> float:
-        tot = sum(cnt.get(ax, 0) for ax in RANKED_AXES)
+    legacy_a = ar_a.get(LEGACY_ROLE_AXIS, 0) > 0
+    legacy_b = ar_b.get(LEGACY_ROLE_AXIS, 0) > 0
+
+    def shannon_axes_of(cnt: collections.Counter) -> list[str]:
+        # 旧 before CSV 等で第8軸が「役」のみの場合は、その側のシャノン多様性を旧8軸で互換算出する
+        if cnt.get("援護", 0) == 0 and cnt.get(LEGACY_ROLE_AXIS, 0) > 0:
+            return [LEGACY_ROLE_AXIS if ax == "援護" else ax for ax in RANKED_AXES]
+        return list(RANKED_AXES)
+
+    def shannon(cnt: collections.Counter, axes: list[str]) -> float:
+        tot = sum(cnt.get(ax, 0) for ax in axes)
         if tot <= 0:
             return 0.0
         ent = 0.0
-        for ax in RANKED_AXES:
+        for ax in axes:
             p = cnt.get(ax, 0) / float(tot)
             if p > 1e-12:
                 ent -= p * math.log(p)
-        return ent / math.log(len(RANKED_AXES))
+        return ent / math.log(len(axes))
 
-    sh_a = shannon(ar_a)
-    sh_b = shannon(ar_b)
+    sh_a = shannon(ar_a, shannon_axes_of(ar_a))
+    sh_b = shannon(ar_b, shannon_axes_of(ar_b))
+
+    display_axes = list(RANKED_AXES)
+    if legacy_a or legacy_b:
+        display_axes.append(LEGACY_ROLE_AXIS)
+    display_axes.append("(軸なし)")
+
     rows = []
-    for ax in RANKED_AXES + ["(軸なし)"]:
+    for ax in display_axes:
         ca, wa = ar_a.get(ax, 0), aw_a.get(ax, 0)
         cb, wb = ar_b.get(ax, 0), aw_b.get(ax, 0)
         sha = ca / float(na) if na > 0 else 0.0
@@ -285,6 +301,8 @@ def compute_axis_diffs(rows_a: list[dict[str, str]], rows_b: list[dict[str, str]
         "shannon_a_pct": round(100.0 * sh_a, 2),
         "shannon_b_pct": round(100.0 * sh_b, 2),
         "shannon_diff_pp": round(100.0 * (sh_b - sh_a), 2),
+        "legacy_role_in_a": legacy_a,
+        "legacy_role_in_b": legacy_b,
         "rows": rows,
     }
 
@@ -515,6 +533,11 @@ def render_ab_report(diff: dict[str, Any]) -> str:
         f"- **8 軸シャノン多様性**: A `{ax['shannon_a_pct']:.2f}%` → B `{ax['shannon_b_pct']:.2f}%` "
         f"(差 `{ax['shannon_diff_pp']:+.2f} pp`)"
     )
+    if ax.get("legacy_role_in_a") or ax.get("legacy_role_in_b"):
+        sides = "/".join(s for s, f in (("A", ax.get("legacy_role_in_a")), ("B", ax.get("legacy_role_in_b"))) if f)
+        lines.append(
+            f"- *互換注記*: {sides} 側の旧 CSV に第 8 軸 `役` が含まれるため、表へ `役` 行を併記し、該当側の 8 軸シャノン多様性は `役` を含めて互換算出しています。"
+        )
     lines.append("")
     lines.append("| 主軸 | シェア A | シェア B | シェア差 | 勝率 A | 勝率 B | 勝率差 |")
     lines.append("|---|---:|---:|---:|---:|---:|---:|")

@@ -19,6 +19,10 @@ namespace AutoTest
     /// <summary>AutoRunner: 1 ランの実行 (RunOne) と 1 手の進行 (Step)。</summary>
     public partial class AutoRunner
     {
+        /// <summary>[C1] ラン番号 (index) ごとに挑戦難易度を差し替えるフック (負 = 通常の IntendedChallengeDifficulty)。
+        /// GpuSim --run-ref で複数難易度混在 (--difficulty 1-10 等) を GPU の DiffOfSeed(seed) と 1-bit 一致させるために使用する。</summary>
+        [NonSerialized] public Func<int, int> challengeDifficultyOverride;
+
         private IEnumerator RunOne(int index)
         {
             var gm = GameManager.Instance;
@@ -173,7 +177,10 @@ namespace AutoTest
                 {
                     var stc = MetaProgression.MetaProgressManager.Instance?.State;
                     if (stc != null)
-                        stc.challengeDifficulty = IntendedChallengeDifficulty();   // Begin も同じ規則で先に入れる (#119)
+                    {
+                        int ovDiff = challengeDifficultyOverride != null ? challengeDifficultyOverride(index) : -1;
+                        stc.challengeDifficulty = ovDiff >= 0 ? ovDiff : IntendedChallengeDifficulty();   // Begin も同じ規則で先に入れる (#119)
+                    }
                 }
                 else
                 {

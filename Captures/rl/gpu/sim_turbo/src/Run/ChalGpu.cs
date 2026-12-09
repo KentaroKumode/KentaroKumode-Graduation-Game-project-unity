@@ -798,7 +798,7 @@ namespace GpuSim
                         break;
                     case S_Lust:
                         sp = -3.5f;
-                        if (roCnt >= 3) sp = FX.Sub(sp, 3.0f);
+                        if (roCnt >= 3) sp = FX.Sub(sp, 2.5f);
                         break;
                 }
                 return sp;
@@ -829,7 +829,7 @@ namespace GpuSim
                 case D_Lowball:   pen = tier == 2 ? -2.5f : -1.5f; break;
                 case D_HeavyDice:
                     pen = tier == 3 ? -3.0f : (tier == 2 ? -2.0f : -1.0f);
-                    if (roCnt >= 4) pen = FX.Sub(pen, 1.0f);
+                    if (roCnt >= 3) pen = FX.Sub(pen, 2.0f);
                     break;
             }
             return FX.Add(FX.Mul(bufScore, 0.6f), pen);
