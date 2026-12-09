@@ -177,6 +177,7 @@ namespace CombatSystem
             e.pairAsTriple = OmniPairNow(ctx);
             e.support = ctx.supportState;
             e.support.enemyDefense = ctx.enemyDefense;
+            e.mugaWeapon = HasMugaMushin();
             return e;
         }
 
@@ -309,6 +310,9 @@ namespace CombatSystem
             wiredSmokeTriggered = false;
             if (ctx == null || o == null || _deck == null) return;
             ctx.supportState.enemyDefense = ctx.enemyDefense;
+            // [M8] 竜閃〈無我無心〉: 攻撃のカードを 2 枚以上発動したターンは武器の攻撃力 0 (配線フェーズ援護にも即時反映)
+            if (HasMugaMushin() && o.attackHits.Count >= 2)
+                ctx.supportState.weaponAtk = 0;
             var liveFx = default(SupportCore.StepEffects);
             var board = _deck.board;
 
@@ -416,12 +420,16 @@ namespace CombatSystem
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportPowderPouch);
             }
 
-            // Resolve が既に織り込んだ見込み値との差分だけを実戦へ補正する (二重加算防止＋ダウン倍率や撃破停止時の厳密整合)
-            int blkDelta = liveFx.blockAdd - o.supportWiredBlockAdded;
-            if (blkDelta != 0) ctx.itemBlockBonus = Math.Max(0, ctx.itemBlockBonus + blkDelta);
+            // [H2] プレビュー用 o.blockAdd から見込み援護ブロックを引き戻し、実測 liveFx.blockAdd を ctx.itemBlockBonus へ一本化する
+            //      (負の blkDelta 握り潰しによる架空ブロック残存および大罪:傲慢の適用非対称を解消)
+            if (o.supportWiredBlockAdded > 0)
+                o.blockAdd = Math.Max(0, o.blockAdd - o.supportWiredBlockAdded);
+            if (liveFx.blockAdd > 0)
+                ctx.itemBlockBonus += liveFx.blockAdd;
             int drawDelta = liveFx.extraDrawNext - o.supportWiredExtraDrawAdded;
             if (drawDelta != 0) _deck.state.extraDrawNext = Math.Max(0, _deck.state.extraDrawNext + drawDelta);
             wiredSmokeTriggered = liveFx.smokeTriggered;
+            ctx.supportWiredEndIdx = ctx.supportShots.Count;
         }
 
         /// <summary>配線の解決の直後 (<see cref="ApplyTerminalOutcome"/> の後・OnWired の前): 端子の出来事を配る (2026-11-20・段 1-e・item-overhaul-spec §2-2)。
@@ -661,9 +669,9 @@ namespace CombatSystem
         public static float NaiveScore(TerminalOutcome o, TerminalEnv env)
         {
             float atk = o.attackDice > 0 ? o.attackAdd * o.damageMul * (1f + o.outgoingPctAdd) + o.critMultAdd * 4f : 0f;
-            float smokeMul = o.supportSmokeTriggered ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
+            float smokeMul = (o.supportSmokeTriggered || o.supportPostHitSmokeTriggered) ? (100 - SupportCore.SmokeCutPctFor(env.heavyTurn)) / 100f : 1f;
             float enemy = env.enemyAttack * o.enemyAttackMul * smokeMul;
-            float through = Math.Max(0f, enemy - o.blockAdd - o.shield) * o.takenMul;
+            float through = Math.Max(0f, enemy - o.blockAdd - o.supportPostHitBlockAdd - o.shield) * o.takenMul;
             float saved = env.enemyAttack - through;
             return atk + saved + o.chargeAdd * 0.3f + o.heal * 0.5f - o.selfDamage * 0.8f - o.chargeSpend * 0.3f
                  + o.firedNonBasic * 0.25f + (o.enemyStunNext ? env.enemyAttack : 0f) + o.poison * 0.3f + o.heat * 0.3f

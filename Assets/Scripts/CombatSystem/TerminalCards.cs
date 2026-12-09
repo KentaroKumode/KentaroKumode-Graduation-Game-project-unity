@@ -282,6 +282,8 @@ namespace CombatSystem
         public int[] roleDiceAt;
         /// <summary>援護の軸の現在の戦闘状態 (装填・着弾数・溜め等。CombatManager.TerminalEnvNow が入れる)。</summary>
         public SupportCore.State support;
+        /// <summary>竜閃〈無我無心〉を所持しているか (攻撃カード 2 枚以上発動時の援護 weaponAtk = 0 同期用)。</summary>
+        public bool mugaWeapon;
     }
 
     /// <summary>1 ターンの端子の結果。 本体がこれを攻撃・防御・充電・戦闘の情報へ反映する。</summary>
@@ -349,6 +351,9 @@ namespace CombatSystem
         /// <summary>Resolve が <see cref="blockAdd"/> / <see cref="TerminalBattleState.extraDrawNext"/> に織り込み済みの援護配線副次効果、および配線中〈制圧の煙幕弾〉発動フラグ。</summary>
         public int supportWiredBlockAdded, supportWiredExtraDrawAdded;
         public bool supportSmokeTriggered, supportDoubler;
+        /// <summary>[M11] 攻撃命中時の援護発射 (〈轟きの鉄球〉+8・〈防壁の矢狭間〉・〈制圧の煙幕弾〉) による追加ブロック / 煙幕見込み (配線分と分離)。</summary>
+        public int supportPostHitBlockAdd;
+        public bool supportPostHitSmokeTriggered;
         /// <summary>エスカレーションの段階を戻す数 (〈氷結瓶〉・溜まりが届いた〈鎮静香〉。 〈残響〉の 2 回目・1 ターンに 2 回届いた〈鎮静香〉も数える・2026-11-20〜 旧: 真偽で 1 段だけ)。</summary>
         public int retreatStage;
         /// <summary>時計の賽の端子: エスカレーションの次の段階を何ターン先へ送るか (挿した出目の合計)。</summary>
@@ -1428,7 +1433,8 @@ namespace CombatSystem
         {
             SupportCore.State sup = env.support;
             if (sup.items == SupportItems.None && st.supportItems != SupportItems.None) sup.items = st.supportItems;
-            if (sup.weaponAtk <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
+            if (sup.weaponAtk <= 0 && sup.turn <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
+            if (env.mugaWeapon && o.attackHits.Count >= 2) sup.weaponAtk = 0;
             if (sup.supplyFireBlock == 0 && CardRules.SupportFireBlock > 0) sup.supplyFireBlock = CardRules.SupportFireBlock;
             if (sup.turn <= 0) sup.turn = Math.Max(1, st.turn > 0 ? st.turn : 1);
 
@@ -1478,9 +1484,13 @@ namespace CombatSystem
             SupportCore.State forecastSup = sup;
             int forecastHp = simHp;
             var forecastFx = wiredFx;
-            SupportCore.ForecastAttackHitTriggersPure(ref forecastSup, o.attackHits.Count, ref forecastHp, ref forecastFx);
+            // [M8] 主攻撃 > 0 を条件にして 0 ダメージ撃 (attackDice == 0 / attackAdd == 0) の誤予告を防止
+            int forecastHits = (o.attackDice > 0 && o.attackAdd > 0) ? o.attackHits.Count : 0;
+            SupportCore.ForecastAttackHitTriggersPure(ref forecastSup, forecastHits, ref forecastHp, ref forecastFx);
             o.supportForecastShots = forecastFx.shotsFired;
             o.supportForecastDmg = forecastFx.totalLanded;
+            o.supportPostHitBlockAdd = Math.Max(0, forecastFx.blockAdd - wiredFx.blockAdd);
+            o.supportPostHitSmokeTriggered = !wiredFx.smokeTriggered && forecastFx.smokeTriggered;
         }
 
         /// <summary>役 <paramref name="k"/> の目 (2 個そろい・ゾロ目の目・連なりは 0)。 役の軸の品の条件 (2026-11-22)。</summary>

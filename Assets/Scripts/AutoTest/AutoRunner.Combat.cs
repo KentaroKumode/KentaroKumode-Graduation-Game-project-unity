@@ -1067,8 +1067,9 @@ namespace AutoTest
             public int shield, heal, selfDamage;
             /// <summary>このターンに主攻撃とは別に入る軽減不可ダメージ (端子の解決の外の品・〈焼き入れの挟み〉など・2026-11-21)。 撃破の見込みに入れ、 目盛りは割らない (ひび)。</summary>
             public int extraDmg;
-            /// <summary>援護の発射見込みダメージ / 〈照準の歯車〉＋〈轟きの鉄球〉の未照準チャージ待機を許すフラグ。</summary>
+            /// <summary>援護の発射見込みダメージ / 攻撃命中時援護ブロック / 〈照準の歯車〉＋〈轟きの鉄球〉の未照準チャージ待機を許すフラグ。</summary>
             public int supportDmg;
+            public int supportPostHitBlock;
             public bool supportHoldAim;
             /// <summary>今ターン撃破したときだけ足す分 (〈魂狩り〉〈処刑の刃〉〈賞金狩り〉〈剥ぎ取り〉)。</summary>
             public float killBonus;
@@ -1201,8 +1202,17 @@ namespace AutoTest
             // 反射ボス: 与ダメの reflectRatio 分が自HPに返る想定でペナルティ
             float reflectPenalty = play.reflectsAttack ? effDmg * play.reflectRatio : 0f;
 
+            // [M11] 援護見込みダメージにも〈徒労〉・ボスダウン・7 層ヴェスカ防御 (半減・回避・シールド吸収＆反射) を織り込む
+            int supEff = ws.supportDmg;
+            if (supEff > 0)
+            {
+                supEff = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(supEff);
+                supEff = CombatSystem.BossDown.ApplyTaken(supEff, DownTakesMul(s.enemyDown, s.enemyDownWeak));
+            }
+
             // === 7層ヴェスカ〈遺物学者〉の抽選結果を織り込む (§13-4) ===
             // 予告で開示されている情報なので、 配線判断に使うのは完全情報の範囲内。
+            int vescaShieldRem = tele.enemyShield;
             if (aCount > 0)
             {
                 // 天与の盾: このターンの与ダメは半分。 予告済みなので「効率が落ちる
@@ -1215,12 +1225,29 @@ namespace AutoTest
                 if (tele.enemyDodgeChance > 0f)
                     effDmg = (int)(effDmg * (1f - tele.enemyDodgeChance));
                 // シールド: 与ダメを先に吸う。 吸われた分 × 反射率 が自 HP へ返る。
-                if (tele.enemyShield > 0)
+                if (vescaShieldRem > 0)
                 {
-                    int absorbed = System.Math.Min(tele.enemyShield, effDmg);
+                    int absorbed = System.Math.Min(vescaShieldRem, effDmg);
                     effDmg -= absorbed;
+                    vescaShieldRem -= absorbed;
                     if (tele.enemyShieldReflectRate > 0f)
                         reflectPenalty += absorbed * tele.enemyShieldReflectRate;
+                }
+            }
+            if (supEff > 0)
+            {
+                if (tele.enemyHalvesDamageThisTurn) supEff = (supEff + 1) / 2;
+                else if (tele.enemyDamageTakenMul > 0f && tele.enemyDamageTakenMul < 1f)
+                    supEff = (int)(supEff * tele.enemyDamageTakenMul);
+                if (tele.enemyDodgeChance > 0f)
+                    supEff = (int)(supEff * (1f - tele.enemyDodgeChance));
+                if (vescaShieldRem > 0)
+                {
+                    int absorbedSup = System.Math.Min(vescaShieldRem, supEff);
+                    supEff -= absorbedSup;
+                    vescaShieldRem -= absorbedSup;
+                    if (tele.enemyShieldReflectRate > 0f)
+                        reflectPenalty += absorbedSup * tele.enemyShieldReflectRate;
                 }
             }
 
@@ -1231,12 +1258,14 @@ namespace AutoTest
                            : s.downInstant && s.downNotches != null && !s.enemyDown && mainEff > 0 && (mainEff < enemyHp || s.steelReady)
                              && DownForecast(in s, enemyHp, mainEff, mainEff).fullAdded > 0;
             if (instBreak && s.downBreakKindNow != (int)CombatSystem.DownKind.Resisted) { enemyAtk = 0; twinAtk = 0; }
-            if (ws.extraDmg > 0) { effDmg = System.Math.Max(0, effDmg) + ws.extraDmg; noAtkDmg += ws.extraDmg; }   // 品の軽減不可ダメージ (主攻撃ではない)
+            int extraAll = ws.extraDmg + supEff;
+            if (extraAll > 0) { effDmg = System.Math.Max(0, effDmg) + extraAll; noAtkDmg += extraAll; }   // 品の軽減不可ダメージ＋援護見込み (主攻撃ではない)
             // [2026-11-28] 敵の攻撃の前に倒す見込み (帳簿・収支と同じ effDmg >= enemyHp・ただし〈鋼の皮膚〉が残っている間は HP1 で耐えて反撃してくる)
             bool killsBeforeHit = effDmg >= enemyHp && !s.steelReady;
             int block = blockRaw;
             if (s.prideBlockCut > 0f && block > 0)
                 block = Mathf.RoundToInt(block * (1f - s.prideBlockCut / 100f));
+            block += ws.supportPostHitBlock;   // [M11] 攻撃命中時援護ブロック (轟きの鉄球+8・防壁の矢狭間・大罪:傲慢のカット非対象)
             // 〈貫きの錐〉: 敵攻撃値 1 につきブロックを 2 削る (予告済み)。
             if (tele.playerBlockIgnored)
                 block = System.Math.Max(0, block - enemyAtk * CombatSystem.CombatManager.PierceAwlPerAttack);

@@ -416,6 +416,19 @@ namespace CombatSystem
              ? (IReadOnlyList<SupportShotRecord>)PassiveSkillManager.Instance.Context.supportShotsThisTurn
              : Array.Empty<SupportShotRecord>();
 
+        /// <summary>開幕援護 (ApplySupportTurnStart) でヴェスカが段階遷移した場合の遷移前スナップショット (UI/VFX 連携用)。</summary>
+        public EnemyData TurnStartVescaPrevEnemy { get; private set; }
+        public int TurnStartVescaPrevHp { get; private set; }
+        public int TurnStartVescaPrevMaxHp { get; private set; }
+
+        private static bool HasMugaMushin()
+        {
+            var ids = PassiveSkillManager.Instance?.ActivePlayerSkillIds;
+            if (ids == null) return false;
+            for (int i = 0; i < ids.Count; i++) if (ids[i] == "無我無心") return true;
+            return false;
+        }
+
         /// <summary>2 体目の残り HP。 0 = 撃破済み or 単体戦。</summary>
         public int SecondaryEnemyHP => secondaryHP;
         public EnemyData SecondaryEnemy => secondaryEnemy;
@@ -623,6 +636,8 @@ namespace CombatSystem
             metaLethalSurviveUsed = false;
             metaAgilityDodgeUsed = false;
             challengeBossStrikeCount = 0;
+            _secondaryAtkThisTurn = 0;
+            _twinStrikeThisTurn = false;
             fleeAfterTurns = 0;
             _fleeRequested = false;
             LastCombatFled = false;
@@ -802,6 +817,10 @@ namespace CombatSystem
                 // 援護の軸 (SupportCore) の戦闘初期化 (開幕効果は敵 OnBattleStart の直後に ApplySupportBattleStart で一括発火する)
                 combatCtx.supportShots.Clear();
                 combatCtx.supportShotsThisTurn.Clear();
+                combatCtx.supportWiredEndIdx = -1;
+                TurnStartVescaPrevEnemy = null;
+                TurnStartVescaPrevHp = 0;
+                TurnStartVescaPrevMaxHp = 0;
                 combatCtx.supportState = new SupportCore.State
                 {
                     items = _deck != null ? _deck.state.supportItems : SupportCore.ItemsOf(GameLoop.GameManager.Instance?.Run),
@@ -820,6 +839,8 @@ namespace CombatSystem
             // 魔王の威圧 等の戦闘開始時スキル処理 (他 7 軸の発火順は完全維持)
             psm.FireTrigger(PassiveSkillTrigger.OnBattleStart);
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnBattleStart);
+            // [C4] ResolvingKey == 0 窓で先行 OnBattleStart 秘宝の削りを enemyHP へ一本化してから開幕援護を実行する
+            SyncHPFromContext(combatCtx);
             ApplySupportBattleStart(combatCtx);
             // 充電の種火 r2: 戦闘開始時の充電 (2026-11-07)
             if (combatCtx != null && MetaProgression.MetaBuffApplicator.GetChargeOpening() > 0)

@@ -50,8 +50,8 @@ namespace GpuSim
         static int VF(ArrayView<int> T, int eb) => T[eb + TI.E_VFlags];
         public static bool IsVesca(ArrayView<int> T, int eb) => T[eb + TI.E_VStage] != 0;
 
-        /// <summary>CombatManager の enemyHP (ふだんは St.ehp = ctx の HP。 開幕の T1 SyncHPFromContext より前と〈裂け目〉・OnTurnEnd の間だけ CombatManager 側の値)。</summary>
-        public static int CmHp(ref St s) => s.vCmOn != 0 ? s.vCmHp : (s.cmEhp0 >= 0 ? s.cmEhp0 : s.ehp);
+        /// <summary>CombatManager の enemyHP (ふだんは St.ehp = ctx の HP。 〈裂け目〉・OnTurnEnd の間だけ CombatManager 側の値)。</summary>
+        public static int CmHp(ref St s) => s.vCmOn != 0 ? s.vCmHp : s.ehp;
 
         /// <summary>CombatContext.CanExecuteEnemy: 〈回帰性真理〉の間は処刑が通らない (ダウン中は外れる)。</summary>
         public static bool CanExec(ref St s) => s.vRT == 0 || s.bActive != 0;
@@ -347,7 +347,7 @@ namespace GpuSim
                 if (hpMul > 1.001f) { int h = FX.RoundEven(FX.Mul((float)s.emax, hpMul)); s.emax = h > 1 ? h : 1; }
             }
             s.ehp = s.emax;
-            if (s.cmEhp0 >= 0) s.cmEhp0 = s.emax;
+            s.ehpCtx = s.emax;
             if (s.poison > 0)
             {
                 int keep = s.pCrown != 0 ? 50 : 0;

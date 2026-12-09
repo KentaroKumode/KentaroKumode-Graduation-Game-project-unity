@@ -245,7 +245,7 @@ namespace GpuSim
             public int gPips;   // ws.gaugePips の端子の分 (GaugePips: 発動した攻撃の端子に挿した止まった面の和・基本の札は aPips と同じ・まとめ 3)
             public int disp, fnb;   // o.disposedNow・o.firedNonBasic (端子の流れだけ・山札の軸の BOT の見積もり)
             public int other;   // ws.otherDice (攻撃でない端子に挿した目の和・〈無我無心〉・第 3 波)
-            public int supAmmo0, supAmmo1, supShots, supDmg, supSmoke, supHold;   // 援護軸の見込み (o.supportAmmoBefore/After・supportForecastShots/Dmg・煙幕%・照準の歯車の温存)
+            public int supAmmo0, supAmmo1, supShots, supDmg, supSmoke, supPostBlk, supPostSmoke, supHold;   // 援護軸の見込み (o.supportAmmoBefore/After・supportForecastShots/Dmg・配線/攻撃後煙幕%・攻撃後ブロック・照準の歯車の温存)
         }
 
         /// <summary>ターンごとの盤面のうち出目に依らない部分 (AxReroll の多重集合ループの外で 1 回だけ作る)。</summary>
@@ -404,7 +404,8 @@ namespace GpuSim
                 float sm = FX.Div((float)(100 - w.supSmoke), 100f);
                 jgEAtk = FX.RoundEven(FX.Mul((float)jgEAtk, sm)); if (jgEAtk < 0) jgEAtk = 0;
             }
-            float wsAtkMul = w.supSmoke > 0 ? FX.Mul(w.enemyAtkMul, FX.Div((float)(100 - w.supSmoke), 100f)) : w.enemyAtkMul;
+            int smokeAll = w.supSmoke > 0 ? w.supSmoke : w.supPostSmoke;
+            float wsAtkMul = smokeAll > 0 ? FX.Mul(w.enemyAtkMul, FX.Div((float)(100 - smokeAll), 100f)) : w.enemyAtkMul;
             int eAtk = enemyAtk;   // 端子〈大結界〉×〈制圧の煙幕弾〉: OptimalUtilityCore は ws.enemyAtkMul で 1 回丸め、JustGuardForecast は 2 段階丸め
             int twinAtk = s.chal.twinAtk != 0 ? s.sAtk : 0;
             if (wsAtkMul < 1f)
@@ -414,7 +415,8 @@ namespace GpuSim
             }
             AxShield.SightJg(ref s, T, w.aCount, w.blockRaw, w.guardShield, jgEAtk, ignoresGuard, enemyHp, b.dFull, ref sightFlat, ref extraDmg);
             AxHeat.Sight(ref s, nd, w.aCount, w.blkFired, w.nonAtk, w.aHits, w.aPips, w.oheat, b.dFull, b.dw, b.gShare, ref flat, ref sightFlat, ref extraDmg);   // 臨界の BOT の規則 (:362-376)
-            AxRole.SightSupport(ref s, w.aHits, w.blkFired, w.supAmmo0, w.supAmmo1, w.supShots, w.supDmg, ref sightFlat, ref extraDmg, out w.supHold);   // 援護の BOT の規則 (:396-460)
+            int supHits = (w.aCount > 0 && w.aSum > 0) ? w.aHits : 0;
+            AxRole.SightSupport(ref s, supHits, w.aHits, w.blkFired, w.supAmmo0, w.supAmmo1, w.supShots, w.supDmg, ref sightFlat, ref extraDmg, out w.supHold);   // 援護の BOT の規則 (:396-460)
             // 武器の配線の後のブロック (DeckSums Terminals.cs:134-135): 〈無我無心〉撃 1 つなら防御の出目 1 個 +N・〈連刃〉追撃するターン +4。
             //   ws.blockRaw へ足すが、 【ジャスト防御】の見込み (JustGuardForecast・:347) は端子の結果 o のブロックを読むので、 その後ろで足す
             int blockRaw = w.blockRaw, aSum = w.aSum;
@@ -454,12 +456,25 @@ namespace GpuSim
             if (term) { cbw.termCrit = w.critAdd; cbw.force = w.force; }
             int effDmg = ReadOutMain(ref cbw, w.aCount, aSum, w.aHits, w.faceMax, w.f0, w.f1, w.f2, w.f3, w.f4, w.f5, b.atkPower, b.atkFlat, pen, outMul, b.fpct + AxWeapon.BotFinal(ref s, 1, w.bCount, b.execBoost, b.shattered),   // [rest-d]
                                      w.pIgn != 0 ? 0 : eDef, myPen, b.berserk, b.wMuga, w.other, garyo0, b.wVital2, s.wChainR);
+            // [M11] 援護見込みダメージにも〈徒労〉・ボスダウン・ヴェスカ防御 (回避・シールド吸収＆反射) を織り込む
+            int supEff = w.supDmg;
+            if (supEff > 0)
+            {
+                supEff = CxFx.ToilCut(supEff, b.cb.toil);
+                if (b.cb.downMul > 0f && supEff > 0) supEff = (int)FX.Mul((float)supEff, b.cb.downMul);
+            }
             // 第 4 波: ヴェスカの予告 (Combat.cs:1131-1152): 回避の期待値で割る → シールドが先に吸う (吸われた分 × 反射率が自 HP へ)。 天与の盾の半減は本体に書き手が無い (VescaTables.RefTurn)
             float reflPen = 0f;
+            int vescaShieldRem = s.vShield;
             if (w.aCount > 0)
             {
                 if (Tac.VD(ref s) > 0f) effDmg = (int)FX.Mul((float)effDmg, FX.Sub(1f, Tac.VD(ref s)));   // [F-tac] 予告の値
-                if (s.vShield > 0) { int ab = s.vShield < effDmg ? s.vShield : effDmg; effDmg -= ab; if (s.vRefl > 0f) reflPen = FX.Add(reflPen, FX.Mul((float)ab, s.vRefl)); }
+                if (vescaShieldRem > 0) { int ab = vescaShieldRem < effDmg ? vescaShieldRem : effDmg; effDmg -= ab; vescaShieldRem -= ab; if (s.vRefl > 0f) reflPen = FX.Add(reflPen, FX.Mul((float)ab, s.vRefl)); }
+            }
+            if (supEff > 0)
+            {
+                if (Tac.VD(ref s) > 0f) supEff = (int)FX.Mul((float)supEff, FX.Sub(1f, Tac.VD(ref s)));
+                if (vescaShieldRem > 0) { int ab = vescaShieldRem < supEff ? vescaShieldRem : supEff; supEff -= ab; vescaShieldRem -= ab; if (s.vRefl > 0f) reflPen = FX.Add(reflPen, FX.Mul((float)ab, s.vRefl)); }
             }
             // 第 3 波: 混乱ゲージ (DeckSums:127-131 の gaugePips = 攻撃に挿した面の和 + ItemGaugeEstimate)・割った瞬間に効く規則 (Combat.cs:1157-1160・〈大結界〉の後の攻撃を 0 に)
             bool steelReady = Chal.Active(ref s.chal) && Chal.HasSteel(s.chal.debT) && !Chal.SteelUsed(ref s.chal);
@@ -483,11 +498,12 @@ namespace GpuSim
                     if ((s.wFl & 64) != 0) once += CombatSystem.BleedCore.PressGauge;
                     if ((s.wFl & 128) != 0 && s.chgSpent + w.cSpend >= ItemSystem.PassiveSkills.Effects.LightningStake.Need) once += ItemSystem.PassiveSkills.Effects.LightningStake.Gauge;
                 }
-                gaugePips = w.gPips + (w.aHits > 0 ? perHit * w.aHits + once : 0) + AxRole.GaugeEst(ref s, w.supDmg, w.supAmmo1, w.aHits);
+                gaugePips = w.gPips + (w.aHits > 0 ? perHit * w.aHits + once : 0) + AxRole.GaugeEst(ref s, w.supDmg, w.supAmmo1, supHits);
                 instBreak = (s.wFl & 1) == 0 && (effDmg < enemyHp || steelReady) && Tac.BG(ref s) + gaugePips >= Tac.BGM(ref s);   // [F-tac] 予告の値
                 if (instBreak && s.wDKind != BossFx.KResisted) { eA = 0; twinAtk = 0; }
             }
-            if (extraDmg > 0) effDmg = (effDmg > 0 ? effDmg : 0) + extraDmg;   // 品の軽減不可ダメージ (Combat.cs:1161・〈紅の搾り具〉・【起爆】・〈鏡返しの小盾〉ほか)
+            int extraAll = extraDmg + supEff;
+            if (extraAll > 0) effDmg = (effDmg > 0 ? effDmg : 0) + extraAll;   // 品の軽減不可ダメージ＋援護見込み (Combat.cs:1234)
             bool killsBeforeHit = effDmg >= enemyHp && !steelReady;   // Combat.cs:1163 (敵の攻撃の前に倒す見込み・〈鋼の皮膚〉が残っている間は HP1 で反撃してくる)
             int block = blockRaw;
             if (Chal.Active(ref s.chal) && block > 0)
@@ -495,6 +511,7 @@ namespace GpuSim
                 float pcut = Chal.SinPrideBlockCutPct(s.chal.sinMeta);
                 if (pcut > 0f) block = FX.RoundEven(FX.Mul((float)block, FX.Sub(1f, FX.Div(pcut, 100f))));
             }
+            block += w.supPostBlk;   // [M11] 攻撃命中時援護ブロック (大罪:傲慢のカット非対象)
             if (s.vAwl != 0) { block -= eA * CombatSystem.CombatManager.PierceAwlPerAttack; if (block < 0) block = 0; }   // 第 4 波: 〈貫きの錐〉(Combat.cs:1164・敵の攻撃 1 につきブロック −2)
             if (ignoresGuard) block = 0;
             else block = CxFx.Pierce(ref s, block, T);
@@ -785,7 +802,8 @@ namespace GpuSim
                     aSum += dA; blockRaw += dB; chargeAdd += dC; wsShield += dS;
                 }
                 AxRole.Support6dBasic(ref s, aFired, bFired, cFired, nRbA, nd - (aCount + bCount + cCount), enemyHp, heavyNow,
-                                      out int supAmmo0, out int supAmmo1, out int supBlk, out int supDraw, out int supSmoke, out int supShots, out int supDmg);
+                                      out int supAmmo0, out int supAmmo1, out int supBlk, out int supDraw, out int supSmoke, out int supShots, out int supDmg,
+                                      out int supPostBlk, out int supPostSmoke);
                 blockRaw += supBlk;
                 var w = new WS();
                 w.aCount = aCount; w.aSum = aSum; w.aHits = aHits; w.bCount = bCount; w.nonAtk = bCount + cCount; w.blockRaw = blockRaw; w.chargeAdd = chargeAdd; w.maxBlockDie = maxBlockDie;
@@ -793,7 +811,7 @@ namespace GpuSim
                 w.pGain = pGain; w.pHeal = pHeal; w.pIgn = pIgn ? 1 : 0; w.wsShield = wsShield; w.guardShield = (s.shield > 0 ? s.shield : 0) + wsShield; w.g0 = g0; w.g1 = g1; w.g2 = g2; w.g3 = g3; w.g4 = g4; w.g5 = g5;   // [rest-d] (上の行の f4・f5 も)
                 w.takenMul = pMantle ? AxPoison.MantleMul(T) : 1f; w.damageMul = 1f; w.outPct = 0f; w.armorPen = 0; w.enemyAtkMul = 1f; w.other = otherDice; w.gPips = gPips;
                 if (supDraw > 0) w.flatPre = FX.Mul(FX.Mul((float)supDraw, 4f), b.dw);
-                w.supAmmo0 = supAmmo0; w.supAmmo1 = supAmmo1; w.supShots = supShots; w.supDmg = supDmg; w.supSmoke = supSmoke;
+                w.supAmmo0 = supAmmo0; w.supAmmo1 = supAmmo1; w.supShots = supShots; w.supDmg = supDmg; w.supSmoke = supSmoke; w.supPostBlk = supPostBlk; w.supPostSmoke = supPostSmoke;
                 float flat = EvalSights(T, ref b, ref s, ref w, out float sightFlat, out float sightHp, out int extraDmg, out float takenMul);
                 float u = EvalCore(T, ref b, ref s, ref w, nd, enemyAtk, eDef, ignoresGuard, pen, myHp, enemyHp, charge, enemyMaxHp, false, flat, sightFlat, sightHp, extraDmg, takenMul, out int gpw, out float unp);   // [F-tac]
                 if (dbgBase >= 0 && me < Lanes) dbg[dbgBase + me] = (int)Interop.FloatAsInt(u);

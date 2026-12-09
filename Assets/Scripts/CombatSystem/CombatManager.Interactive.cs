@@ -102,6 +102,9 @@ namespace CombatSystem
         {
             if (!isCombatActive) { Debug.LogError("[CombatManager] No active combat!"); return false; }
             if (_activeTurn != null) return true;
+            TurnStartVescaPrevEnemy = null;
+            TurnStartVescaPrevHp = 0;
+            TurnStartVescaPrevMaxHp = 0;
             _interactiveTurn = true;
             _activeTurn = ExecuteTurnMutualSteps();
             return Advance();

@@ -150,7 +150,6 @@ namespace GpuSim
             AxDie.BeginBattle(ref s, T);    // [rest-c] 賽の種類・時計の常設 (Terminals.cs:88)・種火・山札 (:82)
             Tac.BattleStart(ref s, combatIndex, T, K);   // [F-tac] 戦術の消耗品 (RefSetCons と同じ所・〈行商人の見本箱〉の OnBattleStart の前)
             s.outPool = 1f;
-            s.cmEhp0 = s.ehp;
             Fx.Fire(ref s, Fx.TBattleStart, 0, false, T);
             EnemyFx.BattleStart(ref s, PairFx.Flags(ref s, T, T[eb + TI.E_Flags]), T); RestA.EnemyStart(ref s);   // [rest-a] 敵の〈嵐〉   // [rest-a] 2 体目のパッシブも (同名は 1 回)   // 敵の OnBattleStart (CombatManager.cs:766) → 〈魔王の威圧〉の最大 HP −3 (:779)
             RestB.BattleStart(ref s, combatIndex, enemy, T);   // [rest-b] 5 層裏の OnBattleStart・レイピア
@@ -240,6 +239,10 @@ namespace GpuSim
             if (!term) { s.ts.ign = 0; s.ts.dbl = 0; }   // [F-tac] TerminalBattleState.BeginTurn の ignoreCond・doubleAll (基本の道・端子の流れは AxTerm.Draw)
             s.turn++;
             s.inMirror = 0;
+            s.atkPen = 0;
+            s.mugaZero = 0;
+            s.sAtk = 0;
+            s.sPre = 0;
             AxRole.SupportBeginTurn(ref s);
             s.cbAtkCut = s.nbAtkCut; s.nbAtkCut = 0; s.cbTrap = s.nbTrap; s.nbTrap = 0; s.cbStun = s.nbStun; s.nbStun = 0;   // 役〈封じ・揃〉の行動不能 (EnemyStunKey)
             s.cbCurse = s.nbCurse; s.nbCurse = 0; s.cbRamp = s.nbRamp; s.nbRamp = 0; s.cbCounter = s.nbCounter; s.nbCounter = 0; s.decreeArmed = 0;   // 敵の専用キー (nextTurnBuffs → currentBuffs)
@@ -272,7 +275,6 @@ namespace GpuSim
             if (s.pendingDesperate != 0) { s.pendingDesperate = 0; s.desperateNow = s.parrySucc > 1 ? s.parrySucc : 1; } else s.desperateNow = 0;
             RestB.Release(ref s);   // [rest-b] ApplyRapierRelease (Turn.cs:410)
             BossFx.BeginTurn(ref s, T, eb);   // 第 3 波: BeginBossDownTurn (Turn.cs:411・周期の HP の割合・待ちのダウン・強めたダウン・預かった混乱)
-            if (AxRole.ApplyTurnStart(ref s, T, ref enemy, ref eb, ref flags)) return false;
             AxDie.BeginTurn(ref s);   // [rest-c] 残り火の持ち越し (TerminalBattleState.BeginTurn・TerminalCards.cs:247)
             // DrawTerminalHand → TerminalDeckState.DrawTurn (手札の規則 Pick・残す印なし = 手札は全部捨て札へ)。 端子の流れは常設・多く引く・〈有効活用〉・〈柔軟な戦略〉つき (AxTerm.Draw)
             if (term)
@@ -337,8 +339,7 @@ namespace GpuSim
                 }
             }
             s.vTurnStartFired = 1;
-            s.cmEhp0 = -1;
-            s.ehpCtx = s.ehp;   // SyncHPFromContext (Turn.cs:486・敵の OnTurnStart の後)。 撃の輪の中の ctx.enemyCurrentHP はこの値のまま (第 3 波・〈処刑〉)
+            s.ehpCtx = s.ehp;   // SyncHPFromContext (Turn.cs:727・敵の OnTurnStart の後)。 撃の輪の中の ctx.enemyCurrentHP はこの値のまま (第 3 波・〈処刑〉)
             // ApplyGuardCycle (Turn.cs 末尾)
             int gp = T[eb + TI.E_GuardPeriod];
             if (gp > 0)
@@ -350,6 +351,9 @@ namespace GpuSim
                 s.enemyDef += delta; if (s.enemyDef < 0) s.enemyDef = 0;
                 s.guardDelta = delta;
             }
+            s.atkPen = atkPenalty;   // [M8] 敵 OnTurnStart の playerAttackPowerPenalty を援護の武器素攻撃力へ同期
+            if (AxRole.ApplyTurnStart(ref s, T, ref enemy, ref eb, ref flags)) return false;   // [H1] ApplyGuardCycle 直後・敵予告生成前
+            s.ehpCtx = s.ehp;
             if (s.fmEnemyHeal > 0 && s.ehp > 0) { int fh = EnemyFx.Wedge(ref s, s.emax - s.ehp < s.fmEnemyHeal ? s.emax - s.ehp : s.fmEnemyHeal); if (fh > 0) { s.ehp += fh; s.ehpCtx = s.ehp; } }   // [F-cmb] 層の修飾の敵の毎ターン回復 (Turn.cs:492・ApplyGuardCycle の後)
             // ── 1. 敵の出目 (EnemyData.RollAttack: キー "enemy.atkRoll." + id・連番 = ターン × 100) ──
             //   extraDice (〈夜の王〉〈精鋭レイス〉の OnTurnStart・読んだら 0・Turn.cs:524): 引く回数 = max(0, 1 + extra)・連番の slot = 引いた順
@@ -979,8 +983,10 @@ namespace GpuSim
             AxPoison.SlowBladeExec(ref s);   // 〈遅効の毒刃〉: 解決中に起爆したターンの劇症後の処刑 (Turn.cs:1703)
             if (s.rlYacht == 0) VescaFx.Clamp(ref s, T, eb);   // 第 4 波: 〈天与の才〉の踏みとどまり 2 回目 (Turn.cs:1716・反射と反撃固定の後)
             s.resolving = 0;
-            // 収支 → 敵の OnRollWin (プレイヤーの収支マイナス) / OnRollLose (プラス)・Turn.cs:1759
-            int balance = dealt + dealtFixed - taken;
+            // [M10] ターン中の援護与ダメージを navDealt (s.lastPD) および収支 (balance) へ算入する
+            if (s.sup.turnDmg > 0) s.lastPD += s.sup.turnDmg;
+            // 収支 → 敵の OnRollWin (プレイヤーの収支マイナス) / OnRollLose (プラス)・Turn.cs:2014
+            int balance = dealt + dealtFixed + s.sup.turnDmg - taken;
             if (s.epDisabled <= 0 && balance != 0)
             {
                 EnemyFx.Balance(ref s, flags, balance, invincible, T);
