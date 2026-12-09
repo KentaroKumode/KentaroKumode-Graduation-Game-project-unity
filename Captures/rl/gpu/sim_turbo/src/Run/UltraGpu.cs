@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
+using AutoTest;
 using ILGPU;
 using ItemSystem;
 using ItemSystem.Shop;
@@ -108,7 +109,7 @@ namespace GpuSim
                 int io = oItems + id * RTI.ItemStride;
                 if (RT[io + RTI.IF_Cat] == 1) continue;
                 int rar = RT[io + RTI.IF_Rarity];
-                int sg = rar == 0 ? 15 : rar == 1 ? 22 : rar == 2 ? 35 : (rar >= 3 ? 50 : 15);
+                int sg = LootPool.SkipGold(rar);
                 if (sg > best) best = sg;
             }
             return RunFlow.CoinDishApply(ref rs, best, RT);
@@ -458,14 +459,14 @@ namespace GpuSim
             for (int j = 0; j < UWI.Emb; j++) work[encIn + UWI.Msd + j] = 0f;
 
             int oCnt = 0;
-            int ownLim = attOn ? 230 : UWI.Vocab;
             if (nOwned > 0)
             {
                 for (int j = 0; j < UWI.Emb; j++) work[encIn + UWI.Msd + UWI.Emb + j] = float.NegativeInfinity;
                 for (int k = 0; k < nOwned; k++)
                 {
                     int oid = owned[oo + k];
-                    if (oid <= 0 || oid >= ownLim) continue;
+                    bool umacValidOwn = attOn ? UltraMacroPolicy.IsPassiveToken(oid) : (oid > 0 && oid < UWI.Vocab);
+                    if (!umacValidOwn) continue;
                     int off = UWI.O_ItemEmb + oid * UWI.Emb;
                     for (int j = 0; j < UWI.Emb; j++)
                     {
@@ -525,7 +526,7 @@ namespace GpuSim
                 int cid = cids[co + ci];
                 bool umacValidCid = !attOn
                     ? (cid > 0 && cid < UWI.Vocab)
-                    : ((cid > 0 && cid < 230) || (cid >= 300 && cid < 370));
+                    : UltraMacroPolicy.IsUmacCandToken(cid);
                 if (umacValidCid)
                 {
                     int off = UWI.O_ItemEmb + cid * UWI.Emb;
@@ -818,7 +819,6 @@ namespace GpuSim
             if (nc <= 0) return;
             int so = fo + FS_St, oo = uo + US_Own, co = uo + US_Cid, cfo = fo + FS_Cf, lo = fo + FS_Lg;
             bool attOn = attLoaded != 0 && AW.Length >= AWI.TotalFloats;
-            int ownLim = attOn ? 230 : UWI.Vocab;
             // 入力 (局面 28 + 所持の平均 32 + 所持の最大 32)。 列 j = lane (Emb = 32 = 本数)
             if (lane < UWI.Msd) S[SW_Enc + lane] = F[so + lane];
             {
@@ -831,7 +831,8 @@ namespace GpuSim
                     for (int k = 0; k < nOwned; k++)
                     {
                         int oid = U16[oo + k];
-                        if (oid <= 0 || oid >= ownLim) continue;
+                        bool umacValidOwn = attOn ? UltraMacroPolicy.IsPassiveToken(oid) : (oid > 0 && oid < UWI.Vocab);
+                        if (!umacValidOwn) continue;
                         float v = W[UWI.O_ItemEmb + oid * UWI.Emb + j];
                         sum += v;
                         if (v > mx) mx = v;
@@ -915,7 +916,7 @@ namespace GpuSim
                     int cid = U16[co + ci];
                     bool umacValidCid = !attOn
                         ? (cid > 0 && cid < UWI.Vocab)
-                        : ((cid > 0 && cid < 230) || (cid >= 300 && cid < 370));
+                        : UltraMacroPolicy.IsUmacCandToken(cid);
                     int tBase = SW_CandTail4 + b * UmacTailCols;
                     S[tBase + lane] = umacValidCid ? W[UWI.O_ItemEmb + cid * UWI.Emb + lane] : 0f;
                     int maskAfter = (attOn && f0 > 0f) ? 14 : UWI.Mcd;
@@ -1668,8 +1669,7 @@ namespace GpuSim
                     if (rk >= 1 && rk <= 10)
                     {
                         int rt = GameLoop.GateBoons.RelicTier(s.gateBoon);
-                        if (rt < 0) rt = 0; else if (rt > 3) rt = 3;
-                        if (n < cap) u.U16[uo + n++] = (ushort)(470 + (rk - 1) * 4 + rt); else over |= FlagOwnedOver;
+                        if (n < cap) u.U16[uo + n++] = (ushort)UltraMacroPolicy.GateRelicBoonToken(rk, rt); else over |= FlagOwnedOver;
                     }
                     if (GameLoop.GateBoons.StageShield(s.gateBoon) > 0 || GameLoop.GateBoons.StageCharge(s.gateBoon) > 0)
                     { if (n < cap) u.U16[uo + n++] = AWI.TokGateBoonTransfer; else over |= FlagOwnedOver; }

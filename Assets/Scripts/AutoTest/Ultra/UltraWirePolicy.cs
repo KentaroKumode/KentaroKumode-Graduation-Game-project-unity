@@ -221,8 +221,8 @@ namespace AutoTest
 
         /// <summary>
         /// 戦闘開始時の所持トークン列を構築する。 GpuSim.UltraWireGpu.InitCombat と要素・順序・上限とも 1 ビット完全一致。
-        /// extWire == false: パッシブ秘宝 (1..229) のみ、上限 64。
-        /// extWire == true ((Scope &amp; 2) != 0): パッシブ (1..229) → 武器×plus (230..255) → 賽 (256..275) → 門恩恵 (510, 470..509, 511)、上限 96。
+        /// extWire == false: パッシブ秘宝 (1..229, 490..509) のみ、上限 64。
+        /// extWire == true ((Scope &amp; 2) != 0): パッシブ (1..229, 490..509) → 武器×plus (230..255) → 賽 (256..275) → [挑戦/大罪] → 門恩恵 (510, 470..489, 511)、上限 96。
         /// </summary>
         public static List<int> BuildCombatOwnedIds(RunState run)
         {

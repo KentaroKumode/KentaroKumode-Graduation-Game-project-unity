@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using AutoTest;
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
@@ -751,7 +752,7 @@ namespace GpuSim
                 sb.UattState[stOff + lane] = sv;
             }
 
-            // 2. UMAC owned mean/max (ownLim = 230, 32 lanes = Emb)
+            // 2. UMAC owned mean/max (Passives 1..229 & 490..509, 32 lanes = Emb)
             {
                 int j = lane;
                 float sum = 0f, mx = 0f;
@@ -762,7 +763,7 @@ namespace GpuSim
                     for (int k = 0; k < nOwned; k++)
                     {
                         int oid = u.U16[oo + k];
-                        if (oid <= 0 || oid >= 230) continue;
+                        if (!UltraMacroPolicy.IsPassiveToken(oid)) continue;
                         float v = W[UWI.O_ItemEmb + oid * UWI.Emb + j];
                         sum += v;
                         if (v > mx) mx = v;
@@ -798,7 +799,7 @@ namespace GpuSim
                 if (lane == 0) { sb.CandRun[cIdx] = bi; sb.CandCi[cIdx] = ci; }
 
                 // UMAC CandTail[52]
-                bool umacValidCid = (cid > 0 && cid < 230) || (cid >= 300 && cid < 370);
+                bool umacValidCid = UltraMacroPolicy.IsUmacCandToken(cid);
                 long uBase = (long)cIdx * UmacTailCols;
                 sb.UmacCandTail[uBase + lane] = umacValidCid ? W[UWI.O_ItemEmb + cid * UWI.Emb + lane] : 0f;
                 int maskAfter = f0 > 0f ? 14 : UWI.Mcd;

@@ -1,6 +1,7 @@
 // Ultra の戦闘配線方策 (UWIR) の GPU 版。 本物 (AutoTest.UltraWirePolicy) と 1 ビット一致。
 // KernelRunTermQ / QL の共有メモリー (wc.SF, wc.SI) だけを使い、 St と局所メモリー (.local) と Resolve 呼び出し箇所は増やさない。
 using System.Runtime.CompilerServices;
+using AutoTest;
 using ILGPU;
 using CombatSystem;
 
@@ -134,8 +135,7 @@ namespace GpuSim
                     if (rk >= 1 && rk <= 10)
                     {
                         int rt = GameLoop.GateBoons.RelicTier(rs.gateBoon);
-                        if (rt < 0) rt = 0; else if (rt > 3) rt = 3;
-                        if (nOwn < cap) sWI[WI_Own + nOwn++] = 470 + (rk - 1) * 4 + rt;
+                        if (nOwn < cap) sWI[WI_Own + nOwn++] = UltraMacroPolicy.GateRelicBoonToken(rk, rt);
                         else over |= UltraGpu.FlagOwnedOver;
                     }
                     if (GameLoop.GateBoons.StageShield(rs.gateBoon) > 0 || GameLoop.GateBoons.StageCharge(rs.gateBoon) > 0)

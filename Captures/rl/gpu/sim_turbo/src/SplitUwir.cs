@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using AutoTest;
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
@@ -1143,8 +1144,7 @@ namespace GpuSim
                         if (rk >= 1 && rk <= 10)
                         {
                             int rt = GameLoop.GateBoons.RelicTier(rs.gateBoon);
-                            if (rt < 0) rt = 0; else if (rt > 3) rt = 3;
-                            if (nOwn < cap) sb.OwnToks[ownBase + nOwn++] = (ushort)(470 + (rk - 1) * 4 + rt);
+                            if (nOwn < cap) sb.OwnToks[ownBase + nOwn++] = (ushort)UltraMacroPolicy.GateRelicBoonToken(rk, rt);
                             else over |= UltraGpu.FlagOwnedOver;
                         }
                         if (GameLoop.GateBoons.StageShield(rs.gateBoon) > 0 || GameLoop.GateBoons.StageCharge(rs.gateBoon) > 0)

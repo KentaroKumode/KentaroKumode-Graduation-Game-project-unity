@@ -65,7 +65,16 @@ namespace AutoTest
         public const int FlagShopTermExch = AttFlagShopTermExch;
         public const int FlagChallenge = AttFlagChallenge;
 
-        // Shared 512-token vocabulary action, challenge & boon IDs (non-colliding with Passives 1..229, Weapons 230..255, Dice 256..275, Cards 300..439, Cons 440..465, Gate 470..511)
+        // Shared 512-token vocabulary action, challenge & boon IDs (non-colliding with Passives 1..229 & 490..509, Weapons 230..255, Dice 256..275, Cards 300..439, Cons 440..465, Gate 470..489 & 510..511)
+        public const int PassiveOverflowStart  = 490;
+        public const int PassiveOverflowEnd    = 510; // 490..509 (1..229 と合わせて最大 249 パッシブ)
+
+        public static bool IsPassiveToken(int tok)
+            => (tok > 0 && tok < 230) || (tok >= PassiveOverflowStart && tok < PassiveOverflowEnd);
+
+        public static bool IsUmacCandToken(int cid)
+            => IsPassiveToken(cid) || (cid >= 300 && cid < 370);
+
         public const int TokSinPride           = 276;
         public const int TokSinEnvy            = 277;
         public const int TokSinGreed           = 278;
@@ -480,7 +489,7 @@ namespace AutoTest
         //  512-Token Vocabulary Indexers (100% Ordinal-deterministic with GpuSim)
         // =====================================================================
 
-        /// <summary>全パッシブ ID を Ordinal 昇順で 1..229 に割り当てる。</summary>
+        /// <summary>全パッシブ ID を Ordinal 昇順で 1..229 および 490..509 (最大 249 品) に割り当てる。</summary>
         public static int PassiveIndex(string id)
         {
             if (string.IsNullOrEmpty(id)) return 0;
@@ -495,7 +504,19 @@ namespace AutoTest
                         if (it != null && it.IsPassive && !string.IsNullOrEmpty(it.id)) list.Add(it.id);
                 }
                 list.Sort(StringComparer.Ordinal);
-                for (int i = 0; i < list.Count && i + 1 < 230; i++) _passiveIdx[list[i]] = i + 1;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (i < 229)
+                    {
+                        _passiveIdx[list[i]] = i + 1;
+                    }
+                    else
+                    {
+                        int tok = PassiveOverflowStart + (i - 229);
+                        if (tok >= PassiveOverflowEnd) break;
+                        _passiveIdx[list[i]] = tok;
+                    }
+                }
             }
             return _passiveIdx.TryGetValue(id, out int idx) ? idx : 0;
         }
@@ -595,8 +616,8 @@ namespace AutoTest
         public static int GateRelicBoonToken(int rk, int rt)
         {
             if (rk < 1 || rk > 10) return 0;
-            int t = rt < 0 ? 0 : (rt > 3 ? 3 : rt);
-            return 470 + (rk - 1) * 4 + t;
+            int band = rt >= 2 ? 1 : 0; // 0: BRONZE/SILVER, 1: GOLD/LEGENDARY -> 470..489
+            return 470 + (rk - 1) * 2 + band;
         }
 
         public static int SinTokenOf(string kind)
@@ -775,7 +796,7 @@ namespace AutoTest
             int nCand = cands.Count;
             int emb = _emb, msd = _msd, mcd = _mcd, h = _h;
 
-            // ── 1. UMAC 基幹 (パッシブ 1..229 のみ mean+max 集約で既存重みと完全互換) ──
+            // ── 1. UMAC 基幹 (パッシブ 1..229, 490..509 のみ mean+max 集約で既存重みと完全互換) ──
             var encIn = _umacEncIn;
             Array.Clear(encIn, 0, encIn.Length);
             int stCopy = Math.Min(msd, state.Length);
@@ -789,8 +810,8 @@ namespace AutoTest
                 for (int k = 0; k < nOwnedRaw; k++)
                 {
                     int oid = ownedIds[k];
-                    int lim = _attLoaded ? 230 : _vocab;
-                    if (oid <= 0 || oid >= lim) continue;
+                    bool umacValidOwn = _attLoaded ? IsPassiveToken(oid) : (oid > 0 && oid < _vocab);
+                    if (!umacValidOwn) continue;
                     int off = oid * emb;
                     for (int j = 0; j < emb; j++)
                     {
@@ -846,7 +867,7 @@ namespace AutoTest
                 int cid = (candIds != null && ci < candIds.Count) ? candIds[ci] : 0;
                 bool umacValidCid = !_attLoaded
                     ? (cid > 0 && cid < _vocab)
-                    : ((cid > 0 && cid < 230) || (cid >= 300 && cid < 370));
+                    : IsUmacCandToken(cid);
                 if (umacValidCid)
                 {
                     int off = cid * emb;
