@@ -341,8 +341,8 @@ namespace CombatSystem
                     {
                         ctx.supportState.ammo -= spend;
                         int shots = spend * SupportCore.CommandArrowShotsPerAmmo;
-                        int bp = d.upgraded ? SupportCore.CommandArrowBaseUp : SupportCore.CommandArrowBase;
-                        SupportCore.EnqueueSpendArrows(ref ctx.supportState, shots, bp, SupportCore.CommandArrowPenPct);
+                        int bp = SupportCore.ArrowBase(in ctx.supportState, d.upgraded ? SupportCore.CommandArrowUpOffset : SupportCore.CommandArrowOffset);
+                        SupportCore.EnqueueSpendArrows(ref ctx.supportState, shots, bp, SupportCore.CommandArrowPenPct, isNewLap: false, sourceId: SupportCore.SrcCommandArrow);
                         var fx2 = DrainSupportQueueRaw(ctx);
                         liveFx.Merge(in fx2);
                     }
@@ -387,7 +387,7 @@ namespace CombatSystem
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.SignalTag) && !ctx.supportState.signalTagUsedTurn && atkAct > 0 && nonAtkAct > 0)
             {
                 ctx.supportState.signalTagUsedTurn = true;
-                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.SignalTagShots, SupportCore.SignalTagBase, SupportCore.SignalTagPenPct);
+                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.SignalTagShots, SupportCore.ArrowBase(in ctx.supportState, SupportCore.SignalTagOffset), SupportCore.SignalTagPenPct, SupportCore.SrcSignalTag);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
                 if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.SignalTagAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSignalTag);
@@ -395,7 +395,7 @@ namespace CombatSystem
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.Bandolier) && !ctx.supportState.bandolierUsedTurn && atkAct >= SupportCore.BandolierAttackCardsNeed)
             {
                 ctx.supportState.bandolierUsedTurn = true;
-                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BandolierBase, SupportCore.BandolierPenPct);
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.ArrowBase(in ctx.supportState, SupportCore.BandolierOffset), SupportCore.BandolierPenPct, SupportCore.SrcBandolier);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
                 if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BandolierAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportBandolier);
@@ -403,14 +403,14 @@ namespace CombatSystem
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.HammerBuckle) && !ctx.supportState.hammerBuckleUsedTurn && totalAct >= SupportCore.HammerBuckleCardsNeed)
             {
                 ctx.supportState.hammerBuckleUsedTurn = true;
-                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.HammerBuckleShots, SupportCore.HammerBuckleBase, SupportCore.HammerBucklePenPct);
+                SupportCore.EnqueueArrows(ref ctx.supportState, SupportCore.HammerBuckleShots, SupportCore.ArrowBase(in ctx.supportState, SupportCore.HammerBuckleOffset), SupportCore.HammerBucklePenPct, SupportCore.SrcHammerBuckle);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportHammerBuckle);
             }
             if (enemyHP > 0 && SupportCore.Has(sItems, SupportItems.PowderPouch) && !ctx.supportState.pouchActionUsedTurn && (ctx.rerollsThisTurn > 0 || unallocated > 0))
             {
                 ctx.supportState.pouchActionUsedTurn = true;
-                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.PouchBase, SupportCore.PouchPenPct);
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.ArrowBase(in ctx.supportState, SupportCore.PouchOffset), SupportCore.PouchPenPct, SupportCore.SrcPowderPouch);
                 var fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx);
                 if (enemyHP > 0) { SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.PouchAmmo, fromOtherRelic: true); fx = DrainSupportQueueRaw(ctx); liveFx.Merge(in fx); }
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportPowderPouch);

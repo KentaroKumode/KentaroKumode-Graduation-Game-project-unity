@@ -622,7 +622,7 @@ namespace CombatSystem
             [TerminalIds.Mikiri] = "出目 +" + MikiriBonus + " をブロックに。敵が大技を予告したターンなら 2 倍。",
             // 援護の軸の専用端子 2 枚
             [TerminalIds.ReloadStand] = "出目をブロックに、【装填】+(出目の半分 (切り上げ) + " + SupportCore.ReloadStandUpBonus + ") (最大 +" + SupportCore.ReloadStandMaxUp + ")。",
-            [TerminalIds.CommandArrow] = "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpendUp + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 " + SupportCore.CommandArrowBaseUp + "・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。",
+            [TerminalIds.CommandArrow] = "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpendUp + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 (武器攻撃力+" + SupportCore.CommandArrowUpOffset + ")・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。",
             [TerminalIds.Crush] = "出目 ×" + CrushMul + " +" + UpPipBlock2 + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPctUp + "% の軽減不可ダメージ。",
         };
 
@@ -824,7 +824,7 @@ namespace CombatSystem
                 D(TerminalIds.Crush, A, "出目 ×" + CrushMul + " を攻撃に。このターンにボスの混乱が満ちていたら、敵に最大 HP の " + CrushPct + "% の軽減不可ダメージ。", TerminalCond.AtLeast4),
                 // ── 援護の軸の専用端子 2 枚 ──
                 D(TerminalIds.ReloadStand, B, "出目の半分 (切り上げ) をブロックに、【装填】+出目の半分 (切り上げ) (最大 +" + SupportCore.ReloadStandMax + ")。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Support),
-                D(TerminalIds.CommandArrow, A, "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpend + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 " + SupportCore.CommandArrowBase + "・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Support),
+                D(TerminalIds.CommandArrow, A, "出目を攻撃に。その後、【装填】を最大 " + SupportCore.CommandArrowMaxSpend + " まで消費し、消費数 × " + SupportCore.CommandArrowShotsPerAmmo + " 発の援護矢を撃つ (各 基礎 (武器攻撃力+" + SupportCore.CommandArrowOffset + ")・防御 " + SupportCore.CommandArrowPenPct + "% 無視)。", TerminalCond.None, ItemSystem.PassiveSkills.AxisRules.Support),
             };
         }
 
@@ -1428,6 +1428,7 @@ namespace CombatSystem
         {
             SupportCore.State sup = env.support;
             if (sup.items == SupportItems.None && st.supportItems != SupportItems.None) sup.items = st.supportItems;
+            if (sup.weaponAtk <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
             if (sup.supplyFireBlock == 0 && CardRules.SupportFireBlock > 0) sup.supplyFireBlock = CardRules.SupportFireBlock;
             if (sup.turn <= 0) sup.turn = Math.Max(1, st.turn > 0 ? st.turn : 1);
 

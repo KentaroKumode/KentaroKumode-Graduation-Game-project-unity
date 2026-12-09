@@ -807,6 +807,9 @@ namespace CombatSystem
                     items = _deck != null ? _deck.state.supportItems : SupportCore.ItemsOf(GameLoop.GameManager.Instance?.Run),
                     turn = 0,
                     enemyDefense = combatCtx.enemyDefense,
+                    weaponAtk = playerAttackPower,
+                    weaponDef = _weaponDefense,
+                    weaponPen = _weaponArmorPen,
                     sparkFlat = MetaProgression.MetaBuffApplicator.GetSparkSupportFlatBonus(),
                     gatePct = GameLoop.GateBoons.RelicKind(gBoon) == GameLoop.GateBoons.KindRole
                             ? GameLoop.GateBoons.SupportDmgPct(GameLoop.GateBoons.RelicTier(gBoon)) : 0,
@@ -882,7 +885,7 @@ namespace CombatSystem
             {
                 if (enemyHP > 0)
                 {
-                    SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.BeaconBase, SupportCore.BeaconPenPct);
+                    SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.ArrowBase(in ctx.supportState, SupportCore.BeaconOffset), SupportCore.BeaconPenPct, SupportCore.SrcBeacon);
                     DrainSupportQueue(ctx);
                 }
                 SupportCore.EnqueueGainAmmo(ref ctx.supportState, SupportCore.BeaconAmmo, fromOtherRelic: true);
@@ -903,7 +906,7 @@ namespace CombatSystem
                 {
                     if (enemyHP > 0)
                     {
-                        SupportCore.EnqueueArrows(ref ctx.supportState, st, SupportCore.PedometerBase, SupportCore.PedometerPenPct);
+                        SupportCore.EnqueueArrows(ref ctx.supportState, st, SupportCore.ArrowBase(in ctx.supportState, SupportCore.PedometerOffset), SupportCore.PedometerPenPct, SupportCore.SrcPedometer);
                         DrainSupportQueue(ctx);
                     }
                     SupportCore.EnqueueGainAmmo(ref ctx.supportState, st, fromOtherRelic: true);
@@ -919,18 +922,28 @@ namespace CombatSystem
             }
             if (SupportCore.Has(items, SupportItems.SpareSheaf) && enemyHP > 0)
             {
-                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.SpareSheafBase, SupportCore.SpareSheafPenPct);
+                SupportCore.EnqueueArrows(ref ctx.supportState, 1, SupportCore.ArrowBase(in ctx.supportState, SupportCore.SpareSheafOffset), SupportCore.SpareSheafPenPct, SupportCore.SrcSpareSheaf);
                 DrainSupportQueue(ctx);
                 RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportSpareSheaf);
             }
 
             int sparkAmmo = MetaProgression.MetaBuffApplicator.GetSparkSupportOpeningAmmo();
+            int cardAmmo = CardRules.SupportStartAmmo;
+            bool hasSupportDeckCard = SupportCore.HasSupportDeckCard(GameLoop.GameManager.Instance?.Run?.terminalDeck)
+                || (_deck != null && (SupportCore.HasSupportDeckCard(_deck.draw)
+                                   || SupportCore.HasSupportDeckCard(_deck.permanent)
+                                   || SupportCore.HasSupportDeckCard(_deck.hand)));
+            if (SupportCore.HasSupportLoadout(in ctx.supportState, hasSupportDeckCard, sparkAmmo, cardAmmo)
+                && ctx.supportState.weaponDef > 0)
+            {
+                SupportCore.EnqueueGainAmmo(ref ctx.supportState, ctx.supportState.weaponDef, fromOtherRelic: false);
+                if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
+            }
             if (sparkAmmo > 0)
             {
                 SupportCore.EnqueueGainAmmo(ref ctx.supportState, sparkAmmo, fromOtherRelic: false);
                 if (enemyHP > 0) DrainSupportQueue(ctx); else SupportCore.ClearPending(ref ctx.supportState);
             }
-            int cardAmmo = CardRules.SupportStartAmmo;
             if (cardAmmo > 0)
             {
                 SupportCore.EnqueueGainAmmo(ref ctx.supportState, cardAmmo, fromOtherRelic: false);

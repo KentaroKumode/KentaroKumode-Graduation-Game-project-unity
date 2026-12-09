@@ -331,7 +331,6 @@ namespace CombatSystem
                 if (shot.isFixedDamage)
                 {
                     d = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(d);
-                    if (d > SupportCore.TuningForkMaxDmg) d = SupportCore.TuningForkMaxDmg;
                 }
                 else
                 {
@@ -358,6 +357,8 @@ namespace CombatSystem
                         isSecondary = shot.isSecondary,
                         piercedShield = shot.piercedShield,
                         isInfiniteLoop = shot.isInfiniteLoop,
+                        sourceId = shot.sourceId,
+                        packetId = shot.packetId,
                     };
                     ctx.supportShots.Add(dodgeRec);
                     ctx.supportShotsThisTurn.Add(dodgeRec);
@@ -376,8 +377,6 @@ namespace CombatSystem
                         ctx.finalDamage = d;
                         psm.FireEnemyTrigger(PassiveSkillTrigger.OnPreReceiveDamage);
                         d = Math.Max(0, ctx.finalDamage);
-                        if (shot.isFixedDamage && d > SupportCore.TuningForkMaxDmg)
-                            d = SupportCore.TuningForkMaxDmg;
                         ctx.finalDamage = prevFinal;
                         ctx.playerWonRoll = prevWon;
                         ctx.playerLostRoll = prevLost;
@@ -428,6 +427,8 @@ namespace CombatSystem
                     isSecondary = shot.isSecondary,
                     piercedShield = shot.piercedShield,
                     isInfiniteLoop = shot.isInfiniteLoop,
+                    sourceId = shot.sourceId,
+                    packetId = shot.packetId,
                 };
                 ctx.supportShots.Add(rec);
                 ctx.supportShotsThisTurn.Add(rec);
@@ -1460,15 +1461,12 @@ namespace CombatSystem
                     ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, extra);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[崩し斬り] 目盛りを割った → 軽減不可 {extra} (最大 HP の {pct}%)");
                 }
-                // 援護の軸: 攻撃のカードが当たったときの秘宝 (#2 腰だめの矢筒・#18 轟きの鉄球)
+                // 援護の軸: 攻撃のカードが当たったときの秘宝 (① #2 腰だめの矢筒 → ② #18 轟きの鉄球 → ③ #24 二連の臼砲 自力重砲 → ④ #20 導火の火皿 自力散弾)
                 if (!skipAttack && !vescaDodged && !ctx.vescaDodgedThisTurn && term.attackHits.Count > 0 && !(chainHit >= 0 && h == hitDealt.Count - 1)
                     && (hitDealt[h] > 0 || hitDmg > 0) && enemyHP > 0)
                 {
-                    if (SupportCore.Has(ctx.supportState.items, SupportItems.HipQuiver) && !ctx.supportState.hipQuiverUsedTurn)
+                    if (SupportCore.TryEnqueueHipQuiverOnAttackHit(ref ctx.supportState) > 0)
                     {
-                        ctx.supportState.hipQuiverUsedTurn = true;
-                        int shots = ctx.supportState.ammo >= SupportCore.HipQuiverExtraAmmoAt ? SupportCore.HipQuiverShotsHigh : SupportCore.HipQuiverShotsLow;
-                        SupportCore.EnqueueArrows(ref ctx.supportState, shots, SupportCore.HipQuiverBase, SupportCore.HipQuiverPenPct);
                         DrainSupportQueue(ctx);
                         RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportHipQuiver);
                     }
@@ -1478,6 +1476,17 @@ namespace CombatSystem
                         _supportLateBlockThisTurn += heavyBlk;
                         DrainSupportQueue(ctx);
                         RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportIronBall);
+                    }
+                    if (enemyHP > 0 && SupportCore.TryEnqueueTwinMortarSelfHeavy(ref ctx.supportState) > 0)
+                    {
+                        DrainSupportQueue(ctx);
+                        RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTwinMortar);
+                    }
+                    if (enemyHP > 0 && SupportCore.TryEnqueueFlashPanSelf(ref ctx.supportState, out int panGauge) > 0)
+                    {
+                        if (panGauge > 0) AddBossGauge(panGauge);
+                        DrainSupportQueue(ctx);
+                        RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportFlashPan);
                     }
                 }
             }
@@ -2172,10 +2181,11 @@ namespace CombatSystem
 
             if (enemyHP > 0 && SupportCore.Has(items, SupportItems.TuningFork) && ctx.supportState.prevTurnDamage >= SupportCore.TuningForkDamageNeed)
             {
-                int dmg = Math.Min(SupportCore.TuningForkMaxDmg, Math.Max(1, ctx.supportState.prevTurnDamage * SupportCore.TuningForkPct / 100));
-                SupportCore.EnqueueFixedAftershock(ref ctx.supportState, dmg);
-                DrainSupportQueue(ctx);
-                RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTuningFork);
+                if (SupportCore.EnqueueTuningForkEcho(ref ctx.supportState) > 0)
+                {
+                    DrainSupportQueue(ctx);
+                    RelicFireProbe.NotifyItem(GameLoop.ItemIds.SupportTuningFork);
+                }
             }
 
             int boon = run?.gateBoon ?? 0;

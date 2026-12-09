@@ -226,10 +226,11 @@ namespace UI.Game2D.Battle
             if (!_turnCaptureActive || string.IsNullOrEmpty(id)) return;
             var shots = LiveCtx?.supportShots;
             int cnt = shots != null ? shots.Count : _supPlayedIdx;
-            if (id == ItemIds.SupportHipQuiver || id == ItemIds.SupportIronBall)
+            if (id == ItemIds.SupportHipQuiver || id == ItemIds.SupportIronBall
+                || id == ItemIds.SupportTwinMortar || id == ItemIds.SupportFlashPan)
             {
                 _atkHitSupFired = true;
-                _atkHitSupEnd = cnt;
+                _atkHitSupEnd = Mathf.Max(_atkHitSupEnd, cnt);
             }
             else if (id == ItemIds.SupportPowderPouch)
             {
@@ -1205,10 +1206,32 @@ namespace UI.Game2D.Battle
             }
         }
 
+        private int ForecastAttackHitAmmoSpend(in SupportCore.State s, TerminalOutcome o, out bool isHeavy)
+        {
+            isHeavy = false;
+            if (ShowingResult || o == null || o.attackHits.Count <= 0) return 0;
+            int ammo = o.supportAmmoAfter;
+            if (SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn && ammo >= SupportCore.IronBallMinAmmo)
+            {
+                isHeavy = true;
+                return ammo;
+            }
+            if (!s.heavyFiredTurn && !s.twinMortarSelfFiredTurn && SupportCore.Has(s.items, SupportItems.TwinMortar) && ammo >= SupportCore.TwinMortarSelfMinAmmo)
+            {
+                isHeavy = true;
+                return (SupportCore.Has(s.items, SupportItems.SiegeCannon) && ammo >= SupportCore.SiegeHeavyAmmoNeed)
+                    ? SupportCore.SiegeHeavyAmmoNeed : SupportCore.TwinMortarSelfMinAmmo;
+            }
+            if (!s.heavyFiredTurn && !s.flashPanUsedTurn && SupportCore.Has(s.items, SupportItems.FlashPan) && ammo >= SupportCore.FlashPanSelfAmmoCost)
+                return SupportCore.FlashPanSelfAmmoCost;
+            return 0;
+        }
+
         private bool IsHeavyCannonForecast(in SupportCore.State s, TerminalOutcome o)
-            => !ShowingResult && o != null
-               && SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn
-               && o.attackHits.Count > 0 && o.supportAmmoAfter >= SupportCore.IronBallMinAmmo;
+        {
+            ForecastAttackHitAmmoSpend(in s, o, out bool heavy);
+            return heavy;
+        }
 
         public void GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap)
         {
@@ -1217,7 +1240,10 @@ namespace UI.Game2D.Battle
             ammo = s.ammo;
             var o = ActivePreview;
             if (!ShowingResult && o != null)
-                ammoAfter = IsHeavyCannonForecast(in s, o) ? 0 : o.supportAmmoAfter;
+            {
+                int spend = ForecastAttackHitAmmoSpend(in s, o, out _);
+                ammoAfter = Mathf.Max(0, o.supportAmmoAfter - spend);
+            }
             else
                 ammoAfter = ammo;
         }
@@ -1232,8 +1258,10 @@ namespace UI.Game2D.Battle
                 var o = ActivePreview;
                 return s.ammo >= cap
                     || (SupportCore.Has(s.items, SupportItems.BottomlessQuiver) && s.ammo >= SupportCore.BottomlessAmmoCost)
-                    || (!ShowingResult && o != null && (o.supportAmmoDelta != 0 || IsHeavyCannonForecast(in s, o)))
-                    || (SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn && s.ammo >= SupportCore.IronBallMinAmmo);
+                    || (!ShowingResult && o != null && (o.supportAmmoDelta != 0 || ForecastAttackHitAmmoSpend(in s, o, out _) > 0))
+                    || (SupportCore.Has(s.items, SupportItems.IronBall) && !s.ironBallUsedTurn && s.ammo >= SupportCore.IronBallMinAmmo)
+                    || (SupportCore.Has(s.items, SupportItems.TwinMortar) && !s.heavyFiredTurn && !s.twinMortarSelfFiredTurn && s.ammo >= SupportCore.TwinMortarSelfMinAmmo)
+                    || (SupportCore.Has(s.items, SupportItems.FlashPan) && !s.heavyFiredTurn && !s.flashPanUsedTurn && s.ammo >= SupportCore.FlashPanSelfAmmoCost);
             }
         }
 
@@ -1299,7 +1327,8 @@ namespace UI.Game2D.Battle
 
             bool mono = SupportCore.Has(s.items, SupportItems.Monocle);
             bool hasFletch = SupportCore.Has(s.items, SupportItems.Fletching);
-            string penLine = (mono ? "貫通補正 +25% (基本75%・重砲100%)" : "貫通補正 +0% (基本50%・重砲100%)")
+            string wPenStr = s.weaponPen > 0 ? "+武器貫通" + s.weaponPen : "";
+            string penLine = (mono ? "貫通 75%" + wPenStr + "(砲弾100%)" : "貫通 50%" + wPenStr + "(砲弾100%)")
                            + (hasFletch ? "・風矢盾貫通(" + s.windProgress + "/" + SupportCore.FletchingLandingsNeed + ")" : "");
             l.AddRange(Game2DJpFont.Lines(penLine, iw));
 
@@ -1324,8 +1353,9 @@ namespace UI.Game2D.Battle
             var o = ActivePreview;
             if (!ShowingResult && o != null && (o.supportForecastShots > 0 || o.supportAmmoDelta != 0))
             {
-                bool heavy = IsHeavyCannonForecast(in s, o);
-                string ammoStep = "装填 " + o.supportAmmoBefore + "→" + (heavy ? o.supportAmmoAfter + "→0(重砲)" : o.supportAmmoAfter.ToString());
+                int hitSpend = ForecastAttackHitAmmoSpend(in s, o, out bool heavy);
+                int postHitAmmo = Mathf.Max(0, o.supportAmmoAfter - hitSpend);
+                string ammoStep = "装填 " + o.supportAmmoBefore + "→" + (hitSpend > 0 ? o.supportAmmoAfter + "→" + postHitAmmo + (heavy ? "(重砲)" : "(散弾)") : o.supportAmmoAfter.ToString());
                 string fcLine = "配線見込み: " + ammoStep
                               + (o.supportForecastShots > 0 ? " / 援護 " + o.supportForecastShots + "発 +" + o.supportForecastDmg : "");
                 l.AddRange(Game2DJpFont.Lines(fcLine, iw));
@@ -1691,7 +1721,7 @@ namespace UI.Game2D.Battle
                 s1 = Mathf.Clamp(Mathf.Max(forecastWired, _wiredRelicSupEnd), s0, s2);
                 if (shots != null)
                     for (int i = s0; i < s1; i++)
-                        if (shots[i].kind == SupportShotKind.HeavyCannon) { s1 = i; break; }
+                        if (shots[i].kind == SupportShotKind.HeavyCannon || shots[i].kind == SupportShotKind.Aftershock) { s1 = i; break; }
             }
             else if (_preTurnEndSupEnd >= s0)
             {

@@ -44,11 +44,11 @@ namespace CombatSystem
     /// <summary>【援護】発射の演出・大分類種別。 VFX 分岐・重砲換算に用いる。</summary>
     public enum SupportShotKind
     {
-        /// <summary>軽矢・援護弾・速射矢・乱れ矢・鏡矢・風矢・追撃矢・余剰矢・号令の一矢。</summary>
+        /// <summary>援護矢・速射矢・乱れ矢・鏡矢・風矢・追撃矢・残響矢・余剰矢・号令の一矢。</summary>
         Arrow = 0,
-        /// <summary>重砲撃 (〈轟きの鉄球〉)。</summary>
+        /// <summary>重砲撃 (〈轟きの鉄球〉・〈二連の臼砲〉自力重砲)。</summary>
         HeavyCannon = 1,
-        /// <summary>砲火系追加派生弾 (〈導火の火皿〉焼夷散弾・〈二連の臼砲〉徹甲弾・〈残響の音叉〉支援砲火)。</summary>
+        /// <summary>砲火系追加派生弾 (〈導火の火皿〉焼夷散弾・〈二連の臼砲〉徹甲弾)。</summary>
         Aftershock = 2,
     }
 
@@ -74,6 +74,10 @@ namespace CombatSystem
         public bool piercedShield;
         /// <summary>〈無尽の矢筒〉再点火以降 (または 1 ターン 25 発以上) の連続リレー弾幕演出フラグ。</summary>
         public bool isInfiniteLoop;
+        /// <summary>この発射権を生んだ秘宝/カードの発生源 ID (<see cref="SupportCore.SrcNone"/>..<see cref="SupportCore.SrcCommandArrow"/>)。</summary>
+        public byte sourceId;
+        /// <summary>1 回の攻撃権パケットごとに一意の連番 (1, 2, 3...)。</summary>
+        public ushort packetId;
     }
 
     /// <summary>
@@ -87,65 +91,103 @@ namespace CombatSystem
     {
         // ── パケット種別タグ (4bit: bits 0..3) ──
         public const byte PktNone   = 0;
-        public const byte PktSpend  = 1;  // 装填消費発射 (メトロノーム / 無尽の矢筒 / 号令の一矢)
-        public const byte PktHeavy  = 2;  // 装填消費重砲撃 (轟きの鉄球・Spend 扱い)
-        public const byte PktMirror = 3;  // 消費射撃エコー (双射の合わせ鏡)
+        public const byte PktSpend  = 1;  // 装填消費援護矢発射 (メトロノーム / 無尽の矢筒 / 号令の一矢)
+        public const byte PktHeavy  = 2;  // 装填消費重砲撃 (轟きの鉄球 / 二連の臼砲 自力重砲)
+        public const byte PktMirror = 3;  // 消費援護矢エコー (双射の合わせ鏡)
         public const byte PktTrig   = 4;  // B/S 直接誘発射撃
         public const byte PktOvf    = 5;  // 上限超過の余剰射撃 (1T最大4発)
-        public const byte PktWind   = 6;  // 追加派生: 風切りの矢羽根 (敵シールド貫通)
-        public const byte PktSheaf  = 7;  // 追加派生: 予備の矢束
-        public const byte PktPan    = 8;  // 追加派生: 導火の火皿
-        public const byte PktMortar = 9;  // 追加派生: 二連の臼砲
-        public const byte PktFixed  = 10; // 追加派生: 残響の音叉 (固定ダメージ)
+        public const byte PktWind   = 6;  // 追加派生矢: 風切りの矢羽根 (敵シールド貫通)
+        public const byte PktSheaf  = 7;  // 追加派生矢: 予備の矢束
+        public const byte PktPan    = 8;  // 追加派生砲弾: 導火の火皿 (焼夷散弾)
+        public const byte PktMortar = 9;  // 追加派生砲弾: 二連の臼砲 (徹甲弾)
+        public const byte PktEcho   = 10; // 追加派生矢: 残響の音叉 (残響矢・防御完全無視)
+        public const byte PktTuning = PktEcho;
+
+        // ── 発生源 ID (5bit: bits 26..30, 0..28) ──
+        public const byte SrcNone             = 0;
+        public const byte SrcBeacon           = 1;   // #1 先陣の狼煙
+        public const byte SrcHipQuiver        = 2;   // #2 腰だめの矢筒
+        public const byte SrcWatchBow         = 3;   // #3 見張りの短弓
+        public const byte SrcSignalTag        = 4;   // #4 合図の木札
+        public const byte SrcBandolier        = 5;   // #5 追撃の弾帯
+        public const byte SrcHammerBuckle     = 6;   // #6 撃鉄の尾錠
+        public const byte SrcPowderPouch      = 7;   // #7 火薬の革袋
+        public const byte SrcRivetPauldron    = 8;   // #8 鉄鋲の肩盾
+        public const byte SrcPedometer        = 9;   // #9 斥候の歩測器
+        public const byte SrcBugle            = 10;  // #10 進軍の角笛
+        public const byte SrcMonocle          = 11;  // #11 観測手の単眼鏡
+        public const byte SrcArrowSlit        = 12;  // #12 防壁の矢狭間
+        public const byte SrcSpareSheaf       = 13;  // #13 予備の矢束
+        public const byte SrcSmokeBomb        = 14;  // #14 制圧の煙幕弾
+        public const byte SrcMetronome        = 15;  // #15 斉射のメトロノーム
+        public const byte SrcTwinMirror       = 16;  // #16 双射の合わせ鏡
+        public const byte SrcFletching        = 17;  // #17 風切りの矢羽根
+        public const byte SrcIronBall         = 18;  // #18 轟きの鉄球
+        public const byte SrcAimGear          = 19;  // #19 照準の歯車
+        public const byte SrcFlashPan         = 20;  // #20 導火の火皿
+        public const byte SrcChalice          = 21;  // #21 連射の銀杯
+        public const byte SrcBottomlessQuiver = 22;  // #22 無尽の矢筒
+        public const byte SrcSiegeCannon      = 23;  // #23 攻城の巨砲
+        public const byte SrcTwinMortar       = 24;  // #24 二連の臼砲
+        public const byte SrcTuningFork       = 25;  // #25 残響の音叉
+        public const byte SrcWarFan           = 26;  // #26 総攻撃の軍配
+        public const byte SrcReloadStand      = 27;  // 専用カード: 装填台
+        public const byte SrcCommandArrow     = 28;  // 専用カード: 号令の一矢
 
         private const int RingCap = 64;
         private const int RingMask = 63;
+        private const int MaxPktCount = 31;
 
-        // ── 基本定数・ハードヒューズ ──
+        // ── 基本定数・武器基準値・ハードヒューズ ──
         public const int DefaultCap = 12;
         public const int GiantCap = 24;
         public const int HardShotFusePerTurn = 150;
-        public const int OverflowArrowBase = 8, OverflowArrowPenPct = 50, OverflowMaxPerTurn = 4;
+        /// <summary>T2 剣基準の武器攻撃力 (単体テスト既定値・説明文の参考基準)。</summary>
+        public const int DefaultWeaponAtk = 4;
+        public const int OverflowOffset = 2, OverflowArrowBase = DefaultWeaponAtk + OverflowOffset, OverflowArrowPenPct = 50, OverflowMaxPerTurn = 4;
         public const int SparkOpeningAmmo = 3, SparkFlatBonus = 1;
 
         // ── BRONZE (1..8) ──
-        public const int BeaconBase = 18, BeaconPenPct = 100, BeaconAmmo = 2;
-        public const int HipQuiverBase = 7, HipQuiverPenPct = 50, HipQuiverExtraAmmoAt = 6, HipQuiverShotsLow = 1, HipQuiverShotsHigh = 2;
-        public const int WatchBowBlock = 3, WatchBowBase = 9, WatchBowPenPct = 50;
-        public const int SignalTagShots = 2, SignalTagBase = 8, SignalTagPenPct = 50, SignalTagAmmo = 1;
-        public const int BandolierAttackCardsNeed = 2, BandolierBase = 10, BandolierPenPct = 50, BandolierAmmo = 2;
-        public const int HammerBuckleCardsNeed = 3, HammerBuckleShots = 2, HammerBuckleBase = 7, HammerBucklePenPct = 50;
-        public const int PouchFirstBonus = 1, PouchBase = 11, PouchPenPct = 50, PouchAmmo = 2;
-        public const int PauldronStartBlock = 6, PauldronStartAmmo = 2, PauldronBase = 9, PauldronPenPct = 50;
+        public const int BeaconOffset = 12, BeaconBase = DefaultWeaponAtk + BeaconOffset, BeaconPenPct = 100, BeaconAmmo = 2;
+        public const int HipQuiverOffset = 3, HipQuiverBase = DefaultWeaponAtk + HipQuiverOffset, HipQuiverPenPct = 50, HipQuiverExtraAmmoAt = 6, HipQuiverShotsLow = 1, HipQuiverShotsHigh = 2;
+        public const int WatchBowBlock = 3, WatchBowOffset = 4, WatchBowBase = DefaultWeaponAtk + WatchBowOffset, WatchBowPenPct = 50;
+        public const int SignalTagShots = 2, SignalTagOffset = 3, SignalTagBase = DefaultWeaponAtk + SignalTagOffset, SignalTagPenPct = 50, SignalTagAmmo = 1;
+        public const int BandolierAttackCardsNeed = 2, BandolierOffset = 5, BandolierBase = DefaultWeaponAtk + BandolierOffset, BandolierPenPct = 50, BandolierAmmo = 2;
+        public const int HammerBuckleCardsNeed = 3, HammerBuckleShots = 2, HammerBuckleOffset = 3, HammerBuckleBase = DefaultWeaponAtk + HammerBuckleOffset, HammerBucklePenPct = 50;
+        public const int PouchFirstBonus = 1, PouchOffset = 5, PouchBase = DefaultWeaponAtk + PouchOffset, PouchPenPct = 50, PouchAmmo = 2;
+        public const int PauldronStartBlock = 6, PauldronStartAmmo = 2, PauldronOffset = 4, PauldronBase = DefaultWeaponAtk + PauldronOffset, PauldronPenPct = 50;
 
         // ── SILVER (9..14) ──
-        public const int PedometerMaxSteps = 6, PedometerBase = 8, PedometerPenPct = 50;
+        public const int PedometerMaxSteps = 6, PedometerOffset = 3, PedometerBase = DefaultWeaponAtk + PedometerOffset, PedometerPenPct = 50;
         public const int BugleStartAmmo = 3, BugleEvery = 4, BugleFlatAdd = 1, BugleFlatMax = 8, BugleHeavyMul = 2;
         public const int MonoclePenAddPct = 25, MonocleEvery = 5, MonoclePctAdd = 4, MonoclePctMax = 32;
         public const int ArrowSlitBlock = 2, ArrowSlitHeavyMul = 2, ArrowSlitMaxTurn = 14;
-        public const int SpareSheafBase = 9, SpareSheafPenPct = 50, SpareSheafDamageNeed = 90, SpareSheafShots = 1, SpareSheafBossGauge = 1, SpareSheafDraw = 1;
+        public const int SpareSheafOffset = 4, SpareSheafBase = DefaultWeaponAtk + SpareSheafOffset, SpareSheafPenPct = 50, SpareSheafDamageNeed = 75, SpareSheafShots = 1, SpareSheafBossGauge = 1, SpareSheafDraw = 1;
         public const int SmokeLandingsNeed = 3, SmokeCutPct = 15, SmokeHeavyCutPct = 25;
 
         // ── GOLD (15..20) ──
-        public const int MetronomeAmmoCost = 1, MetronomeShots = 3, MetronomeBase = 9, MetronomePenPct = 50, MetronomeMaxTurn = 3;
-        public const int TwinMirrorShots = 1, TwinMirrorBase = 7, TwinMirrorPenPct = 50;
-        public const int FletchingLandingsNeed = 6, FletchingShots = 2, FletchingBase = 7, FletchingPenPct = 50, FletchingFlatAdd = 2, FletchingDraw = 1;
-        public const int IronBallMinAmmo = 4, IronBallBase = 40, IronBallPerAmmo = 20, IronBallPenPct = 100, IronBallBlock = 8;
+        public const int MetronomeAmmoCost = 1, MetronomeShots = 3, MetronomeOffset = 4, MetronomeBase = DefaultWeaponAtk + MetronomeOffset, MetronomePenPct = 50, MetronomeMaxTurn = 3;
+        public const int TwinMirrorShots = 1, TwinMirrorOffset = 2, TwinMirrorBase = DefaultWeaponAtk + TwinMirrorOffset, TwinMirrorPenPct = 50;
+        public const int FletchingLandingsNeed = 5, FletchingShots = 2, FletchingOffset = 3, FletchingBase = DefaultWeaponAtk + FletchingOffset, FletchingPenPct = 50, FletchingFlatAdd = 2, FletchingDraw = 1;
+        public const int IronBallMinAmmo = 4, IronBallFlatBase = 32, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 20, IronBallPenPct = 100, IronBallBlock = 8;
         public const int AimGearAmmo = 3, AimGearPctAdd = 70, AimGearPctMax = 140;
-        public const int FlashPanDamageNeed = 185, FlashPanShots = 3, FlashPanBase = 10, FlashPanPenPct = 100, FlashPanBossGauge = 2, FlashPanMaxPerHit = 2;
+        public const int FlashPanSelfAmmoCost = 4, FlashPanShots = 3, FlashPanFlat = 6, FlashPanBase = FlashPanFlat + DefaultWeaponAtk, FlashPanPenPct = 100, FlashPanBossGauge = 2;
+        /// <summary>旧ダメージ中継閾値 (次段 AutoTest 同期までのビルド互換定数・矢ダメージ誘発は完全廃止済み)。</summary>
+        public const int FlashPanDamageNeed = 999999;
 
         // ── LEGENDARY (21..26) ──
         public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 90, ChaliceEvery = 7, ChaliceAmmoGain = 1;
-        public const int BottomlessTurnStartAmmo = 1, BottomlessAmmoCost = 3, BottomlessShots = 5, BottomlessBase = 8, BottomlessPenPct = 50;
+        public const int BottomlessTurnStartAmmo = 1, BottomlessAmmoCost = 3, BottomlessShots = 5, BottomlessOffset = 3, BottomlessBase = DefaultWeaponAtk + BottomlessOffset, BottomlessPenPct = 50;
         public const int SiegeAmmoBonusMinRaw = 2, SiegeAmmoBonusAdd = 2, SiegeHeavyAmmoNeed = 10, SiegeHeavyMulPct = 175, SiegeHeavyBossGauge = 4;
-        public const int TwinMortarDamageNeed = 220, TwinMortarShots = 1, TwinMortarBase = 22, TwinMortarPenPct = 100, TwinMortarMaxPerHit = 2;
-        public const int TuningForkDamageNeed = 30, TuningForkPct = 25, TuningForkMaxDmg = 450, TuningForkPenPct = 100;
+        public const int TwinMortarSelfMinAmmo = 6, TwinMortarSelfFlatBase = 24, TwinMortarSelfAtkMul = 2, TwinMortarSelfPerAmmo = 18;
+        public const int TwinMortarHeavyFollowShots = 2, TwinMortarPanFollowShots = 1, TwinMortarShellFlat = 16, TwinMortarBase = TwinMortarShellFlat + DefaultWeaponAtk, TwinMortarPenPct = 100;
+        public const int TuningForkDamageNeed = 40, TuningForkStep = 60, TuningForkMaxShots = 5, TuningForkOffset = 6, TuningForkBase = DefaultWeaponAtk + TuningForkOffset, TuningForkPenPct = 100;
         public const int WarFanEvery = 12, WarFanPctAdd = 8, WarFanPctMax = 40;
 
         // ── 専用カード 2 枚 (装填台 / 号令の一矢) ──
         public const int ReloadStandMax = 4, ReloadStandUpBonus = 1, ReloadStandMaxUp = 6;
         public const int CommandArrowMaxSpend = 3, CommandArrowMaxSpendUp = 4, CommandArrowShotsPerAmmo = 2;
-        public const int CommandArrowBase = 9, CommandArrowBaseUp = 11, CommandArrowPenPct = 50;
+        public const int CommandArrowOffset = 3, CommandArrowUpOffset = 5, CommandArrowBase = DefaultWeaponAtk + CommandArrowOffset, CommandArrowBaseUp = DefaultWeaponAtk + CommandArrowUpOffset, CommandArrowPenPct = 50;
 
         /// <summary>援護の戦闘盤面 (純値型・配列/参照なし・ILGPU PTX 完全ブリッタブル互換)。</summary>
         public struct State
@@ -154,6 +196,12 @@ namespace CombatSystem
             public int turn;
             public int ammo;
             public int enemyDefense;
+            /// <summary>装備武器の攻撃力 (<c>attackPower</c>: 素手 2、装備武器 3〜12)。</summary>
+            public int weaponAtk;
+            /// <summary>装備武器固有の防御値 (<c>_weaponDefense</c>: 0〜9。初期防御 5 やメタ装甲は含まない)。</summary>
+            public int weaponDef;
+            /// <summary>装備武器固有の貫通値 (<c>_weaponArmorPen</c>: 0〜99)。</summary>
+            public int weaponPen;
             /// <summary>整備盤 SparkRole 有効時の基礎威力加算 (+1)。</summary>
             public int sparkFlat;
             /// <summary>5 層〈門〉KindRole 起動時の【援護】ダメージ +% (15/25/40/65)。</summary>
@@ -166,20 +214,19 @@ namespace CombatSystem
             public int landedBattle;
             /// <summary>重砲撃を 消費【装填】×2 発換算した累計着弾数 (〈進軍の角笛〉〈総攻撃の軍配〉が参照)。</summary>
             public int weightedLandedBattle;
-            /// <summary>〈風切りの矢羽根〉基本射撃＋鏡矢の着弾周期ゲージ (6 着弾ごと)。</summary>
+            /// <summary>〈風切りの矢羽根〉追加派生以外の援護矢の着弾周期ゲージ (5 着弾ごと)。</summary>
             public int windProgress;
-            /// <summary>〈予備の矢束〉基本射撃＋鏡矢の累積実効ダメージゲージ (90 ダメージごと)。</summary>
+            /// <summary>〈予備の矢束〉追加派生以外の援護矢の累積実効ダメージゲージ (75 ダメージごと)。</summary>
             public int sheafDmgProgress;
-            /// <summary>〈導火の火皿〉基本射撃＋鏡矢の累積実効ダメージゲージ (185 ダメージごと)。</summary>
-            public int panDmgProgress;
-            /// <summary>〈二連の臼砲〉基本射撃＋鏡矢の累積実効ダメージゲージ (220 ダメージごと)。</summary>
-            public int mortarDmgProgress;
             /// <summary>〈連射の銀杯〉着弾還流ゲージ (7 着弾ごと)。</summary>
             public int chaliceProgress;
             /// <summary>〈照準の歯車〉次発重砲撃の与ダメージ +% (最大 +140)。</summary>
             public int aimPct;
             /// <summary>前ターンに【援護】で与えた合計ダメージ (〈残響の音叉〉がターン開始時に参照)。</summary>
             public int prevTurnDamage;
+
+            /// <summary>旧ダメージ中継ゲージの互換読み取り口 (フィールド保持ゼロ・常に 0)。</summary>
+            public int panDmgProgress => 0;
 
             // ── ターン内カウンタ (BeginTurn で 0 / false にリセット) ──
             public int turnShotsFired;
@@ -192,6 +239,8 @@ namespace CombatSystem
             public int reignitionsTurn;
             public bool reignitedTurn;
             public bool flashPanUsedTurn;
+            public bool twinMortarSelfFiredTurn;
+            public bool mortarPanFollowUsedTurn;
             public bool pouchFirstUsedTurn;
             public bool pouchActionUsedTurn;
             public bool signalTagUsedTurn;
@@ -206,7 +255,9 @@ namespace CombatSystem
             public bool supplyBlockUsedTurn;
             public bool watchBowArmedTurn;
 
-            // ── 非再帰 32bit パック固定スロットリングバッファ (ヒープ確保・配列・unsafe ゼロ) ──
+            // ── VFX パケット因果束ね用連番 & 非再帰 32bit パック固定スロットリングバッファ (ヒープ確保・配列・unsafe ゼロ) ──
+            public ushort nextPktSeq;
+            public ushort curPktId;
             public int qHead;
             public int qCount;
             public int qShots;
@@ -225,6 +276,8 @@ namespace CombatSystem
         {
             public SupportShotKind kind;
             public byte pktTag;
+            public byte sourceId;
+            public ushort packetId;
             public int basePower;
             public int penPct;
             public int damage;
@@ -266,7 +319,87 @@ namespace CombatSystem
             }
         }
 
+        /// <summary>テスト・純粋シミュ用の規定初期化ヘルパ (既定は T2 剣基準 <c>weaponAtk = 4</c>)。</summary>
+        public static State InitState(
+            SupportItems items = SupportItems.None,
+            int weaponAtk = DefaultWeaponAtk,
+            int weaponDef = 0,
+            int weaponPen = 0,
+            int enemyDefense = 0,
+            int turn = 0,
+            int ammo = 0)
+        {
+            return new State
+            {
+                items = items,
+                turn = turn,
+                ammo = ammo,
+                enemyDefense = enemyDefense,
+                weaponAtk = weaponAtk,
+                weaponDef = weaponDef,
+                weaponPen = weaponPen,
+            };
+        }
+
         public static bool Has(SupportItems f, SupportItems b) => (f & b) != 0u;
+
+        /// <summary>発生源 ID (1..26) を対応する <see cref="SupportItems"/> フラグへ変換する (カード・未指定は <see cref="SupportItems.None"/>)。</summary>
+        public static SupportItems SourceItemOf(byte srcId)
+            => srcId >= 1 && srcId <= 26 ? (SupportItems)(1u << (srcId - 1)) : SupportItems.None;
+
+        /// <summary>発生源 ID (1..28) を秘宝/専用カードのアイテム ID 文字列へ変換する (未指定は空文字列)。</summary>
+        public static string ItemIdOfSource(byte srcId)
+        {
+            switch (srcId)
+            {
+                case SrcBeacon: return GameLoop.ItemIds.SupportBeacon;
+                case SrcHipQuiver: return GameLoop.ItemIds.SupportHipQuiver;
+                case SrcWatchBow: return GameLoop.ItemIds.SupportWatchBow;
+                case SrcSignalTag: return GameLoop.ItemIds.SupportSignalTag;
+                case SrcBandolier: return GameLoop.ItemIds.SupportBandolier;
+                case SrcHammerBuckle: return GameLoop.ItemIds.SupportHammerBuckle;
+                case SrcPowderPouch: return GameLoop.ItemIds.SupportPowderPouch;
+                case SrcRivetPauldron: return GameLoop.ItemIds.SupportRivetPauldron;
+                case SrcPedometer: return GameLoop.ItemIds.SupportPedometer;
+                case SrcBugle: return GameLoop.ItemIds.SupportBugle;
+                case SrcMonocle: return GameLoop.ItemIds.SupportMonocle;
+                case SrcArrowSlit: return GameLoop.ItemIds.SupportArrowSlit;
+                case SrcSpareSheaf: return GameLoop.ItemIds.SupportSpareSheaf;
+                case SrcSmokeBomb: return GameLoop.ItemIds.SupportSmokeBomb;
+                case SrcMetronome: return GameLoop.ItemIds.SupportMetronome;
+                case SrcTwinMirror: return GameLoop.ItemIds.SupportTwinMirror;
+                case SrcFletching: return GameLoop.ItemIds.SupportFletching;
+                case SrcIronBall: return GameLoop.ItemIds.SupportIronBall;
+                case SrcAimGear: return GameLoop.ItemIds.SupportAimGear;
+                case SrcFlashPan: return GameLoop.ItemIds.SupportFlashPan;
+                case SrcChalice: return GameLoop.ItemIds.SupportChalice;
+                case SrcBottomlessQuiver: return GameLoop.ItemIds.SupportBottomlessQuiver;
+                case SrcSiegeCannon: return GameLoop.ItemIds.SupportSiegeCannon;
+                case SrcTwinMortar: return GameLoop.ItemIds.SupportTwinMortar;
+                case SrcTuningFork: return GameLoop.ItemIds.SupportTuningFork;
+                case SrcWarFan: return GameLoop.ItemIds.SupportWarFan;
+                case SrcReloadStand: return TerminalIds.ReloadStand;
+                case SrcCommandArrow: return TerminalIds.CommandArrow;
+                default: return "";
+            }
+        }
+
+        /// <summary>山札一覧に援護専用カード (〈装填台〉〈装填台＋〉〈号令の一矢〉〈号令の一矢＋〉) が 1 枚以上含まれるか。</summary>
+        public static bool HasSupportDeckCard(IReadOnlyList<string> terminalDeck)
+        {
+            if (terminalDeck == null) return false;
+            for (int i = 0; i < terminalDeck.Count; i++)
+            {
+                string b = TerminalCards.BaseOf(terminalDeck[i]);
+                if (b == TerminalIds.ReloadStand || b == TerminalIds.CommandArrow)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>この戦闘で援護軸の装備・構築が有効か (武器 <c>defense</c> による開幕【装填】の付与条件)。</summary>
+        public static bool HasSupportLoadout(in State s, bool hasDedicatedSupportCard, int sparkOpeningAmmo, int challengeStartAmmo)
+            => s.items != SupportItems.None || hasDedicatedSupportCard || sparkOpeningAmmo > 0 || challengeStartAmmo > 0 || s.gatePct > 0;
 
         /// <summary>所持品から援護の 26 秘宝フラグを組み立てる。</summary>
         public static SupportItems ItemsOf(GameLoop.RunState run)
@@ -304,27 +437,33 @@ namespace CombatSystem
 
         // ============================================================
         //  32bit パケットエンコード & 固定スロットリングバッファ操作
+        //  [bits 0..3: tag(4)] [bits 4..8: count(5)] [bits 9..18: bp(10)]
+        //  [bits 19..25: aux(7)] [bits 26..30: srcId(5)] [bit 31: isNewLap(1)] = 32bit
         // ============================================================
 
-        private static uint MakePkt(byte tag, int count, int bp, int aux, bool isNewLap = false)
+        private static uint MakePkt(byte tag, int count, int bp, int aux, byte srcId = SrcNone, bool isNewLap = false)
         {
-            uint c = (uint)(count < 0 ? 0 : (count > 255 ? 255 : count));
-            uint b = (uint)(bp < 0 ? 0 : (bp > 4095 ? 4095 : bp));
+            uint c = (uint)(count < 0 ? 0 : (count > MaxPktCount ? MaxPktCount : count));
+            uint b = (uint)(bp < 0 ? 0 : (bp > 1023 ? 1023 : bp));
             uint a = (uint)(aux < 0 ? 0 : (aux > 127 ? 127 : aux));
-            return ((uint)tag & 0xFu) | (c << 4) | (b << 12) | (a << 24) | (isNewLap ? 0x80000000u : 0u);
+            uint sr = (uint)(srcId & 0x1Fu);
+            return ((uint)tag & 0xFu) | (c << 4) | (b << 9) | (a << 19) | (sr << 26) | (isNewLap ? 0x80000000u : 0u);
         }
 
         private static byte PktTag(uint pkt) => (byte)(pkt & 0xFu);
-        private static int PktCount(uint pkt) => (int)((pkt >> 4) & 0xFFu);
-        private static int PktBp(uint pkt) => (int)((pkt >> 12) & 0xFFFu);
-        private static int PktAux(uint pkt) => (int)((pkt >> 24) & 0x7Fu);
+        private static int PktCount(uint pkt) => (int)((pkt >> 4) & 0x1Fu);
+        private static int PktBp(uint pkt) => (int)((pkt >> 9) & 0x3FFu);
+        private static int PktAux(uint pkt) => (int)((pkt >> 19) & 0x7Fu);
+        private static byte PktSrc(uint pkt) => (byte)((pkt >> 26) & 0x1Fu);
         private static bool PktNewLap(uint pkt) => (pkt & 0x80000000u) != 0u;
 
+        /// <summary>矢軸の中継ゲージ (〈風切りの矢羽根〉・〈予備の矢束〉) を進める追加派生以外の援護矢タグか (重砲撃や追加派生弾は完全分離)。</summary>
         private static bool IsPrimaryOrEchoTag(byte tag)
-            => tag == PktSpend || tag == PktHeavy || tag == PktMirror || tag == PktTrig || tag == PktOvf;
+            => tag == PktSpend || tag == PktMirror || tag == PktTrig || tag == PktOvf;
 
+        /// <summary>〈双射の合わせ鏡〉を誘発する【装填】消費援護矢タグか (重砲撃 <see cref="PktHeavy"/> は誘発対象外)。</summary>
         private static bool IsSpendTag(byte tag)
-            => tag == PktSpend || tag == PktHeavy;
+            => tag == PktSpend;
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static uint GetSlot(in State s, int idx)
@@ -384,16 +523,18 @@ namespace CombatSystem
 
             if (s.qCount >= RingCap)
             {
-                // 万一リング満杯時は同一属性末尾パケットに合流
+                // 万一リング満杯時は同一属性・同一発生源の末尾パケットに合流
                 int lastIdx = (s.qHead + s.qCount - 1) & RingMask;
                 uint last = GetSlot(in s, lastIdx);
-                if (PktTag(last) == PktTag(pkt) && PktBp(last) == PktBp(pkt) && PktAux(last) == PktAux(pkt) && !IsSpendTag(PktTag(pkt)))
+                byte ptag = PktTag(pkt);
+                if (PktTag(last) == ptag && PktBp(last) == PktBp(pkt) && PktAux(last) == PktAux(pkt)
+                    && PktSrc(last) == PktSrc(pkt) && ptag != PktSpend && ptag != PktHeavy)
                 {
-                    int merged = Math.Min(255, PktCount(last) + cnt);
+                    int merged = Math.Min(MaxPktCount, PktCount(last) + cnt);
                     int added = merged - PktCount(last);
                     if (added > 0)
                     {
-                        SetSlot(ref s, lastIdx, MakePkt(PktTag(last), merged, PktBp(last), PktAux(last), PktNewLap(last)));
+                        SetSlot(ref s, lastIdx, MakePkt(PktTag(last), merged, PktBp(last), PktAux(last), PktSrc(last), PktNewLap(last)));
                         s.qShots += added;
                     }
                 }
@@ -438,8 +579,31 @@ namespace CombatSystem
         }
 
         // ============================================================
-        //  純スカラ式 (上限・攻城の巨砲 +2・成長値・防御適用・1 発威力)
+        //  純スカラ式 (武器連動基礎威力・上限・攻城の巨砲 +2・成長値・防御適用・1 発威力)
         // ============================================================
+
+        /// <summary>矢の基礎威力 = <c>max(1, weaponAtk + offset)</c>。</summary>
+        public static int ArrowBase(in State s, int offset) => Math.Max(1, s.weaponAtk + offset);
+
+        /// <summary>#18 〈轟きの鉄球〉重砲撃の基礎威力 = <c>32 + weaponAtk × 2 + 消費【装填】× 20</c>。</summary>
+        public static int IronBallHeavyBase(in State s, int consumed)
+            => Math.Max(1, IronBallFlatBase + Math.Max(0, s.weaponAtk) * IronBallAtkMul + consumed * IronBallPerAmmo);
+
+        /// <summary>#24 〈二連の臼砲〉自力重砲撃の基礎威力 = <c>24 + weaponAtk × 2 + 消費【装填】× 18</c>。</summary>
+        public static int TwinMortarHeavyBase(in State s, int consumed)
+            => Math.Max(1, TwinMortarSelfFlatBase + Math.Max(0, s.weaponAtk) * TwinMortarSelfAtkMul + consumed * TwinMortarSelfPerAmmo);
+
+        /// <summary>#24 〈二連の臼砲〉徹甲弾の基礎威力 = <c>16 + weaponAtk</c>。</summary>
+        public static int TwinMortarShellBase(in State s)
+            => Math.Max(1, TwinMortarShellFlat + Math.Max(0, s.weaponAtk));
+
+        /// <summary>#20 〈導火の火皿〉焼夷散弾の基礎威力 = <c>6 + weaponAtk</c>。</summary>
+        public static int FlashPanShellBase(in State s)
+            => Math.Max(1, FlashPanFlat + Math.Max(0, s.weaponAtk));
+
+        /// <summary>#25 〈残響の音叉〉ターン開始時の残響矢発射数 (<c>prevTurnDamage &lt; 40</c> なら 0、それ以外は <c>min(5, prevTurnDamage / 60 + 1)</c>)。</summary>
+        public static int TuningForkShotsFor(int prevTurnDamage)
+            => prevTurnDamage < TuningForkDamageNeed ? 0 : Math.Min(TuningForkMaxShots, prevTurnDamage / TuningForkStep + 1);
 
         /// <summary>【装填】の上限 (既定 12・〈攻城の巨砲〉所持時 24)。</summary>
         public static int AmmoCap(SupportItems items) => Has(items, SupportItems.SiegeCannon) ? GiantCap : DefaultCap;
@@ -475,9 +639,9 @@ namespace CombatSystem
         public static int EffectivePenPct(SupportItems items, int penPct)
             => Math.Min(100, Math.Max(0, penPct) + (Has(items, SupportItems.Monocle) ? MonoclePenAddPct : 0));
 
-        /// <summary>【援護】1 発の敵防御適用前ダメージ (単一 % 加算プール・固定値派生弾を除く通常式)。</summary>
+        /// <summary>【援護】1 発の敵防御適用前ダメージ (単一 % 加算プール)。</summary>
         public static int CalcShotDamage(in State s, int basePower, SupportShotKind kind, int ammoConsumed, int aimPctForHeavy)
-            => CalcShotDamageInternal(in s, basePower, kind, ammoConsumed, aimPctForHeavy, inFlightLanding: false, isPrimaryOrEcho: true);
+            => CalcShotDamageInternal(in s, basePower, kind, ammoConsumed, aimPctForHeavy, inFlightLanding: false, isPrimaryOrEcho: kind == SupportShotKind.Arrow);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static int CalcShotDamageInternal(
@@ -492,7 +656,7 @@ namespace CombatSystem
 
             int bugle = Has(s.items, SupportItems.Bugle) ? Math.Min(BugleFlatMax, (lWeight / BugleEvery) * BugleFlatAdd) : 0;
             bool fletch = Has(s.items, SupportItems.Fletching) && s.turn > 0
-                       && (s.fletchingActiveTurn || (inFlightLanding && isPrimaryOrEcho && s.windProgress + 1 >= FletchingLandingsNeed));
+                       && (s.fletchingActiveTurn || (inFlightLanding && kind == SupportShotKind.Arrow && isPrimaryOrEcho && s.windProgress + 1 >= FletchingLandingsNeed));
 
             int flat = (kind == SupportShotKind.HeavyCannon ? bugle * BugleHeavyMul : bugle)
                      + s.sparkFlat
@@ -512,21 +676,21 @@ namespace CombatSystem
             return (int)Math.Min(int.MaxValue, d);
         }
 
-        /// <summary>【援護】のダメージを敵の防御に通す。</summary>
-        public static int VsDefense(int rawDamage, int enemyDefense, SupportItems items, int penPct)
+        /// <summary>【援護】のダメージを敵の防御に通す (割合無視の残存防御から武器固有の貫通 <paramref name="weaponPen"/> をさらに減算する)。</summary>
+        public static int VsDefense(int rawDamage, int enemyDefense, SupportItems items, int penPct, int weaponPen = 0)
         {
             if (rawDamage <= 0) return 0;
             int effPen = EffectivePenPct(items, penPct);
             if (effPen >= 100 || enemyDefense <= 0) return rawDamage;
-            int effDef = enemyDefense - enemyDefense * effPen / 100;
-            return DefenseFormula.Apply(rawDamage, effDef);
+            int effDef = enemyDefense - enemyDefense * effPen / 100 - Math.Max(0, weaponPen);
+            return effDef <= 0 ? rawDamage : DefenseFormula.Apply(rawDamage, effDef);
         }
 
         // ============================================================
         //  ターン開始・終了と【装填】・発射パケット操作
         // ============================================================
 
-        /// <summary>新しいターンの開始時にターン内カウンタをリセットし、前ターンの援護与ダメを確定させる (中継ゲージは戦闘中持続)。</summary>
+        /// <summary>新しいターンの開始時にターン内カウンタをリセットし、前ターンの援護与ダメを確定させる (中継ゲージ・パケット連番は戦闘中持続)。</summary>
         public static void BeginTurn(ref State s, int newTurn)
         {
             if (s.turn > 0) s.prevTurnDamage = s.turnDamage;
@@ -541,6 +705,8 @@ namespace CombatSystem
             s.reignitionsTurn = 0;
             s.reignitedTurn = false;
             s.flashPanUsedTurn = false;
+            s.twinMortarSelfFiredTurn = false;
+            s.mortarPanFollowUsedTurn = false;
             s.pouchFirstUsedTurn = false;
             s.pouchActionUsedTurn = false;
             s.signalTagUsedTurn = false;
@@ -571,6 +737,7 @@ namespace CombatSystem
             s.qCount = 0;
             s.qShots = 0;
             s.curPkt = 0u;
+            s.curPktId = 0;
             s.curRem = 0;
             s.curChaliceRefunds = 0;
         }
@@ -611,7 +778,7 @@ namespace CombatSystem
                 int ov = Math.Min(total - cap, Math.Max(0, OverflowMaxPerTurn - s.overflowUsedTurn));
                 s.overflowUsedTurn += ov;
                 if (ov > 0)
-                    PushBack(ref s, MakePkt(PktOvf, ov, OverflowArrowBase, OverflowArrowPenPct));
+                    PushBack(ref s, MakePkt(PktOvf, ov, ArrowBase(in s, OverflowOffset), OverflowArrowPenPct, SrcNone));
             }
             else
             {
@@ -622,26 +789,49 @@ namespace CombatSystem
                 && s.ammo >= BottomlessAmmoCost && s.turnShotsFired < HardShotFusePerTurn)
             {
                 s.ammo -= BottomlessAmmoCost;
-                PushBack(ref s, MakePkt(PktSpend, BottomlessShots, BottomlessBase, BottomlessPenPct, isNewLap: true));
+                PushBack(ref s, MakePkt(PktSpend, BottomlessShots, ArrowBase(in s, BottomlessOffset), BottomlessPenPct, SrcBottomlessQuiver, isNewLap: true));
             }
             return n;
         }
 
         /// <summary>B/S 直接誘発などの基本射撃 (<see cref="PktTrig"/>・装填非消費) をキュー末尾に積む。</summary>
-        public static void EnqueueArrows(ref State s, int count, int basePower, int penPct)
+        public static void EnqueueArrows(ref State s, int count, int basePower, int penPct, byte sourceId = SrcNone)
         {
             if (count <= 0 || basePower <= 0) return;
-            PushBack(ref s, MakePkt(PktTrig, count, basePower, penPct));
+            while (count > 0)
+            {
+                int chunk = count > MaxPktCount ? MaxPktCount : count;
+                PushBack(ref s, MakePkt(PktTrig, chunk, basePower, penPct, sourceId));
+                count -= chunk;
+            }
         }
 
-        /// <summary>【装填】を消費して発射する射撃 (<see cref="PktSpend"/>: 〈斉射のメトロノーム〉〈無尽の矢筒〉〈号令の一矢〉) をキュー末尾に積む。</summary>
-        public static void EnqueueSpendArrows(ref State s, int count, int basePower, int penPct, bool isNewLap = false)
+        /// <summary>【装填】を消費して発射する援護矢 (<see cref="PktSpend"/>: 〈斉射のメトロノーム〉〈無尽の矢筒〉〈号令の一矢〉) をキュー末尾に積む。</summary>
+        public static void EnqueueSpendArrows(ref State s, int count, int basePower, int penPct, bool isNewLap = false, byte sourceId = SrcNone)
         {
             if (count <= 0 || basePower <= 0) return;
-            PushBack(ref s, MakePkt(PktSpend, count, basePower, penPct, isNewLap));
+            bool lap = isNewLap;
+            while (count > 0)
+            {
+                int chunk = count > MaxPktCount ? MaxPktCount : count;
+                PushBack(ref s, MakePkt(PktSpend, chunk, basePower, penPct, sourceId, lap));
+                lap = false;
+                count -= chunk;
+            }
         }
 
-        /// <summary>重砲撃 (〈轟きの鉄球〉: 全【装填】4 以上を消費・<see cref="PktHeavy"/> = Spend 扱い) を消費してキュー末尾に積む。 戻り値 = 消費した【装填】(不発なら 0)。</summary>
+        /// <summary>#2 〈腰だめの矢筒〉: 各ターン最初の攻撃カード命中時に援護矢 1 発 (消費前の【装填】6 以上なら 2 発) をキュー末尾に積む。 戻り値 = 発射予約数 (不発なら 0)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int TryEnqueueHipQuiverOnAttackHit(ref State s)
+        {
+            if (!Has(s.items, SupportItems.HipQuiver) || s.hipQuiverUsedTurn) return 0;
+            s.hipQuiverUsedTurn = true;
+            int shots = s.ammo >= HipQuiverExtraAmmoAt ? HipQuiverShotsHigh : HipQuiverShotsLow;
+            EnqueueArrows(ref s, shots, ArrowBase(in s, HipQuiverOffset), HipQuiverPenPct, SrcHipQuiver);
+            return shots;
+        }
+
+        /// <summary>#18 〈轟きの鉄球〉: 全【装填】4 以上を消費して重砲撃 1 発 (<see cref="PktHeavy"/>) をキュー末尾に積む。 戻り値 = 消費した【装填】(不発なら 0)。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static int TryEnqueueHeavyCannon(ref State s, out int blockBonus)
         {
@@ -652,16 +842,50 @@ namespace CombatSystem
             s.ironBallUsedTurn = true;
             s.heavyFiredTurn = true;
             blockBonus = IronBallBlock;
-            PushBack(ref s, MakePkt(PktHeavy, 1, IronBallBase + consumed * IronBallPerAmmo, consumed));
+            PushBack(ref s, MakePkt(PktHeavy, 1, IronBallHeavyBase(in s, consumed), consumed, SrcIronBall));
             return consumed;
         }
 
-        /// <summary>固定ダメージの追加派生弾 (〈残響の音叉〉支援砲火・防御完全無視・中継ゲージ非進行) をキュー末尾に積む。</summary>
-        public static void EnqueueFixedAftershock(ref State s, int fixedDamage)
+        /// <summary>#24 〈二連の臼砲〉自力重砲発射口: このターンまだ重砲撃を発射していない状態で攻撃カードが命中したとき、
+        /// 【装填】6 以上 (〈攻城の巨砲〉所持かつ装填 10 以上なら 10) を消費して重砲撃 1 発 (<see cref="PktHeavy"/>) をキュー末尾に積む。 戻り値 = 消費した【装填】(不発なら 0)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int TryEnqueueTwinMortarSelfHeavy(ref State s)
         {
-            if (fixedDamage <= 0) return;
-            int clamped = Math.Min(TuningForkMaxDmg, fixedDamage);
-            PushBack(ref s, MakePkt(PktFixed, 1, clamped, TuningForkPenPct));
+            if (!Has(s.items, SupportItems.TwinMortar) || s.heavyFiredTurn || s.twinMortarSelfFiredTurn || s.ammo < TwinMortarSelfMinAmmo)
+                return 0;
+            int consumed = (Has(s.items, SupportItems.SiegeCannon) && s.ammo >= SiegeHeavyAmmoNeed)
+                ? SiegeHeavyAmmoNeed
+                : TwinMortarSelfMinAmmo;
+            s.ammo -= consumed;
+            s.twinMortarSelfFiredTurn = true;
+            s.heavyFiredTurn = true;
+            PushBack(ref s, MakePkt(PktHeavy, 1, TwinMortarHeavyBase(in s, consumed), consumed, SrcTwinMortar));
+            return consumed;
+        }
+
+        /// <summary>#20 〈導火の火皿〉自力発射口: このターン重砲撃を発射していない状態で攻撃カードが命中したとき、
+        /// 【装填】4 以上あれば 4 消費して焼夷散弾 3 発 (<see cref="PktPan"/>) をキュー末尾に積む。 戻り値 = 消費した【装填】(不発なら 0)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int TryEnqueueFlashPanSelf(ref State s, out int bossGaugeBonus)
+        {
+            bossGaugeBonus = 0;
+            if (!Has(s.items, SupportItems.FlashPan) || s.heavyFiredTurn || s.flashPanUsedTurn || s.ammo < FlashPanSelfAmmoCost)
+                return 0;
+            s.ammo -= FlashPanSelfAmmoCost;
+            s.flashPanUsedTurn = true;
+            bossGaugeBonus = FlashPanBossGauge;
+            PushBack(ref s, MakePkt(PktPan, FlashPanShots, FlashPanShellBase(in s), FlashPanPenPct, SrcFlashPan));
+            return FlashPanSelfAmmoCost;
+        }
+
+        /// <summary>#25 〈残響の音叉〉: 前ターンの【援護】合計与ダメージに応じて残響矢 1〜5 発 (<see cref="PktEcho"/>・防御完全無視) をキュー末尾に積む。 戻り値 = 発射予約数。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int EnqueueTuningForkEcho(ref State s)
+        {
+            int shots = TuningForkShotsFor(s.prevTurnDamage);
+            if (shots <= 0) return 0;
+            PushBack(ref s, MakePkt(PktEcho, shots, ArrowBase(in s, TuningForkOffset), TuningForkPenPct, SrcTuningFork));
+            return shots;
         }
 
         // ============================================================
@@ -687,6 +911,7 @@ namespace CombatSystem
                 if (s.qCount <= 0)
                 {
                     s.curPkt = 0u;
+                    s.curPktId = 0;
                     return false;
                 }
                 s.curPkt = PopFront(ref s);
@@ -694,8 +919,11 @@ namespace CombatSystem
                 if (rem <= 0)
                 {
                     s.curPkt = 0u;
+                    s.curPktId = 0;
                     return false;
                 }
+                s.nextPktSeq = (ushort)(s.nextPktSeq == ushort.MaxValue ? 1 : s.nextPktSeq + 1);
+                s.curPktId = s.nextPktSeq;
                 s.curRem = Math.Min(rem, HardShotFusePerTurn - s.turnShotsFired);
                 isNewPacket = true;
 
@@ -705,10 +933,10 @@ namespace CombatSystem
                     s.reignitionsTurn++;
                 }
 
-                // #16 双射の合わせ鏡: Spend パケットの発射開始ごとに鏡矢 1 発をキュー先頭 (当該パケット完了直後) に追撃予約
+                // #16 双射の合わせ鏡: 【装填】消費援護矢パケット (PktSpend のみ・重砲撃 PktHeavy は対象外) の発射開始ごとに鏡矢 1 発を直後に追撃予約
                 if (IsSpendTag(PktTag(s.curPkt)) && Has(s.items, SupportItems.TwinMirror))
                 {
-                    PushFront(ref s, MakePkt(PktMirror, TwinMirrorShots, TwinMirrorBase, TwinMirrorPenPct));
+                    PushFront(ref s, MakePkt(PktMirror, TwinMirrorShots, ArrowBase(in s, TwinMirrorOffset), TwinMirrorPenPct, SrcTwinMirror));
                 }
             }
 
@@ -716,8 +944,11 @@ namespace CombatSystem
             byte tag = PktTag(s.curPkt);
             int bp = PktBp(s.curPkt);
             int aux = PktAux(s.curPkt);
+            byte src = PktSrc(s.curPkt);
 
             shot.pktTag = tag;
+            shot.sourceId = src;
+            shot.packetId = s.curPktId;
             shot.isPrimaryOrEcho = IsPrimaryOrEchoTag(tag);
             shot.isNewLapStart = isNewPacket && PktNewLap(s.curPkt);
 
@@ -728,16 +959,6 @@ namespace CombatSystem
                 shot.penPct = IronBallPenPct;
                 shot.ammoConsumed = aux;
                 shot.isSecondary = false;
-            }
-            else if (tag == PktFixed)
-            {
-                shot.kind = SupportShotKind.Aftershock;
-                shot.basePower = bp;
-                shot.penPct = 100;
-                shot.damage = bp;
-                shot.landed = bp;
-                shot.isSecondary = true;
-                shot.isFixedDamage = true;
             }
             else if (tag == PktPan || tag == PktMortar)
             {
@@ -751,7 +972,7 @@ namespace CombatSystem
                 shot.kind = SupportShotKind.Arrow;
                 shot.basePower = bp;
                 shot.penPct = aux;
-                shot.isSecondary = tag == PktMirror || tag == PktWind || tag == PktSheaf;
+                shot.isSecondary = tag == PktMirror || tag == PktWind || tag == PktSheaf || tag == PktEcho;
                 shot.piercedShield = tag == PktWind;
             }
 
@@ -772,7 +993,7 @@ namespace CombatSystem
                 shot.damage = CalcShotDamageInternal(
                     in s, shot.basePower, shot.kind, shot.ammoConsumed, usedAim,
                     inFlightLanding: true, isPrimaryOrEcho: shot.isPrimaryOrEcho);
-                shot.landed = VsDefense(shot.damage, s.enemyDefense, s.items, shot.penPct);
+                shot.landed = VsDefense(shot.damage, s.enemyDefense, s.items, shot.penPct, s.weaponPen);
             }
 
             fx.shotsFired++;
@@ -804,7 +1025,7 @@ namespace CombatSystem
             return true;
         }
 
-        /// <summary>1 発の着弾を確定させ、着弾数・一方向中継ゲージ・銀杯還流予約を進める。
+        /// <summary>1 発の着弾を確定させ、着弾数・分岐A 矢中継ゲージ・分岐B 砲撃連鎖・銀杯還流予約を進める。
         /// <paramref name="effectiveDamage"/> は敵防御および実戦の共通最終口を通った後の実効ダメージ (純シミュでは <c>shot.landed</c>)。
         /// <paramref name="targetAlive"/> が true かつ現在パケットの最終発射 (<c>curRem == 0</c>) を終えた直後に〈連射の銀杯〉の還流を実行する。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -832,17 +1053,17 @@ namespace CombatSystem
                 fx.smokeTriggered = true;
             }
 
-            // ── 一方向中継パイプライン: 基本射撃＋鏡矢 (isPrimaryOrEcho) のみが中継ゲージを進める ──
-            if (shot.isPrimaryOrEcho)
+            // ── 分岐A (矢軸) 一方向中継パイプライン: 追加派生以外の援護矢 (Arrow && isPrimaryOrEcho) のみが進める ──
+            if (shot.kind == SupportShotKind.Arrow && shot.isPrimaryOrEcho)
             {
-                // #17 風切りの矢羽根: 基本射撃＋鏡矢 6 着弾ごとに敵シールド貫通の風矢 2 発 (各ターン初回作動時に基礎+2・次T手札+1)
+                // #17 風切りの矢羽根: 追加派生以外の援護矢 5 着弾ごとに敵シールド貫通の風矢 2 発 (各ターン初回作動時に基礎+2・次T手札+1)
                 if (Has(s.items, SupportItems.Fletching))
                 {
                     s.windProgress++;
                     if (s.windProgress >= FletchingLandingsNeed)
                     {
                         s.windProgress -= FletchingLandingsNeed;
-                        PushBack(ref s, MakePkt(PktWind, FletchingShots, FletchingBase, FletchingPenPct));
+                        PushBack(ref s, MakePkt(PktWind, FletchingShots, ArrowBase(in s, FletchingOffset), FletchingPenPct, SrcFletching));
                         if (s.turn > 0 && !s.fletchingActiveTurn)
                         {
                             s.fletchingActiveTurn = true;
@@ -851,14 +1072,14 @@ namespace CombatSystem
                     }
                 }
 
-                // #13 予備の矢束: 基本射撃＋鏡矢の累計 90 ダメージごとに追撃矢 1 発 (各ターン初回作動時に混乱+1・次T手札+1)
+                // #13 予備の矢束: 追加派生以外の援護矢の累計 75 ダメージごとに追撃矢 1 発 (各ターン初回作動時に混乱+1・次T手札+1)
                 if (Has(s.items, SupportItems.SpareSheaf))
                 {
                     s.sheafDmgProgress += dmg;
                     while (s.sheafDmgProgress >= SpareSheafDamageNeed)
                     {
                         s.sheafDmgProgress -= SpareSheafDamageNeed;
-                        PushBack(ref s, MakePkt(PktSheaf, SpareSheafShots, SpareSheafBase, SpareSheafPenPct));
+                        PushBack(ref s, MakePkt(PktSheaf, SpareSheafShots, ArrowBase(in s, SpareSheafOffset), SpareSheafPenPct, SrcSpareSheaf));
                         if (s.turn > 0 && !s.spareSheafUsedTurn)
                         {
                             s.spareSheafUsedTurn = true;
@@ -867,42 +1088,31 @@ namespace CombatSystem
                         }
                     }
                 }
+            }
 
-                // #20 導火の火皿: 基本射撃＋鏡矢の累計 185 ダメージごとに焼夷散弾 3 発 (1 着弾最大 2 回・各ターン初回作動時に混乱+2)
-                if (Has(s.items, SupportItems.FlashPan))
-                {
-                    s.panDmgProgress += dmg;
-                    int tr = 0;
-                    while (s.panDmgProgress >= FlashPanDamageNeed && tr < FlashPanMaxPerHit)
-                    {
-                        s.panDmgProgress -= FlashPanDamageNeed;
-                        tr++;
-                        PushBack(ref s, MakePkt(PktPan, FlashPanShots, FlashPanBase, FlashPanPenPct));
-                        if (s.turn > 0 && !s.flashPanUsedTurn)
-                        {
-                            s.flashPanUsedTurn = true;
-                            fx.bossGaugeAdd += FlashPanBossGauge;
-                        }
-                    }
-                    if (s.panDmgProgress >= FlashPanDamageNeed)
-                        s.panDmgProgress %= FlashPanDamageNeed;
-                }
-
-                // #24 二連の臼砲: 基本射撃＋鏡矢の累計 220 ダメージごと (1 着弾最大 2 回) または重砲撃着弾時に最低 1 回、徹甲弾 1 発
+            // ── 分岐B (砲弾軸) 専用連鎖パイプライン: 重砲撃・焼夷散弾からのみ誘発 (矢のダメージからは一切誘発しない) ──
+            if (shot.kind == SupportShotKind.HeavyCannon)
+            {
+                // #24 二連の臼砲 ① 重砲追撃: 重砲撃着弾時に徹甲弾 2 発
                 if (Has(s.items, SupportItems.TwinMortar))
                 {
-                    s.mortarDmgProgress += dmg;
-                    int tr = 0;
-                    while (s.mortarDmgProgress >= TwinMortarDamageNeed && tr < TwinMortarMaxPerHit)
-                    {
-                        s.mortarDmgProgress -= TwinMortarDamageNeed;
-                        tr++;
-                        PushBack(ref s, MakePkt(PktMortar, TwinMortarShots, TwinMortarBase, TwinMortarPenPct));
-                    }
-                    if (s.mortarDmgProgress >= TwinMortarDamageNeed)
-                        s.mortarDmgProgress %= TwinMortarDamageNeed;
-                    if (shot.kind == SupportShotKind.HeavyCannon && tr == 0)
-                        PushBack(ref s, MakePkt(PktMortar, TwinMortarShots, TwinMortarBase, TwinMortarPenPct));
+                    PushBack(ref s, MakePkt(PktMortar, TwinMortarHeavyFollowShots, TwinMortarShellBase(in s), TwinMortarPenPct, SrcTwinMortar));
+                }
+                // #20 導火の火皿 ① 重砲連鎖: 重砲撃着弾時に焼夷散弾 3 発 + 混乱 +2 (1 ターン 1 回)
+                if (Has(s.items, SupportItems.FlashPan) && !s.flashPanUsedTurn)
+                {
+                    s.flashPanUsedTurn = true;
+                    fx.bossGaugeAdd += FlashPanBossGauge;
+                    PushBack(ref s, MakePkt(PktPan, FlashPanShots, FlashPanShellBase(in s), FlashPanPenPct, SrcFlashPan));
+                }
+            }
+            else if (shot.pktTag == PktPan && s.curRem <= 0)
+            {
+                // #24 二連の臼砲 ① 散弾追撃: 焼夷散弾パケットの最終弾が着弾したとき、徹甲弾 1 発 (1 ターン 1 回)
+                if (Has(s.items, SupportItems.TwinMortar) && !s.mortarPanFollowUsedTurn)
+                {
+                    s.mortarPanFollowUsedTurn = true;
+                    PushBack(ref s, MakePkt(PktMortar, TwinMortarPanFollowShots, TwinMortarShellBase(in s), TwinMortarPenPct, SrcTwinMortar));
                 }
             }
 
@@ -996,8 +1206,8 @@ namespace CombatSystem
                 {
                     s.ammo -= spend;
                     int shots = spend * CommandArrowShotsPerAmmo;
-                    int bp = upgraded ? CommandArrowBaseUp : CommandArrowBase;
-                    EnqueueSpendArrows(ref s, shots, bp, CommandArrowPenPct);
+                    int bp = ArrowBase(in s, upgraded ? CommandArrowUpOffset : CommandArrowOffset);
+                    EnqueueSpendArrows(ref s, shots, bp, CommandArrowPenPct, isNewLap: false, sourceId: SrcCommandArrow);
                     var fx2 = DrainPure(ref s, ref simEnemyHp);
                     totalFx.Merge(in fx2);
                     if (simEnemyHp <= 0) return;
@@ -1018,19 +1228,19 @@ namespace CombatSystem
                 return;
             s.ammo -= MetronomeAmmoCost;
             s.metronomeUsedTurn++;
-            EnqueueSpendArrows(ref s, MetronomeShots, MetronomeBase, MetronomePenPct);
+            EnqueueSpendArrows(ref s, MetronomeShots, ArrowBase(in s, MetronomeOffset), MetronomePenPct, isNewLap: false, sourceId: SrcMetronome);
         }
 
-        /// <summary>戦闘開始時の純粋遷移 (#1 先陣の狼煙 → #8 鉄鋲の肩盾 → #9 斥候の歩測器 → #10 進軍の角笛 → #13 予備の矢束 → 整備盤 SparkRole → 挑戦カード 補給線 → 最後に #26 総攻撃の軍配)。</summary>
+        /// <summary>戦闘開始時の純粋遷移 (#1 先陣の狼煙 → #8 鉄鋲の肩盾 → #9 斥候の歩測器 → #10 進軍の角笛 → #13 予備の矢束 → 武器固有 defense 開幕装填 → 整備盤 SparkRole → 挑戦カード 補給線 → 最後に #26 総攻撃の軍配)。</summary>
         public static StepEffects BattleStartPure(
-            ref State s, bool isEliteOrBoss, int stepsSinceBattle, int sparkOpeningAmmo, int cardStartAmmo, ref int simEnemyHp)
+            ref State s, bool isEliteOrBoss, int stepsSinceBattle, int sparkOpeningAmmo, int cardStartAmmo, ref int simEnemyHp, bool hasSupportLoadout = false)
         {
             var totalFx = default(StepEffects);
             if (Has(s.items, SupportItems.Beacon))
             {
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, 1, BeaconBase, BeaconPenPct);
+                    EnqueueArrows(ref s, 1, ArrowBase(in s, BeaconOffset), BeaconPenPct, SrcBeacon);
                     var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                 }
                 EnqueueGainAmmo(ref s, BeaconAmmo, fromOtherRelic: true);
@@ -1049,7 +1259,7 @@ namespace CombatSystem
                 {
                     if (simEnemyHp > 0)
                     {
-                        EnqueueArrows(ref s, st, PedometerBase, PedometerPenPct);
+                        EnqueueArrows(ref s, st, ArrowBase(in s, PedometerOffset), PedometerPenPct, SrcPedometer);
                         var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                     }
                     EnqueueGainAmmo(ref s, st, fromOtherRelic: true);
@@ -1063,8 +1273,15 @@ namespace CombatSystem
             }
             if (Has(s.items, SupportItems.SpareSheaf) && simEnemyHp > 0)
             {
-                EnqueueArrows(ref s, 1, SpareSheafBase, SpareSheafPenPct);
+                EnqueueArrows(ref s, 1, ArrowBase(in s, SpareSheafOffset), SpareSheafPenPct, SrcSpareSheaf);
                 var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
+            }
+
+            bool effLoadout = HasSupportLoadout(in s, hasSupportLoadout, sparkOpeningAmmo, cardStartAmmo);
+            if (effLoadout && s.weaponDef > 0)
+            {
+                EnqueueGainAmmo(ref s, s.weaponDef, fromOtherRelic: false);
+                if (simEnemyHp > 0) { var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx); } else ClearPending(ref s);
             }
             if (sparkOpeningAmmo > 0)
             {
@@ -1081,7 +1298,12 @@ namespace CombatSystem
             return totalFx;
         }
 
-        /// <summary>ターン開始時の純粋遷移 (カウンタ更新 → #22 無尽の矢筒 +1 → #25 残響の音叉 → 5 層〈門〉号令の毎T【装填】)。</summary>
+        /// <summary><see cref="BattleStartPure"/> の同義エイリアス。</summary>
+        public static StepEffects ApplyBattleStartPure(
+            ref State s, bool isEliteOrBoss, int stepsSinceBattle, int sparkOpeningAmmo, int cardStartAmmo, ref int simEnemyHp, bool hasSupportLoadout = false)
+            => BattleStartPure(ref s, isEliteOrBoss, stepsSinceBattle, sparkOpeningAmmo, cardStartAmmo, ref simEnemyHp, hasSupportLoadout);
+
+        /// <summary>ターン開始時の純粋遷移 (カウンタ更新 → #22 無尽の矢筒 +1 → #25 残響の音叉 残響矢 → 5 層〈門〉号令の毎T【装填】)。</summary>
         public static StepEffects TurnStartPure(ref State s, int newTurn, int gateTurnAmmo, ref int simEnemyHp)
         {
             BeginTurn(ref s, newTurn);
@@ -1093,8 +1315,7 @@ namespace CombatSystem
             }
             if (simEnemyHp > 0 && Has(s.items, SupportItems.TuningFork) && s.prevTurnDamage >= TuningForkDamageNeed)
             {
-                int dmg = Math.Min(TuningForkMaxDmg, Math.Max(1, s.prevTurnDamage * TuningForkPct / 100));
-                EnqueueFixedAftershock(ref s, dmg);
+                EnqueueTuningForkEcho(ref s);
                 var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
             }
             if (gateTurnAmmo > 0)
@@ -1123,7 +1344,7 @@ namespace CombatSystem
                 s.signalTagUsedTurn = true;
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, SignalTagShots, SignalTagBase, SignalTagPenPct);
+                    EnqueueArrows(ref s, SignalTagShots, ArrowBase(in s, SignalTagOffset), SignalTagPenPct, SrcSignalTag);
                     var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                 }
                 if (simEnemyHp <= 0) return;
@@ -1137,7 +1358,7 @@ namespace CombatSystem
                 s.bandolierUsedTurn = true;
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, 1, BandolierBase, BandolierPenPct);
+                    EnqueueArrows(ref s, 1, ArrowBase(in s, BandolierOffset), BandolierPenPct, SrcBandolier);
                     var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                 }
                 if (simEnemyHp <= 0) return;
@@ -1151,7 +1372,7 @@ namespace CombatSystem
                 s.hammerBuckleUsedTurn = true;
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, HammerBuckleShots, HammerBuckleBase, HammerBucklePenPct);
+                    EnqueueArrows(ref s, HammerBuckleShots, ArrowBase(in s, HammerBuckleOffset), HammerBucklePenPct, SrcHammerBuckle);
                     var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                 }
                 if (simEnemyHp <= 0) return;
@@ -1162,7 +1383,7 @@ namespace CombatSystem
                 s.pouchActionUsedTurn = true;
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, 1, PouchBase, PouchPenPct);
+                    EnqueueArrows(ref s, 1, ArrowBase(in s, PouchOffset), PouchPenPct, SrcPowderPouch);
                     var fx = DrainPure(ref s, ref simEnemyHp); totalFx.Merge(in fx);
                 }
                 if (simEnemyHp <= 0) return;
@@ -1171,23 +1392,41 @@ namespace CombatSystem
             }
         }
 
-        /// <summary>このターン攻撃カードが当たる前提での〈腰だめの矢筒〉〈轟きの鉄球〉の見込み上乗せ (Forecast および純粋シミュ用)。</summary>
+        /// <summary>このターン攻撃カードが当たる前提での〈腰だめの矢筒〉→〈轟きの鉄球〉→〈二連の臼砲〉自力重砲 →〈導火の火皿〉自力散弾の見込み上乗せ (実戦 CombatManager.Turn と 100% 同一順序)。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void ForecastAttackHitTriggersPure(ref State s, int attackHitsCount, ref int simEnemyHp, ref StepEffects totalFx)
         {
             if (attackHitsCount <= 0 || simEnemyHp <= 0) return;
-            if (Has(s.items, SupportItems.HipQuiver) && !s.hipQuiverUsedTurn)
+
+            // ① 腰だめの矢筒 (消費前の s.ammo >= 6 を参照して 1〜2 発)
+            if (TryEnqueueHipQuiverOnAttackHit(ref s) > 0)
             {
-                s.hipQuiverUsedTurn = true;
-                int shots = s.ammo >= HipQuiverExtraAmmoAt ? HipQuiverShotsHigh : HipQuiverShotsLow;
-                EnqueueArrows(ref s, shots, HipQuiverBase, HipQuiverPenPct);
                 var fx = DrainPure(ref s, ref simEnemyHp);
                 totalFx.Merge(in fx);
                 if (simEnemyHp <= 0) return;
             }
+
+            // ② 轟きの鉄球 (装填 4 以上で全消費重砲撃 1 発 + ブロック +8)
             if (TryEnqueueHeavyCannon(ref s, out int heavyBlk) > 0)
             {
                 totalFx.blockAdd += heavyBlk;
+                var fx = DrainPure(ref s, ref simEnemyHp);
+                totalFx.Merge(in fx);
+                if (simEnemyHp <= 0) return;
+            }
+
+            // ③ 二連の臼砲 自力重砲 (②が不発で !heavyFiredTurn && 装填 6 以上なら 6 または 10 消費で重砲撃 1 発)
+            if (TryEnqueueTwinMortarSelfHeavy(ref s) > 0)
+            {
+                var fx = DrainPure(ref s, ref simEnemyHp);
+                totalFx.Merge(in fx);
+                if (simEnemyHp <= 0) return;
+            }
+
+            // ④ 導火の火皿 自力散弾 (②③とも不発で !heavyFiredTurn && !flashPanUsedTurn && 装填 4 以上なら 4 消費で焼夷散弾 3 発 + 混乱 +2)
+            if (TryEnqueueFlashPanSelf(ref s, out int panGauge) > 0)
+            {
+                totalFx.bossGaugeAdd += panGauge;
                 var fx = DrainPure(ref s, ref simEnemyHp);
                 totalFx.Merge(in fx);
             }
@@ -1197,21 +1436,21 @@ namespace CombatSystem
         public static StepEffects EndTurnPure(ref State s, bool tookEnemyAttackThisTurn, ref int simEnemyHp)
         {
             var totalFx = default(StepEffects);
-            // #3 見張りの短弓: 防御カードを発動したターン終了時、援護矢 1 発 (基礎 9・防御 50% 無視)
+            // #3 見張りの短弓: 防御カードを発動したターン終了時、援護矢 1 発 (基礎 武器攻撃力+4・防御 50% 無視)
             if (Has(s.items, SupportItems.WatchBow) && s.watchBowArmedTurn)
             {
                 s.watchBowArmedTurn = false;
                 if (simEnemyHp > 0)
                 {
-                    EnqueueArrows(ref s, 1, WatchBowBase, WatchBowPenPct);
+                    EnqueueArrows(ref s, 1, ArrowBase(in s, WatchBowOffset), WatchBowPenPct, SrcWatchBow);
                     var fx = DrainPure(ref s, ref simEnemyHp);
                     totalFx.Merge(in fx);
                 }
             }
-            // #8 鉄鋲の肩盾: 敵から攻撃を受けたターン終了時 (ブロック完封を含む)、援護弾 1 発 (基礎 9・防御 50% 無視)
+            // #8 鉄鋲の肩盾: 敵から攻撃を受けたターン終了時 (ブロック完封を含む)、援護矢 1 発 (基礎 武器攻撃力+4・防御 50% 無視)
             if (simEnemyHp > 0 && Has(s.items, SupportItems.RivetPauldron) && tookEnemyAttackThisTurn)
             {
-                EnqueueArrows(ref s, 1, PauldronBase, PauldronPenPct);
+                EnqueueArrows(ref s, 1, ArrowBase(in s, PauldronOffset), PauldronPenPct, SrcRivetPauldron);
                 var fx = DrainPure(ref s, ref simEnemyHp);
                 totalFx.Merge(in fx);
             }

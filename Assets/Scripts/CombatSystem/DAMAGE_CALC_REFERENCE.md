@@ -809,61 +809,62 @@ sup = 発動した補助の端子 (基本を除く)・perm = 場の常設 (基�
 
 個々の品の数値は `TerminalCards.cs` の山札の定数と `DeckEffects.cs` の XML コメントが正本。
 
-### 3-P. 援護の軸 (2026-12-08・`SupportCore.cs`・`SupportEffects.cs`・全 26 品 + 専用カード 2 枚)
+### 3-P. 援護の軸 (2026-12-09・`SupportCore.cs`・`SupportEffects.cs`・全 26 品 + 専用カード 2 枚)
 
 旧「役」サブ軸 12 品（枠外汎用へ移籍した〈負け越しの賽〉を除く）を全面置換した第 8 のフルサイズ軸（呼称「号令」・26 品：BRONZE 8 / SILVER 6 / GOLD 6 / LEGENDARY 6）。
-分岐 A〈速射・多段リレー連鎖（消費射撃 → 着弾/ダメージ中継 → 銀杯還流 → 無尽再点火）〉 / 分岐 B〈装填圧縮 → 防御完全無視・超口径重砲撃〉。
+分岐 A〈純矢多段リレー連鎖（消費射撃 → 合わせ鏡・矢羽根 5 着弾・矢束 75 ダメ中継 → 銀杯 7 着弾還流 → 無尽 3 消費 5 発再点火 ＋ T頭残響矢）〉 / 分岐 B〈装填圧縮 → 防御完全無視・純砲撃チェーン（重砲撃 → 徹甲 2 連 → 焼夷散弾 3 連 → 徹甲 1 発、鉄球未所持時も自力発射口あり）〉。
 基本のダイス役（2 個そろい・ゾロ目・連なり = `YachtRoleEffects.cs`）自体は全ラン共通システムとして不変。
 
 #### コア規則（`SupportCore`）
 
 | 項目 | 実コード準拠仕様 |
 |---|---|
+| 武器ステータス連動 (`weaponAtk` / `weaponDef` / `weaponPen`) | 1. **基礎威力 (`weaponAtk`)**: 矢は `ArrowBase(s, offset) = max(1, weaponAtk + offset)`（T2剣 `weaponAtk = 4` を基準に T3/T4 武器更新で成長）、重砲撃・徹甲弾・焼夷散弾にも `weaponAtk`（重砲は `×2`）が加算される。<br>2. **開幕【装填】(`weaponDef`)**: `hasSupportLoadout`（援護秘宝 1 つ以上、または山札に〈装填台〉/〈号令の一矢〉系 1 枚以上、または `sparkOpeningAmmo > 0` / `cardStartAmmo > 0` / `gatePct > 0`）を満たし、かつ武器固有の `weaponDef = _weaponDefense > 0`（初期防御 5 やメタ装甲は含まない）のとき、開幕（〈総攻撃の軍配〉`FillAmmoToCap` より前）に `EnqueueGainAmmo(s, weaponDef, fromOtherRelic: false)` を付与（非援護ランでは 0 のまま）。<br>3. **敵防御貫通 (`weaponPen`)**: `VsDefense` で割合無視後の残存防御から武器固有の `weaponPen = _weaponArmorPen` を固定減算する（短剣 `pen = 6..20` が残存 50% 防御を 0 まで貫通） |
 | 【装填】(`State.ammo`) | 基本上限 `DefaultCap = 12`（〈攻城の巨砲〉所持時 `GiantCap = 24`）。戦闘開始時は 0 から開幕効果を適用（敵 `OnBattleStart` の直後に `ApplySupportBattleStart` を実行し、一番最後にエリート/ボス戦のみ〈総攻撃の軍配〉`FillAmmoToCap`）。援護軸の秘宝を **1 つ以上**所持中（`items != SupportItems.None`）は、カードを 1 枚**通常発動**するたび基本 `【装填】+1`（※【再起動】では基本+1・専用札2枚・メトロノーム・配線カード枚数のいずれも発火せず、〈装填台〉〈号令の一矢〉は〈残響〉`supportDoubler` でも 1 回固定） |
-| 装填獲得補正 (`EnqueueGainAmmo`) | すべての `rawAmount > 0` の獲得に対し、①〈攻城の巨砲〉（案C）所持かつ元の `rawAmount ≥ 2` なら `+2`（`+1` 獲得には不乗）→ ②〈火薬の革袋〉所持かつ `!fromOtherRelic` かつ `turn > 0` の各ターン初回獲得に `+1` → ③上限超過分は **1 ターン最大 `4` 発まで**余剰射撃（`PktOvf`: 基礎 `8`・敵防御 `50%` 無視）をキュー末尾へ追加し超過分は上限クランプ → ④`fromOtherRelic == true` かつ `turn > 0` で〈無尽の矢筒〉所持かつ `ammo ≥ 3` なら `3` 消費して乱れ矢 `5` 発（`PktSpend`: 基礎 `8`・防御 `50%` 無視・`isNewLap = true`）をキュー末尾へ追加 |
-| 単一 `%` 加算プール独立ダメージ式 (`CalcShotDamage` → `VsDefense`) | 通常攻撃の会心・`outgoingDamageMultiplier`（与ダメ%の池）・他軸の `OnHit` / `OnPreDealDamage` / `OnPostDealDamage` は**一切乗らず発火もしない**。<br>1. `d = basePower + flat`（`flat = (kind == HeavyCannon ? BugleFlat × 2 : BugleFlat) + sparkFlat + (風切りの矢羽根作動済 ? 2 : 0)`、`BugleFlat = min(8, ⌊weightedLandedBattle / 4⌋)`）<br>2. **単一 `%` 加算プール**: `dmgPct = CombatPct + TurnPct + MarshalPct + gatePct + (kind == HeavyCannon ? aimPct : 0)` をすべて同一加算プール `d = d × (100 + dmgPct) / 100` で計算（`CombatPct` = 〈観測手の単眼鏡〉`min(32, 4 × ⌊landedBattle / 5⌋)`、`TurnPct` = 〈連射の銀杯〉`min(90, ⌊landedTurn × 3 / 2⌋)`、`MarshalPct` = 〈総攻撃の軍配〉`min(40, 8 × ⌊weightedLandedBattle / 12⌋)`）<br>3. 重砲撃専用乗算 (`kind == HeavyCannon`): 〈攻城の巨砲〉所持かつ `ammoConsumed ≥ 10` なら `d = d × 175 / 100`<br>4. 敵防御貫通 (`VsDefense`): `effPen = min(100, penPct + (観測手の単眼鏡 ? 25 : 0))`、`effDef = enemyDef − ⌊enemyDef × effPen / 100⌋`、`DefenseFormula.Apply(d, effDef)`（〈残響の音叉〉`PktFixed` のみ `CalcShotDamage` を通さず固定値をそのまま使用） |
+| 装填獲得補正 (`EnqueueGainAmmo`) | すべての `rawAmount > 0` の獲得に対し、①〈攻城の巨砲〉（案C）所持かつ元の `rawAmount ≥ 2` なら `+2`（`+1` 獲得には不乗）→ ②〈火薬の革袋〉所持かつ `!fromOtherRelic` かつ `turn > 0` の各ターン初回獲得に `+1` → ③上限超過分は **1 ターン最大 `4` 発まで**余剰射撃（`PktOvf`: 基礎 `weaponAtk + 2`・敵防御 `50%` 無視）をキュー末尾へ追加し超過分は上限クランプ → ④`fromOtherRelic == true` かつ `turn > 0` で〈無尽の矢筒〉所持かつ `ammo ≥ 3` なら `3` 消費して乱れ矢 `5` 発（`PktSpend`: 基礎 `weaponAtk + 3`・防御 `50%` 無視・`isNewLap = true`）をキュー末尾へ追加 |
+| 単一 `%` 加算プール独立ダメージ式 (`CalcShotDamage` → `VsDefense`) | 通常攻撃の会心・`outgoingDamageMultiplier`（与ダメ%の池）・他軸の `OnHit` / `OnPreDealDamage` / `OnPostDealDamage` は**一切乗らず発火もしない**。<br>1. `d = basePower + flat`（`flat = (kind == HeavyCannon ? BugleFlat × 2 : BugleFlat) + sparkFlat + (風切りの矢羽根作動済 ? 2 : 0)`、`BugleFlat = min(8, ⌊weightedLandedBattle / 4⌋)`）<br>2. **単一 `%` 加算プール**: `dmgPct = CombatPct + TurnPct + MarshalPct + gatePct + (kind == HeavyCannon ? aimPct : 0)` をすべて同一加算プール `d = d × (100 + dmgPct) / 100` で計算（`CombatPct` = 〈観測手の単眼鏡〉`min(32, 4 × ⌊landedBattle / 5⌋)`、`TurnPct` = 〈連射の銀杯〉`min(90, ⌊landedTurn × 3 / 2⌋)`、`MarshalPct` = 〈総攻撃の軍配〉`min(40, 8 × ⌊weightedLandedBattle / 12⌋)`）<br>3. 重砲撃専用乗算 (`kind == HeavyCannon`): 〈攻城の巨砲〉所持かつ `ammoConsumed ≥ 10` なら `d = d × 175 / 100`<br>4. 敵防御貫通 (`VsDefense`): `effPen = min(100, penPct + (観測手の単眼鏡 ? 25 : 0))`、`effDef = enemyDef − ⌊enemyDef × effPen / 100⌋ − max(0, weaponPen)`、`effDef ≤ 0 ? d : DefenseFormula.Apply(d, effDef)` |
 | 〈総攻撃の軍配〉の主攻撃分離 | `MarshalPct` は `ctx.finalDamagePct` には加算せず（毒・出血・臨界爆発・反射への汚染と〈防人の軍標〉との二重乗算を遮断）、【援護】には上記加算 `%` プールで、**通常攻撃（`MainAttack`）**には `ApplyWinDamageModifiers` の最終与ダメ `%`（`ctx.finalDamagePct + ctx.hitFinalDamagePct + MarshalPct`）にのみ加算する |
-| 共通最終口 (`DrainSupportQueueRaw`) | `EnemyDamage.ProbePassive(shot.landed)` → 通常弾のみ外部 `ctx.finalDamagePct` と `BossDown.ApplyTakenNow`（ダウン `×2.0`）を適用し、全弾に `MetaDebuffApplicator.ApplyOutgoingCut`（徒労）を適用（`LethalParry` 決死は非適用・`isFixedDamage` 音叉は `≤ 450` クランプ）→ ヴェスカ〈解析演算〉回避（1T最大1回共有判定・回避時は着弾非進行）→ 敵 `OnPreReceiveDamage`・`vescaHalvesDamageThisTurn`・（`!shot.piercedShield` のみ `vescaShield` 吸収）→ 〈天与の才〉＆〈鋼の皮膚〉1HP 踏みとどまり → `DamageChannel.SupportAttack` で敵 HP 減算 |
-| 一方向多段リレーと 150 発安全ヒューズ | 32bit パック固定スロットリングバッファ（64 スロット・ヒープ確保ゼロ・ILGPU PTX 互換）。`Spend`（メトロノーム / 無尽 / 号令の一矢 / 重砲撃）発射開始時に〈双射の合わせ鏡〉が鏡矢 `1` 発（`PktMirror`）をキュー先頭へ予約。基本射撃＋鏡矢（`isPrimaryOrEcho = Spend / Heavy / Mirror / Trig / Ovf`）の着弾のみが〈風切りの矢羽根〉（6着弾毎）・〈予備の矢束〉（90ダメ毎）・〈導火の火皿〉（185ダメ毎）・〈二連の臼砲〉（220ダメ毎または重砲時）の中継ゲージを進める。追加派生弾（`Wind / Sheaf / Pan / Mortar / Fixed`）は中継ゲージと合わせ鏡を進めず、着弾数と〈連射の銀杯〉（7着弾ごとに現在パケット完了直後に【装填】`+1` 還流）のみを進める。1T **`HardShotFusePerTurn = 150` 発**または敵 HP ≤ 0 / 形態変化予約で即時停止 |
-| ターン開始順 (`ApplySupportTurnStart`) | `BeginBossDownTurn(ctx)` の直後（`DrawTerminalHand` の直前・他 7 軸の `psm.BeginTurn()` 順は不変）に ①〈無尽の矢筒〉`+1`（`fromOtherRelic: false`）→ ②〈残響の音叉〉（`prevTurnDamage ≥ 30` で 25%・最大 450 固定弾）→ ③ 5 層〈門〉`KindRole` 毎T装填 を解決し、敵撃破時は形態移行確認のうえ即ターン勝利終了 |
+| 共通最終口 (`DrainSupportQueueRaw`) | `EnemyDamage.ProbePassive(shot.landed)` → 外部 `ctx.finalDamagePct`・`MetaDebuffApplicator.ApplyOutgoingCut`（徒労）・`BossDown.ApplyTakenNow`（ダウン `×2.0`）を適用（`LethalParry` 決死は非適用）→ ヴェスカ〈解析演算〉回避（1T最大1回共有判定・回避時は着弾非進行）→ 敵 `OnPreReceiveDamage`・`vescaHalvesDamageThisTurn`・（`!shot.piercedShield` のみ `vescaShield` 吸収）→ 〈天与の才〉＆〈鋼の皮膚〉1HP 踏みとどまり → `DamageChannel.SupportAttack` で敵 HP 減算（各発射レコードに 32bit パック由来の `sourceId: 0..28` とパケット連番 `packetId: 1, 2, ...` を記録） |
+| 分岐A（純矢リレー）と分岐B（純砲撃チェーン）の完全分離・150 発ヒューズ | 32bit パック固定スロットリングバッファ（64 スロット・`4(tag)+5(count)+10(bp)+7(aux)+5(srcId)+1(isNewLap)=32bit`・ヒープ確保ゼロ・ILGPU PTX 互換）。<br>・**分岐 A（純矢）**: `PktSpend`（メトロノーム / 無尽 / 号令の一矢のみ・`PktHeavy` は除外）発射開始時に〈双射の合わせ鏡〉が鏡矢 `1` 発（`PktMirror`）をキュー先頭へ予約。追加派生以外の援護矢（`kind == Arrow && isPrimaryOrEcho` = `Spend / Mirror / Trig / Ovf`）の着弾のみが〈風切りの矢羽根〉（`5` 着弾毎）と〈予備の矢束〉（`75` ダメ毎）を進める。追加派生矢（`Wind / Sheaf / Echo`）は中継ゲージを進めず着弾数と〈連射の銀杯〉（`7` 着弾ごとに現在パケット末で【装填】`+1` 還流）を進める。<br>・**分岐 B（純砲撃）**: 矢ダメージからの砲弾誘発はゼロ。攻撃カード命中時は `①腰だめの矢筒 → ②轟きの鉄球（装填4+全消費重砲）→ ③二連の臼砲 自力重砲（②不発かつ !heavyFiredTurn で装填6/10消費重砲）→ ④導火の火皿 自力散弾（②③不発かつ !heavyFiredTurn && !flashPanUsedTurn で装填4消費散弾3連）` の順で判定し、重砲撃着弾時は `徹甲2連 → 焼夷散弾3連 →（散弾最終弾着弾で）徹甲1発` の純砲撃チェーンが走る。1T **`HardShotFusePerTurn = 150` 発**または敵 HP ≤ 0 / 形態変化予約で即時停止 |
+| ターン開始順 (`ApplySupportTurnStart`) | `BeginBossDownTurn(ctx)` の直後（`DrawTerminalHand` の直前・他 7 軸の `psm.BeginTurn()` 順は不変）に ①〈無尽の矢筒〉`+1`（`fromOtherRelic: false`）→ ②〈残響の音叉〉（`prevTurnDamage ≥ 40` で `min(5, prevTurnDamage / 60 + 1)` 発の残響矢 `PktEcho`・`Arrow`・基礎 `weaponAtk + 6`・防御 `100%` 無視）→ ③ 5 層〈門〉`KindRole` 毎T装填 を解決し、敵撃破時は形態移行確認のうえ即ターン勝利終了 |
 
 #### 専用カード 2 枚（旧〈役落とし〉〈賽振り台〉を置換）
 
 | カード | 種類・レア | 通常 / 強化（＋）の実コード式 |
 |---|---|---|
-| 装填台 | 防御・COMMON | ブロック `+ceil(sum / 2)`、さらに【装填】`+min(4, ceil(sum / 2))`（強化: `min(6, ceil(sum / 2) + 1)`）を獲得（上限超過分は 1T 最大 4 発まで余剰自動射撃・【再起動】/〈残響〉非適用） |
-| 号令の一矢 | 攻撃・UNCOMMON | 攻撃 `+sum`。現在の【装填】を最大 `3`（強化 `4`）まで消費し、`消費数 × 2` 発の援護矢（`PktSpend`: 基礎 `9` / 強化 `11`・敵防御 `50%` 無視）を即座に発射（【再起動】/〈残響〉非適用） |
+| 装填台 | 防御・COMMON | ブロック `+ceil(sum / 2)`（強化: `+sum`）、さらに【装填】`+min(4, ceil(sum / 2))`（強化: `min(6, ceil(sum / 2) + 1)`）を獲得（上限超過分は 1T 最大 4 発まで余剰自動射撃・【再起動】/〈残響〉非適用） |
+| 号令の一矢 | 攻撃・UNCOMMON | 攻撃 `+sum`。現在の【装填】を最大 `3`（強化 `4`）まで消費し、`消費数 × 2` 発の援護矢（`PktSpend`: 基礎 `weaponAtk + 3` / 強化 `weaponAtk + 5`・敵防御 `50%` 無視）を即座に発射（【再起動】/〈残響〉非適用） |
 
 #### 秘宝全 26 品（`SupportItems` ビットマスク）
 
 | # | レア | 分岐 | 品名 | 実コード準拠の効果と数値 |
 |---|---|---|---|---|
-| 1 | 銅 | 共通 | 先陣の狼煙 | 開幕: 先制援護弾 `1` 発（基礎 `18`・防御 `100%` 無視）→ 【装填】`+2` |
-| 2 | 銅 | A | 腰だめの矢筒 | 各T最初の攻撃カード命中時: 援護矢 `1` 発（その時点で【装填】`6` 以上なら `2` 発、基礎 `7`・防御 `50%` 無視） |
-| 3 | 銅 | 共通 | 見張りの短弓 | 防御カード発動ターン: 配線時にブロック `+3`、ターン終了時に援護矢 `1` 発（基礎 `9`・防御 `50%` 無視） |
-| 4 | 銅 | 共通 | 合図の木札 | 同一Tに攻撃カードと攻撃以外のカードを各 1 枚以上通常発動時（1T1回）: 援護矢 `2` 発（基礎 `8`・防御 `50%` 無視）＋【装填】`+1`（`fromOtherRelic: true`） |
-| 5 | 銅 | B | 追撃の弾帯 | 同一Tに攻撃カードを `2` 枚以上通常発動時（1T1回）: 援護弾 `1` 発（基礎 `10`・防御 `50%` 無視）＋【装填】`+2`（`fromOtherRelic: true`） |
-| 6 | 銅 | A | 撃鉄の尾錠 | 同一Tにカードを合計 `3` 枚以上通常発動時（1T1回）: 援護矢 `2` 発（基礎 `7`・防御 `50%` 無視） |
-| 7 | 銅 | B | 火薬の革袋 | 各戦闘最初の振り直し無料。各T最初に他の秘宝以外（`!fromOtherRelic`）で【装填】を得たとき獲得量 `+1`。振り直したか未配分ダイスが 1 個以上あるT（1T1回）: 援護弾 `1` 発（基礎 `11`・防御 `50%` 無視）＋【装填】`+2`（`fromOtherRelic: true`） |
-| 8 | 銅 | 共通 | 鉄鋲の肩盾 | 開幕: 次T（=1T目）ブロック `+6`・【装填】`+2`。敵の攻撃を受けたT終了時（ブロック完封を含む・`EnemyAtkPreDefense > 0`）: 援護弾 `1` 発（基礎 `9`・防御 `50%` 無視） |
-| 9 | 銀 | 共通 | 斥候の歩測器 | マップ移動 1 歩ごとに蓄積 +1（最大 `6`・戦闘終了でリセット）。開幕: 蓄積数ぶん援護矢連射（基礎 `8`・防御 `50%` 無視）＋同数の【装填】獲得 |
+| 1 | 銅 | 共通 | 先陣の狼煙 | 開幕: 先制の援護矢 `1` 発（基礎 `weaponAtk + 12`・防御 `100%` 無視）→ 【装填】`+2` |
+| 2 | 銅 | A | 腰だめの矢筒 | 各T最初の攻撃カード命中時: 援護矢 `1` 発（消費前の【装填】`6` 以上なら `2` 発、基礎 `weaponAtk + 3`・防御 `50%` 無視） |
+| 3 | 銅 | 共通 | 見張りの短弓 | 防御カード発動ターン: 配線時にブロック `+3`、ターン終了時に援護矢 `1` 発（基礎 `weaponAtk + 4`・防御 `50%` 無視） |
+| 4 | 銅 | 共通 | 合図の木札 | 同一Tに攻撃カードと攻撃以外のカードを各 1 枚以上通常発動時（1T1回）: 援護矢 `2` 発（基礎 `weaponAtk + 3`・防御 `50%` 無視）＋【装填】`+1`（`fromOtherRelic: true`） |
+| 5 | 銅 | B | 追撃の弾帯 | 同一Tに攻撃カードを `2` 枚以上通常発動時（1T1回）: 援護矢 `1` 発（基礎 `weaponAtk + 5`・防御 `50%` 無視）＋【装填】`+2`（`fromOtherRelic: true`） |
+| 6 | 銅 | A | 撃鉄の尾錠 | 同一Tにカードを合計 `3` 枚以上通常発動時（1T1回）: 援護矢 `2` 発（基礎 `weaponAtk + 3`・防御 `50%` 無視） |
+| 7 | 銅 | B | 火薬の革袋 | 各戦闘最初の振り直し無料。各T最初に他の秘宝以外（`!fromOtherRelic`）で【装填】を得たとき獲得量 `+1`。振り直したか未配分ダイスが 1 個以上あるT（1T1回）: 援護矢 `1` 発（基礎 `weaponAtk + 5`・防御 `50%` 無視）＋【装填】`+2`（`fromOtherRelic: true`） |
+| 8 | 銅 | 共通 | 鉄鋲の肩盾 | 開幕: 次T（=1T目）ブロック `+6`・【装填】`+2`。敵の攻撃を受けたT終了時（ブロック完封を含む・`EnemyAtkPreDefense > 0`）: 援護矢 `1` 発（基礎 `weaponAtk + 4`・防御 `50%` 無視） |
+| 9 | 銀 | 共通 | 斥候の歩測器 | マップ移動 1 歩ごとに蓄積 +1（最大 `6`・戦闘終了でリセット）。開幕: 蓄積数ぶん援護矢連射（基礎 `weaponAtk + 3`・防御 `50%` 無視）＋同数の【装填】獲得 |
 | 10 | 銀 | 共通 | 進軍の角笛 | 開幕: 【装填】`+3`。【援護】着弾換算 `4` 発ごとに戦闘中すべての【援護】基礎威力 `+1`（最大 `+8`）。重砲撃は着弾換算を `消費【装填】×2` 発とし、基礎威力加算を **2 倍**（最大 `+16`）で受ける |
 | 11 | 銀 | 共通 | 観測手の単眼鏡 | すべての【援護】の敵防御無視率 `+25%`（基本 50% → 75% 無視、最大 100%）。着弾 `5` 発ごとに戦闘中【援護】与ダメ `+4%`（最大 `+32%`） |
 | 12 | 銀 | 共通 | 防壁の矢狭間 | 【援護】発射ごとにブロック `+2`（重砲撃は `消費【装填】× 2`、1 ターン最大 `+14`） |
-| 13 | 銀 | 共通 | 予備の矢束 | 開幕: 援護矢 `1` 発（基礎 `9`・防御 `50%` 無視）。`isPrimaryOrEcho` の実効着弾ダメージ累計 `90` ごとに追撃矢 `1` 発（基礎 `9`・防御 `50%` 無視・追加派生 `PktSheaf`、各T初回作動時にボス混乱 `+1`・次T手札 `+1`） |
+| 13 | 銀 | 共通 | 予備の矢束 | 開幕: 援護矢 `1` 発（基礎 `weaponAtk + 4`・防御 `50%` 無視）。追加派生以外の援護矢（`Arrow && isPrimaryOrEcho`）の実効着弾ダメージ累計 `75` ごとに追撃矢 `1` 発（基礎 `weaponAtk + 4`・防御 `50%` 無視・追加派生 `PktSheaf`、各T初回作動時にボス混乱 `+1`・次T手札 `+1`） |
 | 14 | 銀 | 共通 | 制圧の煙幕弾 | 1Tに【援護】`3` 発以上（または重砲撃 `1` 発）着弾時（1T1回）: そのTの敵直接攻撃 `−15%`（ボスの大技ターンは `−25%`、配線中発動時は `FinalBlockSum` / `JustGuardForecast` / `EnemyAtkPreDefense` にも即反映） |
-| 15 | 金 | A | 斉射のメトロノーム | カード通常発動ごとに【装填】`1` あれば消費して速射矢 `3` 発（`PktSpend`: 基礎 `9`・防御 `50%` 無視、1T最大 `3` 回） |
-| 16 | 金 | A | 双射の合わせ鏡 | 【装填】を消費して【援護】（`PktSpend` / `PktHeavy`）を発射するたび、当該パケット完了直後に鏡矢 `1` 発を追撃（`PktMirror`: 基礎 `7`・防御 `50%` 無視） |
-| 17 | 金 | A | 風切りの矢羽根 | `isPrimaryOrEcho` の着弾 `6` 発ごとに、敵シールド貫通（`piercedShield = true`）の風矢 `2` 発（`PktWind`: 基礎 `7`・防御 `50%` 無視、各T初回作動時にこのTの【援護】基礎威力 `+2`・次T手札 `+1`） |
-| 18 | 金 | B | 轟きの鉄球 | 攻撃カード命中時に【装填】`4` 以上あれば全消費して **重砲撃 1 発**（`PktHeavy`: 基礎 `40 + 消費【装填】× 20`・防御 `100%` 無視）＋ブロック `+8`（1T1回） |
+| 15 | 金 | A | 斉射のメトロノーム | カード通常発動ごとに【装填】`1` あれば消費して速射矢 `3` 発（`PktSpend`: 基礎 `weaponAtk + 4`・防御 `50%` 無視、1T最大 `3` 回） |
+| 16 | 金 | A | 双射の合わせ鏡 | 【装填】を消費して援護矢（`PktSpend` のみ・重砲撃 `PktHeavy` は除外）を発射するたび、当該パケット完了直後に鏡矢 `1` 発を追撃（`PktMirror`: 基礎 `weaponAtk + 2`・防御 `50%` 無視） |
+| 17 | 金 | A | 風切りの矢羽根 | 追加派生以外の援護矢（`Arrow && isPrimaryOrEcho`）の着弾 `5` 発ごとに、敵シールド貫通（`piercedShield = true`）の風矢 `2` 発（`PktWind`: 基礎 `weaponAtk + 3`・防御 `50%` 無視、各T初回作動時にこのTの【援護】基礎威力 `+2`・次T手札 `+1`） |
+| 18 | 金 | B | 轟きの鉄球 | 攻撃カード命中時に【装填】`4` 以上あれば全消費して **重砲撃 1 発**（`PktHeavy`: 基礎 `32 + weaponAtk × 2 + 消費【装填】× 20`・防御 `100%` 無視）＋ブロック `+8`（1T1回） |
 | 19 | 金 | B | 照準の歯車 | 重砲撃を撃たずにT終了時: 【装填】`+3`（`fromOtherRelic: true`）・次発の重砲撃の与ダメ `+70%`（最大 `+140%`・加算 `%` プール・重砲撃発射で消費） |
-| 20 | 金 | B | 導火の火皿 | `isPrimaryOrEcho` の実効着弾ダメージ累計 `185` ごとに焼夷散弾 `3` 発（`PktPan`: 基礎 `10`・防御 `100%` 無視・1 着弾最大 `2` 回、各T初回作動時にボス混乱 `+2`） |
+| 20 | 金 | B | 導火の火皿 | ①重砲撃着弾時（1T1回）、または ②このT重砲撃未発射の状態で攻撃カード命中時に【装填】`4` 以上あれば `4` 消費し、焼夷散弾 `3` 発（`PktPan`: 各 基礎 `6 + weaponAtk`・防御 `100%` 無視・ボス混乱 `+2`・1T1回） |
 | 21 | 虹 | A | 連射の銀杯 | 着弾 1 発ごとにこのTの【援護】与ダメ `+1.5%`（`⌊landedTurn × 3 / 2⌋`、最大 `+90%`）。さらに `7` 着弾ごとに還流予約を積み、現在パケット完了直後に【装填】`+1`（`fromOtherRelic: true`） |
-| 22 | 虹 | A | 無尽の矢筒 | 各T開始時【装填】`+1`（`fromOtherRelic: false`）。ターン中に他の秘宝の効果（`fromOtherRelic: true`）で【装填】を得たとき、【装填】`3` 以上あれば `3` 消費して乱れ矢 `5` 発（`PktSpend`: 基礎 `8`・防御 `50%` 無視） |
+| 22 | 虹 | A | 無尽の矢筒 | 各T開始時【装填】`+1`（`fromOtherRelic: false`）。ターン中に他の秘宝の効果（`fromOtherRelic: true`）で【装填】を得たとき、【装填】`3` 以上あれば `3` 消費して乱れ矢 `5` 発（`PktSpend`: 基礎 `weaponAtk + 3`・防御 `50%` 無視） |
 | 23 | 虹 | B | 攻城の巨砲 | 【装填】上限 `12 → 24`、一度に `2` 以上の【装填】を得るとき獲得量 `+2`（案C・`革袋` 初回 `+1` より先に判定）。消費【装填】`10` 以上の重砲撃はダメージ `×1.75` ＋発射時ボス混乱 `+4` |
-| 24 | 虹 | B | 二連の臼砲 | `isPrimaryOrEcho` の実効着弾ダメージ累計 `220` ごと（1 着弾最大 `2` 回）、または重砲撃着弾時に最低 1 回、徹甲弾 `1` 発（`PktMortar`: 基礎 `22`・防御 `100%` 無視） |
-| 25 | 虹 | A | 残響の音叉 | 前Tに【援護】合計 `30` ダメージ以上与えていたとき、T開始時にその `25%`（最大 `450`・防御 `100%` 無視・外部最終%とダウン非適用の固定ダメージ `PktFixed`）の支援砲火 `1` 発 |
-| 26 | 虹 | B | 総攻撃の軍配 | エリート・ボス戦の開始時（他の開幕効果の後）に【装填】を上限まで充填。着弾換算 `12` 発ごとに通常攻撃と【援護】双方の与ダメ `+8%`（最大 `+40%`） |
+| 24 | 虹 | B | 二連の臼砲 | ①重砲撃着弾時に徹甲弾 `2` 発、焼夷散弾パケットの最終弾着弾時に徹甲弾 `1` 発（1T1回）を追撃（`PktMortar`: 各 基礎 `16 + weaponAtk`・防御 `100%` 無視）。②このT重砲撃未発射の状態で攻撃カード命中時に【装填】`6` 以上あれば `6` 消費（〈攻城の巨砲〉所持かつ `10` 以上なら `10` 消費）し、重砲撃 `1` 発（`PktHeavy`: 基礎 `24 + weaponAtk × 2 + 消費【装填】× 18`・防御 `100%` 無視・1T1回） |
+| 25 | 虹 | A | 残響の音叉 | 前Tに【援護】合計 `40` ダメージ以上与えていたとき、T開始時に `min(5, prevTurnDamage / 60 + 1)` 発の残響矢（`PktEcho`: `SupportShotKind.Arrow`・追加派生 `isSecondary = true`・通常バフ乗算あり・各 基礎 `weaponAtk + 6`・防御 `100%` 無視）を発射 |
+| 26 | 虹 | B | 総攻撃の軍配 | エリート・ボス戦の開始時（他の開幕効果・武器 `weaponDef` 開幕装填の後）に【装填】を上限まで充填。着弾換算 `12` 発ごとに通常攻撃と【援護】双方の与ダメ `+8%`（最大 `+40%`） |
 
 #### 周辺 3 系の接続
 
