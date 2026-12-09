@@ -210,7 +210,7 @@ namespace GpuSim
             Tac.SetRunInputs(ref s, T, rs.cmb.tacShopAhead != 0, rs.cmb.tacLayerBoss != 0, rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle, rs.cmb.runIndex);   // [F-cmb2] TacticKeepValue・精鋭・_deckLaRunSeed
             ulong cons0 = s.cons;
             s.outPool = 1f;
-            s.cmEhp0 = s.ehp;
+            // [C4] 正規 HP 一本化済みのため旧 cmEhp0 退避は廃止
             Fx.Fire(ref s, Fx.TBattleStart, 0, false, T);
             EnemyFx.BattleStart(ref s, PairFx.Flags(ref s, T, T[eb + TI.E_Flags]), T); RestA.EnemyStart(ref s);
             if (Chal.Active(ref s.chal)) { int co = Chal.ChargeOpening(s.chal.bufT); if (co > 0) AxCharge.AddCharge(ref s, co, T); }   // 挑戦カード〈予備電源〉(CombatManager.cs:770)

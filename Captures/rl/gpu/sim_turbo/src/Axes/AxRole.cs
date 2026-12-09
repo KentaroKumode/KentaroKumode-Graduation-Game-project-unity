@@ -29,7 +29,7 @@ namespace GpuSim
         public float rlYachtPct, rlExtra;
         public int rlGold;                                  // 役〈富〉の勝利報酬 +% [persistent]
         public SupSt sup;                                   // 援護の戦闘状態 [persistent]
-        public int supSmokePend, supLateBlk, wiredBlkAdd, earlyWin, cmEhp0; // _supportSmokePendingThisTurn / _supportLateBlockThisTurn / term.blockAdd / T頭即勝利フラグ / (unused legacy for CmbBridge)
+        public int supSmokePend, supLateBlk, wiredBlkAdd, earlyWin; // _supportSmokePendingThisTurn / _supportLateBlockThisTurn / term.blockAdd / T頭即勝利フラグ
         public int atkPen, mugaZero;                        // [M8] このターンの playerAttackPowerPenalty / 竜閃〈無我無心〉weaponAtk=0 フラグ
         public int ehpMirror, inMirror;                     // primaryHpBeforeDamage / _inPrimaryMirrorWindow (2 体戦の削り写し境界)
     }
@@ -306,7 +306,6 @@ namespace GpuSim
             s.supLateBlk = 0;
             s.wiredBlkAdd = 0;
             s.earlyWin = 0;
-            s.cmEhp0 = -1;
             s.atkPen = 0;
             s.mugaZero = 0;
             s.sup.items = f;
