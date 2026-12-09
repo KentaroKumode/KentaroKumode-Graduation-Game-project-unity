@@ -365,6 +365,11 @@ namespace GameLoop
         [System.NonSerialized] internal string runDeathSummary = "";
         /// <summary>商店ダブルクリック購入の確認ダイアログをこのラン中は省略するか（RunSave.Schema 不変のため NonSerialized）。</summary>
         [System.NonSerialized] internal bool shopDoubleClickSkipConfirm;
+        /// <summary>このランで獲得したメタトークン累計（リザルト表示用）。
+        /// public フィールドにしないことで RunSave.Schema() の既存セーブ互換を保ち、中断セーブでは RunSave.CaptureRun/RestoreRun の任意互換項目として永続化する。</summary>
+        [System.NonSerialized] internal int runEarnedTokens;
+        /// <summary>このランで獲得したメタトークン累計（UI 参照用）。</summary>
+        public int RunEarnedTokens => runEarnedTokens;
         /// <summary>ラン敗北時の死因 1 行サマリー（UI 参照用・null 非返却）。</summary>
         public string DeathSummary => runDeathSummary ?? "";
         /// <summary>カードを受けた後に呼ぶ (種類ごとの値を作り直させる)。</summary>
@@ -581,6 +586,7 @@ namespace GameLoop
             _cardMap = null;
             runDeathSummary = "";
             shopDoubleClickSkipConfirm = false;
+            runEarnedTokens = 0;
             if (chronicle == null) chronicle = new List<string>(); else chronicle.Clear();
             roleGoldBonusPct = 0;
             swordShopSpent = 0;

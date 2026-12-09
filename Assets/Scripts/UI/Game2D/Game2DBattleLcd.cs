@@ -84,8 +84,8 @@ namespace UI.Game2D
             _noArt.Clear();
         }
 
-        /// <summary>出目・カードをつかんでいる間、コンボ演出再生中、および離した/スキップした直後は true (敵の詳細の窓 Game2DEnemyPanel を開かない)。</summary>
-        public static bool PointerBusy => Instance != null && (Instance._dragDie >= 0 || Instance._dragCard >= 0 || Instance._pressDie >= 0 || Instance._pressCard >= 0 || (Instance._sim != null && Instance._sim.ComboDock.Active) || Time.frameCount <= _releaseFrame + 1);
+        /// <summary>出目・カードをつかんでいる間、コンボ演出・解決/援護演出再生中、および離した/スキップした直後は true (敵の詳細の窓 Game2DEnemyPanel を開かない)。</summary>
+        public static bool PointerBusy => Instance != null && (Instance._dragDie >= 0 || Instance._dragCard >= 0 || Instance._pressDie >= 0 || Instance._pressCard >= 0 || (Instance._sim != null && (Instance._sim.ComboDock.Active || Instance._sim.Animating)) || Time.frameCount <= _releaseFrame + 1);
 
         /// <summary>コンボスキップのクリックが同フレーム・次フレームで敵詳細モーダルを開かないよう抑止する。</summary>
         public static void SuppressEnemyPanelClick() { _releaseFrame = Time.frameCount; }
@@ -1310,7 +1310,7 @@ namespace UI.Game2D
             hasEnemyName = false;
             var s = _sim; var l = new List<string>();
             if (s.phase == Game2DBattleSim.P.ERoll) return l;
-            var enemy = CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy;
+            var enemy = s != null ? s.DisplayedEnemy : (CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy);
             if (enemy != null && !string.IsNullOrEmpty(enemy.displayName)) { l.Add(enemy.displayName); hasEnemyName = true; }
             var dice = new List<string>(); for (int i = 0; i < s.enemyDiceCount; i++) dice.Add(s.ed[i].ToString());
             l.Add("敵の出目 " + string.Join("・", dice) + " (計 " + s.EnemyDiceSum + ")");

@@ -173,12 +173,14 @@ namespace UI.Game2D
 
         // ── 商店ダブルクリック購入フック・軽量確認オーバーレイ ──
         private const float DoubleClickSec = 0.35f;
+        private const float ConfirmGuardSec = 0.15f;
         private int _lastClickRow = -1;
         private float _lastClickTime = -10f;
         private sealed class ConfirmOverlay
         {
             public string title, body, checkLabel, confirmLabel, confirmValue, cancelLabel;
             public bool isChecked;
+            public float openedAt;
             public System.Action<bool> onConfirm;
             public System.Action onCancel;
         }
@@ -198,6 +200,7 @@ namespace UI.Game2D
             {
                 title = title, body = body, checkLabel = checkLabel,
                 confirmLabel = confirmLabel, confirmValue = confirmValue, cancelLabel = cancelLabel,
+                openedAt = Time.unscaledTime,
                 onConfirm = onConfirm, onCancel = onCancel,
             };
             _confirmHover = -1;
@@ -480,7 +483,8 @@ namespace UI.Game2D
                 cb?.Invoke();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Space))
+            if (Time.unscaledTime - _confirm.openedAt < ConfirmGuardSec) return;
+            if (Input.GetKeyDown(KeyCode.Space) && !string.IsNullOrEmpty(_confirm.checkLabel))
             {
                 GameLoop.GameManager.ScreenUsedSpaceFrame = Time.frameCount;
                 _confirm.isChecked = !_confirm.isChecked;
@@ -504,7 +508,7 @@ namespace UI.Game2D
             {
                 if (Hit(d, _confirmOkR)) hv = 1;
                 else if (Hit(d, _confirmCancelR)) hv = 2;
-                else if (Hit(d, _confirmCheckR)) hv = 0;
+                else if (_confirmCheckR.width > 0 && Hit(d, _confirmCheckR)) hv = 0;
             }
             if (hv != _confirmHover)
             {
@@ -512,6 +516,8 @@ namespace UI.Game2D
                 _confirmHover = hv; _dirty = true;
             }
             if (!inside || !Input.GetMouseButtonDown(0)) return;
+            // 開口直後 0.15s ガード: Slot 8 (Dice) 等と [決定] の座標重複による 3 連打貫通を防止
+            if (_confirm != null && Time.unscaledTime - _confirm.openedAt < ConfirmGuardSec) return;
             if (hv == 0)
             {
                 _confirm.isChecked = !_confirm.isChecked;
@@ -1724,16 +1730,24 @@ namespace UI.Game2D
             p.Board(ox, oy, ow, oh);
             Game2DJpFont.Draw(p, Game2DJpFont.Clip(cf.title ?? "", ow - 24), ox + 12, oy + 9, Game2DKit.Ink);
             p.Rect(ox + 10, oy + 24, ow - 20, 1, Game2DKit.Faint);
+            bool hasCheck = !string.IsNullOrEmpty(cf.checkLabel);
             if (!string.IsNullOrEmpty(cf.body))
-                Game2DJpFont.Wrap(p, cf.body, ox + 12, oy + 29, ow - 24, Game2DKit.Ivory, 2);
+                Game2DJpFont.Wrap(p, cf.body, ox + 12, oy + 29, ow - 24, Game2DKit.Ivory, hasCheck ? 2 : 3);
 
-            // チェックボックス行
-            int cx = ox + 12, cy = oy + 58, cw = ow - 24, ch = 18;
-            _confirmCheckR = new RectInt(cx, cy, cw, ch);
-            if (_confirmHover == 0) p.Box(cx, cy, cw, ch, Game2DKit.OffBody, Game2DKit.Amber);
-            else p.Rect(cx, cy, cw, ch, Game2DKit.OffBody);
-            string chkText = (cf.isChecked ? "[x] " : "[ ] ") + (cf.checkLabel ?? "");
-            Game2DJpFont.Draw(p, Game2DJpFont.Clip(chkText, cw - 12), cx + 6, cy + TextDy(ch), cf.isChecked || _confirmHover == 0 ? Game2DKit.Ivory : Game2DKit.Ink);
+            // チェックボックス行 (不可逆上書き確認など checkLabel == null の場合は非表示)
+            if (hasCheck)
+            {
+                int cx = ox + 12, cy = oy + 58, cw = ow - 24, ch = 18;
+                _confirmCheckR = new RectInt(cx, cy, cw, ch);
+                if (_confirmHover == 0) p.Box(cx, cy, cw, ch, Game2DKit.OffBody, Game2DKit.Amber);
+                else p.Rect(cx, cy, cw, ch, Game2DKit.OffBody);
+                string chkText = (cf.isChecked ? "[x] " : "[ ] ") + cf.checkLabel;
+                Game2DJpFont.Draw(p, Game2DJpFont.Clip(chkText, cw - 12), cx + 6, cy + TextDy(ch), cf.isChecked || _confirmHover == 0 ? Game2DKit.Ivory : Game2DKit.Ink);
+            }
+            else
+            {
+                _confirmCheckR = default;
+            }
 
             // ボタン (2 パス同規則: primary を右端、やめるをその左)
             int by = oy + oh - 30;

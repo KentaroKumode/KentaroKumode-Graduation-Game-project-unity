@@ -62,6 +62,7 @@ namespace UI.Game2D.Battle
 
         // ── UI / カウンタ固定色パレット ──
         private static readonly Col SupCounterCol = new Col(255, 226, 122); // #ffe27a 単一固定色
+        private static readonly Col SupMissCol = new Col(192, 224, 240);    // 回避時 透過 MISS 表示色
         private static readonly Col SupEdgeCol = new Col(10, 8, 10);        // #0a080a
         private static readonly Color32 SupEdge32 = new Color32(10, 8, 10, 255);
         private static readonly Color32 SupWhite32 = new Color32(255, 255, 255, 255);
@@ -423,11 +424,12 @@ namespace UI.Game2D.Battle
             return new NeedleSprite { w = cw, h = ch, px = cropped };
         }
 
-        private void StampNeedleBlend(NeedleSprite spr, int x, int y)
+        private void StampNeedleBlend(NeedleSprite spr, int x, int y, float alphaMul = 1f)
         {
-            if (spr == null || spr.px == null) return;
+            if (spr == null || spr.px == null || alphaMul <= 0.01f) return;
             int sw = spr.w, sh = spr.h;
             var sp = spr.px;
+            bool forceBlend = alphaMul < 0.99f;
             for (int j = 0; j < sh; j++)
             {
                 int py = y + j;
@@ -439,7 +441,9 @@ namespace UI.Game2D.Battle
                     if ((uint)px >= W) continue;
                     var c = sp[row + i];
                     if (c.a == 0) continue;
-                    _c.PutRgb(px, py, c.r, c.g, c.b, c.a / 255f, c.a < 235);
+                    float a = (c.a / 255f) * alphaMul;
+                    if (a <= 0.01f) continue;
+                    _c.PutRgb(px, py, c.r, c.g, c.b, a, forceBlend || c.a < 235);
                 }
             }
         }
@@ -482,7 +486,7 @@ namespace UI.Game2D.Battle
             public float x0, y0, tx, ty, arcH;
             public float prevX, prevY;
             public bool hasPrevPos;
-            public bool isIncendiary, bigSiege, isFinisher;
+            public bool isIncendiary, bigSiege, isFinisher, dodged;
             public bool launchedDone, landedDone;
             public SupGauges gaugesAfter;
         }
@@ -658,7 +662,9 @@ namespace UI.Game2D.Battle
 
         private int _supLandedCount;
         private int _supLandedDmg;
+        private int _supMissCount;
         private float _supLastHitT = -10f;
+        private float _supLastMissT = -10f;
         private float _supFinisherLandedT = -10f;
         private bool _supLastHitHeavy;
         private bool _supOverdrive;
@@ -668,6 +674,7 @@ namespace UI.Game2D.Battle
         private float _supLastHopSfxU = -10f;
         private float _supLastLaunchSfxU = -10f;
         private float _supLastHitSfxU = -10f;
+        private float _supLastMissSfxU = -10f;
 
         // ── 文字描画・文字列キャッシュ (Draw 中のクロージャ・文字列確保ゼロ) ──
         private int _supCachedDmgVal = int.MinValue;
@@ -754,10 +761,12 @@ namespace UI.Game2D.Battle
             _supDockCount = 0;
             _supLandedCount = 0;
             _supLandedDmg = 0;
+            _supMissCount = 0;
             _supSkyFire = 0f;
             _supAmmoFlash = 0f;
             _supChipHp = 0f;
             _supLastHitT = -10f;
+            _supLastMissT = -10f;
             _supFinisherLandedT = -10f;
             _supLastHitHeavy = false;
             _supOverdrive = false;
@@ -1090,9 +1099,8 @@ namespace UI.Game2D.Battle
                         metroTurn = Mathf.Min(SupportCore.MetronomeMaxTurn, metroTurn + 1);
                     }
                 }
-                // ヴェスカ回避 (damage > 0 && landed == 0 && 敵シールド吸収でないケースの近似ガード: damage==0 か landed>0 で進行)
-                bool dodged = r.damage > 0 && r.landed == 0 && r.hpDealt == 0 && ctx != null && ctx.vescaShield <= 0 && ctx.vescaShieldAbsorbedThisTurn <= 0;
-                if (dodged) continue;
+                // ヴェスカ〈解析演算〉等の回避弾のみ着弾カウントを除外（dodged == false && landed == 0 のシールド吸収は着弾成立扱い）
+                if (r.dodged) continue;
 
                 landedBattle++;
                 weightedBattle += r.kind == SupportShotKind.HeavyCannon ? Mathf.Max(1, r.ammoConsumed * 2) : 1;
@@ -1197,33 +1205,38 @@ namespace UI.Game2D.Battle
 
                 pkt.gaugesBefore = BuildGaugeSnapshot(chaliceProg, pkt.ammoAfter, weightedBattle, landedBattle, metroTurn, windProg, sheafProg);
 
-                // パケット内各論理ショット着弾後の中継ゲージと銀杯還流数を進める
+                // パケット内各論理ショット着弾後の中継ゲージと銀杯還流数を進める（回避弾は進行させない）
                 int chaliceRefundsThisPkt = 0;
+                bool pktAllDodged = true;
                 for (int sIdx = 0; sIdx < pkt.shotCount; sIdx++)
                 {
                     var rec = shots[startIndex + pkt.startOffset + sIdx];
-                    landedBattle++;
-                    weightedBattle += rec.kind == SupportShotKind.HeavyCannon ? Mathf.Max(1, rec.ammoConsumed * 2) : 1;
-                    if (rec.kind == SupportShotKind.Arrow && IsPrimaryOrEchoArrowSource(rec.sourceId))
+                    if (!rec.dodged)
                     {
-                        if (hasFletch)
+                        pktAllDodged = false;
+                        landedBattle++;
+                        weightedBattle += rec.kind == SupportShotKind.HeavyCannon ? Mathf.Max(1, rec.ammoConsumed * 2) : 1;
+                        if (rec.kind == SupportShotKind.Arrow && IsPrimaryOrEchoArrowSource(rec.sourceId))
                         {
-                            windProg++;
-                            if (windProg >= SupportCore.FletchingLandingsNeed) windProg -= SupportCore.FletchingLandingsNeed;
+                            if (hasFletch)
+                            {
+                                windProg++;
+                                if (windProg >= SupportCore.FletchingLandingsNeed) windProg -= SupportCore.FletchingLandingsNeed;
+                            }
+                            if (hasSheaf)
+                            {
+                                sheafProg += Mathf.Max(0, rec.landed);
+                                while (sheafProg >= SupportCore.SpareSheafDamageNeed) sheafProg -= SupportCore.SpareSheafDamageNeed;
+                            }
                         }
-                        if (hasSheaf)
+                        if (hasChalice)
                         {
-                            sheafProg += Mathf.Max(0, rec.landed);
-                            while (sheafProg >= SupportCore.SpareSheafDamageNeed) sheafProg -= SupportCore.SpareSheafDamageNeed;
-                        }
-                    }
-                    if (hasChalice)
-                    {
-                        chaliceProg++;
-                        if (chaliceProg >= SupportCore.ChaliceEvery)
-                        {
-                            chaliceProg -= SupportCore.ChaliceEvery;
-                            chaliceRefundsThisPkt++;
+                            chaliceProg++;
+                            if (chaliceProg >= SupportCore.ChaliceEvery)
+                            {
+                                chaliceProg -= SupportCore.ChaliceEvery;
+                                chaliceRefundsThisPkt++;
+                            }
                         }
                     }
                     _supShotGaugesBuf[pkt.startOffset + sIdx] = BuildGaugeSnapshot(
@@ -1258,19 +1271,21 @@ namespace UI.Game2D.Battle
                 if (pkt.kind == SupportShotKind.HeavyCannon)
                 {
                     var rec = shots[startIndex + pkt.startOffset];
+                    bool isDodged = rec.dodged;
                     bool bigSiege = rec.ammoConsumed >= SupportCore.SiegeHeavyAmmoNeed;
                     const float dur = 0.24f;
                     float imp = launchBase + dur;
                     AddSupProj(new SupProj
                     {
                         kind = SupportShotKind.HeavyCannon,
-                        dmg = Mathf.Max(0, rec.landed),
-                        hpDealt = Mathf.Max(0, rec.hpDealt),
-                        shotCount = 1,
+                        dmg = isDodged ? 0 : Mathf.Max(0, rec.landed),
+                        hpDealt = isDodged ? 0 : Mathf.Max(0, rec.hpDealt),
+                        shotCount = isDodged ? 0 : 1,
                         ammoConsumed = rec.ammoConsumed,
                         bigSiege = bigSiege,
                         isIncendiary = false,
                         isFinisher = isLastVolley,
+                        dodged = isDodged,
                         launchAt = launchBase,
                         impactAt = imp,
                         tx = EX,
@@ -1291,6 +1306,7 @@ namespace UI.Game2D.Battle
                     for (int si = 0; si < pkt.shotCount; si++)
                     {
                         var rec = shots[startIndex + pkt.startOffset + si];
+                        bool isDodged = rec.dodged;
                         float offX = pkt.shotCount == 1 ? 4f : ((si & 1) == 0 ? -16f : 16f);
                         float lAt = launchBase + si * 0.036f;
                         float imp = lAt + 0.160f;
@@ -1298,13 +1314,14 @@ namespace UI.Game2D.Battle
                         AddSupProj(new SupProj
                         {
                             kind = SupportShotKind.Aftershock,
-                            dmg = Mathf.Max(0, rec.landed),
-                            hpDealt = Mathf.Max(0, rec.hpDealt),
-                            shotCount = 1,
+                            dmg = isDodged ? 0 : Mathf.Max(0, rec.landed),
+                            hpDealt = isDodged ? 0 : Mathf.Max(0, rec.hpDealt),
+                            shotCount = isDodged ? 0 : 1,
                             ammoConsumed = 0,
                             bigSiege = false,
                             isIncendiary = false,
                             isFinisher = isLastVolley && si == pkt.shotCount - 1,
+                            dodged = isDodged,
                             launchAt = lAt,
                             impactAt = imp,
                             tx = EX + offX,
@@ -1327,6 +1344,7 @@ namespace UI.Game2D.Battle
                     for (int si = 0; si < pkt.shotCount; si++)
                     {
                         var rec = shots[startIndex + pkt.startOffset + si];
+                        bool isDodged = rec.dodged;
                         int fan = si % 3;
                         float tx = EX + (fan - 1) * 28f;
                         float ty = FLOOR - 10f - (1 - Mathf.Abs(fan - 1)) * 10f;
@@ -1336,13 +1354,14 @@ namespace UI.Game2D.Battle
                         AddSupProj(new SupProj
                         {
                             kind = SupportShotKind.Aftershock,
-                            dmg = Mathf.Max(0, rec.landed),
-                            hpDealt = Mathf.Max(0, rec.hpDealt),
-                            shotCount = 1,
+                            dmg = isDodged ? 0 : Mathf.Max(0, rec.landed),
+                            hpDealt = isDodged ? 0 : Mathf.Max(0, rec.hpDealt),
+                            shotCount = isDodged ? 0 : 1,
                             ammoConsumed = 0,
                             bigSiege = false,
                             isIncendiary = true,
                             isFinisher = isLastVolley && si == pkt.shotCount - 1,
+                            dodged = isDodged,
                             launchAt = lAt,
                             impactAt = imp,
                             tx = tx,
@@ -1401,6 +1420,7 @@ namespace UI.Game2D.Battle
                             hpDealt = 0,
                             shotCount = 0,
                             isFinisher = isFin,
+                            dodged = pktAllDodged,
                             launchAt = lAt,
                             impactAt = imp,
                             tx = tx,
@@ -1428,9 +1448,17 @@ namespace UI.Game2D.Battle
                                 targetVi = (sIdx * (actualVisAdded - 1)) / (nSh - 1);
 
                             int dst = projBaseIdx + Mathf.Clamp(targetVi, 0, actualVisAdded - 1);
-                            _supProjs[dst].dmg += Mathf.Max(0, rec.landed);
-                            _supProjs[dst].hpDealt += Mathf.Max(0, rec.hpDealt);
-                            _supProjs[dst].shotCount += 1;
+                            if (!rec.dodged)
+                            {
+                                _supProjs[dst].dmg += Mathf.Max(0, rec.landed);
+                                _supProjs[dst].hpDealt += Mathf.Max(0, rec.hpDealt);
+                                _supProjs[dst].shotCount += 1;
+                                _supProjs[dst].dodged = false;
+                            }
+                            else if (_supProjs[dst].shotCount == 0)
+                            {
+                                _supProjs[dst].dodged = true;
+                            }
                             _supProjs[dst].gaugesAfter = _supShotGaugesBuf[pkt.startOffset + sIdx];
                         }
                     }
@@ -1662,6 +1690,7 @@ namespace UI.Game2D.Battle
                     float spreadR = p.kind == SupportShotKind.HeavyCannon ? 5.0f : (p.isIncendiary ? 2.4f : 3.4f);
                     for (int s = 0; s < nSub; s++)
                     {
+                        if (p.dodged && (s & 1) != 0) continue;
                         if (_supTrailMoteCount >= _supTrailMotes.Length) break;
                         float fu = (s + 0.5f) / nSub;
                         float mx = px0 + (hx - px0) * fu + SupRng(-spreadR, spreadR);
@@ -1703,7 +1732,7 @@ namespace UI.Game2D.Battle
                             _supLastLaunchSfxU = _clockU;
                         }
                     }
-                    else if (p.shotCount > 0 && _clockU - _supLastLaunchSfxU >= 0.115f)
+                    else if ((p.shotCount > 0 || p.dodged) && _clockU - _supLastLaunchSfxU >= 0.115f)
                     {
                         Game2DSfx.Play("slash_swing", 0.36f, Mathf.Clamp(1.42f + _supLandedCount * 0.002f, 1.42f, 1.68f));
                         _supLastLaunchSfxU = _clockU;
@@ -1715,7 +1744,7 @@ namespace UI.Game2D.Battle
                     p.landedDone = true;
                     bool isHeavyProj = p.kind != SupportShotKind.Arrow && !p.isIncendiary;
 
-                    if (p.shotCount > 0)
+                    if (p.shotCount > 0 && !p.dodged)
                     {
                         _ehp = Mathf.Max(0, _ehp - p.hpDealt);
                         _supLandedCount += p.shotCount;
@@ -1789,9 +1818,19 @@ namespace UI.Game2D.Battle
                             }
                         }
                     }
+                    else if (p.dodged)
+                    {
+                        _supMissCount++;
+                        _supLastMissT = _t;
+                        if (_clockU - _supLastMissSfxU >= 0.11f)
+                        {
+                            Game2DSfx.Play("slash_swing", 0.24f, 1.72f);
+                            _supLastMissSfxU = _clockU;
+                        }
+                    }
 
-                    // 矢の 2×2 着弾十字閃光 (arrow_glints) ＆ 青白火花 (arrow_sparks)
-                    if (p.kind == SupportShotKind.Arrow)
+                    // 矢の 2×2 着弾十字閃光 (arrow_glints) ＆ 青白火花 (arrow_sparks) — 回避弾は抑止
+                    if (p.kind == SupportShotKind.Arrow && !p.dodged)
                     {
                         SpawnArrowImpact(p.tx, p.ty, p.shotCount > 0, p.isFinisher);
                     }
@@ -2314,7 +2353,7 @@ namespace UI.Game2D.Battle
                 }
             }
 
-            // (G) 砲弾飛翔体コメット尾 (黒フチなし + 着弾後 0.075s 自然収縮)
+            // (G) 砲弾飛翔体コメット尾 (黒フチなし + 着弾後 0.075s 自然収縮 / 回避弾は透過通過フェード)
             for (int i = 0; i < _supProjCount; i++)
             {
                 ref var p = ref _supProjs[i];
@@ -2331,9 +2370,22 @@ namespace UI.Game2D.Battle
                     EvalSupSkyDrop(in p, Mathf.Max(0f, u - 0.08f), out float px0, out float py0);
                     float dxV = hx - px0, dyV = hy - py0;
                     float vl = Mathf.Max(0.001f, Mathf.Sqrt(dxV * dxV + dyV * dyV));
-                    DrawSupComet2x(_supGridWarm, hx, hy, dxV / vl, dyV / vl, cKind, 1.0f, _t);
+                    float ts = p.dodged ? 0.55f : 1.0f;
+                    float cs = p.dodged ? 0.45f : 1.0f;
+                    DrawSupComet2x(_supGridWarm, hx, hy, dxV / vl, dyV / vl, cKind, ts, _t, cs);
                 }
-                else if (_t - p.impactAt < 0.075f)
+                else if (p.dodged && _t - p.impactAt < 0.095f)
+                {
+                    float postU = (_t - p.impactAt) / 0.095f;
+                    EvalSupSkyDrop(in p, 0.92f, out float px0, out float py0);
+                    float dxV = p.tx - px0, dyV = p.ty - py0;
+                    float vl = Mathf.Max(0.001f, Mathf.Sqrt(dxV * dxV + dyV * dyV));
+                    float ux = dxV / vl, uy = dyV / vl;
+                    float pass = postU * 26f;
+                    float fade = Mathf.Max(0f, 1f - postU);
+                    DrawSupComet2x(_supGridWarm, p.tx + ux * pass, p.ty + uy * pass, ux, uy, cKind, Mathf.Max(0.15f, 0.55f * fade), _t, 0.45f * fade);
+                }
+                else if (!p.dodged && _t - p.impactAt < 0.075f)
                 {
                     float postU = (_t - p.impactAt) / 0.075f;
                     EvalSupSkyDrop(in p, 0.92f, out float px0, out float py0);
@@ -2348,22 +2400,32 @@ namespace UI.Game2D.Battle
             _supGridWarm.CompositeTo(_c);
             _supGridCyan.CompositeTo(_c);
 
-            // 鋭利な 光針A / NEEDLE_FIN を合成後の上にスタンプ
+            // 鋭利な 光針A / NEEDLE_FIN を合成後の上にスタンプ（回避弾は半透明透過で敵をすり抜けて消える）
             EnsureNeedleSprites();
             for (int i = 0; i < _supProjCount; i++)
             {
                 ref var p = ref _supProjs[i];
-                if (p.kind != SupportShotKind.Arrow || _t < p.launchAt || p.landedDone) continue;
-                float dur = Mathf.Max(0.01f, p.impactAt - p.launchAt);
-                float u = Cl((_t - p.launchAt) / dur, 0f, 1f);
-                EvalSupSkyDrop(in p, u, out float hx, out float hy);
+                if (p.kind != SupportShotKind.Arrow || _t < p.launchAt) continue;
                 var spr = p.isFinisher ? _supNeedleFin : _supNeedleA;
-                StampNeedleBlend(spr, Mathf.RoundToInt(hx) - (spr.w - 2), Mathf.RoundToInt(hy) - (spr.h - 1));
+                if (!p.landedDone)
+                {
+                    float dur = Mathf.Max(0.01f, p.impactAt - p.launchAt);
+                    float u = Cl((_t - p.launchAt) / dur, 0f, 1f);
+                    EvalSupSkyDrop(in p, u, out float hx, out float hy);
+                    StampNeedleBlend(spr, Mathf.RoundToInt(hx) - (spr.w - 2), Mathf.RoundToInt(hy) - (spr.h - 1), p.dodged ? 0.48f : 1f);
+                }
+                else if (p.dodged && _t - p.impactAt < 0.085f)
+                {
+                    float postU = (_t - p.impactAt) / 0.085f;
+                    float hx = p.tx + (p.tx - p.x0) * (postU * 0.22f);
+                    float hy = p.ty + (p.ty - p.y0) * (postU * 0.22f);
+                    StampNeedleBlend(spr, Mathf.RoundToInt(hx) - (spr.w - 2), Mathf.RoundToInt(hy) - (spr.h - 1), 0.48f * (1f - postU));
+                }
             }
         }
 
         private static void DrawSupComet2x(
-            LcdGrid2x grid, float hx, float hy, float ux, float uy, SupCometKind kind, float tailScale, float tSim)
+            LcdGrid2x grid, float hx, float hy, float ux, float uy, SupCometKind kind, float tailScale, float tSim, float covScale = 1f)
         {
             float ghx = hx * 0.5f, ghy = hy * 0.5f;
             float headR, tailLen;
@@ -2414,15 +2476,15 @@ namespace UI.Game2D.Battle
                         float hRad = 1f - Mathf.Pow(rU, 1.45f);
                         float heatV = hAxial * (0.25f + 0.75f * hRad);
                         if (t < 0.24f && rU < 0.45f && heatV < 0.92f) heatV = 0.92f;
-                        float covV = Mathf.Min(1f, Mathf.Pow(1f - t, 0.85f) * (1.15f - 0.55f * rU));
-                        grid.PutDot(gx, gy, heatV, covV, 0.45f * (1f - t));
+                        float covV = Mathf.Min(1f, Mathf.Pow(1f - t, 0.85f) * (1.15f - 0.55f * rU)) * covScale;
+                        grid.PutDot(gx, gy, heatV, covV, 0.45f * (1f - t) * covScale);
                     }
                 }
             }
 
-            grid.AddGlowDisc(ghx, ghy, headR + 2.6f, 0.72f, 0.55f);
-            grid.FillBlob(ghx, ghy, headR, 1.0f, 0.52f, 1.0f, 0.22f);
-            grid.FillBlob(ghx + ux * 0.4f, ghy + uy * 0.4f, Mathf.Max(0.9f, headR * 0.55f), 1.0f, 0.92f, 1.0f, 0.10f);
+            grid.AddGlowDisc(ghx, ghy, headR + 2.6f, 0.72f * covScale, 0.55f);
+            grid.FillBlob(ghx, ghy, headR, 1.0f, 0.52f, covScale, 0.22f);
+            grid.FillBlob(ghx + ux * 0.4f, ghy + uy * 0.4f, Mathf.Max(0.9f, headR * 0.55f), 1.0f, 0.92f, covScale, 0.10f);
         }
 
         private static void DrawSupNapalmFire2x(LcdGrid2x grid, float cx480, float baseY480, float age, float life, int seed)
@@ -2775,17 +2837,35 @@ namespace UI.Game2D.Battle
 
         private void DrawSupportBoxlessCounter()
         {
-            if (_supLandedCount <= 0) return;
+            if (_supLandedCount <= 0 && _supMissCount <= 0) return;
 
             bool finished = (_supFinisherLandedT > 0f && _t >= _supFinisherLandedT) || (_t >= _supMaxImpact);
             float finDt = finished ? Mathf.Max(0f, _t - (_supFinisherLandedT > 0f ? _supFinisherLandedT : _supMaxImpact)) : 0f;
 
-            // 全弾着弾完了後 0.44s まで保持し、0.44..0.56s で点滅消去
+            // 全弾着弾/通過完了後 0.44s まで保持し、0.44..0.56s で点滅消去
             if (finished && finDt > 0.56f) return;
             if (finished && finDt > 0.44f && (((int)(finDt * 32f)) & 1) == 0) return;
 
-            const int anchorRight = EX + 8;
             const int baseY = 122;
+            if (_supLandedCount <= 0)
+            {
+                // 全弾回避時: `0  nnnHIT!` を抑止し、透過 MISS を表示
+                const string missStr = "MISS";
+                float dtMiss = _t - _supLastMissT;
+                int dyMiss = (dtMiss >= 0f && dtMiss < 0.075f) ? -2 : 0;
+                int mw2 = Game2DJpFont.Width(missStr) * 2;
+                int mx0 = EX - mw2 / 2;
+                int my0 = baseY + dyMiss;
+                _supTxtBaseX = mx0;
+                _supTxtBaseY = my0;
+                _supTxtEdgeCol = SupEdgeCol;
+                _supTxtCol = SupMissCol;
+                Game2DJpFont.Draw(_supPutRim2_2x, missStr, mx0, my0);
+                Game2DJpFont.Draw(_supPutFill2x, missStr, mx0, my0);
+                return;
+            }
+
+            const int anchorRight = EX + 8;
             float dtHit = _t - _supLastHitT;
 
             int dyDmg = 0, dyHit = 0;
@@ -2829,6 +2909,13 @@ namespace UI.Game2D.Battle
             int hy0 = 132 + dyHit;
             Game2DJpFont.Draw(_supPutRim2_1x, _supCachedHitStr, hx0, hy0);
             Game2DJpFont.Draw(_supPutFill1x, _supCachedHitStr, hx0, hy0);
+
+            if (_supMissCount > 0 && _t - _supLastMissT < 0.45f)
+            {
+                _supTxtCol = SupMissCol;
+                Game2DJpFont.Draw(_supPutRim2_1x, "MISS", hx0, hy0 + 11);
+                Game2DJpFont.Draw(_supPutFill1x, "MISS", hx0, hy0 + 11);
+            }
         }
 
         // =====================================================================

@@ -73,10 +73,14 @@ namespace UI.Game2D
         private int StateHash()
         {
             var cm = CombatManager.Instance; var s = Sim; var ctx = Ctx;
+            var e = s != null ? s.DisplayedEnemy : cm?.CurrentEnemy;
+            int ehp = s != null ? s.DisplayedEnemyHp : (cm != null ? cm.EnemyHP : 0);
+            int emax = s != null ? s.DisplayedEnemyMaxHp : (cm != null ? cm.EnemyMaxHP : 0);
             unchecked
             {
-                int h = cm != null && cm.CurrentEnemy != null ? cm.CurrentEnemy.id.GetHashCode() : 0;
-                h = h * 31 + (cm != null ? cm.EnemyHP : 0);
+                int h = e != null && !string.IsNullOrEmpty(e.id) ? e.id.GetHashCode() : 0;
+                h = h * 31 + ehp;
+                h = h * 31 + emax;
                 h = h * 31 + (cm != null ? cm.SecondaryEnemyHP : 0);
                 if (ctx != null) { h = h * 31 + ctx.enemyDefense; h = h * 31 + ctx.EnemyPoison; h = h * 31 + ctx.enemyBleedStacks; }
                 if (s != null) { h = h * 31 + s.turn; h = h * 31 + s.eatk; h = h * 31 + s.Stage; h = h * 31 + s.guardIn; h = h * 31 + s.heavyIn; h = h * 31 + (int)s.phase; h = h * 31 + s.downPending + (s.down ? 7 : 0) + (s.charging ? 3 : 0) + s.burst * 17 + s.downBroken * 13; }
@@ -98,14 +102,17 @@ namespace UI.Game2D
 
         private ScreenDef Build()
         {
-            var cm = CombatManager.Instance; var e = cm.CurrentEnemy; var s = Sim; var ctx = Ctx;
+            var cm = CombatManager.Instance; var s = Sim; var ctx = Ctx;
+            var e = (s != null ? s.DisplayedEnemy : null) ?? cm.CurrentEnemy;
             var d = new ScreenDef { id = "enemy_panel", jp = true, w = 460, cols = 1, rowH = 15, bodyLines = 8, plate = true };
             d.title = "敵の詳細";
             d.sub = (string.IsNullOrEmpty(e.displayName) ? e.id : e.displayName) + (e.elite ? " (エリート)" : "") + (BossIds.IsBoss(e.id) ? " (ボス)" : "");
             var sb = new System.Text.StringBuilder();
             // 動的情報（HP・防御・貫通・攻撃・ターン/激化・現在状態・2 体目・行動予告）を先頭に集約し、 8 行枠で状態が切れないようにする
+            int ehp = s != null ? s.DisplayedEnemyHp : cm.EnemyHP;
+            int emax = s != null ? s.DisplayedEnemyMaxHp : cm.EnemyMaxHP;
             int def = ctx != null ? ctx.enemyDefense : e.defense, pen = ctx != null ? ctx.enemyArmorPen : e.armorPen;
-            sb.Append("HP ").Append(cm.EnemyHP).Append('/').Append(cm.EnemyMaxHP)
+            sb.Append("HP ").Append(ehp).Append('/').Append(emax)
               .Append("   防御 ").Append(def).Append(def != e.defense ? " (元 " + e.defense + ")" : "")
               .Append("   貫通 ").Append(pen).Append('\n');
             sb.Append("攻撃の幅 ").Append(AttackRange(e));
