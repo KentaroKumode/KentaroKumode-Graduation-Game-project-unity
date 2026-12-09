@@ -1222,22 +1222,24 @@ namespace GpuSim
 
             int slot = qPreIn[idx];
             var shSt = SharedMemory.Allocate<St>(1);
+            var shCtl = SharedMemory.Allocate<int>(12); // [0]=mode(0:ret,1:needPhase,2:done), [1]=enemy,[2]=nd,[3]=edie,[4]=ignoresGuard,[5]=berserkMul,[6]=playerDef,[7]=saveSt
             ref St s = ref shSt[0];
             LoadStWarp(sb.St, slot, shSt, lane);
 
-            SplitMeta meta = sb.Meta[slot];
-            bool goAfterReroll = false;
-            bool needStartAttempt = false;
-
-            if (meta.phase == PhTurnPre)
+            if (lane == 0)
             {
-                int enemy = s.eIdx;
-                if (!SimKernel.TurnPreHead(ref s, ref enemy, T, K, 0, 1, true,
-                    out int eb, out int flags, out _, out bool berserkMul, out bool ignoresGuard,
-                    out int atkPenalty, out int playerDef, out int nd, out int d0, out int d1, out int d2, out int edie))
+                shCtl[0] = 0;
+                shCtl[7] = 0;
+                SplitMeta meta = sb.Meta[slot];
+                bool goAfterReroll = false;
+                bool needStartAttempt = false;
+
+                if (meta.phase == PhTurnPre)
                 {
-                    Group.Barrier();
-                    if (lane == 0)
+                    int enemy = s.eIdx;
+                    if (!SimKernel.TurnPreHead(ref s, ref enemy, T, K, 0, 1, true,
+                        out int eb, out int flags, out _, out bool berserkMul, out bool ignoresGuard,
+                        out int atkPenalty, out int playerDef, out int nd, out int d0, out int d1, out int d2, out int edie))
                     {
                         if (s.earlyWin == 0 && meta.farm == 0)
                         {
@@ -1252,149 +1254,145 @@ namespace GpuSim
                         meta.g++;
                         FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat);
                         sb.Meta[slot] = meta;
-                    }
-                    return;
-                }
-
-                meta.enemy = enemy; meta.eb = eb; meta.flags = flags;
-                meta.berserkMul = berserkMul ? 1 : 0; meta.ignoresGuard = ignoresGuard ? 1 : 0;
-                meta.atkPenalty = atkPenalty; meta.playerDef = playerDef;
-                meta.nd = nd; meta.d0 = d0; meta.d1 = d1; meta.d2 = d2; meta.edie = edie;
-
-                if ((T[TI.RerollOn] & 1) != 0)
-                {
-                    s.rd0 = d0; s.rd1 = d1; s.rd2 = d2;
-                    bool useWireRr = wc.mode != 0 && s.termOn != 0 && ((wc.scope & 1) == 0 || s.eBoss != 0) && (wc.scope & 8) != 0;
-                    if (useWireRr)
-                    {
-                        int escTurn = s.turn - s.escDelay; if (escTurn < 1) escTurn = 1;
-                        int rrAtk = SimKernel.TelegraphAtk(ref s, T, eb, escTurn, s.eTotal, 0, ignoresGuard, playerDef, out _);
-                        if (s.bDown != 0) rrAtk = 0;
-                        meta.rrAtk = rrAtk;
-                        meta.rrBg0 = s.bGauge;
-                        meta.rrBgm0 = s.bGaugeMax;
-                        meta.rrAttempt = 1;
-                        needStartAttempt = true;
+                        shCtl[0] = 0;
                     }
                     else
                     {
-                        AxReroll.Phase(ref s, enemy, T, K, 0, lane, T, true, nd, edie, ignoresGuard, berserkMul, playerDef);
-                        goAfterReroll = true;
+                        meta.enemy = enemy; meta.eb = eb; meta.flags = flags;
+                        meta.berserkMul = berserkMul ? 1 : 0; meta.ignoresGuard = ignoresGuard ? 1 : 0;
+                        meta.atkPenalty = atkPenalty; meta.playerDef = playerDef;
+                        meta.nd = nd; meta.d0 = d0; meta.d1 = d1; meta.d2 = d2; meta.edie = edie;
+
+                        if ((T[TI.RerollOn] & 1) != 0)
+                        {
+                            s.rd0 = d0; s.rd1 = d1; s.rd2 = d2;
+                            bool useWireRr = wc.mode != 0 && s.termOn != 0 && ((wc.scope & 1) == 0 || s.eBoss != 0) && (wc.scope & 8) != 0;
+                            if (useWireRr)
+                            {
+                                int escTurn = s.turn - s.escDelay; if (escTurn < 1) escTurn = 1;
+                                int rrAtk = SimKernel.TelegraphAtk(ref s, T, eb, escTurn, s.eTotal, 0, ignoresGuard, playerDef, out _);
+                                if (s.bDown != 0) rrAtk = 0;
+                                meta.rrAtk = rrAtk;
+                                meta.rrBg0 = s.bGauge;
+                                meta.rrBgm0 = s.bGaugeMax;
+                                meta.rrAttempt = 1;
+                                needStartAttempt = true;
+                            }
+                            else
+                            {
+                                sb.Meta[slot] = meta;
+                                shCtl[0] = 1; // run warp-parallel AxReroll.Phase then resume lane-0 post-reroll
+                                shCtl[1] = enemy; shCtl[2] = nd; shCtl[3] = edie;
+                                shCtl[4] = ignoresGuard ? 1 : 0; shCtl[5] = berserkMul ? 1 : 0; shCtl[6] = playerDef;
+                            }
+                        }
+                        else
+                        {
+                            goAfterReroll = true;
+                        }
                     }
                 }
-                else
+                else // PhRerollResume
                 {
-                    goAfterReroll = true;
+                    s.bGauge = meta.rrBgNow;
+                    s.bGaugeMax = meta.rrBgmNow;
+                    int pickedCid = meta.uwirPick == 0 ? meta.topM0 : meta.topM1;
+                    bool want = pickedCid == UltraWireGpu.TokReroll;
+                    if (!want)
+                    {
+                        goAfterReroll = true;
+                    }
+                    else
+                    {
+                        int nd = meta.nd;
+                        int keepI = meta.rrKeepI;
+                        int cost = meta.rrCost;
+                        int attempt = meta.rrAttempt;
+                        bool usedFree = AxReroll.SplitFreeLeft(ref s, T) > 0;
+                        AxCharge.Consume(ref s, cost, T);
+                        bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch);
+                        if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;
+                        else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }
+                        if (usedFree && bag) Fx.Mark(ref s, AxRole.PowderPouch);
+                        if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(ref s, T) > 0) s.rrSurN++;
+                        if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
+                        if (keepI >= 0) s.dieN++;
+                        s.rrDone = 1;
+                        int fc = CombatBridge.FaceN(ref s, T);
+                        int fnd = s.ts.foundry;
+                        int slCut = Chal.Active(ref s.chal) ? Chal.SinSlothDieCut(s.chal.sinMeta) : 0;
+                        for (int i = 0; i < nd; i++)
+                        {
+                            if (i == keepI) continue;
+                            int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8))));
+                            if (slCut > 0) v = Chal.ApplySlothCut(ref s.chal.slothPack, i, v, slCut);
+                            if (fnd > 0) { v += fnd; if (slCut > 0) Chal.AddSlothFoundry(ref s.chal.slothPack, i, fnd); }
+                            if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
+                        }
+                        s.rrMask = 0;
+                        if (s.vRodDie != keepI) s.vRodDie = -1;
+                        if (!usedFree) s.rrCombat++;
+                        s.rrTurn++;
+
+                        if (attempt < 2)
+                        {
+                            meta.rrAttempt = attempt + 1;
+                            needStartAttempt = true;
+                        }
+                        else
+                        {
+                            goAfterReroll = true;
+                        }
+                    }
                 }
-            }
-            else // PhRerollResume
-            {
-                s.bGauge = meta.rrBgNow;
-                s.bGaugeMax = meta.rrBgmNow;
-                int pickedCid = meta.uwirPick == 0 ? meta.topM0 : meta.topM1;
-                bool want = pickedCid == UltraWireGpu.TokReroll;
-                if (!want)
-                {
-                    goAfterReroll = true;
-                }
-                else
+
+                if (needStartAttempt)
                 {
                     int nd = meta.nd;
-                    int keepI = meta.rrKeepI;
-                    int cost = meta.rrCost;
-                    int attempt = meta.rrAttempt;
-                    bool usedFree = AxReroll.SplitFreeLeft(ref s, T) > 0;
-                    AxCharge.Consume(ref s, cost, T);
-                    bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch);
-                    if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;
-                    else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }
-                    if (usedFree && bag) Fx.Mark(ref s, AxRole.PowderPouch);
-                    if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(ref s, T) > 0) s.rrSurN++;
-                    if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
-                    if (keepI >= 0) s.dieN++;
-                    s.rrDone = 1;
-                    int fc = CombatBridge.FaceN(ref s, T);
-                    int fnd = s.ts.foundry;
-                    int slCut = Chal.Active(ref s.chal) ? Chal.SinSlothDieCut(s.chal.sinMeta) : 0;
-                    for (int i = 0; i < nd; i++)
+                    int nth = s.rrCombat + 1;
+                    bool canTry = !(AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost);
+                    int keepI = canTry ? AxDie.AppraiserKeep(ref s, nd) : -1;
+                    int cost = canTry ? AxReroll.SplitCost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T) : 0;
+                    if (!canTry || s.charge < cost)
                     {
-                        if (i == keepI) continue;
-                        int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8))));
-                        if (slCut > 0) v = Chal.ApplySlothCut(ref s.chal.slothPack, i, v, slCut);
-                        if (fnd > 0) { v += fnd; if (slCut > 0) Chal.AddSlothFoundry(ref s.chal.slothPack, i, fnd); }
-                        if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
-                    }
-                    s.rrMask = 0;
-                    if (s.vRodDie != keepI) s.vRodDie = -1;
-                    if (!usedFree) s.rrCombat++;
-                    s.rrTurn++;
-
-                    if (attempt < 2)
-                    {
-                        meta.rrAttempt = attempt + 1;
-                        needStartAttempt = true;
-                    }
-                    else
-                    {
-                        goAfterReroll = true;
-                    }
-                }
-            }
-
-            if (needStartAttempt)
-            {
-                int nd = meta.nd;
-                int nth = s.rrCombat + 1;
-                bool canTry = !(AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost);
-                int keepI = canTry ? AxDie.AppraiserKeep(ref s, nd) : -1;
-                int cost = canTry ? AxReroll.SplitCost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T) : 0;
-                if (!canTry || s.charge < cost)
-                {
-                    goAfterReroll = true;
-                }
-                else
-                {
-                    int fc = CombatBridge.FaceN(ref s, T);
-                    // Only emit parallel reroll job when fc <= 8 && nd in 1..3 && strictly sorted faces (100% of DiceBound dice)
-                    bool fastMulti = nd >= 1 && nd <= 3 && DiceStrictlySorted(ref s, T, fc);
-                    if (!fastMulti)
-                    {
-                        // Defensive fallback (should never trigger on DiceBound dice): run inline on warp
-                        // Cannot call PhaseW cleanly mid-attempt, but DiceBound has max 8 sorted faces.
                         goAfterReroll = true;
                     }
                     else
                     {
-                        meta.rrKeepI = keepI;
-                        meta.rrCost = cost;
-                        meta.rrBgNow = s.bGauge;
-                        meta.rrBgmNow = s.bGaugeMax;
-                        s.bGauge = meta.rrBg0;
-                        s.bGaugeMax = meta.rrBgm0;
-
-                        int supCheap = AxReroll.SplitWantsCheap(ref s, meta.enemy, T, nd, meta.rrAtk, out int costK);
-                        meta.rrSupWant = supCheap;
-                        meta.rrCostK = costK;
-
-                        // Prepare BestAndExpected shared board + BT (writes PrepBase w* fields onto s, preserving exact state!)
-                        int e0 = s.eTotal, e1 = s.eDiceSum, rl = s.rlNow, wr = s.wRolled, bz = s.bBlazeOn;
-                        int va = s.vAwl, ve = s.vExec, vs = s.vShield; float vd = s.vDodge, vr = s.vRefl;
-                        s.eDiceSum = meta.edie;
-                        s.bBlazeOn = 0; s.vAwl = 0; s.vExec = 0; s.vShield = 0; s.vDodge = 0f; s.vRefl = 0f;
-
-                        int fnd = s.ts.foundry;
-                        var bPrep = SuperWire.PrepBase(T, meta.enemy, s.turn, meta.rrAtk, s.enemyDef, 0, meta.berserkMul != 0, ref s, true);
-                        Pk board = AxTerm.Board(ref s);
-                        int m = AxTerm.PN(board);
-                        TEnv env = AxTerm.Env(ref s, T, meta.rrAtk);
-                        AxTerm.PrepBoard(T, ref s, ref board, m, nd, out ulong capsT, out bool hasTgt, out int gearPip, out bool smBase);
-
-                        s.eTotal = e0; s.eDiceSum = e1; s.rlNow = rl; s.wRolled = wr; s.bBlazeOn = bz;
-                        s.vAwl = va; s.vExec = ve; s.vShield = vs; s.vDodge = vd; s.vRefl = vr;
-                        Group.Barrier();
-
-                        if (lane == 0)
+                        int fc = CombatBridge.FaceN(ref s, T);
+                        bool fastMulti = nd >= 1 && nd <= 3 && DiceStrictlySorted(ref s, T, fc);
+                        if (!fastMulti)
                         {
+                            goAfterReroll = true;
+                        }
+                        else
+                        {
+                            meta.rrKeepI = keepI;
+                            meta.rrCost = cost;
+                            meta.rrBgNow = s.bGauge;
+                            meta.rrBgmNow = s.bGaugeMax;
+                            s.bGauge = meta.rrBg0;
+                            s.bGaugeMax = meta.rrBgm0;
+
+                            int supCheap = AxReroll.SplitWantsCheap(ref s, meta.enemy, T, nd, meta.rrAtk, out int costK);
+                            meta.rrSupWant = supCheap;
+                            meta.rrCostK = costK;
+
+                            int e0 = s.eTotal, e1 = s.eDiceSum, rl = s.rlNow, wr = s.wRolled, bz = s.bBlazeOn;
+                            int va = s.vAwl, ve = s.vExec, vs = s.vShield; float vd = s.vDodge, vr = s.vRefl;
+                            s.eDiceSum = meta.edie;
+                            s.bBlazeOn = 0; s.vAwl = 0; s.vExec = 0; s.vShield = 0; s.vDodge = 0f; s.vRefl = 0f;
+
+                            int fnd = s.ts.foundry;
+                            var bPrep = SuperWire.PrepBase(T, meta.enemy, s.turn, meta.rrAtk, s.enemyDef, 0, meta.berserkMul != 0, ref s, true);
+                            Pk board = AxTerm.Board(ref s);
+                            int m = AxTerm.PN(board);
+                            TEnv env = AxTerm.Env(ref s, T, meta.rrAtk);
+                            AxTerm.PrepBoard(T, ref s, ref board, m, nd, out ulong capsT, out bool hasTgt, out int gearPip, out bool smBase);
+
+                            s.eTotal = e0; s.eDiceSum = e1; s.rlNow = rl; s.wRolled = wr; s.bBlazeOn = bz;
+                            s.vAwl = va; s.vExec = ve; s.vShield = vs; s.vDodge = vd; s.vRefl = vr;
+
                             int total = 1;
                             for (int i = 0; i < nd; i++) total *= fc;
                             int nUnique = nd == 1 ? fc : nd == 2 ? (fc * (fc + 1) >> 1) : (fc * (fc + 1) * (fc + 2) / 6);
@@ -1431,10 +1429,8 @@ namespace GpuSim
                             job.ignoresGuard = meta.ignoresGuard;
                             sb.RrJob[jobIdx] = job;
 
-                            // Task 0: current roll (d0, d1, d2)
                             sb.RrTask[taskOff] = PackRrTask(jobIdx, 0, 0, 0, 0);
 
-                            // Tasks 1..nUnique: exact first-code representative (face[i0] >= face[i1] >= face[i2])
                             int u = 1;
                             if (nd == 1)
                             {
@@ -1475,33 +1471,50 @@ namespace GpuSim
 
                             meta.phase = PhNeedRerollEv;
                             sb.Meta[slot] = meta;
+                            shCtl[7] = 1;
                         }
-                        SaveStWarp(sb.St, slot, shSt, lane);
-                        return;
                     }
                 }
+
+                if (goAfterReroll)
+                {
+                    sb.Meta[slot] = meta;
+                    shCtl[0] = 2;
+                }
+            }
+            Group.Barrier();
+
+            if (shCtl[0] == 1)
+            {
+                AxReroll.Phase(ref s, shCtl[1], T, K, 0, lane, T, true, shCtl[2], shCtl[3], shCtl[4] != 0, shCtl[5] != 0, shCtl[6]);
+                Group.Barrier();
+                if (lane == 0) shCtl[0] = 2;
+                Group.Barrier();
             }
 
-            if (goAfterReroll)
+            if (shCtl[0] == 2)
             {
-                int nd = meta.nd;
-                int d0 = meta.d0, d1 = meta.d1, d2 = meta.d2;
-                if ((T[TI.RerollOn] & 1) != 0) { d0 = s.rd0; d1 = s.rd1; d2 = s.rd2; }
-                SimKernel.TurnPreTail(ref s, T, K, 0, true, meta.eb, meta.flags, meta.ignoresGuard != 0, meta.playerDef,
-                    nd, ref d0, ref d1, ref d2, meta.edie, out int atk, out int atkPreDef);
-                s.gPairDie = (d0 == d1 || (nd >= 3 && (d0 == d2 || d1 == d2))) ? 1 : 0;
-
-                // Begin AxTerm.WireW prefix: capture env BEFORE RestB.Prepare + Tac
-                Pk board = AxTerm.Board(ref s);
-                int m = AxTerm.PN(board);
-                TEnv env = AxTerm.Env(ref s, T, atk);
-                AxCrit.DiagBot(ref s, T);
-                int blkCap0 = AxTerm.SplitBlkCap0(T, ref s, ref board, m);
-                RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, blkCap0, meta.ignoresGuard != 0, T);
-                Group.Barrier();
-
                 if (lane == 0)
                 {
+                    SplitMeta meta = sb.Meta[slot];
+                    int nd = meta.nd;
+                    int d0 = meta.d0, d1 = meta.d1, d2 = meta.d2;
+                    if ((T[TI.RerollOn] & 1) != 0) { d0 = s.rd0; d1 = s.rd1; d2 = s.rd2; }
+                    SimKernel.TurnPreTail(ref s, T, K, 0, true, meta.eb, meta.flags, meta.ignoresGuard != 0, meta.playerDef,
+                        nd, ref d0, ref d1, ref d2, meta.edie, out int atk, out int atkPreDef);
+                    s.gPairDie = (d0 == d1 || (nd >= 3 && (d0 == d2 || d1 == d2))) ? 1 : 0;
+
+                    // Begin AxTerm.WireW prefix: capture env BEFORE RestB.Prepare + Tac
+                    Pk board = AxTerm.Board(ref s);
+                    int m = AxTerm.PN(board);
+                    TEnv env = AxTerm.Env(ref s, T, atk);
+                    AxCrit.DiagBot(ref s, T);
+                    int blkCap0 = AxTerm.SplitBlkCap0(T, ref s, ref board, m);
+                    RestB.Prepare(ref s, atk + s.sAtk, nd, d0, d1, d2, blkCap0, meta.ignoresGuard != 0, T);
+                    Pk boardAfter = AxTerm.Board(ref s);
+                    int mAfter = AxTerm.PN(boardAfter);
+                    if (mAfter != m) { board = boardAfter; m = mAfter; }
+
                     meta.d0 = d0; meta.d1 = d1; meta.d2 = d2;
                     meta.atk = atk; meta.atkPreDef = atkPreDef;
                     meta.board = board; meta.m = m;
@@ -1536,9 +1549,13 @@ namespace GpuSim
                         sb.QWire[pos] = slot;
                     }
                     sb.Meta[slot] = meta;
+                    shCtl[7] = 1;
                 }
-                SaveStWarp(sb.St, slot, shSt, lane);
+                Group.Barrier();
             }
+
+            if (shCtl[7] != 0)
+                SaveStWarp(sb.St, slot, shSt, lane);
         }
 
         // =====================================================================
@@ -1886,10 +1903,9 @@ namespace GpuSim
                 u2 += sb.WT[wBase + r2] * x;
                 u3 += sb.WT[wBase + r3] * x;
             }
-            float sw0 = wc.W[UWI.O_Sc2W + r0], sw1 = wc.W[UWI.O_Sc2W + r1], sw2 = wc.W[UWI.O_Sc2W + r2], sw3 = wc.W[UWI.O_Sc2W + r3];
             int wTailBase = WT_Sc0 + UWI.H * UWI.H;
 
-            // 5. Score each candidate in-place in sTmp[0..51]
+            // 5. Score each candidate in-place in sTmp[0..51] (exact UltraWireGpu.ForwardWire FP32 order)
             for (int ci = 0; ci < nc; ci++)
             {
                 Group.Barrier();
@@ -1908,10 +1924,19 @@ namespace GpuSim
                     p2 += sb.WT[wb + r2] * x;
                     p3 += sb.WT[wb + r3] * x;
                 }
-                float partial = sw0 * UltraMath.TanhF(p0) + sw1 * UltraMath.TanhF(p1) + sw2 * UltraMath.TanhF(p2) + sw3 * UltraMath.TanhF(p3);
-                for (int off = 16; off > 0; off >>= 1) partial += Warp.ShuffleXor(partial, off);
+                float prior = lane == 0 ? sTmp[UWI.Emb + 19] : 0f;
+                Group.Barrier();
+                sTmp[r0] = UltraMath.TanhF(p0);
+                sTmp[r1] = UltraMath.TanhF(p1);
+                sTmp[r2] = UltraMath.TanhF(p2);
+                sTmp[r3] = UltraMath.TanhF(p3);
+                Group.Barrier();
                 if (lane == 0)
-                    sLogits[ci] = sTmp[UWI.Emb + 19] + wc.W[UWI.O_Sc2B] + partial;
+                {
+                    float rawLogit = wc.W[UWI.O_Sc2B];
+                    for (int r = 0; r < UWI.H; r++) rawLogit += wc.W[UWI.O_Sc2W + r] * sTmp[r];
+                    sLogits[ci] = prior + rawLogit;
+                }
             }
             Group.Barrier();
 
@@ -3490,6 +3515,7 @@ namespace GpuSim
             int lane = Group.IdxX;
             if (b >= B) return;
 
+            var sTanh = SharedMemory.Allocate<float>(UWI.H);
             var sLogits = SharedMemory.Allocate<float>(UltraWireGpu.MaxWireCands);
             var sPrng = SharedMemory.Allocate<int>(56);
 
@@ -3501,20 +3527,21 @@ namespace GpuSim
             for (int ci = 0; ci < nc; ci++)
             {
                 int tTailOff = (cOff + ci) * UWI.H;
-                float partial = 0f;
                 for (int rk = 0; rk < 4; rk++)
                 {
                     int r = lane + (rk << 5);
                     float pre = wc.W[UWI.O_Sc0B + r] + sb.UwirUbase[uBaseOff + r] + sb.UwirTtail[tTailOff + r];
-                    partial += wc.W[UWI.O_Sc2W + r] * UltraMath.TanhF(pre);
+                    sTanh[r] = UltraMath.TanhF(pre);
                 }
-                for (int off = 16; off > 0; off >>= 1) partial += Warp.ShuffleXor(partial, off);
+                Group.Barrier();
                 if (lane == 0)
                 {
-                    float rawLogit = wc.W[UWI.O_Sc2B] + partial;
+                    float rawLogit = wc.W[UWI.O_Sc2B];
+                    for (int r = 0; r < UWI.H; r++) rawLogit += wc.W[UWI.O_Sc2W + r] * sTanh[r];
                     float prior = sb.UwirCandTail[(cOff + ci) * TailCols + UWI.Emb + 19];
                     sLogits[ci] = prior + rawLogit;
                 }
+                Group.Barrier();
             }
             Group.Barrier();
 
@@ -3597,10 +3624,9 @@ namespace GpuSim
                 u2 += sb.WT[wBase + r2] * x;
                 u3 += sb.WT[wBase + r3] * x;
             }
-            float sw0 = wc.W[UWI.O_Sc2W + r0], sw1 = wc.W[UWI.O_Sc2W + r1], sw2 = wc.W[UWI.O_Sc2W + r2], sw3 = wc.W[UWI.O_Sc2W + r3];
             int wTailBase = WT_Sc0 + UWI.H * UWI.H;
 
-            // 5. Candidate tail scoring
+            // 5. Candidate tail scoring (exact UltraWireGpu.ForwardWire FP32 order)
             for (int ci = 0; ci < nc; ci++)
             {
                 Group.Barrier();
@@ -3618,10 +3644,19 @@ namespace GpuSim
                     p2 += sb.WT[wb + r2] * x;
                     p3 += sb.WT[wb + r3] * x;
                 }
-                float partial = sw0 * UltraMath.TanhF(p0) + sw1 * UltraMath.TanhF(p1) + sw2 * UltraMath.TanhF(p2) + sw3 * UltraMath.TanhF(p3);
-                for (int off = 16; off > 0; off >>= 1) partial += Warp.ShuffleXor(partial, off);
+                float prior = lane == 0 ? sTmp[UWI.Emb + 19] : 0f;
+                Group.Barrier();
+                sTmp[r0] = UltraMath.TanhF(p0);
+                sTmp[r1] = UltraMath.TanhF(p1);
+                sTmp[r2] = UltraMath.TanhF(p2);
+                sTmp[r3] = UltraMath.TanhF(p3);
+                Group.Barrier();
                 if (lane == 0)
-                    sLogits[ci] = sTmp[UWI.Emb + 19] + wc.W[UWI.O_Sc2B] + partial;
+                {
+                    float rawLogit = wc.W[UWI.O_Sc2B];
+                    for (int r = 0; r < UWI.H; r++) rawLogit += wc.W[UWI.O_Sc2W + r] * sTmp[r];
+                    sLogits[ci] = prior + rawLogit;
+                }
             }
             Group.Barrier();
 
@@ -3646,40 +3681,40 @@ namespace GpuSim
 
             int slot = sb.QPost[idx];
             var shSt = SharedMemory.Allocate<St>(1);
+            var shDone = SharedMemory.Allocate<int>(1);
             ref St s = ref shSt[0];
             LoadStWarp(sb.St, slot, shSt, lane);
 
-            SplitMeta meta = sb.Meta[slot];
-            int atk = meta.atk;
-            Pk board = meta.board;
-            TEnv env = meta.env;
-            TEnv envB = meta.envB;
-            int tb = T[TI.TermBase];
-
-            AxTerm.SplitWireApplyPick(ref s, T, lane, meta.nd, meta.d0, meta.d1, meta.d2,
-                ref atk, ref meta.atkPreDef, meta.ignoresGuard != 0, meta.atkPenalty, meta.berserkMul != 0,
-                ref board, meta.m, tb, ref env, ref envB, meta.bestPick,
-                out int blockSum, out int itemBlockAtWiring, out int guardPct);
-
-            int attackDice = s.tw.atkDice, blockDice = s.tw.blkDice, chargeDice = s.tw.chgDice;
-            int nT = s.tw.nHit < 6 ? s.tw.nHit : 6, nh = s.tw.nHit - s.tw.nRbA, cReb = s.tw.nReb;
-            bool overclock = s.tw.oc != 0;
-            int h0 = s.tw.hv0, h1 = s.tw.hv1, h2 = s.tw.hv2, h3 = s.tw.hv3;
-            int px0 = s.tw.hm0, px1 = s.tw.hm1, px2 = s.tw.hm2, px3 = s.tw.hm3;
-            int g0 = s.tw.hb0, g1 = s.tw.hb1, g2 = s.tw.hb2, g3 = s.tw.hb3;
-            int h4 = s.tw.hv4, h5 = s.tw.hv5, px4 = s.tw.hm4, px5 = s.tw.hm5, g4 = s.tw.hb4, g5 = s.tw.hb5;
-            if (nT > 0) h0 += s.tw.atkAdd - (h0 + (nT > 1 ? h1 : 0) + (nT > 2 ? h2 : 0) + (nT > 3 ? h3 : 0) + (nT > 4 ? h4 : 0) + (nT > 5 ? h5 : 0));
-
-            SimKernel.TurnPost(ref s, T, K, 0, true, meta.eb, meta.flags, false,
-                meta.berserkMul != 0, meta.ignoresGuard != 0, meta.atkPenalty, meta.playerDef,
-                atk, meta.atkPreDef, attackDice, blockDice, chargeDice, nh, nT,
-                h0, h1, h2, h3, h4, h5, px0, px1, px2, px3, px4, px5, g0, g1, g2, g3, g4, g5,
-                cReb, blockSum, itemBlockAtWiring, guardPct, overclock, false);
-
-            Group.Barrier();
-            int doneNow = (s.done != 0 || meta.g + 1 >= SimKernel.MaxTrace) ? 1 : 0;
             if (lane == 0)
             {
+                SplitMeta meta = sb.Meta[slot];
+                int atk = meta.atk;
+                Pk board = meta.board;
+                TEnv env = meta.env;
+                TEnv envB = meta.envB;
+                int tb = T[TI.TermBase];
+
+                AxTerm.SplitWireApplyPick(ref s, T, 0, meta.nd, meta.d0, meta.d1, meta.d2,
+                    ref atk, ref meta.atkPreDef, meta.ignoresGuard != 0, meta.atkPenalty, meta.berserkMul != 0,
+                    ref board, meta.m, tb, ref env, ref envB, meta.bestPick,
+                    out int blockSum, out int itemBlockAtWiring, out int guardPct);
+
+                int attackDice = s.tw.atkDice, blockDice = s.tw.blkDice, chargeDice = s.tw.chgDice;
+                int nT = s.tw.nHit < 6 ? s.tw.nHit : 6, nh = s.tw.nHit - s.tw.nRbA, cReb = s.tw.nReb;
+                bool overclock = s.tw.oc != 0;
+                int h0 = s.tw.hv0, h1 = s.tw.hv1, h2 = s.tw.hv2, h3 = s.tw.hv3;
+                int px0 = s.tw.hm0, px1 = s.tw.hm1, px2 = s.tw.hm2, px3 = s.tw.hm3;
+                int g0 = s.tw.hb0, g1 = s.tw.hb1, g2 = s.tw.hb2, g3 = s.tw.hb3;
+                int h4 = s.tw.hv4, h5 = s.tw.hv5, px4 = s.tw.hm4, px5 = s.tw.hm5, g4 = s.tw.hb4, g5 = s.tw.hb5;
+                if (nT > 0) h0 += s.tw.atkAdd - (h0 + (nT > 1 ? h1 : 0) + (nT > 2 ? h2 : 0) + (nT > 3 ? h3 : 0) + (nT > 4 ? h4 : 0) + (nT > 5 ? h5 : 0));
+
+                SimKernel.TurnPost(ref s, T, K, 0, true, meta.eb, meta.flags, false,
+                    meta.berserkMul != 0, meta.ignoresGuard != 0, meta.atkPenalty, meta.playerDef,
+                    atk, meta.atkPreDef, attackDice, blockDice, chargeDice, nh, nT,
+                    h0, h1, h2, h3, h4, h5, px0, px1, px2, px3, px4, px5, g0, g1, g2, g3, g4, g5,
+                    cReb, blockSum, itemBlockAtWiring, guardPct, overclock, false);
+
+                int doneNow = (s.done != 0 || meta.g + 1 >= SimKernel.MaxTrace) ? 1 : 0;
                 if (meta.farm == 0)
                 {
                     meta.aDmg += s.kHpLoss;
@@ -3702,9 +3737,11 @@ namespace GpuSim
                     qPreNext[pos] = slot;
                 }
                 sb.Meta[slot] = meta;
+                shDone[0] = doneNow;
             }
+            Group.Barrier();
 
-            if (doneNow == 0)
+            if (shDone[0] == 0)
                 SaveStWarp(sb.St, slot, shSt, lane);
         }
 
