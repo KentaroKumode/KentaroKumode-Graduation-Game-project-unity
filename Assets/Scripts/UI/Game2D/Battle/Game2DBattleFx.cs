@@ -19,7 +19,7 @@ namespace UI.Game2D.Battle
     /// (Resources/Game2D/Fx・Tools/pixelfx/dicebound/export_fx.py)。 武器の絵は最初にダメージが入る着弾から流し、 その攻撃の手描きの痕・輪・瓦礫・火花・閃光は出さない
     /// (武器の動き・数字・揺れ・止め・音は残す)。 素手・竜閃・4 家系以外は手描きのまま。</para>
     /// </summary>
-    public class Game2DBattleFx : MonoBehaviour
+    public partial class Game2DBattleFx : MonoBehaviour
     {
         public MeshRenderer plotQuad;
         /// <summary>仮の背景 (旧・docs/design/battle-assets/backdrop.png)。 2026-11-16〜 戦闘ごとの背景 (<see cref="SetBackdrop"/>・<see cref="BattleBackdrops"/>) が読めない時と、
@@ -39,6 +39,7 @@ namespace UI.Game2D.Battle
             QaMoveLog.Clear();
             QaHeavyMaxFrameMs = QaHeavyMaxFxMs = QaBattleMaxFrameMs = QaBattleMaxAt = 0f;
             QaBattleMaxSheet = null;
+            ResetSupportStatics();
         }
 
         private const int W = BattleCanvas.W, H = BattleCanvas.H, Drop = BattleLcdLayout.EnemyDrop, FLOOR = BattleMotion.FloorY + Drop, EX = BattleMotion.EX, EY = BattleMotion.EY + Drop, WSC = BattleMotion.WSC;      // 敵は演出の元の床から Drop だけ下に立つ。 武器の動き (PoseAtD)・武器の絵も同じだけ下げる
@@ -139,24 +140,6 @@ namespace UI.Game2D.Battle
         private FxSheet _poisonFx, _bleedFx;
         private int _dotDmg; private float _dotHitAt, _dotEnd; private bool _dotPending; private Col _dotCol;
 
-        // ── 援護の軸 (矢の雨・段階加速弾幕 ＆ 重砲撃・追撃徹甲弾・焼夷散弾・支援砲火) ──
-        private struct SupProj
-        {
-            public CombatSystem.SupportShotKind kind;
-            public int dmg, hpDealt, ammoConsumed, arrowOrd;
-            public float launchAt, impactAt;
-            public float x0, y0, tx, ty, arcH;
-            public bool isSecondary, piercedShield, isInfiniteLoop, isIncendiary, isHighArtillery, bigSiege;
-            public bool launchedDone, landedDone;
-        }
-        private readonly List<SupProj> _supShots = new List<SupProj>(160);
-        private float _supEndAt, _supBannerKeepUntil;
-        private float _supLastLaunchSfxU = -10f, _supLastHitSfxU = -10f, _supLastPopU = -10f;
-        private int _supLandedCount, _supLandedDmg, _supTotalCount;
-        private bool _supShowBanner, _supBannerHeavy;
-        private static readonly Col[] CannonSpk = { Col.Hex("#fff6dc"), Col.Hex("#ffb84d"), Col.Hex("#ff5c24") };
-        private static readonly Col[] PierceSpk = { Col.Hex("#eafff4"), Col.Hex("#8cffc8"), Col.Hex("#42d896") };
-
         // ── ボスと武器の絵 (2026-11-14・#350〜#355) ──
         //   大技 (チャージ → 待機 → 大技) は BossFx が重ね方を持つ。 通常の技・武器の攻撃は 1 回きりの絵を _fx に足して、 画面の左上に合わせて上から塗る
         //   (書き出したコマは画面と同じ 480×270 ── 見本の paste(f, (0, 0), f) と同じ)。
@@ -193,7 +176,7 @@ namespace UI.Game2D.Battle
         // ── 絵の読み込み (2026-11-15〜 層の頭で全部読む・FxLayerPreload。 ここでは読まない) ──
 
         /// <summary>戦闘の画面を離れた時: 持っている絵の参照を放す (キャッシュからは FxSheet.UnloadAfterBattle が、 層の一覧に無い物だけ外す)。</summary>
-        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; ClearComboState(); }
+        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; ClearComboState(); ResetSupportState(); }
 
         // ── 大技の間の 1 フレームの最大時間 (確認用) ──
         /// <summary>直近の大技 (BossHeavy から大技が終わるまで) の間の、 1 フレームの最大時間 (ミリ秒・Time.unscaledDeltaTime) と、 この部品の処理 (LateUpdate) の最大時間。</summary>
@@ -661,326 +644,11 @@ namespace UI.Game2D.Battle
             if (_t >= _dotEnd) { _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle; _t = 0; }
         }
 
-        /// <summary>援護射撃 (矢の雨・段階加速弾幕 ＆ 重砲撃・追撃徹甲弾・焼夷散弾・支援砲火) の一連の発射を再生する。
-        /// 1〜8 発目は 45〜55ms の個別着弾、9〜24 発目は約 22ms、25〜150 発目は約 12ms サルボの束ね高速弾幕へ滑らかに加速し、150 発でも約 1.5 秒で撃ち切る。</summary>
-        public void PlaySupportVolley(IReadOnlyList<CombatSystem.SupportShotRecord> shots, int startIndex, int count)
-        {
-            if (shots == null || count <= 0 || startIndex < 0 || startIndex >= shots.Count) return;
-            Init(); FlushDot(); FlushSupportVolley();
-            int end = Mathf.Min(shots.Count, startIndex + count);
-            int n = end - startIndex;
-            if (n <= 0) return;
-
-            _supShots.Clear();
-            bool hasHeavy = false;
-            for (int i = startIndex; i < end; i++)
-                if (shots[i].kind != CombatSystem.SupportShotKind.Arrow) hasHeavy = true;
-
-            float cursor = 0f, maxImpact = 0f;
-            int arrowOrd = 0, incIdx = 0;
-            for (int k = 0; k < n; k++)
-            {
-                var rec = shots[startIndex + k];
-                var p = new SupProj
-                {
-                    kind = rec.kind,
-                    dmg = Mathf.Max(0, rec.landed),
-                    hpDealt = Mathf.Max(0, rec.hpDealt),
-                    ammoConsumed = rec.ammoConsumed,
-                    isSecondary = rec.isSecondary,
-                    piercedShield = rec.piercedShield,
-                    isInfiniteLoop = rec.isInfiniteLoop,
-                };
-
-                if (rec.kind == CombatSystem.SupportShotKind.HeavyCannon)
-                {
-                    arrowOrd = 0; incIdx = 0;
-                    p.bigSiege = rec.ammoConsumed >= CombatSystem.SupportCore.SiegeHeavyAmmoNeed;
-                    float dur = p.bigSiege ? 0.21f : 0.175f;
-                    p.launchAt = cursor;
-                    p.impactAt = cursor + dur;
-                    p.x0 = -8f; p.y0 = 146f;
-                    p.tx = EX; p.ty = EY - 6f;
-                    p.arcH = 22f;
-                    cursor += dur + 0.14f;
-                }
-                else if (rec.kind == CombatSystem.SupportShotKind.Aftershock)
-                {
-                    p.isIncendiary = rec.basePower == CombatSystem.SupportCore.FlashPanBase;
-                    p.isHighArtillery = !p.isIncendiary && k == 0 && !hasHeavy;
-                    if (p.isIncendiary)
-                    {
-                        int fan = incIdx % 3; incIdx++;
-                        float dur = 0.11f;
-                        p.launchAt = cursor;
-                        p.impactAt = cursor + dur;
-                        p.x0 = 16f; p.y0 = 116f + fan * 12f;
-                        p.tx = EX + (fan - 1) * 22f; p.ty = EY - 24f + fan * 14f;
-                        p.arcH = 16f;
-                        cursor += 0.062f;
-                    }
-                    else
-                    {
-                        float dur = p.isHighArtillery ? 0.18f : 0.145f;
-                        p.launchAt = cursor;
-                        p.impactAt = cursor + dur;
-                        p.x0 = p.isHighArtillery ? 44f : -6f;
-                        p.y0 = p.isHighArtillery ? -10f : 92f;
-                        p.tx = EX + (p.isHighArtillery ? 0f : 5f);
-                        p.ty = EY - 10f;
-                        p.arcH = p.isHighArtillery ? 12f : 26f;
-                        cursor += dur + 0.12f;
-                    }
-                }
-                else
-                {
-                    arrowOrd++;
-                    p.arrowOrd = arrowOrd;
-                    int lane = (arrowOrd * 7 + k * 3) % 11;
-                    p.x0 = -10f + (lane % 4) * 8f;
-                    p.y0 = 24f + lane * 8.2f + (rec.isSecondary ? 7f : 0f);
-                    p.tx = EX - 25f + ((arrowOrd * 19) % 51) + (rec.isSecondary ? 4f : 0f);
-                    p.ty = EY - 46f + ((arrowOrd * 29) % 66) + (rec.isSecondary ? 5f : 0f);
-                    p.arcH = 9f + (lane % 4) * 3f;
-
-                    if (arrowOrd <= 8)
-                    {
-                        float dur = 0.095f;
-                        p.launchAt = cursor;
-                        p.impactAt = cursor + dur;
-                        float step = rec.isSecondary ? 0.026f : Mathf.Lerp(0.054f, 0.045f, (arrowOrd - 1) / 7f);
-                        cursor += step;
-                    }
-                    else if (arrowOrd <= 24)
-                    {
-                        float dur = 0.080f;
-                        p.launchAt = cursor;
-                        p.impactAt = cursor + dur;
-                        float step = Mathf.Lerp(0.025f, 0.019f, (arrowOrd - 9) / 15f);
-                        cursor += step;
-                    }
-                    else
-                    {
-                        // 25〜150 発目: 2 矢同時飛翔の束ね高速弾幕 (サルボ間隔 12.5ms・150 発を約 1.55 秒で完走)
-                        float dur = 0.070f;
-                        int sub = (arrowOrd - 25) % 2;
-                        p.launchAt = cursor + sub * 0.003f;
-                        p.impactAt = p.launchAt + dur;
-                        if (sub == 1 || k == n - 1) cursor += 0.0125f;
-                    }
-                }
-
-                if (p.impactAt > maxImpact) maxImpact = p.impactAt;
-                _supShots.Add(p);
-            }
-
-            _supTotalCount = n;
-            _supLandedCount = 0;
-            _supLandedDmg = 0;
-            _supShowBanner = n >= 5 || hasHeavy;
-            _supBannerHeavy = hasHeavy && n <= 6;
-            _supEndAt = maxImpact + (hasHeavy ? 0.30f : 0.18f);
-            _supBannerKeepUntil = _clockU + _supEndAt + 0.45f;
-            _phase = Phase.Support;
-            _t = 0f;
-            Showing = true;
-            UpdateSupport();
-        }
-
-        /// <summary>中断・遷移時に未着弾の援護射撃があれば残り HP 減算を即座に確定させてリストを空にする。</summary>
-        public void FlushSupportVolley()
-        {
-            if (_supShots.Count == 0) return;
-            for (int i = 0; i < _supShots.Count; i++)
-            {
-                var p = _supShots[i];
-                if (!p.landedDone)
-                {
-                    p.landedDone = true;
-                    _ehp = Mathf.Max(0, _ehp - p.hpDealt);
-                    _supLandedCount++;
-                    _supLandedDmg += p.dmg;
-                }
-            }
-            _supShots.Clear();
-            _supShowBanner = false;
-        }
-
-        private void UpdateSupport()
-        {
-            const float SfxThrottleSec = 0.042f; // 38ms 以上厳守
-            for (int i = 0; i < _supShots.Count; i++)
-            {
-                var p = _supShots[i];
-                if (!p.launchedDone && _t >= p.launchAt)
-                {
-                    p.launchedDone = true;
-                    if (p.kind == CombatSystem.SupportShotKind.HeavyCannon)
-                    {
-                        Game2DSfx.Play("flare_launch", 0.88f, p.bigSiege ? 0.72f : 0.80f);
-                        _supLastLaunchSfxU = _clockU;
-                        Burst(12f, p.y0, 12, CannonSpk);
-                    }
-                    else if (p.kind == CombatSystem.SupportShotKind.Aftershock && !p.isIncendiary)
-                    {
-                        if (_clockU - _supLastLaunchSfxU >= SfxThrottleSec)
-                        {
-                            Game2DSfx.Play("flare_launch", 0.70f, 0.95f);
-                            _supLastLaunchSfxU = _clockU;
-                        }
-                    }
-                    else if (p.kind == CombatSystem.SupportShotKind.Arrow)
-                    {
-                        if (p.arrowOrd == 1 || _clockU - _supLastLaunchSfxU >= 0.115f)
-                        {
-                            Game2DSfx.Play("slash_swing", 0.36f, Mathf.Clamp(1.42f + p.arrowOrd * 0.002f, 1.42f, 1.68f));
-                            _supLastLaunchSfxU = _clockU;
-                        }
-                    }
-                }
-                if (!p.landedDone && _t >= p.impactAt)
-                {
-                    p.landedDone = true;
-                    _ehp = Mathf.Max(0, _ehp - p.hpDealt);
-                    _supLandedCount++;
-                    _supLandedDmg += p.dmg;
-                    _supBannerKeepUntil = _clockU + 0.55f;
-
-                    if (p.kind == CombatSystem.SupportShotKind.HeavyCannon)
-                    {
-                        Game2DSfx.Play("flare_burst", 0.95f, p.bigSiege ? 0.76f : 0.84f);
-                        Game2DSfx.Play("crit_axe", 0.86f, p.bigSiege ? 0.78f : 0.85f);
-                        _supLastHitSfxU = _clockU;
-
-                        _flashW = Mathf.Max(_flashW, p.bigSiege ? 1.0f : 0.88f);
-                        _flashE = 1f;
-                        _shake = Mathf.Max(_shake, p.bigSiege ? 2.9f : 2.3f);
-                        _guiShake = Mathf.Max(_guiShake, p.bigSiege ? 0.85f : 0.65f);
-                        _freeze = Mathf.Max(_freeze, p.bigSiege ? 0.075f : 0.055f);
-                        TriggerRecoil(true);
-
-                        _rings.Add(new Ring { x = p.tx, y = p.ty, life = 0.46f, r0 = 6f, r1 = p.bigSiege ? 156f : 124f });
-                        _rings.Add(new Ring { x = p.tx, y = p.ty, life = 0.30f, r0 = 4f, r1 = 76f });
-                        _rings.Add(new Ring { x = EX, y = FLOOR - 3, life = 0.38f, r0 = 8f, r1 = p.bigSiege ? 132f : 96f });
-                        _streaks.Add(new Streak { a = -18f, life = 0.32f, w = 6f, sc = p.bigSiege ? 2.8f : 2.2f, cx = p.tx, cy = p.ty });
-                        _streaks.Add(new Streak { a = 24f, life = 0.28f, w = 5f, sc = 1.9f, cx = p.tx, cy = p.ty });
-                        Burst(p.tx, p.ty, p.bigSiege ? 32 : 24, CannonSpk);
-                        for (int d = 0; d < (p.bigSiege ? 26 : 16); d++)
-                        {
-                            float dx = R(-1f, 1f) * (p.bigSiege ? 110f : 82f);
-                            _debris.Add(new Debris
-                            {
-                                x = EX + dx * 0.4f, y = FLOOR - 2f, vx = dx * 1.9f, vy = -(220f + R(0f, 260f)),
-                                life = 0.55f + R(0f, 0.45f), sz = (d & 3) == 0 ? 5 : 3, spin = R(0f, 1f)
-                            });
-                        }
-                        if (p.dmg > 0)
-                        {
-                            _dmgs.Add(new Dmg
-                            {
-                                x = p.tx, y = p.ty - 24f, v = p.dmg, c = Col.Hex("#ff9436"),
-                                crit = true, cnt = 0f, life = 1.35f
-                            });
-                        }
-                    }
-                    else if (p.kind == CombatSystem.SupportShotKind.Aftershock)
-                    {
-                        if (_clockU - _supLastHitSfxU >= SfxThrottleSec)
-                        {
-                            Game2DSfx.Play("flare_burst", p.isIncendiary ? 0.65f : 0.82f, p.isIncendiary ? 1.18f : 0.96f);
-                            if (!p.isIncendiary) Game2DSfx.Play("hit_axe", 0.78f, 0.94f);
-                            _supLastHitSfxU = _clockU;
-                        }
-                        _flashE = Mathf.Max(_flashE, p.isIncendiary ? 0.62f : 0.92f);
-                        _flashW = Mathf.Max(_flashW, p.isIncendiary ? 0.22f : 0.62f);
-                        _shake = Mathf.Max(_shake, p.isIncendiary ? 1.15f : 1.95f);
-                        if (!p.isIncendiary) _guiShake = Mathf.Max(_guiShake, 0.48f);
-                        TriggerRecoil(!p.isIncendiary);
-
-                        _rings.Add(new Ring { x = p.tx, y = p.ty, life = p.isIncendiary ? 0.24f : 0.36f, r0 = 4f, r1 = p.isIncendiary ? 48f : 102f });
-                        _streaks.Add(new Streak { a = p.isIncendiary ? -32f : 8f, life = 0.22f, w = p.isIncendiary ? 3f : 5f, sc = p.isIncendiary ? 1.0f : 1.8f, cx = p.tx, cy = p.ty });
-                        Burst(p.tx, p.ty, p.isIncendiary ? 9 : 18, CannonSpk);
-                        if (p.dmg > 0)
-                        {
-                            _dmgs.Add(new Dmg
-                            {
-                                x = p.tx, y = p.ty - 18f, v = p.dmg,
-                                c = Col.Hex(p.isIncendiary ? "#ffb85c" : "#ff7830"),
-                                crit = !p.isIncendiary, multi = p.isIncendiary, cnt = 0f,
-                                life = p.isIncendiary ? 0.90f : 1.25f
-                            });
-                        }
-                    }
-                    else
-                    {
-                        if (_clockU - _supLastHitSfxU >= SfxThrottleSec)
-                        {
-                            float pitch = Mathf.Clamp(1.22f + p.arrowOrd * 0.0022f, 1.22f, 1.52f);
-                            float vol = p.arrowOrd > 24 ? 0.46f : 0.60f;
-                            Game2DSfx.Play("hit_slash", vol, pitch);
-                            _supLastHitSfxU = _clockU;
-                        }
-                        if (p.isSecondary || p.piercedShield) _flashCyan = Mathf.Max(_flashCyan, 0.42f);
-                        else _flashE = Mathf.Max(_flashE, 0.38f);
-                        _shake = Mathf.Max(_shake, p.arrowOrd > 24 ? 0.55f : 0.38f);
-                        if (_recoilT < 0f) TriggerRecoil(false);
-
-                        if (_sparks.Count < 140)
-                        {
-                            int spkN = p.arrowOrd > 24 ? 3 : 6;
-                            var cols = p.piercedShield ? PierceSpk : p.isSecondary ? HoloSpk : Yel;
-                            for (int s = 0; s < spkN; s++)
-                            {
-                                float ang = R(-2.7f, -0.4f), spd = 55f + R(0f, 135f);
-                                _sparks.Add(new Spark
-                                {
-                                    x = p.tx, y = p.ty,
-                                    vx = Mathf.Cos(ang) * spd - 25f, vy = Mathf.Sin(ang) * spd - 35f,
-                                    life = 0.18f + R(0f, 0.18f),
-                                    c = cols[s % cols.Length]
-                                });
-                            }
-                        }
-                        if (_streaks.Count < 28)
-                        {
-                            _streaks.Add(new Streak
-                            {
-                                a = 22f + (p.arrowOrd % 5) * 6f, life = 0.13f, w = 2f,
-                                thin = true, sc = 0.52f, cx = p.tx, cy = p.ty
-                            });
-                        }
-                        if (p.dmg > 0 && (p.arrowOrd <= 10 || _clockU - _supLastPopU >= 0.046f))
-                        {
-                            _supLastPopU = _clockU;
-                            var popCol = p.piercedShield ? Col.Hex("#9effcc")
-                                       : p.isSecondary ? Col.Hex("#96f8ff")
-                                       : p.isInfiniteLoop ? Col.Hex("#ffd464")
-                                       : Col.Hex("#ffe694");
-                            _dmgs.Add(new Dmg
-                            {
-                                x = p.tx, y = p.ty - 14f, v = p.dmg, c = popCol,
-                                multi = true, holo = p.isSecondary, cnt = 0f,
-                                life = p.arrowOrd > 16 ? 0.44f : 0.82f
-                            });
-                        }
-                    }
-                }
-                _supShots[i] = p;
-            }
-
-            if (_t >= _supEndAt)
-            {
-                _supShots.Clear();
-                _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle;
-                _t = 0f;
-            }
-        }
-
         /// <summary>戦闘の表示を入り切りする。 入る時は「戦闘への切り替わり」と「敵の出現」の演出から始まる。</summary>
         public void Show(bool on)
         {
             if (on && !Showing) { Init(); ResetEnemy(); StartIntro(true); }
-            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); }
+            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); ResetSupportState(); }
             Showing = on;
         }
 
@@ -992,7 +660,7 @@ namespace UI.Game2D.Battle
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _supShots.Clear(); _supShowBanner = false; _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); }
 
         private void Init()
         {
@@ -1008,10 +676,11 @@ namespace UI.Game2D.Battle
                 var mpb = new MaterialPropertyBlock(); plotQuad.GetPropertyBlock(mpb); mpb.SetTexture("_MainTex", _tex); plotQuad.SetPropertyBlock(mpb);
             }
             BuildBase(); _baseDefault = _base;
+            InitSupport();
         }
 
         private void OnDestroy() { if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
-        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); }
+        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); ResetSupportState(); }
 
         private void LateUpdate()
         {
@@ -1155,7 +824,7 @@ namespace UI.Game2D.Battle
             }
             _t += dt;
             if (_phase == Phase.PAttack) UpdatePlayerAttack(dt);
-            else if (_phase == Phase.Support) UpdateSupport();
+            else if (_phase == Phase.Support) UpdateSupport(dt);
             else if (_phase == Phase.EAttack) UpdateEnemyAttack();
             else if (_phase == Phase.Intro) UpdateIntro();
             else if (_phase == Phase.Dot) UpdateDot();
@@ -1414,6 +1083,13 @@ namespace UI.Game2D.Battle
             }
             if (_recoilT >= 0f && _freeze <= 0f && (_phase == Phase.PAttack || _phase == Phase.Support || _phase == Phase.Idle))
             {
+                if (_phase == Phase.Support)
+                {
+                    int srdx = _recoilHeavy
+                        ? (_recoilT < 0.045f ? 4 : _recoilT < 0.095f ? -2 : 0)
+                        : (_recoilT < 0.04f ? 2 : _recoilT < 0.08f ? -2 : 0);
+                    return new EPose { dx = srdx };
+                }
                 int rdx = _recoilHeavy
                     ? (_recoilT < 0.045f ? 2 : _recoilT < 0.085f ? -1 : 0)
                     : (_recoilT < 0.05f ? 1 : 0);
@@ -1632,7 +1308,9 @@ namespace UI.Game2D.Battle
 
         private void Frame()
         {
-            int sx = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake * 2) : 0, sy = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake) : 0;
+            int sx, sy;
+            if (_phase == Phase.Support) ComputeSupportShake(out sx, out sy);
+            else { sx = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake * 2) : 0; sy = _shake > 0 ? Mathf.RoundToInt(R(-1, 1) * _shake) : 0; }
             var ep = EnemyPose();
             var tone = Hx("#a8c498");
             bool inImpactFreeze = _impactActive && _freeze > 0f;
@@ -1796,7 +1474,7 @@ namespace UI.Game2D.Battle
                     }
                 }
                 if (_phase == Phase.PAttack && _anim != null && _anim.fam == "dragon") DragonLine(_t);
-                DrawSupportBanner();
+                DrawSupportOverlay(lcd);
                 if (_flashW > 0 && impactStage == 0) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (_flashW * 16 > BattleCanvas.Bayer[(y & 3) * 4 + (x & 3)]) _c.Put(x, y, _isHologram ? new Col(150, 248, 255) : new Col(255, 248, 232), 0.4f, true);
                 if (_critT >= 0 && _critT < 1.1f && !(_critT > 0.95f && ((int)(_critT * 30) & 1) == 0))      // 会心の決めの瞬間に左から滑り込み、 明滅してから落ち着く
                 {
@@ -1931,7 +1609,7 @@ namespace UI.Game2D.Battle
                     if (d.sz >= 5) _c.Rect(Mathf.RoundToInt(d.x) + 1, Mathf.RoundToInt(d.y) + 1, d.sz - 2, d.sz - 2, new Col(255, 255, 245), a, true);
                 }
                 foreach (var p in _sparks) { float a = Cl(1 - p.t / p.life, 0, 1); _c.Rect(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y), 2, 2, p.c, a, true); }
-                DrawSupportProjectiles();
+                DrawSupportEffects();
             }
             _fx.RemoveAll(f =>
             {
@@ -1944,104 +1622,6 @@ namespace UI.Game2D.Battle
                 if (f.holo) return !f.s.DrawHologram(_c, f.t, f.x, f.y, _holoStep, f.holoHitFrame);
                 return !f.s.Draw(_c, f.t, f.x, f.y, f.add);
             });
-        }
-
-        private static Vector2 EvalSupportArc(in SupProj p, float u)
-        {
-            float x = Mathf.Lerp(p.x0, p.tx, u);
-            float y = Mathf.Lerp(p.y0, p.ty, u) - p.arcH * 4f * u * (1f - u);
-            return new Vector2(x, y);
-        }
-
-        /// <summary>飛翔中の援護弾道 (ピクセル矢／曳光弾筋・黒鉄重砲弾・赤熱徹甲弾・焼夷散弾) を作図面へ描く。</summary>
-        private void DrawSupportProjectiles()
-        {
-            if (_phase != Phase.Support || _supShots.Count == 0) return;
-            for (int i = 0; i < _supShots.Count; i++)
-            {
-                var p = _supShots[i];
-                if (_t < p.launchAt || p.landedDone) continue;
-                float dur = Mathf.Max(0.01f, p.impactAt - p.launchAt);
-                float u = Cl((_t - p.launchAt) / dur, 0f, 1f);
-                var head = EvalSupportArc(in p, u);
-                int ix = Mathf.RoundToInt(head.x), iy = Mathf.RoundToInt(head.y);
-
-                if (p.kind == CombatSystem.SupportShotKind.HeavyCannon)
-                {
-                    float elapsed = _t - p.launchAt;
-                    if (elapsed < 0.085f)
-                        _c.Dglow(12f, p.y0, 26f, 20f, Col.Hex("#ffb347"), (1f - elapsed / 0.085f) * 0.95f, true);
-                    var tail = EvalSupportArc(in p, Mathf.Max(0f, u - 0.36f));
-                    var mid = EvalSupportArc(in p, Mathf.Max(0f, u - 0.16f));
-                    _c.Line(tail.x, tail.y, head.x, head.y, Col.Hex("#a83214"), p.bigSiege ? 4 : 3, 0.68f, true);
-                    _c.Line(mid.x, mid.y, head.x, head.y, Col.Hex("#ff9c38"), 2, 0.92f, true);
-
-                    int rad = p.bigSiege ? 4 : 3;
-                    _c.FillCircle(ix, iy, rad + 1, new Col(10, 8, 12), 0.85f, false);
-                    _c.FillCircle(ix, iy, rad, Col.Hex("#261e22"), 1f, false);
-                    _c.Rect(ix - rad + 1, iy - rad + 1, 2, 2, Col.Hex("#9c9096"), 1f, false);
-                    _c.FillCircle(ix + 1, iy, rad - 1, Col.Hex("#ff581c"), 0.85f, true);
-                    _c.Rect(ix + rad - 1, iy - 1, 2, 2, Col.Hex("#fff6d4"), 1f, false);
-                }
-                else if (p.kind == CombatSystem.SupportShotKind.Aftershock)
-                {
-                    var tail = EvalSupportArc(in p, Mathf.Max(0f, u - 0.32f));
-                    var mid = EvalSupportArc(in p, Mathf.Max(0f, u - 0.14f));
-                    if (p.isIncendiary)
-                    {
-                        _c.Line(tail.x, tail.y, head.x, head.y, Col.Hex("#ff6420"), 2, 0.82f, true);
-                        _c.FillCircle(ix, iy, 2, Col.Hex("#ff5418"), 1f, false);
-                        _c.Rect(ix, iy - 1, 2, 2, Col.Hex("#fff4c8"), 1f, false);
-                    }
-                    else
-                    {
-                        _c.Line(tail.x, tail.y, head.x, head.y, Col.Hex("#ff3814"), 3, 0.78f, true);
-                        _c.Line(mid.x, mid.y, head.x, head.y, Col.Hex("#ffe48c"), 1, 1f, true);
-                        _c.FillCircle(ix, iy, 3, Col.Hex("#2c1414"), 1f, false);
-                        _c.FillCircle(ix + 1, iy, 2, Col.Hex("#ff6220"), 1f, false);
-                        _c.Rect(ix + 1, iy - 1, 2, 2, White, 1f, false);
-                    }
-                }
-                else
-                {
-                    float tailSpan = p.arrowOrd > 24 ? 0.42f : 0.32f;
-                    var tail = EvalSupportArc(in p, Mathf.Max(0f, u - tailSpan));
-                    var mid = EvalSupportArc(in p, Mathf.Max(0f, u - 0.15f));
-                    Col glowCol = p.piercedShield ? Col.Hex("#3cd892")
-                                : p.isSecondary ? Col.Hex("#36c8f5")
-                                : p.isInfiniteLoop ? Col.Hex("#f5a624")
-                                : Col.Hex("#e0a84c");
-                    Col coreCol = p.piercedShield ? Col.Hex("#d4ffe8")
-                                : p.isSecondary ? Col.Hex("#d8fcff")
-                                : Col.Hex("#fff9e2");
-
-                    _c.Line(tail.x, tail.y, head.x, head.y, glowCol, 1, 0.62f, true);
-                    _c.Line(mid.x, mid.y, head.x, head.y, coreCol, 1, 0.96f, true);
-                    // 矢羽根 (fletching) と鋭い 2×2 矢じり先端
-                    int fx0 = Mathf.RoundToInt(mid.x), fy0 = Mathf.RoundToInt(mid.y);
-                    _c.Put(fx0 - 1, fy0 - 1, glowCol, 0.85f, true);
-                    _c.Put(fx0 - 1, fy0 + 1, glowCol, 0.85f, true);
-                    _c.Rect(ix - 1, iy - 1, 2, 2, coreCol, 1f, false);
-                    _c.Put(ix + 1, iy, White, 1f, false);
-                }
-            }
-        }
-
-        /// <summary>多段連射・弾幕完成ループ・重砲連撃中に左上空域 (敵 HP バーおよび BattleComboDock と非重複) へ累計発射数と合計ダメージを出す。</summary>
-        private void DrawSupportBanner()
-        {
-            if (!_supShowBanner || _supLandedCount <= 0 || _comboUiActive) return;
-            if (_phase != Phase.Support && _clockU >= _supBannerKeepUntil) { _supShowBanner = false; return; }
-            float rem = _phase == Phase.Support ? 1f : Cl((_supBannerKeepUntil - _clockU) / 0.25f, 0f, 1f);
-            if (rem <= 0.05f) return;
-            int bx = 84, by = 92;
-            string head = _supBannerHeavy ? "重砲撃" : ("援護 " + _supLandedCount + "発");
-            Text35(head, bx, by, 1, Col.Hex("#ffd884"), 0, false, rem);
-            if (_supLandedDmg > 0)
-            {
-                int pulse = (_phase == Phase.Support && (_supLandedCount & 1) == 1) ? -1 : 0;
-                Text35("-" + _supLandedDmg, bx, by + 13 + pulse, 2, Col.Hex("#fff2b8"), 0, true, rem);
-            }
         }
 
         // ── 敵の周りの印 (2026-11-11) ──

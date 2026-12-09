@@ -29,7 +29,7 @@ namespace UI.Game2D.Battle
         private ItemSystem.PassiveSkills.CombatContext _battleCtx;
         private ItemSystem.PassiveSkills.CombatContext LiveCtx => Ctx ?? _battleCtx;
 
-        private enum SupNext { None, BeginTurn, WeaponOrAfter, AfterEnemy }
+        private enum SupNext { None, BeginTurn, StartPRoll, WeaponOrAfter, AfterEnemy }
         private SupNext _supNext;
         private int _supPlayedIdx;
         private int _pendingTsSupStart, _pendingTsSupCount;
@@ -327,18 +327,11 @@ namespace UI.Game2D.Battle
             fx.marks = Marks();
             if (fx.IsIntro) { t = 0; return; }      // 切り替わり・出現の演出が終わるまで、 ターンを始めない
             // 画面の外で戦闘が閉じた (逃走・強制決着など): 判断待ちのまま残らないよう、 決着の表示へ (開幕援護がまだ残っている間は先に流す)
-            if (!cm.IsCombatActive && !cm.IsAwaitingDecision && (phase == P.ERoll || phase == P.PRoll || phase == P.Wire)
+            if (!cm.IsCombatActive && !cm.IsAwaitingDecision && (phase == P.ERoll || phase == P.PRoll || phase == P.Wire || (phase == P.Support && _supNext == SupNext.StartPRoll))
                 && !(phase == P.ERoll && LiveCtx?.supportShots != null && _supPlayedIdx < LiveCtx.supportShots.Count))
             {
                 if (cm.LastInteractiveResult.HasValue) _tr = cm.LastInteractiveResult.Value; else _tr.playerHPAfter = gm.Run != null ? gm.Run.playerHP : 0;
                 EndFight(cm);
-            }
-            if ((phase == P.PRoll || phase == P.Wire) && _pendingTsSupCount > 0 && fx.IsIdle)
-            {
-                var tsShots = LiveCtx?.supportShots;
-                int st = _pendingTsSupStart, cnt = _pendingTsSupCount;
-                _pendingTsSupCount = 0;
-                if (tsShots != null && cnt > 0) fx.PlaySupportVolley(tsShots, st, cnt);
             }
             Keys();
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime); t += dt;
@@ -374,6 +367,19 @@ namespace UI.Game2D.Battle
                 {
                     if (t > 0.04f && (fx.IsIdle || fx.IsWon))
                     {
+                        if (_supNext == SupNext.StartPRoll && _pendingTsSupCount > 0)
+                        {
+                            var tsShots = LiveCtx?.supportShots;
+                            int st = _pendingTsSupStart, cnt = _pendingTsSupCount;
+                            _pendingTsSupCount = 0;
+                            if (tsShots != null && cnt > 0 && fx.EnemyHp > 0)
+                            {
+                                t = 0;
+                                fx.PlaySupportVolley(tsShots, st, cnt);
+                                Touch();
+                                break;
+                            }
+                        }
                         var next = _supNext;
                         _supNext = SupNext.None;
                         switch (next)
@@ -386,6 +392,11 @@ namespace UI.Game2D.Battle
                                     EndFight(cm);
                                 }
                                 else { phase = P.ERoll; t = 0; }
+                                Touch();
+                                break;
+                            case SupNext.StartPRoll:
+                                Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
+                                phase = P.PRoll; t = 0; rollSeq = null;
                                 Touch();
                                 break;
                             case SupNext.WeaponOrAfter:
@@ -606,18 +617,27 @@ namespace UI.Game2D.Battle
             _supPlayedIdx = supBeforeTs + tsSupCount;
             if (_poisonShown > 0 || tsSupHp > 0 || regen > 0)
                 fx.SetEnemyHp(Mathf.Clamp(cm.EnemyHP + _poisonShown + tsSupHp, 1, Mathf.Max(1, cm.EnemyMaxHP)), cm.EnemyMaxHP);
-            if (_poisonShown > 0)
-            {
-                fx.DotTick(false, _poisonShown);
-                if (tsSupCount > 0) { _pendingTsSupStart = supBeforeTs; _pendingTsSupCount = tsSupCount; }
-            }
-            else if (tsSupCount > 0 && tsShots != null)
-            {
-                fx.PlaySupportVolley(tsShots, supBeforeTs, tsSupCount);
-            }
             if (board.Count > 0) Game2DTutorial.Request(TutorialTopics.Deck);      // 手引き「端子の山札」: 最初の手札 (issue #86)
             SyncDecision(cm, true);
             TurnStartFx(cm, regen);
+            if (tsSupCount > 0 && tsShots != null)
+            {
+                _supNext = SupNext.StartPRoll;
+                phase = P.Support; t = 0;
+                if (_poisonShown > 0)
+                {
+                    fx.DotTick(false, _poisonShown);
+                    _pendingTsSupStart = supBeforeTs;
+                    _pendingTsSupCount = tsSupCount;
+                }
+                else
+                {
+                    fx.PlaySupportVolley(tsShots, supBeforeTs, tsSupCount);
+                }
+                Touch();
+                return;
+            }
+            if (_poisonShown > 0) fx.DotTick(false, _poisonShown);
             Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
             phase = P.PRoll; t = 0; rollSeq = null; Touch();
         }

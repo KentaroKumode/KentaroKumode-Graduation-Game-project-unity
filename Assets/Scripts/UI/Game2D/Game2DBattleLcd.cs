@@ -150,6 +150,8 @@ namespace UI.Game2D
         private bool Stowed => _spStow.tgt > 0.5f || _spStow.x > 0.02f;
         /// <summary>大技の格納のばねの値 (0 = 出ている / 1 = 格納・QA の口 QaBattle が読む)。</summary>
         public float StowValue => _spStow.x;
+        /// <summary>手札が収納中または収納済みか (解決フェーズ・援護射撃フェーズの間 true)。</summary>
+        public bool IsHandStowing => _spHand.tgt >= 0.5f;
         private bool HandUp => _handOff == 0 && _spHand.tgt < 0.5f;
         /// <summary>左右・上の列が出ているか (押せるか・触った時の帯を出してよいか)。</summary>
         private bool ExtrasUp => _leftOff == 0 && _rightOff == 0 && _topOff == 0;
@@ -675,7 +677,7 @@ namespace UI.Game2D
                 if (gf > 0) Rect(x + 1, gy, gf, gh - 2, _sim.down ? Gold2 : Gold);
             }
             Rect(x, y, w, h, Edge); Rect(x + 1, y + 1, inner, h - 2, BarEmpty);
-            int chipHp = _sim.ComboDock != null ? _sim.ComboDock.EnemyChipHp : 0;
+            int chipHp = Mathf.Max(_sim.ComboDock != null ? _sim.ComboDock.EnemyChipHp : 0, _fx.SupportChipHp);
             if (chipHp > ehp)
             {
                 int chipW = Mathf.Clamp(Mathf.CeilToInt(inner * chipHp / (float)emax), 1, inner);
