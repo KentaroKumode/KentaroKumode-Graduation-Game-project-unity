@@ -142,5 +142,35 @@ namespace UI.Game2D
             for (int i = 0; i < n; i++)
                 PlayDelayed("dice_" + Random.Range(1, 4), span * i / Mathf.Max(1, n) + Random.Range(0f, 0.03f), vol * Random.Range(0.6f, 1f), Random.Range(0.9f, 1.15f));
         }
+
+        /// <summary>
+        /// 2 層以降への降下ロード中の落ち着いた足音 SE の再生パラメータを算出する（純粋関数・EditMode テスト検証用）。
+        /// BOT 駆動・バッチモード・SE 音量 0 以下・範囲外インデックス時は false（無音）。
+        /// </summary>
+        public static bool ComputeDescentStepParams(
+            int stepIndex, int totalSteps, float se01, bool botDriving, bool isBatchMode,
+            out float volume, out float pitch)
+        {
+            volume = 0f;
+            pitch = 1f;
+            if (botDriving || isBatchMode || se01 <= 0f || totalSteps <= 0 || stepIndex < 0 || stepIndex >= totalSteps)
+                return false;
+            float t = totalSteps > 1 ? (float)stepIndex / (totalSteps - 1) : 0f;
+            // 深層へ降りていく落ち着いた歩幅: 控えめな音量 (0.48→0.36) × GameSettings.Se01、低めの左右交互ピッチ (0.82 / 0.78)
+            volume = Mathf.Clamp01(Mathf.Lerp(0.48f, 0.36f, t) * Mathf.Clamp01(se01));
+            pitch = (stepIndex % 2 == 0) ? 0.82f : 0.78f;
+            return volume > 0f;
+        }
+
+        /// <summary>2 層以降への降下ロード中に鳴らす落ち着いた足音 1 歩（step.wav）。BOT・バッチ時は無音、GameSettings.Se01 を即時反映。</summary>
+        public static void PlayDescentStep(int stepIndex, int totalSteps = 5)
+        {
+            if (!ComputeDescentStepParams(stepIndex, totalSteps, GameSettings.Se01, GameLoop.GameHooks.BotDriving, Application.isBatchMode, out float vol, out float pitch))
+                return;
+            if (!Ensure()) return;
+            var c = Get("step");
+            if (c == null) return;
+            _host.Shot(c, vol, pitch);
+        }
     }
 }

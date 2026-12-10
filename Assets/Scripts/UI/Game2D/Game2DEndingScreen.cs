@@ -16,7 +16,7 @@ namespace UI.Game2D
     /// 本文の「———」の行は頁の区切りに使う (描かない)。 頁に入りきらない段落は次の頁へ送る。 本文の頁に題 (エンディング名) は出さない (2026-11-16・作者の指示)
     /// ── どの頁も同じ組み方で、 1 頁 <see cref="LinesPerPage"/> 行 (y 26 から頁数の行の手前まで・15 行)。 右下の頁数と左下の「クリックで進む」にも本文と同じ暗い縁取り。</para>
     ///
-    /// <para><b>曲</b>: 出している間は <see cref="Game2DBgm"/> が <see cref="Track"/> を読む (EndTrue = bgm_end_true / EndGood = bgm_end_good / ほか = bgm_end_other・曲はまだ無いので無音)。
+    /// <para><b>曲</b>: 出している間は <see cref="Game2DBgm"/> が <see cref="Track"/> を読む (EndTrue = bgm_end_true / EndGood = bgm_end_good / End3 = bgm_end_3 / End1〜2 = bgm_end_1_2)。
     /// 描き方はロード画面 (<see cref="Game2DLoadingScreen"/>) と同じ: 地図の板の複製を少し手前に置き、 Game2D/LoadingBlend の網目で出入りする。 BOT がランを動かしている間は出さない。</para>
     ///
     /// <para><b>結びの絵</b> (2026-11-16・作者の決定): 結末ごとに字の無い絵が 1 枚ある。 絵は作者が描いた物・作者が決めた物を加工せずに
@@ -97,11 +97,22 @@ namespace UI.Game2D
 
         /// <summary>出している間 (と、 閉じたフレーム) は true。 GUI・場面の窓・キー入力がこれを見る。</summary>
         public static bool Blocking => _active || _endFrame == Time.frameCount;
+        /// <summary>エンディング画面（またはスライドショー）が現在アクティブに表示中か（閉じたフレームは false。BGM 切替の 1 フレーム無音落ちを防ぐ）。</summary>
+        public static bool Showing => _active;
         /// <summary>読み終わって、 暗転しながら閉じている間。 踏破の結果はこの間に下で出し始める (暗転が明けると結果が出ている)。</summary>
         public static bool FadingOut => _active && _closing;
         private static bool _active; private static int _endFrame = -1;
         /// <summary>出している間に鳴らす曲の名前 (<see cref="Game2DBgm"/> の名前・出していなければ null)。</summary>
         public static string Track { get; private set; }
+
+        /// <summary>エンディングの id → BGM スロット名 (END1〜2 = bgm_end_1_2 / END3 = bgm_end_3 / グッド = bgm_end_good / 真END = bgm_end_true)。</summary>
+        public static string TrackFor(string endingId)
+        {
+            if (endingId == Endings.EndTrueId) return Game2DBgm.EndTrue;
+            if (endingId == Endings.EndGoodId) return Game2DBgm.EndGood;
+            if (endingId == Endings.End3.id)   return Game2DBgm.End3;
+            return Game2DBgm.End12;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { _active = false; _endFrame = -1; Track = null; BackdropDim = DefaultBackdropDim; NameScale = DefaultNameScale; NameRim = DefaultNameRim; NameCenterY = DefaultNameCenterY; }
@@ -263,7 +274,7 @@ namespace UI.Game2D
         {
             if (string.IsNullOrEmpty(e.body) || !EnsureQuad()) return;
             _pages.Clear();
-            string track = e.id == Endings.EndTrueId ? Game2DBgm.EndTrue : e.id == Endings.EndGoodId ? Game2DBgm.EndGood : Game2DBgm.EndOther;
+            string track = TrackFor(e.id);
             AddPages(e, track);
             if (_pages.Count == 0) return;
             _name = e.title; _nameNo = NumberFor(e.id);

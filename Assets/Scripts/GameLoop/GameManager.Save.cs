@@ -171,6 +171,7 @@ namespace GameLoop
             OnRunStarted?.Invoke(Run);
             OnFloorModifierApplied?.Invoke(ActiveModifier);
             LayerTitles.Raise(LayerTitles.ForFloor(Run.Depth));
+            LastEntryWasResume = true;
             SetPhase(GamePhase.MapNavigation);
             return true;
         }

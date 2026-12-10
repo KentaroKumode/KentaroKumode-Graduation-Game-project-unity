@@ -14,6 +14,18 @@ namespace GameLoop
     /// <summary>GameManager: 層の出入り・層クリア・抽選の除外。 戦闘の開始と終わりは GameManager.Combat、 マスの起動と交換マスは GameManager.Tiles。</summary>
     public partial class GameManager
     {
+        /// <summary>
+        /// FloorClear 画面（層のクリア確認窓）をスキップして即座に次層へ進むべきか。
+        /// 4 層・灰燼の王の真実ルート（<see cref="Endings.AftermathOf"/> 非 null）は必ず表示を維持しスキップしない。
+        /// BOT 駆動・バッチモード・非再生時（EditMode テスト等）は既存のステート遷移互換を保つためスキップしない。
+        /// </summary>
+        public static bool ShouldAutoSkipFloorClear(RunState run, bool botDriving, bool isBatchMode, bool isPlaying)
+        {
+            if (botDriving || isBatchMode || !isPlaying) return false;
+            if (run == null) return false;
+            return Endings.AftermathOf(run) == null;
+        }
+
         /// <summary>フロアクリア確認→次フロアへ</summary>
         public void ConfirmFloorClear()
         {
@@ -64,6 +76,7 @@ namespace GameLoop
 
             CurrentEnemy = null;
             LastCombatResult = null;
+            LastEntryWasResume = false;
             SetPhase(GamePhase.Title);
         }
 
@@ -74,6 +87,7 @@ namespace GameLoop
         /// <summary>フロアに入る（マップ生成、前哨基地処理、デバフ適用）</summary>
         private void EnterFloor()
         {
+            LastEntryWasResume = false;
             MetaProgression.Achievements.AchievementService.NoteFloorEntered(Run?.Depth ?? 0);
             Run.tilesThisFloor = 0;   // 軸14〈焦燥〉の層別カウンタ
             var mm = MapManager.Instance;
@@ -368,6 +382,8 @@ namespace GameLoop
                 SetPhase(GamePhase.FloorClear);
                 OnFloorAdvanced?.Invoke(MapSystem.FreeMove.FloorPlan.Next(Run.Depth));
                 Log($"フロア{Run.currentFloor}クリア → 深部へ");
+                if (ShouldAutoSkipFloorClear(Run, GameHooks.BotDriving, Application.isBatchMode, Application.isPlaying))
+                    ConfirmFloorClear();
                 return;
             }
             else if (Run.IsFullClear)
@@ -393,6 +409,8 @@ namespace GameLoop
                 SetPhase(GamePhase.FloorClear);
                 OnFloorAdvanced?.Invoke(MapSystem.FreeMove.FloorPlan.Next(Run.Depth));
                 Log($"フロア{Run.currentFloor}クリア → 次へ");
+                if (ShouldAutoSkipFloorClear(Run, GameHooks.BotDriving, Application.isBatchMode, Application.isPlaying))
+                    ConfirmFloorClear();
             }
         }
 

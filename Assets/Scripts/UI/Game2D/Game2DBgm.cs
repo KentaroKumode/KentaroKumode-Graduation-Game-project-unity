@@ -1,32 +1,173 @@
 using System.Collections.Generic;
+using CombatSystem;
+using EventSystem;
 using GameLoop;
 using UnityEngine;
 
 namespace UI.Game2D
 {
     /// <summary>
-    /// 場面の BGM を選んで鳴らす係 (#313・2026-11-15)。 実行時に 1 つ作る・シーンを跨いで残る。 タイトルの曲は <see cref="TitleBgm"/> が鳴らし、 タイトル以外の場面をここが受け持つ。
+    /// 場面の BGM を選んで鳴らす係 (#313・全 26 曲統合)。 実行時に 1 つ作る・シーンを跨いで残る。
+    /// タイトルの曲は <see cref="TitleBgm"/> が鳴らし、 タイトル以外の場面をここが受け持つ。
     ///
-    /// <para><b>選び方</b> (<see cref="Want"/>・毎フレーム): ロード画面 = bgm_loading / 戦闘 = 敵の種類 (灰燼の王 = bgm_boss_ash・ヴェスカ = bgm_boss_vesca・ほかの層のボス = bgm_boss・
-    /// 追跡者と使い魔 = bgm_pursuer・エリート = bgm_elite・それ以外 = bgm_battle) / 店 = bgm_shop・休憩 = bgm_rest・イベント = bgm_event・〈門〉と裂け目の一択 = bgm_gate /
-    /// 層を抜けた = bgm_floor_clear (1 回)・力尽きた = bgm_gameover (1 回) / 報酬の画面 = 前の曲のまま / 航行 = 嵐が来ていれば (嵐の段 1 以上) bgm_nav_storm、 それ以外は bgm_nav /
-    /// エンディングの画面 (<see cref="Game2DEndingScreen"/>) = bgm_end_true / bgm_end_good / bgm_end_other。
-    /// 名前は issue #293〜#312 の曲の名前。 曲は Resources/Game2D/Bgm/&lt;名前&gt; に置く。 <b>無ければ何も鳴らさない</b> (今は 1 曲も無い)。</para>
+    /// <para><b>選び方</b> (毎フレーム):
+    /// <list type="bullet">
+    /// <item>ロード画面 (<see cref="Game2DLoadingScreen"/>): 1 層以下・中断復帰は無音 (null) / 2 層以降への降下ロードは <see cref="FloorClear"/> (1 回・10.2 秒版)。
+    /// ロード終了後に航行へ戻った際も再生中なら途中で切らず再生完了後に航行 BGM へ自動クロスフェードする (戦闘・施設・イベント等では即切替)。</item>
+    /// <item>エンディング画面 (<see cref="Game2DEndingScreen"/>): END1〜2 = <see cref="End12"/> / END3 = <see cref="End3"/> / グッド = <see cref="EndGood"/> / 真END = <see cref="EndTrue"/>。</item>
+    /// <item>戦闘・戦闘結果: 追跡者・使い魔 = <see cref="Pursuer"/> / 1〜2 層ボス = <see cref="Boss"/> / 3 層審判官 = <see cref="BossJudge"/> /
+    /// 3 層裏シュヴァリエ = <see cref="BossChevalier"/> / 4 層灰燼の王 (HP&gt;50% = <see cref="BossAsh"/>, HP&lt;=50% = <see cref="BossAshP2"/>) /
+    /// 5 層ヴェスカ 1〜3 形態 = <see cref="BossVesca"/> / 最終形態「天与」 = <see cref="BossVescaFinal"/> / 精鋭 = <see cref="Elite"/> / 通常 = <see cref="Battle"/>。</item>
+    /// <item>施設・イベント: 店 = <see cref="Shop"/> / 休憩 = <see cref="Rest"/> / 〈門〉・裂け目一択 = <see cref="Gate"/> /
+    /// イベント = 雰囲気別 3 種 (<see cref="EventDark"/> / <see cref="EventQuiet"/> / <see cref="EventWarm"/>、未知 ID は <see cref="EventDark"/>)。</item>
+    /// <item>ジングル (OneShot): 層クリア (<see cref="FloorClear"/>) / 力尽きた (<see cref="GameOver"/>) / 踏破リザルト (<see cref="RunClear"/>)。</item>
+    /// <item>航行: 通常 = <see cref="Nav"/> / 嵐 Phase 1〜2 = <see cref="NavStormEarly"/> / 嵐 Phase 3〜4 = <see cref="NavStormLate"/>。</item>
+    /// </list>
+    /// 曲は <c>Resources/Game2D/Bgm/&lt;名前&gt;.ogg</c> に置く。 無ければ何も鳴らさない。</para>
     ///
-    /// <para><b>鳴らし方</b>: 2 本の AudioSource のクロスフェード (<see cref="Crossfade"/> 秒)。 音量 = <see cref="BaseVolume"/> × 設定の BGM の音量 (<see cref="GameSettings.Bgm01"/>)。
+    /// <para><b>鳴らし方</b>: 2 本の AudioSource のクロスフェード (<see cref="Crossfade"/> 秒)。
+    /// 音量 = <see cref="BaseVolume"/> × 設定の BGM の音量 (<see cref="GameSettings.Bgm01"/>)。
     /// メインの音量は AudioListener 側で掛かる。 BOT がランを動かしている間・バッチモードでは鳴らさない。</para>
     /// </summary>
     public class Game2DBgm : MonoBehaviour
     {
-        // ── 曲の名前 (issue #293〜#312) ──
-        public const string Nav = "bgm_nav", NavStorm = "bgm_nav_storm", Battle = "bgm_battle", Elite = "bgm_elite", Boss = "bgm_boss", BossAsh = "bgm_boss_ash",
-            BossVesca = "bgm_boss_vesca", Pursuer = "bgm_pursuer", Shop = "bgm_shop", Rest = "bgm_rest", Event = "bgm_event", ClassSelect = "bgm_class_select",
-            Gate = "bgm_gate", EndTrue = "bgm_end_true", EndGood = "bgm_end_good", EndOther = "bgm_end_other",
-            GameOver = "bgm_gameover", FloorClear = "bgm_floor_clear", Loading = "bgm_loading";
+        // ── 全 26 スロット定数 (Assets/Resources/Game2D/Bgm/<slot>.ogg と 1 対 1 一致) ──
+        public const string
+            Nav             = "bgm_nav",
+            NavStormEarly   = "bgm_nav_storm_early",
+            NavStormLate    = "bgm_nav_storm_late",
+            Battle          = "bgm_battle",
+            Elite           = "bgm_elite",
+            Pursuer         = "bgm_pursuer",
+            Boss            = "bgm_boss",
+            BossJudge       = "bgm_boss_judge",
+            BossChevalier   = "bgm_boss_chevalier",
+            BossAsh         = "bgm_boss_ash",
+            BossAshP2       = "bgm_boss_ash_p2",
+            BossVesca       = "bgm_boss_vesca",
+            BossVescaFinal  = "bgm_boss_vesca_final",
+            Shop            = "bgm_shop",
+            Rest            = "bgm_rest",
+            EventDark       = "bgm_event_dark",
+            EventQuiet      = "bgm_event_quiet",
+            EventWarm       = "bgm_event_warm",
+            Gate            = "bgm_gate",
+            End12           = "bgm_end_1_2",
+            End3            = "bgm_end_3",
+            EndGood         = "bgm_end_good",
+            EndTrue         = "bgm_end_true",
+            FloorClear      = "bgm_floor_clear",
+            GameOver        = "bgm_gameover",
+            RunClear        = "bgm_run_clear";
+
+        /// <summary>全 26 BGM スロットの一覧（アセット整合・テスト検証の正本）。</summary>
+        public static readonly string[] AllSlots =
+        {
+            Nav, NavStormEarly, NavStormLate,
+            Battle, Elite, Pursuer,
+            Boss, BossJudge, BossChevalier, BossAsh, BossAshP2, BossVesca, BossVescaFinal,
+            Shop, Rest, EventDark, EventQuiet, EventWarm, Gate,
+            End12, End3, EndGood, EndTrue,
+            FloorClear, GameOver, RunClear,
+        };
+
         /// <summary>曲の置き場所 (Resources の下)。</summary>
         public const string Folder = "Game2D/Bgm/";
-        /// <summary>ループしない曲 (ジングル)。</summary>
-        private static readonly HashSet<string> OneShot = new HashSet<string> { FloorClear, GameOver };
+
+        /// <summary>ループしない曲 (ジングル・OneShot)。</summary>
+        private static readonly HashSet<string> OneShot = new HashSet<string> { FloorClear, GameOver, RunClear };
+
+        /// <summary>指定スロットが OneShot (非ループ) か。</summary>
+        public static bool IsOneShot(string track) => !string.IsNullOrEmpty(track) && OneShot.Contains(track);
+
+        /// <summary>指定スロットが航行系 BGM か（降下ジングル再生中は途中で切らない対象）。</summary>
+        public static bool IsNavTrack(string track)
+            => track == Nav || track == NavStormEarly || track == NavStormLate;
+
+        /// <summary>
+        /// イベント名（<see cref="EventDefinition.name"/>）→ 雰囲気別イベント BGM 3 種。
+        /// <c>event_list.txt</c>（68 件）および <c>event_list_observatory.txt</c>（3 件）の全 71 イベントを漏れなく分類。
+        /// 未知・未定義のイベント名は <see cref="EventDark"/> へフォールバックする。
+        /// </summary>
+        private static readonly Dictionary<string, string> EventTracks = new Dictionary<string, string>
+        {
+            // ── EventDark (bgm_event_dark: 不穏・危険・陰鬱・襲撃・狂気・代償) ──
+            { "ボロボロの盗賊",       EventDark },
+            { "黒い気配",             EventDark },
+            { "窮地の冒険者",         EventDark },
+            { "連鎖する恐慌",         EventDark },
+            { "大波",                 EventDark },
+            { "預言者の石板",         EventDark },
+            { "啓示",                 EventDark },
+            { "災厄の予兆",           EventDark },
+            { "亡霊との決闘",         EventDark },
+            { "崩落した橋",           EventDark },
+            { "陥没",                 EventDark },
+            { "毒の霧",               EventDark },
+            { "理不尽な落石",         EventDark },
+            { "呪われた泉",           EventDark },
+            { "裏切り者の墓",         EventDark },
+            { "腐敗した旅団",         EventDark },
+            { "二人の盗賊の死体",     EventDark },
+            { "毒見の依頼",           EventDark },
+            { "奴隷商人の檻",         EventDark },
+            { "死人の宴",             EventDark },
+            { "凍てついた商人",       EventDark },
+            { "獣道の分かれ目",       EventDark },
+            { "古い坑道",             EventDark },
+            { "血に酔う者",           EventDark },
+            { "切り伏せる男",         EventDark },
+            { "再会の咆哮",           EventDark },
+            { "最後の咆哮",           EventDark },
+            { "間違いのない地図",     EventDark },
+
+            // ── EventQuiet (bgm_event_quiet: 無常・静謐・哀愁・廃墟・追憶・観測所) ──
+            { "放棄された補給基地",         EventQuiet },
+            { "釣りをする老人",             EventQuiet },
+            { "異国の旅人",                 EventQuiet },
+            { "帰郷",                       EventQuiet },
+            { "監視塔",                     EventQuiet },
+            { "ちいさな灯火",               EventQuiet },
+            { "埋もれた墓標",               EventQuiet },
+            { "朽ちた英雄像",               EventQuiet },
+            { "風化した日記",               EventQuiet },
+            { "水底の鐘",                   EventQuiet },
+            { "迷子の子供",                 EventQuiet },
+            { "灯台の光",                   EventQuiet },
+            { "歌う盲目の少女",             EventQuiet },
+            { "巡礼者の石碑",               EventQuiet },
+            { "賢者の問い",                 EventQuiet },
+            { "天の川の夜",                 EventQuiet },
+            { "凍結した時計塔",             EventQuiet },
+            { "崩れた見張り台",             EventQuiet },
+            { "焚き火の跡",                 EventQuiet },
+            { "測量士の小屋",               EventQuiet },
+            { "風鎮めの社",                 EventQuiet },
+            { "置き去りの荷車",             EventQuiet },
+            { "灰に埋もれた基地",           EventQuiet },
+            { "灰に埋もれた基地・再訪",     EventQuiet },
+            { "国破れて山河あり",           EventQuiet },
+            { "兵どもが夢の跡",             EventQuiet },
+            { "先客",                       EventQuiet },
+            { "さびれた観測所",             EventQuiet },
+            { "さびれた観測所・再訪",       EventQuiet },
+            { "さびれた観測所・再訪・写し", EventQuiet },
+
+            // ── EventWarm (bgm_event_warm: 温もり・希望・幸運・人情・交易・回復) ──
+            { "吉兆",             EventWarm },
+            { "老婆の商店",       EventWarm },
+            { "埋蔵金の手がかり", EventWarm },
+            { "迷い込んだ商隊",   EventWarm },
+            { "落ちていた財布",   EventWarm },
+            { "幸運の硬貨",       EventWarm },
+            { "天啓の流星",       EventWarm },
+            { "幸運な落とし物",   EventWarm },
+            { "苗木",             EventWarm },
+            { "復興の旗",         EventWarm },
+            { "熱泉",             EventWarm },
+            { "流れの鍛冶",       EventWarm },
+            { "迷い犬",           EventWarm },
+        };
 
         /// <summary>曲の音量 (設定の BGM の音量を掛ける前・TitleBgm の既定と同じ)。</summary>
         public const float BaseVolume = 0.2f;
@@ -58,6 +199,7 @@ namespace UI.Game2D
         private string _want, _playing;
         private float _xf = 1f;          // クロスフェードの進み (1 = 済み)
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
+        private UI.Game2D.Battle.Game2DBattleSim _battleSim;
 
         private void Awake()
         {
@@ -72,49 +214,212 @@ namespace UI.Game2D
             return c;
         }
 
-        /// <summary>今の場面で鳴らす曲の名前。 null = 何も鳴らさない (タイトル・BOT)。 <paramref name="keep"/> = 前の曲のまま。</summary>
-        private static string Want(string keep)
+        // ── 純粋ルーティング関数群 (ランタイム・EditMode テスト共通) ──
+
+        /// <summary>航行フェーズの曲を選ぶ (通常 = bgm_nav / 嵐 Phase 1〜2 = bgm_nav_storm_early / Phase 3〜4 = bgm_nav_storm_late)。</summary>
+        public static string NavTrackFor(bool stormMode, int stormPhase)
         {
-            if (GameHooks.BotDriving || Application.isBatchMode) return null;
-            var gm = GameManager.Instance;
-            if (gm == null || gm.CurrentPhase == GameManager.GamePhase.Title) return null;      // タイトルは TitleBgm
-            if (Game2DLoadingScreen.Blocking) return Loading;
-            if (Game2DEndingScreen.Blocking) return Game2DEndingScreen.Track;      // エンディングの画面 (#328): bgm_end_true / _good / _other
-            switch (gm.CurrentPhase)
+            if (!stormMode || stormPhase <= 0) return Nav;
+            return stormPhase >= 3 ? NavStormLate : NavStormEarly;
+        }
+
+        /// <summary>ロード画面の曲を選ぶ (1 層以下・中断セーブ復帰は無音 null / 2 層以降への降下ロードは bgm_floor_clear)。</summary>
+        public static string LoadingTrackFor(int currentFloor, bool isDescentLoad)
+            => isDescentLoad && currentFloor >= 2 ? FloorClear : null;
+
+        /// <summary>イベント名に対する明示分類を引く（テスト網羅検査用）。未登録なら false。</summary>
+        public static bool TryGetExplicitEventTrack(string eventName, out string track)
+        {
+            if (!string.IsNullOrEmpty(eventName) && EventTracks.TryGetValue(eventName, out track))
+                return true;
+            track = null;
+            return false;
+        }
+
+        /// <summary>イベント名からイベント BGM を返す。未登録・null は <see cref="EventDark"/> へフォールバック。</summary>
+        public static string EventTrackForName(string eventName)
+            => TryGetExplicitEventTrack(eventName, out var track) ? track : EventDark;
+
+        /// <summary>イベント定義からイベント BGM を返す。null・未登録は <see cref="EventDark"/>。</summary>
+        public static string EventTrackFor(EventDefinition ev)
+            => EventTrackForName(ev?.name);
+
+        /// <summary>
+        /// 戦闘・戦闘結果フェーズの曲を選ぶ。
+        /// 灰燼の王は戦闘中かつ HP &gt; 0 かつ HP &lt;= 50% で <see cref="BossAshP2"/> へ切り替え、
+        /// 撃破瞬間 (HP &lt;= 0) や <see cref="GameManager.GamePhase.BattleResult"/> では P1→P2 誤爆・P2→P1 巻き戻しを防ぐ。
+        /// ヴェスカは <see cref="BossIds.VescaStageOf"/> で 1〜3 形態 (<see cref="BossVesca"/>) と 最終形態「天与」(<see cref="BossVescaFinal"/>) を判定する。
+        /// </summary>
+        public static string ResolveBattleTrack(
+            bool inPursuerOrFamiliar,
+            EnemyData enemy,
+            int enemyHp,
+            int enemyMaxHp,
+            bool isBattleResult,
+            string keep)
+        {
+            if (inPursuerOrFamiliar) return Pursuer;
+            if (enemy == null) return Battle;
+
+            string id = enemy.id;
+            if (id == BossIds.Layer6Ash)
+            {
+                if (isBattleResult || enemyHp <= 0)
+                {
+                    if (keep == BossAsh || keep == BossAshP2) return keep;
+                    return enemyHp > 0 && enemyMaxHp > 0 && (long)enemyHp * 2L <= enemyMaxHp ? BossAshP2 : BossAsh;
+                }
+                return enemyMaxHp > 0 && (long)enemyHp * 2L <= enemyMaxHp ? BossAshP2 : BossAsh;
+            }
+
+            int vescaStage = BossIds.VescaStageOf(id);
+            if (vescaStage > 0)
+                return vescaStage >= 4 ? BossVescaFinal : BossVesca;
+
+            if (id == BossIds.Layer5Judgment) return BossJudge;
+            if (id == BossIds.Layer5Hidden)   return BossChevalier;
+            if (BossIds.IsBoss(id))           return Boss;
+            return enemy.elite ? Elite : Battle;
+        }
+
+        /// <summary>
+        /// 降下ジングル (<see cref="FloorClear"/>) の再生完了待ちルール:
+        /// 2 層以降降下ロードで再生開始した <see cref="FloorClear"/> がまだ再生中の間は、
+        /// 航行系 BGM (<see cref="Nav"/> / <see cref="NavStormEarly"/> / <see cref="NavStormLate"/>) へ切り替えず最後まで流し、
+        /// 再生終了後に自動で航行 BGM へクロスフェードする。戦闘・施設・イベント・ゲームオーバー・無音等へは即座に切り替える。
+        /// </summary>
+        public static string ApplyFloorClearHold(string desiredTrack, string currentPlayingTrack, bool isFloorClearPlaying)
+        {
+            if (currentPlayingTrack == FloorClear && isFloorClearPlaying && IsNavTrack(desiredTrack))
+                return FloorClear;
+            return desiredTrack;
+        }
+
+        /// <summary>フェーズ・画面状態から鳴らすべき BGM を決定する純粋関数（<see cref="Want"/> の本体・テスト検証用）。</summary>
+        public static string ResolvePhaseTrack(
+            bool botDriving,
+            bool isBatchMode,
+            GameManager.GamePhase phase,
+            bool loadingShowing,
+            int loadingFloor,
+            bool loadingIsDescent,
+            bool endingShowing,
+            string endingTrack,
+            string keep,
+            bool inPursuerOrFamiliar,
+            EnemyData enemy,
+            int enemyHp,
+            int enemyMaxHp,
+            string eventName,
+            bool stormMode,
+            int stormPhase)
+        {
+            if (botDriving || isBatchMode) return null;
+            if (phase == GameManager.GamePhase.Title) return null;      // タイトルは TitleBgm
+            if (loadingShowing) return LoadingTrackFor(loadingFloor, loadingIsDescent);
+            if (endingShowing) return endingTrack;
+            switch (phase)
             {
                 case GameManager.GamePhase.Combat:
-                case GameManager.GamePhase.BattleResult: return BattleTrack(gm);
-                case GameManager.GamePhase.Reward: return keep;
-                case GameManager.GamePhase.ShopVisit: return Shop;
-                case GameManager.GamePhase.RestStop: return Rest;
-                case GameManager.GamePhase.EventEncounter: return Event;
+                    return ResolveBattleTrack(inPursuerOrFamiliar, enemy, enemyHp, enemyMaxHp, isBattleResult: false, keep);
+                case GameManager.GamePhase.BattleResult:
+                    return ResolveBattleTrack(inPursuerOrFamiliar, enemy, enemyHp, enemyMaxHp, isBattleResult: true, keep);
+                case GameManager.GamePhase.Reward:         return keep;
+                case GameManager.GamePhase.ShopVisit:      return Shop;
+                case GameManager.GamePhase.RestStop:       return Rest;
+                case GameManager.GamePhase.EventEncounter: return EventTrackForName(eventName);
                 case GameManager.GamePhase.GateRitual:
-                case GameManager.GamePhase.RiftChoice: return Gate;
-                case GameManager.GamePhase.FloorClear: return FloorClear;
-                case GameManager.GamePhase.GameOver: return GameOver;
-                case GameManager.GamePhase.RunClear: return keep;
+                case GameManager.GamePhase.RiftChoice:     return Gate;
+                case GameManager.GamePhase.FloorClear:     return FloorClear;
+                case GameManager.GamePhase.GameOver:       return GameOver;
+                case GameManager.GamePhase.RunClear:       return RunClear;
                 default:
-                    var sim = gm.FreeMap;
-                    return sim != null && sim.StormMode && sim.StormPhase >= 1 ? NavStorm : Nav;      // 嵐が来てから (段 1〜4)
+                    return NavTrackFor(stormMode, stormPhase);
             }
         }
 
-        private static string BattleTrack(GameManager gm)
+        private void ReadBattleState(GameManager gm, bool isBattleResult, out EnemyData enemy, out int hp, out int maxHp)
         {
-            if (gm.InPursuerCombat || gm.InFamiliarCombat) return Pursuer;
-            var e = gm.CurrentEnemy;
-            if (e == null) return Battle;
-            if (e.id == BossIds.Layer6Ash) return BossAsh;
-            if (BossIds.VescaStageOf(e.id) > 0) return BossVesca;
-            if (BossIds.IsBoss(e.id)) return Boss;
-            return e.elite ? Elite : Battle;
+            if (UI.Game2D.Battle.Game2DBattleSim.Active)
+            {
+                if (_battleSim == null) _battleSim = FindObjectOfType<UI.Game2D.Battle.Game2DBattleSim>();
+                if (_battleSim != null)
+                {
+                    enemy = _battleSim.DisplayedEnemy;
+                    hp = _battleSim.DisplayedEnemyHp;
+                    maxHp = _battleSim.DisplayedEnemyMaxHp;
+                    return;
+                }
+            }
+            var cm = CombatManager.Existing;
+            if (cm != null && cm.CurrentEnemy != null && (cm.IsCombatActive || isBattleResult))
+            {
+                enemy = cm.CurrentEnemy;
+                hp = cm.EnemyHP;
+                maxHp = cm.EnemyMaxHP;
+                return;
+            }
+            enemy = gm != null ? gm.CurrentEnemy : null;
+            hp = enemy != null ? enemy.maxHP : 0;
+            maxHp = enemy != null ? enemy.maxHP : 0;
+        }
+
+        /// <summary>今の場面で鳴らす曲の名前。 null = 何も鳴らさない (タイトル・1 層ロード・BOT)。 <paramref name="keep"/> = 前の曲のまま。</summary>
+        private string Want(string keep)
+        {
+            if (GameHooks.BotDriving || Application.isBatchMode) return null;
+            var gm = GameManager.Instance;
+            if (gm == null) return null;
+
+            var ph = gm.CurrentPhase;
+            EnemyData enemy = null;
+            int enemyHp = 0, enemyMaxHp = 0;
+            bool inPursuer = false;
+            if (ph == GameManager.GamePhase.Combat || ph == GameManager.GamePhase.BattleResult)
+            {
+                inPursuer = gm.InPursuerCombat || gm.InFamiliarCombat;
+                ReadBattleState(gm, ph == GameManager.GamePhase.BattleResult, out enemy, out enemyHp, out enemyMaxHp);
+            }
+
+            string evName = ph == GameManager.GamePhase.EventEncounter && EventEncounter.Instance != null
+                ? EventEncounter.Instance.Current?.name
+                : null;
+            var sim = gm.FreeMap;
+            bool stormMode = sim != null && sim.StormMode;
+            int stormPhase = sim != null ? sim.StormPhase : 0;
+
+            return ResolvePhaseTrack(
+                GameHooks.BotDriving,
+                Application.isBatchMode,
+                ph,
+                Game2DLoadingScreen.Showing,
+                Game2DLoadingScreen.ActiveFloor,
+                Game2DLoadingScreen.IsDescentLoad,
+                Game2DEndingScreen.Showing,
+                Game2DEndingScreen.Track,
+                keep,
+                inPursuer,
+                enemy,
+                enemyHp,
+                enemyMaxHp,
+                evName,
+                stormMode,
+                stormPhase);
+        }
+
+        private bool IsTrackActivelyPlaying(string track)
+        {
+            if (_playing != track) return false;
+            if (_xf < 1f) return _b != null && _b.clip != null && _b.isPlaying;
+            return _a != null && _a.clip != null && _a.isPlaying;
         }
 
         private float Vol => BaseVolume * GameSettings.Bgm01;
 
         private void Update()
         {
-            string w = Want(_want);
+            string raw = Want(_want);
+            string w = ApplyFloorClearHold(raw, _playing, IsTrackActivelyPlaying(FloorClear));
             if (w != _want) { _want = w; Switch(w); }
             float dt = Time.unscaledDeltaTime;
             if (_xf < 1f)

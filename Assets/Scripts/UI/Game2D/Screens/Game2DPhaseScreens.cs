@@ -296,8 +296,14 @@ namespace UI.Game2D
                 }
                 case GameManager.GamePhase.FloorClear:
                 {
-                    // ボスを倒した直後の場面があれば、 それを先に読ませる (6 層・灰燼の王 → 椅子)
+                    // ボスを倒した直後の場面があれば、 それを先に読ませる (6 層・灰燼の王 → 椅子)。
+                    // 通常層 (AftermathOf == null) は FloorClear 確認窓を挟まず即座に次層ロードへ進める。
                     string after = Endings.AftermathOf(run);
+                    if (after == null && GameManager.ShouldAutoSkipFloorClear(run, GameHooks.BotDriving, Application.isBatchMode, Application.isPlaying))
+                    {
+                        gm.ConfirmFloorClear();
+                        return null;
+                    }
                     int relicCnt = CountRelics(run);
                     string stats = "HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "/" + run.provisionCap + "  所持金 " + run.coins + "G\n"
                                  + "勝利 " + run.totalWins + " 勝 / 戦闘 " + run.totalBattles + " 戦  秘宝 " + relicCnt + " 個  経過 " + run.totalTurns + " ターン";

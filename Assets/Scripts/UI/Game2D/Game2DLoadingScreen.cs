@@ -97,6 +97,19 @@ namespace UI.Game2D
 
         /// <summary>出している間 (と、 飛ばしたフレーム) は true。 地図の操作がこれを見る。</summary>
         public static bool Blocking => _instanceActive || _endFrame == Time.frameCount;
+        /// <summary>ロード画面が現在アクティブに表示中か（閉じたフレームは false。BGM 切替の 1 フレーム無音落ちを防ぐ）。</summary>
+        public static bool Showing => _instanceActive;
+        /// <summary>現在表示中のロード画面の層番号 (0 = 序層, 1 = 第1層, 2+ = 第2層以降)。非表示時は -1。</summary>
+        public static int ActiveFloor { get; private set; } = -1;
+        /// <summary>2 層以降への降下ロード画面か（1 層以下・序層・中断セーブ復帰時は false）。</summary>
+        public static bool IsDescentLoad { get; private set; }
+
+        /// <summary>指定の層番号・再開フラグが「2 層以降への降下ロード演出（bgm_floor_clear＋降下足音）」の対象か。</summary>
+        public static bool IsDescentFloor(int currentFloor, bool isResume = false) => !isResume && currentFloor >= 2;
+
+        /// <summary>2 層以降降下ロード中の落ち着いた足音のタイミング（正規化比率 0..1 × sweepSeconds・全 5 歩）。</summary>
+        public static readonly float[] DescentStepFractions = { 0.16f, 0.33f, 0.50f, 0.67f, 0.84f };
+
         private static bool _instanceActive; private static int _endFrame = -1;
 
         private MeshRenderer _quad; private Texture2D _tex; private Color32[] _out, _ground;
@@ -104,6 +117,7 @@ namespace UI.Game2D
         private enum Stage { Off, Enter, Show, Exit }
         private Stage _stage = Stage.Off; private float _stageT;
         private bool _active; private float _t, _readyAt = -1f; private int _drawnStep = -1;
+        private int _descentStepNext;
         private int _lastFloor = int.MinValue; private RunState _lastRun;
         private string _title, _tip, _stormLine;
 
@@ -112,7 +126,7 @@ namespace UI.Game2D
         private int _me = -1, _goal = -1; private Vector2 _center;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { _instanceActive = false; _endFrame = -1; }
+        private static void ResetStatics() { _instanceActive = false; _endFrame = -1; ActiveFloor = -1; IsDescentLoad = false; }
 
         /// <summary>シーンに無ければ付ける (地図の部品の隣)。</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -146,7 +160,7 @@ namespace UI.Game2D
             if (_tex != null) Destroy(_tex);
             if (_snap != null) { _snap.Release(); Destroy(_snap); }
             if (_quad != null) { if (_quad.sharedMaterial != null && _quad.sharedMaterial.name == "Game2DLoadingBlend") Destroy(_quad.sharedMaterial); Destroy(_quad.gameObject); }
-            _active = false; _instanceActive = false; Game2DModal.UnlockScreenInput(this);
+            _active = false; _instanceActive = false; ActiveFloor = -1; IsDescentLoad = false; Game2DModal.UnlockScreenInput(this);
         }
 
         private GameManager _subscribed;
@@ -172,7 +186,7 @@ namespace UI.Game2D
             {
                 _lastRun = run; _lastFloor = run.currentFloor;
                 Battle.FxLayerPreload.BeginLayer(run);                         // この層の演出の絵を読み始める (止まらない・読み終わるまでクリックを受けない)
-                Play(gm.FreeMap, LayerTitles.FloorLabel(run.currentFloor));
+                Play(gm.FreeMap, LayerTitles.FloorLabel(run.currentFloor), run.currentFloor, gm.LastEntryWasResume);
             }
             if (gm.CurrentPhase == GameManager.GamePhase.Title) { _lastRun = null; _lastFloor = int.MinValue; }
         }
@@ -188,6 +202,16 @@ namespace UI.Game2D
 
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             _t += dt; _stageT += dt;
+            // 2 層以降への降下ロード中: 測量の間に落ち着いた降下足音 SE を鳴らす（中断セーブ復帰・1 層以下・BOT・バッチ時は無音）
+            if (IsDescentLoad && _stage != Stage.Exit && _descentStepNext < DescentStepFractions.Length)
+            {
+                float stepAt = DescentStepFractions[_descentStepNext] * Mathf.Max(0.1f, sweepSeconds);
+                if (_t >= stepAt)
+                {
+                    Game2DSfx.PlayDescentStep(_descentStepNext, DescentStepFractions.Length);
+                    _descentStepNext++;
+                }
+            }
             bool press = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
             switch (_stage)
             {
@@ -221,12 +245,15 @@ namespace UI.Game2D
             _quad.SetPropertyBlock(_mpb);
         }
 
-        private void Play(FreeMapSim sim, string title)
+        private void Play(FreeMapSim sim, string title, int floor, bool isResume)
         {
             if (sim == null || !EnsureQuad()) return;                         // 航行の地図を持たない層 (ボス戦だけの層) は出さない
             CopyMap(sim);
             var tips = Tips; _tip = tips[Random.Range(0, tips.Length)];       // 演出なので GameRng は使わない (ランの乱数を動かさない)
             _title = title; _t = 0f; _readyAt = -1f; _drawnStep = -1; _active = true; _instanceActive = true;
+            ActiveFloor = floor;
+            IsDescentLoad = IsDescentFloor(floor, isResume);
+            _descentStepNext = 0;
             _stage = Stage.Enter; _stageT = 0f;
             Game2DModal.LockScreenInput(this);
             if (_tex == null)
@@ -273,6 +300,7 @@ namespace UI.Game2D
         private void Stop()
         {
             _active = false; _instanceActive = false; _endFrame = Time.frameCount; _stage = Stage.Off;
+            ActiveFloor = -1; IsDescentLoad = false; _descentStepNext = DescentStepFractions.Length;
             Game2DModal.UnlockScreenInput(this);
             if (_quad != null) _quad.enabled = false;
         }

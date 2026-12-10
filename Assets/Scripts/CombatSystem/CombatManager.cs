@@ -71,6 +71,9 @@ namespace CombatSystem
             }
         }
 
+        /// <summary>現在存在する CombatManager インスタンス（未生成時に自動生成・FindObjectOfType を走らせない・参照専用）。</summary>
+        public static CombatManager Existing => _shuttingDown ? null : instance;
+
         // ===== イベント =====
         /// <summary>戦闘開始イベント（enemyId）</summary>
         public event Action<string> OnCombatStart;

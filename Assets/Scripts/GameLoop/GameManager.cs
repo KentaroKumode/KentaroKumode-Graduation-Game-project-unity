@@ -117,6 +117,9 @@ namespace GameLoop
         /// <summary>現在フロアのバフ/デバフ</summary>
         public FloorModifier ActiveModifier { get; private set; }
 
+        /// <summary>直近の MapNavigation 突入が中断セーブからの再開か（降下ロード演出・足音・ジングルを抑止するため）。</summary>
+        public bool LastEntryWasResume { get; private set; }
+
         // === イベント ===
         public event Action<GamePhase> OnPhaseChanged;
         public event Action<RunState> OnRunStarted;
@@ -373,6 +376,7 @@ namespace GameLoop
 
             LastCombatResult = null;
             CurrentEnemy = null;
+            LastEntryWasResume = false;
             IsEliteSecondFight = false;
             inFalseMerchantCombat = false;
             _inPursuerFight = false;
