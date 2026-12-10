@@ -103,6 +103,8 @@ namespace UI.Game2D
         public static int ActiveFloor { get; private set; } = -1;
         /// <summary>2 層以降への降下ロード画面か（1 層以下・序層・中断セーブ復帰時は false）。</summary>
         public static bool IsDescentLoad { get; private set; }
+        /// <summary>2 層以降への降下ロードが開始された通算回数（単調増加）。新しい降下ロード突入の識別に使用する。</summary>
+        public static int DescentSerial { get; private set; }
 
         /// <summary>指定の層番号・再開フラグが「2 層以降への降下ロード演出（bgm_floor_clear＋降下足音）」の対象か。</summary>
         public static bool IsDescentFloor(int currentFloor, bool isResume = false) => !isResume && currentFloor >= 2;
@@ -126,7 +128,7 @@ namespace UI.Game2D
         private int _me = -1, _goal = -1; private Vector2 _center;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { _instanceActive = false; _endFrame = -1; ActiveFloor = -1; IsDescentLoad = false; }
+        private static void ResetStatics() { _instanceActive = false; _endFrame = -1; ActiveFloor = -1; IsDescentLoad = false; DescentSerial = 0; }
 
         /// <summary>シーンに無ければ付ける (地図の部品の隣)。</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -253,6 +255,7 @@ namespace UI.Game2D
             _title = title; _t = 0f; _readyAt = -1f; _drawnStep = -1; _active = true; _instanceActive = true;
             ActiveFloor = floor;
             IsDescentLoad = IsDescentFloor(floor, isResume);
+            if (IsDescentLoad) DescentSerial++;
             _descentStepNext = 0;
             _stage = Stage.Enter; _stageT = 0f;
             Game2DModal.LockScreenInput(this);

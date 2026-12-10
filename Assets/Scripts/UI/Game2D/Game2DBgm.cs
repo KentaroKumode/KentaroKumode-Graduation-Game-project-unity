@@ -20,7 +20,7 @@ namespace UI.Game2D
     /// 5 層ヴェスカ 1〜3 形態 = <see cref="BossVesca"/> / 最終形態「天与」 = <see cref="BossVescaFinal"/> / 精鋭 = <see cref="Elite"/> / 通常 = <see cref="Battle"/>。</item>
     /// <item>施設・イベント: 店 = <see cref="Shop"/> / 休憩 = <see cref="Rest"/> / 〈門〉・裂け目一択 = <see cref="Gate"/> /
     /// イベント = 雰囲気別 3 種 (<see cref="EventDark"/> / <see cref="EventQuiet"/> / <see cref="EventWarm"/>、未知 ID は <see cref="EventDark"/>)。</item>
-    /// <item>ジングル (OneShot): 層クリア (<see cref="FloorClear"/>) / 力尽きた (<see cref="GameOver"/>) / 踏破リザルト (<see cref="RunClear"/>)。</item>
+    /// <item>ジングル (OneShot): 2 層以降降下ロード (<see cref="FloorClear"/>) / 力尽きた (<see cref="GameOver"/>) / 踏破リザルト (<see cref="RunClear"/>)。4 層真実ルートの層クリア余韻画面 (<see cref="GameManager.GamePhase.FloorClear"/>) は無音で読ませ、次層降下ロードで <see cref="FloorClear"/> を再生する。</item>
     /// <item>航行: 通常 = <see cref="Nav"/> / 嵐 Phase 1〜2 = <see cref="NavStormEarly"/> / 嵐 Phase 3〜4 = <see cref="NavStormLate"/>。</item>
     /// </list>
     /// 曲は <c>Resources/Game2D/Bgm/&lt;名前&gt;.ogg</c> に置く。 無ければ何も鳴らさない。</para>
@@ -198,6 +198,7 @@ namespace UI.Game2D
         private AudioSource _a, _b;      // _a = 今の曲 / _b = 入れ替わりの曲
         private string _want, _playing;
         private float _xf = 1f;          // クロスフェードの進み (1 = 済み)
+        private int _lastDescentSerial;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private UI.Game2D.Battle.Game2DBattleSim _battleSim;
 
@@ -295,6 +296,22 @@ namespace UI.Game2D
             return desiredTrack;
         }
 
+        /// <summary>
+        /// 新しい 2 層以降降下ロード（<see cref="Game2DLoadingScreen.DescentSerial"/> が前回発火時より進んだ）へ突入したか。
+        /// 連続降下（NavOnly 等）で直前まで <see cref="FloorClear"/> が選択されていた場合でも、新降下ロードの頭で確実に再発火させる。
+        /// 同一シリアルのロード滞在中・再生完了後・航行中は false（再発火しない）。
+        /// </summary>
+        public static bool ShouldForceRestartFloorClear(
+            string resolvedTrack, bool loadingShowing, bool loadingIsDescent,
+            int descentSerial, int lastPlayedDescentSerial)
+        {
+            return resolvedTrack == FloorClear
+                && loadingShowing
+                && loadingIsDescent
+                && descentSerial > 0
+                && descentSerial != lastPlayedDescentSerial;
+        }
+
         /// <summary>フェーズ・画面状態から鳴らすべき BGM を決定する純粋関数（<see cref="Want"/> の本体・テスト検証用）。</summary>
         public static string ResolvePhaseTrack(
             bool botDriving,
@@ -330,7 +347,7 @@ namespace UI.Game2D
                 case GameManager.GamePhase.EventEncounter: return EventTrackForName(eventName);
                 case GameManager.GamePhase.GateRitual:
                 case GameManager.GamePhase.RiftChoice:     return Gate;
-                case GameManager.GamePhase.FloorClear:     return FloorClear;
+                case GameManager.GamePhase.FloorClear:     return null; // 4層 AshThroneMoment は静寂で読ませ、次層(5層)降下ロード開始で bgm_floor_clear を鳴らす
                 case GameManager.GamePhase.GameOver:       return GameOver;
                 case GameManager.GamePhase.RunClear:       return RunClear;
                 default:
@@ -420,7 +437,16 @@ namespace UI.Game2D
         {
             string raw = Want(_want);
             string w = ApplyFloorClearHold(raw, _playing, IsTrackActivelyPlaying(FloorClear));
-            if (w != _want) { _want = w; Switch(w); }
+            int descentSerial = Game2DLoadingScreen.DescentSerial;
+            bool forceRestart = ShouldForceRestartFloorClear(
+                w, Game2DLoadingScreen.Showing, Game2DLoadingScreen.IsDescentLoad,
+                descentSerial, _lastDescentSerial);
+            if (w != _want || forceRestart)
+            {
+                _want = w;
+                if (forceRestart) _lastDescentSerial = descentSerial;
+                Switch(w, forceRestart);
+            }
             float dt = Time.unscaledDeltaTime;
             if (_xf < 1f)
             {
@@ -431,12 +457,12 @@ namespace UI.Game2D
             else if (_a.isPlaying) _a.volume = Vol;      // 設定の BGM の音量を変えた時にすぐ効く
         }
 
-        /// <summary>曲を替える (クロスフェード)。 同じ曲なら何もしない。 曲が無ければ今の曲を消していく。</summary>
-        private void Switch(string name)
+        /// <summary>曲を替える (クロスフェード)。 同じ曲なら何もしない (<paramref name="forceRestart"/> = true 時は新降下ロード用に頭から再発火)。 曲が無ければ今の曲を消していく。</summary>
+        private void Switch(string name, bool forceRestart = false)
         {
             var c = Clip(name);
             string now = c != null ? name : null;
-            if (now == _playing) return;
+            if (!forceRestart && now == _playing) return;
             _playing = now;
             if (_xf < 1f) { _a.Stop(); var t = _a; _a = _b; _b = t; }      // 替えている途中なら、 入ってきていた方を今の曲にする
             _b.Stop(); _b.clip = c; _b.loop = c != null && !OneShot.Contains(name); _b.volume = 0f;

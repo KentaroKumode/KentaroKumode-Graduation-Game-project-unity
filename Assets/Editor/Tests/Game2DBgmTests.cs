@@ -243,6 +243,40 @@ namespace AutoTest.EditorTests
             Assert.That(Game2DBgm.ApplyFloorClearHold(Game2DBgm.Nav, null,           false), Is.EqualTo(Game2DBgm.Nav));
         }
 
+        [Test]
+        public void AshThroneMoment_FloorClearPhase_IsSilent_ThenFloor5DescentTriggersAndRestartsFloorClear()
+        {
+            // 4 層灰燼の王 真実ルート: GamePhase.FloorClear (AshThroneMoment) 中は bgm_floor_clear を誤爆させず無音(null)へフェードアウト
+            string afterAsh = Game2DBgm.ResolvePhaseTrack(
+                false, false, GameManager.GamePhase.FloorClear,
+                loadingShowing: false, loadingFloor: -1, loadingIsDescent: false,
+                endingShowing: false, endingTrack: null,
+                keep: Game2DBgm.BossAshP2,
+                inPursuerOrFamiliar: false, enemy: null, enemyHp: 0, enemyMaxHp: 0,
+                eventName: null, stormMode: false, stormPhase: 0);
+            Assert.That(afterAsh, Is.Null, "AshThroneMoment (GamePhase.FloorClear) 中は静寂 (null) にし bgm_floor_clear を誤爆させない");
+
+            // 読了後に「次の層へ」で 5 層降下ロードへ突入すると bgm_floor_clear へ遷移し確実に発火する
+            string floor5Load = Game2DBgm.ResolvePhaseTrack(
+                false, false, GameManager.GamePhase.MapNavigation,
+                loadingShowing: true, loadingFloor: 5, loadingIsDescent: true,
+                endingShowing: false, endingTrack: null,
+                keep: afterAsh,
+                inPursuerOrFamiliar: false, enemy: null, enemyHp: 0, enemyMaxHp: 0,
+                eventName: null, stormMode: false, stormPhase: 0);
+            Assert.That(floor5Load, Is.EqualTo(Game2DBgm.FloorClear));
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(floor5Load, loadingShowing: true, loadingIsDescent: true, descentSerial: 4, lastPlayedDescentSerial: 3), Is.True);
+
+            // 同一降下シリアル中の後続フレームでは再発火しない（10.2s 再生完了後も再発火しない）
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.FloorClear, loadingShowing: true,  loadingIsDescent: true,  descentSerial: 4, lastPlayedDescentSerial: 4), Is.False);
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.FloorClear, loadingShowing: false, loadingIsDescent: false, descentSerial: 4, lastPlayedDescentSerial: 3), Is.False);
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.Nav,        loadingShowing: true,  loadingIsDescent: true,  descentSerial: 5, lastPlayedDescentSerial: 4), Is.False);
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.FloorClear, loadingShowing: true,  loadingIsDescent: true,  descentSerial: 0, lastPlayedDescentSerial: 0), Is.False);
+
+            // NavOnly 等の連続降下（直前まで FloorClear 選択中）でも新シリアルなら頭から再発火する
+            Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.FloorClear, loadingShowing: true,  loadingIsDescent: true,  descentSerial: 5, lastPlayedDescentSerial: 4), Is.True);
+        }
+
         // ── 7. FloorClear 自動スキップ＆4層灰燼の王真実ルート (AshThroneMoment) 維持 ──
 
         [Test]
