@@ -36,7 +36,7 @@ namespace UI.Game2D
             MetaModule.SparkRole    => "援護が最初から出現の 4 枠の 1 つ目・戦闘開始時【装填】+" + MetaPanel.SupportOpeningAmmo + "・すべての【援護】の基礎威力 +" + MetaPanel.SupportFlatBonus,
             MetaModule.AttackTune   => "攻撃のカードに挿した出目 1 個につき +" + MetaPanel.TerminalTunePerDie,
             MetaModule.BlockTune    => "防御のカードに挿した出目 1 個につき +" + MetaPanel.TerminalTunePerDie,
-            MetaModule.AxisTicket   => "店の軸指定の振り直しの追加 −" + MetaPanel.AxisTicketDiscount + "G",
+            MetaModule.AxisTicket   => "店のタグ指定の振り直しの追加 −" + MetaPanel.AxisTicketDiscount + "G",
             MetaModule.TacticKnife  => "ランの始めに護符か油を 1 つ持つ (どれかはランダム)",
             MetaModule.Compression  => "店でカードを山札から抜くのが、 ランで最初の 1 回だけ無料",
             _ => m.ToString(),

@@ -38,15 +38,19 @@ namespace UI.Game2D
             if (d.permanent) l.Add("常設");
             if (withAxis && d.axis != null)
             {
-                string word = ItemSystem.PassiveSkills.AxisRules.WordOf(d.axis);
-                l.Add("軸 " + d.axis + (string.IsNullOrEmpty(word) ? "" : " " + word + " " + ItemSystem.PassiveSkills.AxisRules.Count(run, d.axis)));
+                int cnt = ItemSystem.PassiveSkills.AxisRules.Count(run, d.axis);
+                l.Add("タグ " + d.axis + " 所持" + cnt);
             }
             return string.Join("・", l);
         }
 
-        /// <summary>説明の全文: 「名前（印）効果」。</summary>
+        /// <summary>説明の全文: 「名前（印）効果」(A-13: 名前が種別名と同一の「攻撃」「防御」は括弧内の重複種別を省く)。</summary>
         public static string Describe(TerminalDef d, RunState run)
-            => d == null ? "" : d.DisplayName + "（" + Marks(d, run) + "）" + d.description;
+        {
+            if (d == null) return "";
+            string marks = Marks(d, run, withKind: d.DisplayName != KindLabel(d.kind));
+            return string.IsNullOrEmpty(marks) ? d.DisplayName + " " + d.description : d.DisplayName + "（" + marks + "）" + d.description;
+        }
 
         public static Color32 Mix(Color32 a, Color32 b, float k)
             => new Color32((byte)(a.r + (b.r - a.r) * k), (byte)(a.g + (b.g - a.g) * k), (byte)(a.b + (b.b - a.b) * k), 255);

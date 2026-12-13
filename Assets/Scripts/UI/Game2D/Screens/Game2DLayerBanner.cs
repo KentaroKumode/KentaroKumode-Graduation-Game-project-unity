@@ -21,6 +21,7 @@ namespace UI.Game2D
         private RawImage _img; private RectTransform _rt; private Texture2D _tex;
         private string _title, _sub;
         private bool _pending, _playing; private float _t;
+        private int _playTurn = -1, _playVer = -1;
         /// <summary>デバッグで出した帯 (場面を問わず出す・ロード画面と窓も待たない)。</summary>
         private bool _debug;
         private static Game2DLayerBanner _inst;
@@ -100,18 +101,34 @@ namespace UI.Game2D
         private void Step()
         {
             var gm = GameManager.Instance;
-            bool battle = gm != null && gm.CurrentPhase == GameManager.GamePhase.Combat;
             bool gone = gm == null || gm.CurrentPhase == GameManager.GamePhase.Title || gm.CurrentPhase == GameManager.GamePhase.GameOver;
-            if (!_debug && (gone || battle || GameHooks.BotDriving)) { _pending = false; _playing = false; _img.enabled = false; return; }
+            bool blockedPhase = gm != null && gm.CurrentPhase != GameManager.GamePhase.MapNavigation
+                && gm.CurrentPhase != GameManager.GamePhase.RunStart
+                && gm.CurrentPhase != GameManager.GamePhase.FloorIntro;
+            if (!_debug && (gone || blockedPhase || GameHooks.BotDriving)) { _pending = false; _playing = false; _img.enabled = false; return; }
             if (_pending)
             {
-                if (!_debug && (Game2DLoadingScreen.Blocking || Game2DModal.Active)) return;      // ロード画面・窓が消えてから出す
+                if (!_debug && (Game2DLoadingScreen.Blocking || Game2DModal.Active || Game2DEventScreen.Showing
+                    || gm.CurrentPhase != GameManager.GamePhase.MapNavigation)) return;      // ロード画面・窓が消えて地図に出てから出す
                 _pending = false; _playing = true; _t = 0f;
+                _playTurn = gm.FreeMap != null ? gm.FreeMap.Turn : -1;
+                _playVer = gm.FreeMap != null ? gm.FreeMap.Version : -1;
                 Build();
                 _img.color = new Color(1f, 1f, 1f, 0f); _img.enabled = true;
                 Game2DSfx.Play("ui_open", 0.5f);
             }
             if (!_playing) return;
+            // 地図以外への遷移・イベント画面・モーダルが開いたら即時消去 (画面跨ぎ残留防止)
+            if (!_debug && (gm.CurrentPhase != GameManager.GamePhase.MapNavigation || Game2DEventScreen.Showing || Game2DModal.Active))
+            {
+                _playing = false; _img.enabled = false; return;
+            }
+            // 移動・測量などで盤面が進んだら滞留を打ち切って素早くフェードアウトへ移行
+            if (!_debug && gm.FreeMap != null && (_playTurn >= 0 && gm.FreeMap.Turn != _playTurn || _playVer >= 0 && gm.FreeMap.Version != _playVer))
+            {
+                float fastOut = InDur + Hold + OutDur * 0.65f;
+                if (_t < fastOut) _t = fastOut;
+            }
             _t += Mathf.Min(0.05f, Time.unscaledDeltaTime);
             float total = InDur + Hold + OutDur;
             if (_t >= total) { _playing = false; _debug = false; _img.enabled = false; return; }

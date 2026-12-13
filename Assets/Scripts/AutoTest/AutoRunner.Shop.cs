@@ -528,14 +528,6 @@ namespace AutoTest
                     while ((gm.Run.provision <= ProvisionRefillFloorEffective() || gm.Run.provision < gm.Run.provisionCap)
                            && guardPack++ < ShopManager.ProvisionPackStock
                            && sm.TryBuyProvisionPack(gm.Run)) { }
-
-                    if (MapSystem.FreeMove.FloorPlan.HasWanderer(gm.Run.Depth))
-                    {
-                        int have = 0;
-                        if (gm.Run.ownedConsumables != null) foreach (var c in gm.Run.ownedConsumables) if (c == ItemIds.Lure) have++;
-                        int guardLure = 0;
-                        while (have < 2 && gm.Run.coins >= 20 && guardLure++ < 2 && sm.TryBuyLure(gm.Run)) have++;
-                    }
                 }
                 if (!unshackledTermExch) DoShopTerminals(gm);
             }

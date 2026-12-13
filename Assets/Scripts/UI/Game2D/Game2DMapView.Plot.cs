@@ -512,7 +512,17 @@ namespace UI.Game2D
                     continue;
                 }
                 bool isTerrRoad = showTerr && sim.InTerritory(a) && sim.InTerritory(b);
-                InkTrail(A2, B2, isTerrRoad ? ColRoadTerr : _lc.road, rseed, 2.2f, isTerrRoad ? 0.92f : 0.80f);
+                bool isStepRoad = (a == sim.Me && sim.CanMoveTo(b)) || (b == sim.Me && sim.CanMoveTo(a));
+                if (isStepRoad)
+                {
+                    // B-4: 現在地から 1 歩で行ける隣接道は非ホバー時も明るく強調し、進める先を一目で判別できるようにする
+                    Color32 stepCol = Mix(isTerrRoad ? ColRoadTerr : _lc.road, ColLanternCore, 0.56f);
+                    InkTrail(A2, B2, stepCol, rseed, 2.2f, 0.96f);
+                }
+                else
+                {
+                    InkTrail(A2, B2, isTerrRoad ? ColRoadTerr : _lc.road, rseed, 2.2f, isTerrRoad ? 0.92f : 0.80f);
+                }
             }
 
             // 5. 点 (黒丸・黒フチ・影なしの完全フラット刻印)
@@ -540,10 +550,20 @@ namespace UI.Game2D
 
                 string icName = IconNameFor(sim, i, out var col);
                 var ic = IconRows(icName);
+                bool canStep = sim.CanMoveTo(i);
                 if (icName == "exit" && !sim.Done[i])
                 {
                     col = BossPulse();
                     if (sim.InStorm(i)) col = Mix(col, _lc.bg, 0.42f);
+                    if (canStep)
+                    {
+                        int qx0 = Mathf.RoundToInt(q.x), qy0 = Mathf.RoundToInt(q.y);
+                        for (int k = 0; k < 16; k += 2)
+                        {
+                            float ang = k / 16f * Mathf.PI * 2f;
+                            PutA(qx0 + Mathf.RoundToInt(Mathf.Cos(ang) * 10f), qy0 + Mathf.RoundToInt(Mathf.Sin(ang) * 10f), ColLanternCore, 0.70f);
+                        }
+                    }
                     FlatGlyph(ic, q.x, q.y, col, 0.94f);
                     continue;
                 }
@@ -560,7 +580,18 @@ namespace UI.Game2D
                 if (sim.InStorm(i))
                     col = Mix(col, _lc.bg, 0.42f);
 
-                FlatGlyph(ic, q.x, q.y, col, 0.92f);
+                if (canStep)
+                {
+                    // B-4: 1 歩到達可能ノードに控えめな暖色点線リングを添え、ホバーせずとも進める先が分かるようにする
+                    for (int k = 0; k < 16; k += 2)
+                    {
+                        float ang = k / 16f * Mathf.PI * 2f;
+                        PutA(qx + Mathf.RoundToInt(Mathf.Cos(ang) * 9.5f), qy + Mathf.RoundToInt(Mathf.Sin(ang) * 9.5f), ColLanternCore, 0.62f);
+                    }
+                    col = Mix(col, ColLanternCore, 0.22f);
+                }
+
+                FlatGlyph(ic, q.x, q.y, col, canStep ? 0.98f : 0.92f);
             }
 
             // 6. ホバー先の光の演出 (元の点線＆ノード刻印を直接発光上書き + 上昇 1px パーティクル)

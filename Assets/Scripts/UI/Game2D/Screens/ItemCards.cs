@@ -34,7 +34,7 @@ namespace UI.Game2D
             => new ItemCardInfo
             {
                 kind = ItemCardInfo.Kind.Weapon, kindLabel = "強化素材", key = "#material", iconId = ItemIds.IconMaterial, name = "強化素材", count = n, glyph = "素",
-                description = "休憩で武器を強化する時に払う。",
+                description = "休憩で武器やカードを強化する時に払う。",
                 sell = ItemSystem.Shop.ShopManager.WeaponMaterialSellPrice + "G (1 つ)",
             };
 

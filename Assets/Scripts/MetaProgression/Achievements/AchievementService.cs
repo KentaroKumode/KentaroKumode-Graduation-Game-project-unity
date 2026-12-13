@@ -445,7 +445,7 @@ namespace MetaProgression.Achievements
         public static void NoteFoundByPursuer() { if (Ready) run.floorFound = true; }
         public static void NotePursuerWon() { if (Ready) Unlock(Cat.PursuerWin); }
         public static void NoteFamiliarWon() { if (Ready) Unlock(Cat.FamiliarWin); }
-        public static void NoteLureHit() { if (Ready) Unlock(Cat.LureHit); }
+        public static void NoteLureHit() { } // [撤去 2026-12-14] 囮罠廃止に伴い実績〈罠師〉を終了
 
         /// <summary>嵐の段の最後 (<see cref="MapSystem.FreeMove.Storm.PhaseOf(int)"/> の 4)。</summary>
         private const int StormLastPhase = 4;

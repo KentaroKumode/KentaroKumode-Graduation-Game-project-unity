@@ -197,7 +197,7 @@ namespace UI.Game2D
             string head = kindLabel ?? KindNames[(int)kind];
             string rn = RarityName(rarity);
             l.Add(rn != null ? head + "・" + rn : head);
-            if (axis != null) l.Add("軸 " + axis);
+            if (axis != null) l.Add("タグ " + axis);
             if (family != null) l.Add("家系 " + family);
             if (tier > 0) l.Add("段 " + tier);
             if (count >= 2) l.Add("個数 " + count);

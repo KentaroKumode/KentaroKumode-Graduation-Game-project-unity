@@ -386,7 +386,7 @@ namespace MetaProgression
                 case Blade: return "撃ごとの攻撃 +" + n;
                 case MaxHp: return "最大 HP +" + n + "%（受けた時・上がった分だけ HP も）";
                 case HealUp: return "回復 +" + n + "%";
-                case Regular: return c.value >= 999f ? "店の軸指定リロールの追加が無料" : "店の軸指定リロールの追加 −" + n + "G";
+                case Regular: return c.value >= 999f ? "店のタグ指定リロールの追加が無料" : "店のタグ指定リロールの追加 −" + n + "G";
                 case Pursuit: return "ボスのダウン中のターン、 手札 +" + n + (v2 ? "・撃ごとの攻撃 +" + n2 : "");
                 case Appraise: return "秘宝の見送り換金の額 +" + n + "%";
             }

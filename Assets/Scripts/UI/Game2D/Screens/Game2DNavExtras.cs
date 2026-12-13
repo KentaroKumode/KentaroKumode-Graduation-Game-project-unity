@@ -23,7 +23,8 @@ namespace UI.Game2D
         public Game2DScreen screen;
         public Game2DModal modal;
         [SerializeField] private RectTransform _top, _left, _right, _bottom;
-        private Texture2D _tt, _tl, _tr, _tb;
+        private RectTransform _btnTip;
+        private Texture2D _tt, _tl, _tr, _tb, _tTip;
         // 位置 (GUI の 480×270 の dot・左上が原点)。 全部 LcdSafeArea (x 16〜464・y 9〜259) の内側
         private static readonly RectInt TopR = new RectInt(16, 9, 448, 39);
         /// <summary>上の帯のうち、 板の並ぶ 1 段目 (地図のクリックを通さない所)。 2 段目は知らせの板が出る時だけ。</summary>
@@ -31,18 +32,20 @@ namespace UI.Game2D
         private const int TopH = 19, MsgX = 24, MsgY = 21, MsgH = 17;
         /// <summary>左上: 持ち物のボタン (K5b 1×1 dot 枠に合わせて 22×22)。 上の帯の下。</summary>
         private static readonly RectInt LeftR = new RectInt(16, 42, 22, 22);
-        /// <summary>右の列: 操作 3 つと所持している航行アイテム (最大 2 枠)。</summary>
+        /// <summary>右の列: 操作 2 つ (測量 / 待つ) と所持している航行アイテム (最大 2 枠)。</summary>
         private static readonly RectInt RightR = new RectInt(416, 42, 48, 118);
+        /// <summary>右列ボタン・枠ホバー時のヒント帯 (該当ボタンのすぐ左に右揃え表示・A-15)。</summary>
+        private static readonly RectInt TipR = new RectInt(16, 42, 396, 96);
         /// <summary>下の帯: HP と物資。 HP の数と棒は戦闘の画面の左下 (<see cref="BattleLcdLayout.MBarX0"/>・<see cref="BattleLcdLayout.MBarY"/>・<see cref="BattleLcdLayout.MNumY"/>) と同じ所 (棒の黒い縁の分だけ左へ 1 dot)。</summary>
         private static readonly RectInt BottomR = new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, 2 * PlateW + 4, BattleLcdLayout.HpPlateH);
         // 上の帯の中の区切り (帯の左上が原点)
         // 右の列の中: 操作のボタン (幅いっぱい・高さ 19・送り 21) → 航行アイテムの枠 (20×20・送り 25・所持品のみ最大 2 枠)
-        private const int BtnH = 19, BtnStep = 21, Btns = 3, SlotTop = 72;
+        private const int BtnH = 19, BtnStep = 21, Btns = 2, SlotTop = 51;
         private const int SlotSize = 20, SlotPitch = 25, MaxSlots = 2;
-        /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので V / B を割り当て (F は測量・L は囮罠・Space は待つ)。</summary>
+        /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので V / B を割り当て (F は測量・Space は待つ)。</summary>
         private static readonly KeyCode[] SlotKeys = { KeyCode.V, KeyCode.B };
         private static readonly string[] SlotKeyNames = { KeyGlyph.V, KeyGlyph.B };
-        private static readonly string[] BtnNames = { "測量", "囮罠", "待つ" };
+        private static readonly string[] BtnNames = { "測量", "待つ" };
         private int _hash = int.MinValue; private float _next; private float _e; private int _liquidTick = -1;
         private static bool _shown;
         private static Game2DNavExtras _instance;
@@ -82,6 +85,7 @@ namespace UI.Game2D
         {
             if (_top == null) return;
             if (_right == null) _right = Make("right", RightR);
+            if (_btnTip == null) { _btnTip = Make("btn_tip", TipR); _btnTip.gameObject.SetActive(false); }
             if (_bottom == null) _bottom = Make("bottom", BottomR);
             var old = transform.Find("status"); if (old != null) Destroy(old.gameObject);
         }
@@ -103,7 +107,7 @@ namespace UI.Game2D
         private void OnDestroy()
         {
             if (_invLocked) { _invLocked = false; Game2DModal.UnlockScreenInput(this); }
-            foreach (var t in new[] { _tt, _tl, _tr, _tb }) if (t != null) Destroy(t);
+            foreach (var t in new[] { _tt, _tl, _tr, _tb, _tTip }) if (t != null) Destroy(t);
             if (_instance == this) _instance = null;
         }
 
@@ -119,6 +123,11 @@ namespace UI.Game2D
             _right.anchoredPosition = new Vector2(RightR.x + Mathf.Round(e * 60f), -RightR.y);
             bool show = e < 0.995f; _shown = e < 0.05f;
             foreach (var rt in new[] { _top, _left, _right, _bottom }) rt.gameObject.SetActive(show);
+            if (_btnTip != null)
+            {
+                _btnTip.anchoredPosition = new Vector2(TipR.x, -TipR.y);
+                if (!show || e >= 0.05f) _btnTip.gameObject.SetActive(false);
+            }
         }
 
         // ── 所持金 (2026-11-24・旧 GOLD の入れ物の振り込み) ──
@@ -252,6 +261,7 @@ namespace UI.Game2D
             RedrawTop(gm, sim, run, weather, blink == 0);
             RedrawLeft();
             RedrawRight(gm, sim, run);
+            RedrawBtnTip(gm, sim, run);
             RedrawBottom(sim, run, pre, preBlink == 1);
         }
 
@@ -290,11 +300,9 @@ namespace UI.Game2D
                 if (plus != null) tx += 2 + p_Text(p, plus, tx + 2, ty, Game2DKit.Amber);      // まとめて進んだ分
                 if (free != null) p.Text(free, tx + 4, ty, Game2DKit.Amber);                   // 時限バフ「近道」の残り
                 leftEnd = x0 + tw0;
-                // ── 2 段目: 知らせの板 (言うことがある時だけ)。 優先順に「ボタン・枠・天気・出現キーワードの説明」→「見つかっている時の ETA」→「時限効果」 ──
+                // ── 2 段目: 知らせの板 (言うことがある時だけ)。 右列ボタン・枠の説明はボタンすぐ左 (_btnTip) に出すためここでは天気・出現・警告・時限効果のみ ──
                 string line = null; var col = Game2DKit.Dim; bool alarm = false;
-                if (_hoverBtn >= 0) { line = BtnHint(sim, run, _hoverBtn); col = Game2DKit.Ink; }
-                else if (_hoverSlot >= 0) { line = SlotHint(gm, sim, run, _hoverSlot); col = Game2DKit.Ink; }
-                else if (_hoverWeather) { line = WeatherHint(sim, weather); col = Game2DKit.Ink; }
+                if (_hoverWeather) { line = WeatherHint(sim, weather); col = Game2DKit.Ink; }
                 else if (_hoverAxis) { line = AxisHint(run); col = Game2DKit.Ink; }
                 else if (sim.FoeAlive && sim.FoeMode == FoeMode.Chase)
                 {
@@ -392,9 +400,9 @@ namespace UI.Game2D
         private static string AxisHint(RunState run)
         {
             if (ItemSystem.AxisPool.IsLocked(run))
-                return "出現(ロック): 登録の4軸と枠外(金・なし)の品だけが出現";
+                return "出現(ロック): 登録の4タグと枠外(金・なし)の品だけが出現";
             int cnt = run?.lockedAxes?.Count ?? 0;
-            return "出現(" + cnt + "/4): 秘宝で登録、4枠でその4軸と枠外のみ出現";
+            return "出現(" + cnt + "/4): 秘宝で登録、4枠でその4タグと枠外のみ出現";
         }
 
         private static readonly string[] HeartPx = { "##.##", "#####", "#####", ".###.", "..#.." };
@@ -427,31 +435,16 @@ namespace UI.Game2D
 
         private static RectInt BtnRect(int i) => new RectInt(RightR.x, RightR.y + i * BtnStep, RightR.width, BtnH);
 
-        private static int CountLures(RunState run)
-        {
-            int n = 0;
-            if (run?.ownedConsumables != null) foreach (var c in run.ownedConsumables) if (c == ItemIds.Lure) n++;
-            return n;
-        }
-
         private static bool CanAct(GameManager gm, FreeMapSim sim) => gm.CurrentPhase == GameManager.GamePhase.MapNavigation && sim != null && !sim.InFight && !sim.Dead && !Game2DLoadingScreen.Blocking;
 
         private static bool BtnEnabled(GameManager gm, FreeMapSim sim, RunState run, int i)
-        {
-            if (run == null || !CanAct(gm, sim)) return false;
-            switch (i)
-            {
-                case 1: return CountLures(run) > 0;
-                default: return true;
-            }
-        }
+            => run != null && CanAct(gm, sim);
 
         private static string BtnHint(FreeMapSim sim, RunState run, int i)
         {
             switch (i)
             {
                 case 0: return "測量 1ターンで" + FreeMapParams.SurveyRange + "歩先までを地図に書き込む " + KeyGlyph.F;
-                case 1: return "囮罠 今いる点に置く 残り" + CountLures(run) + "個 " + KeyGlyph.L;
                 default: return "待つ その場で1ターン " + KeyGlyph.Space;
             }
         }
@@ -463,7 +456,6 @@ namespace UI.Game2D
             switch (i)
             {
                 case 0: gm.Survey(); break;
-                case 1: Consumables.Use(run, ItemIds.Lure); break;      // 音は置けた時だけ (GameManager.NavFx.Lure・#323)
                 default: gm.WaitTurn(); break;                         // 音は WaitTurn の合図 (GameManager.NavFx.Wait・キーの Space と同じ・#321)
             }
             _hash = int.MinValue;
@@ -526,7 +518,6 @@ namespace UI.Game2D
                 if (pr) p.PlateB(0, y, RightR.width, BtnH, Game2DKit.Dark, Game2DKit.Amber, Game2DKit.PlateLo); else p.PlateB(new RectInt(0, y, RightR.width, BtnH), false, hv && on, !on);
                 int ty = y + (BtnH - Game2DJpFont.Cell + 1) / 2;
                 p.Text(BtnNames[i], 6, ty, on ? Game2DKit.Ink : Game2DKit.Faint);
-                if (i == 1) p.TextR(Mathf.Min(99, CountLures(run)).ToString(), RightR.width - 6, ty, on ? Game2DKit.Gold : Game2DKit.Faint);      // 囮罠の残り
             }
             var items = SlotItems(run);
             int count = Mathf.Min(MaxSlots, items.Count);
@@ -550,6 +541,40 @@ namespace UI.Game2D
                 }
             }
             p.Apply(_tr);
+        }
+
+        /// <summary>右列ボタン・航行枠のホバー説明を、該当ボタンのすぐ左にアンカー描画する (A-15)。</summary>
+        private void RedrawBtnTip(GameManager gm, FreeMapSim sim, RunState run)
+        {
+            if (_btnTip == null && _top != null) { _btnTip = Make("btn_tip", TipR); _btnTip.gameObject.SetActive(false); }
+            if (_btnTip == null) return;
+            string line = null;
+            int y = 0;
+            if (sim != null && _hoverBtn >= 0 && _hoverBtn < Btns)
+            {
+                line = BtnHint(sim, run, _hoverBtn);
+                y = BtnRect(_hoverBtn).y - TipR.y + (BtnH - MsgH) / 2;
+            }
+            else if (sim != null && _hoverSlot >= 0)
+            {
+                line = SlotHint(gm, sim, run, _hoverSlot);
+                y = SlotRect(_hoverSlot).y - TipR.y + (SlotSize - MsgH) / 2;
+            }
+            if (string.IsNullOrEmpty(line))
+            {
+                _btnTip.gameObject.SetActive(false);
+                return;
+            }
+            _btnTip.gameObject.SetActive(true);
+            Ensure(ref _tTip, _btnTip, TipR);
+            var p = new KitPix(TipR.width, TipR.height);
+            line = Game2DJpFont.Clip(line, TipR.width - 16);
+            int mw = Game2DJpFont.Width(line) + 14;
+            int mx = Mathf.Max(0, TipR.width - mw);
+            y = Mathf.Clamp(y, 0, TipR.height - MsgH);
+            p.PlateB(mx, y, mw, MsgH, Game2DKit.Off, Game2DKit.K5bGoldMid, Game2DKit.PlateLo);
+            p.Text(line, mx + 7, y + (MsgH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Ink);
+            p.Apply(_tTip);
         }
 
         // ── 下の帯: HP と物資 ──

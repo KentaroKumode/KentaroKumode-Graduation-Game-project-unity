@@ -179,6 +179,12 @@ Shader "Game2D/LcdScreen"
                 {
                     float4 g = tex2D(_BloomTex, suv) * 0.6 + tex2D(_BloomTexB, suv) * _BloomFar;
                     float3 glowRaw = max(g.rgb * _Bloom * 2.0, g.aaa * _Halo) * (1.0 - _BloomThr) * (_Exposure * _Exposure);      // 眩しい絵では露出が下がり、 にじみは 2 乗で弱まる
+                    // B-1: GUI 層 (文字・ボタン・カード枠) 上のブルーム/ハローを約 55% 減衰させ、背景・戦闘演出の発光を保ちつつ文字のにじみを抑える
+                    if (_Game2DGuiOn > 0.5)
+                    {
+                        float guiA = saturate(tex2D(_Game2DGuiTex, panelUv).a);
+                        glowRaw *= 1.0 - 0.55 * sqrt(guiA);
+                    }
                     // 光の色: 元の絵の色 (航行の線は生成りで黄みがある) をそのまま漏らすと黄色く見えるので、 明るさだけ取って冷たい白へ寄せる
                     float gl = dot(glowRaw, float3(0.299, 0.587, 0.114));
                     col += lerp(glowRaw, gl * _BloomTint.rgb / dot(_BloomTint.rgb, float3(0.299, 0.587, 0.114)), _BloomTintAmt);

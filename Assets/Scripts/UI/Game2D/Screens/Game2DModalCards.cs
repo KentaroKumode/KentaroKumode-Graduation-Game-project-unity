@@ -195,7 +195,7 @@ namespace UI.Game2D
 
         private KitPix _hi;
         private readonly List<KitPix> _faceBuf = new List<KitPix>();
-        private bool _cardAnim; private float _cardT0; private int _cardTick, _cardEnd; private string _cardSig; private int[] _cardRv = new int[0];
+        private bool _cardAnim, _cardSparksAlive; private float _cardT0; private int _cardTick, _cardEnd, _cardSparkEnd; private string _cardSig; private int[] _cardRv = new int[0];
         private struct Spark { public int t0, life, size; public float x, y, vx, vy, drag; public Color32 col; }
         private readonly List<Spark> _sparks = new List<Spark>();
 
@@ -236,7 +236,7 @@ namespace UI.Game2D
         /// <summary>提示の動きを始める。 fresh = 窓を開いた時 (窓が入ってくる間だけ待つ)。 中身が同じ差し替え (Replace) では始め直さない。</summary>
         private void CardAnimStart(ScreenDef d, bool fresh)
         {
-            if (d == null || !d.jp || !d.cards) { _cardAnim = false; _cardSig = null; return; }
+            if (d == null || !d.jp || !d.cards) { _cardAnim = false; _cardSparksAlive = false; _cardSig = null; return; }
             var sb = new System.Text.StringBuilder();
             foreach (var it in d.Items) sb.Append(it.name).Append('|').Append(it.icon).Append('|');
             string sig = sb.ToString();
@@ -244,7 +244,7 @@ namespace UI.Game2D
             _cardSig = sig; _sparks.Clear(); _coins.Clear();
             _chestSfxLand = _chestSfxUp = _chestSfxOpen = false;
             CardLayout(d, out int n, out int cw, out int gap, out int sx, out int top, out int h);
-            _cardRv = new int[n]; int end = 0; var rng = new System.Random(sig.GetHashCode());
+            _cardRv = new int[n]; int end = 0, flipEnd = 0; var rng = new System.Random(sig.GetHashCode());
             // 宝箱: 箱が落ちる (6) → タメ (レアリティで長さが変わる) → 少し開く (2) → 開いて札が上がる。 タメは箱が受け持つので、 札はすぐめくる
             _cardLead = 0;
             if (d.chest && n > 0)
@@ -328,9 +328,13 @@ namespace UI.Game2D
                         _sparks.Add(new Spark { t0 = rv + 2, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = lk.tier == 2 ? 10 + rng.Next(8) : 7 + rng.Next(4), size = d.chest ? ChestPx : lk.tier == 2 && rng.Next(5) < 2 ? 2 * K : K, col = scol, drag = 0.82f });
                     }
                 }
+                flipEnd = Mathf.Max(flipEnd, rv + 5);
                 end = Mathf.Max(end, rv + 5 + (lk.tier == 2 ? 20 : lk.tier == 1 ? 10 : 3));
             }
-            _cardEnd = end + 6;      // 最後の 6 コマで、 選んでいるカードの後光が育つ
+            // A-11: 提示カードは最後の札がめくり終わった直後に操作・▼・用語下線を即解放し、余韻スパークのみ裏で継続する
+            _cardSparkEnd = end + 6;
+            _cardEnd = d.chest ? _cardSparkEnd : flipEnd + 1;
+            _cardSparksAlive = !d.chest && n > 0 && _cardSparkEnd > _cardEnd;
             _cardAnim = n > 0; _cardT0 = Time.unscaledTime + (fresh ? CardDelay : 0.05f); _cardTick = int.MinValue; _dirty = true;
         }
 
@@ -555,8 +559,17 @@ namespace UI.Game2D
         /// <summary>提示の動きを 1 フレーム進める (Update から)。 戻り値 = このフレームの押下を動きの早送りに使った (窓の操作へは回さない)。</summary>
         private bool CardAnimStep()
         {
-            if (!_cardAnim) return false;
-            if (_def == null || !_def.cards) { _cardAnim = false; return false; }
+            if (_def == null || !_def.cards) { _cardAnim = false; _cardSparksAlive = false; return false; }
+            if (!_cardAnim)
+            {
+                if (_cardSparksAlive)
+                {
+                    int stk = Mathf.FloorToInt((Time.unscaledTime - _cardT0) / CardTick);
+                    if (stk >= _cardSparkEnd) { _cardSparksAlive = false; _dirty = true; }
+                    else if (stk != _cardTick) { _cardTick = stk; _dirty = true; }
+                }
+                return false;
+            }
             bool space = Input.GetKeyDown(KeyCode.Space);
             bool press = Input.GetMouseButtonDown(0) || Input.anyKeyDown;
             if (space) GameLoop.GameManager.ScreenUsedSpaceFrame = Time.frameCount;      // Space 早送りが背後のマップ行動へ貫通しないように
@@ -584,7 +597,8 @@ namespace UI.Game2D
                     }
                 }
             }
-            if (press || tk >= _cardEnd) { _cardAnim = false; _dirty = true; return press; }
+            if (press) { _cardAnim = false; _cardSparksAlive = false; _dirty = true; return true; }
+            if (tk >= _cardEnd) { _cardAnim = false; _cardTick = tk; if (tk >= _cardSparkEnd) _cardSparksAlive = false; _dirty = true; return false; }
             if (tk < 0) tk = -1;
             if (tk != _cardTick) { _cardTick = tk; _dirty = true; }
             return false;
@@ -615,7 +629,20 @@ namespace UI.Game2D
             bool chestTip = d.chest && !_cardAnim && _hoverRow == 0 && _rowR.Count > 0 && d.Items.Count > 0;
             if (_termHover != null || chestTip)
             {
-                var ov = Reuse(ref _ovBuf, p.w, p.h); if (chestTip) ItemTip(ov, d.Items[0], _rowR[0]); else TermText.Tip(ov, _termHover, _termHoverAt);
+                var ov = Reuse(ref _ovBuf, p.w, p.h);
+                if (chestTip) ItemTip(ov, d.Items[0], _rowR[0]);
+                else
+                {
+                    // B-3: ホバー中の提示カード本文を隠さないよう、該当カードの矩形を避けて横または余白帯へ配置
+                    RectInt avoidCard = default;
+                    if (!d.chest && _rowR.Count > 0)
+                    {
+                        var midPt = new Vector2Int(_termHoverAt.x + _termHoverAt.width / 2, _termHoverAt.y + _termHoverAt.height / 2);
+                        for (int ri = 0; ri < _rowR.Count; ri++)
+                            if (_rowR[ri].Contains(midPt)) { avoidCard = _rowR[ri]; break; }
+                    }
+                    TermText.Tip(ov, _termHover, _termHoverAt, avoidCard);
+                }
                 for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = ov.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
             }
             if (_tex == null || _tex.width != W || _tex.height != H) { _tex = Resize(_tex, W, H); if (_img != null) _img.texture = _tex; }
@@ -776,17 +803,18 @@ namespace UI.Game2D
                     if (settledSel && isSel) DrawSelectionChevron(hp, xD + cw / 2, fyD - 1);
                 }
             }
-            if (!done)
+            int sparkTick = !done ? tick : (_cardSparksAlive ? _cardTick : int.MaxValue);
+            if (sparkTick != int.MaxValue)
             {
                 foreach (var s in _sparks)
                 {
-                    int k = tick - s.t0; if (k < 0 || k >= s.life) continue;
+                    int k = sparkTick - s.t0; if (k < 0 || k >= s.life) continue;
                     float px = s.x, py = s.y, vx = s.vx, vy = s.vy;
                     for (int j = 0; j < k; j++) { px += vx; py += vy; vx *= s.drag; vy *= s.drag; }
                     int g = s.size >= ChestPx ? ChestPx : K;      // 宝箱の粒は絵の画素の格子に乗せる
                     hp.Rect(Mathf.FloorToInt(px / g) * g, Mathf.FloorToInt(py / g) * g, s.size, s.size, k < 2 ? FlashCol : k < s.life - 3 ? s.col : Mix(CardBody, s.col, 0.45f));
                 }
-                if (flash > 0f) Blend(hp, FlashCol, flash);
+                if (!done && flash > 0f) Blend(hp, FlashCol, flash);
             }
         }
 
@@ -1009,10 +1037,10 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>選択中カードの真上に描くレアリティ非依存の金▼カーソル (枠色・プリズム発光と競合せず選択状態を一目で示す)。</summary>
+        /// <summary>選択中カードの真上に描く高コントラスト象牙▼カーソル (A-11: 明象牙 + 暗縁取りで金・プリズム発光上でも視認性確保)。</summary>
         private static void DrawSelectionChevron(KitPix hp, int cxD, int tipYD)
         {
-            // 高さ 5 dot (tipYD-4 .. tipYD)・最大幅 9 dot の金▼ + 1 dot 外周暗縁取り
+            var ivoryBright = new Color32(255, 253, 240, 255);
             for (int r = 0; r < 5; r++)
             {
                 int half = 4 - r;
@@ -1020,10 +1048,10 @@ namespace UI.Game2D
                 DotPx(hp, cxD - half - 1, y, OfferEdge);
                 DotPx(hp, cxD + half + 1, y, OfferEdge);
                 if (r == 0)
-                    for (int dx = -half; dx <= half; dx++) DotPx(hp, cxD + dx, y - 1, OfferEdge);
+                    for (int dx = -half - 1; dx <= half + 1; dx++) DotPx(hp, cxD + dx, y - 1, OfferEdge);
                 for (int dx = -half; dx <= half; dx++)
                 {
-                    Color32 col = r == 0 ? OfferGoldGl : r == 1 ? (Mathf.Abs(dx) <= 1 ? OfferGoldGl : OfferGoldHi) : r == 2 ? OfferGoldHi : OfferGoldMd;
+                    Color32 col = r == 0 ? ivoryBright : r <= 2 ? OfferBone : OfferGoldGl;
                     DotPx(hp, cxD + dx, y, col);
                 }
             }
@@ -1795,6 +1823,323 @@ namespace UI.Game2D
         {
             TextK(f, s, x + offPx, y + offPx, k, Game2DKit.Dark);
             return TextK(f, s, x, y, k, c);
+        }
+
+        /// <summary>タグバッジの色 (整備盤・提示カード・店の詳細ヘッダで共通利用)。</summary>
+        internal static Color32 AxisColor(string axis) => AxisColorOf(axis);
+
+        /// <summary>1× dot Alpha ブレンド補助 (ショップのカード棚など 480×270 キャンバス用)。</summary>
+        private static void SetDotA(KitPix p, int x, int y, Color32 c, float a)
+        {
+            if (x < 0 || y < 0 || x >= p.w || y >= p.h || a <= 0.004f) return;
+            int idx = (p.h - 1 - y) * p.w + x;
+            p.px[idx] = BlendOver(p.px[idx], c, a);
+        }
+
+        private static Color32 DimIf(Color32 c, bool dim) => dim ? Mix(c, Game2DKit.Dark, 0.38f) : c;
+
+        /// <summary>
+        /// ショップ「カード」タブ用の 1× dot 提示カード描画 (A-5 / A-6)。
+        /// 報酬提示カード (<see cref="DrawTerminalFace"/>) と同一の八角彫り込み金属枠・レア四隅金金具・
+        /// フルブリード切抜きアート・下部 Bayer フェード・カード名・種別/レアタグを描画する。
+        /// </summary>
+        internal static void DrawShopTerminalCard(KitPix p, int x0, int y0, int cw, int ch,
+            CombatSystem.TerminalKind kind, bool rare, bool selected, bool hovered, bool disabled,
+            string name, string kindLabel, string marksText, Color32[] art)
+        {
+            CardPalette pal = kind == CombatSystem.TerminalKind.Attack ? PalAttack
+                            : kind == CombatSystem.TerminalKind.Block ? PalBlock
+                            : PalSupport;
+            const int Bezel = 5, OutCh = 4, InCh = 6;
+            int ix0 = Bezel, iy0 = Bezel, iw = cw - 2 * Bezel, ih = ch - 2 * Bezel;
+
+            Color32 deep = DimIf(pal.deep, disabled);
+            Color32 body = DimIf(pal.body, disabled);
+            Color32 mid = DimIf(pal.mid, disabled);
+            Color32 hi = DimIf(pal.hi, disabled);
+            Color32 gl = DimIf(pal.gl, disabled);
+            Color32 well = pal.well;
+            if (selected && !disabled)
+            {
+                hi = Mix(hi, new Color32(255, 252, 245, 255), 0.24f);
+                mid = Mix(mid, new Color32(255, 250, 240, 255), 0.14f);
+                body = Mix(body, mid, 0.20f);
+            }
+            Color32 corGl = DimIf(rare ? OfferGoldGl : gl, disabled);
+            Color32 corHi = DimIf(rare ? OfferGoldHi : hi, disabled);
+            Color32 corMd = DimIf(rare ? OfferGoldMd : mid, disabled);
+            Color32 corDk = DimIf(rare ? OfferGoldDk : deep, disabled);
+
+            // 1) 八角ドロップシャドウ
+            int shX = selected ? 2 : 1, shY = selected ? 4 : 2;
+            float shA = selected ? 0.52f : 0.36f;
+            var shCol = new Color32(4, 3, 6, 255);
+            for (int ly = 0; ly < ch; ly++)
+            {
+                int cut = Mathf.Max(0, Mathf.Max(OutCh - ly, OutCh - (ch - 1 - ly)));
+                int lx0 = cut, lx1 = cw - 1 - cut;
+                int sy = ly + shY;
+                if (sy >= ch)
+                {
+                    for (int lx = lx0; lx <= lx1; lx++) SetDotA(p, x0 + lx + shX, y0 + sy, shCol, shA);
+                }
+                else
+                {
+                    int cutC = Mathf.Max(0, Mathf.Max(OutCh - sy, OutCh - (ch - 1 - sy)));
+                    int startX = Mathf.Max(lx0, (cw - 1 - cutC) - shX + 1);
+                    for (int lx = startX; lx <= lx1; lx++) SetDotA(p, x0 + lx + shX, y0 + sy, shCol, shA);
+                }
+            }
+
+            // 2) 選択グロー (isSel のみ 2 段外枠) / ホバープレビュー (isFocus && !isSel は控えめな 1px 細線のみ・A-6)
+            if (selected)
+            {
+                Color32 glowCol = disabled ? Game2DKit.Dim : Mix(rare ? OfferGoldHi : pal.hi, OfferBone, 0.42f);
+                for (int r = 2; r >= 1; r--)
+                {
+                    int ew = cw + r * 2, eh = ch + r * 2, ech = OutCh + r;
+                    float a = r == 1 ? 0.80f : 0.34f;
+                    for (int ly = -r; ly < ch + r; ly++)
+                        for (int lx = -r; lx < cw + r; lx++)
+                            if (InChamfer(lx + r, ly + r, ew, eh, ech) && !InChamfer(lx + r - 1, ly + r - 1, ew - 2, eh - 2, ech - 1))
+                                SetDotA(p, x0 + lx, y0 + ly, glowCol, a);
+                }
+            }
+            else if (hovered)
+            {
+                int ew = cw + 2, eh = ch + 2, ech = OutCh + 1;
+                for (int ly = -1; ly <= ch; ly++)
+                    for (int lx = -1; lx <= cw; lx++)
+                        if (InChamfer(lx + 1, ly + 1, ew, eh, ech) && !InChamfer(lx, ly, cw, ch, OutCh))
+                            SetDotA(p, x0 + lx, y0 + ly, Game2DKit.K5bGoldMid, 0.82f);
+            }
+
+            // 3) 外周 1 dot 八角輪郭 + 黒曜キャビティ地
+            {
+                int ew = cw + 2, eh = ch + 2, ech = OutCh + 1;
+                if (!hovered || selected)
+                {
+                    for (int ly = -1; ly <= ch; ly++)
+                        for (int lx = -1; lx <= cw; lx++)
+                            if (InChamfer(lx + 1, ly + 1, ew, eh, ech) && !InChamfer(lx, ly, cw, ch, OutCh))
+                                p.Set(x0 + lx, y0 + ly, OfferEdge);
+                }
+                for (int ly = iy0; ly < iy0 + ih; ly++)
+                    for (int lx = ix0; lx < ix0 + iw; lx++)
+                        if (InChamfer(lx - ix0, ly - iy0, iw, ih, InCh))
+                            p.Set(x0 + lx, y0 + ly, well);
+            }
+
+            // 4) フルブリード切抜き CardArt (62×36 を 94×54 スケールで上部 49 dot に描画 + 下端 10 dot Bayer フェード)
+            const int ArtBot = 54, FadeSpan = 10;
+            const int AW = BattleLcdLayout.ArtW, AH = BattleLcdLayout.ArtH;
+            if (art != null && art.Length >= AW * AH)
+            {
+                int fadeStart = ArtBot - FadeSpan;
+                for (int ly = iy0; ly < ArtBot; ly++)
+                {
+                    int srcY = Mathf.Clamp((ly - iy0) * AH / 54, 0, AH - 1);
+                    int artRow = (AH - 1 - srcY) * AW;
+                    bool inFade = ly >= fadeStart;
+                    float uFade = inFade ? (ly - fadeStart) / (float)FadeSpan : 0f;
+                    int bayRow = (ly & 3) * 4;
+                    for (int lx = ix0; lx < ix0 + iw; lx++)
+                    {
+                        if (!InChamfer(lx - ix0, ly - iy0, iw, ih, InCh)) continue;
+                        if (inFade)
+                        {
+                            float bay = Bayer4[bayRow + (lx & 3)] * (1f / 16f);
+                            if (uFade * 1.15f > bay) continue;
+                        }
+                        int srcX = Mathf.Clamp((lx - ix0) * AW / iw, 0, AW - 1);
+                        var c = art[artRow + srcX];
+                        if (disabled) c = new Color32((byte)(c.r >> 1), (byte)(c.g >> 1), (byte)(c.b >> 1), 255);
+                        p.Set(x0 + lx, y0 + ly, new Color32(c.r, c.g, c.b, 255));
+                    }
+                }
+            }
+
+            // 5) 八角金属ベゼル + 内縁落ち影 (アートの上から重ねて物理切抜き)
+            for (int ly = 0; ly < ch; ly++)
+            {
+                for (int lx = 0; lx < cw; lx++)
+                {
+                    if (!InChamfer(lx, ly, cw, ch, OutCh)) continue;
+                    bool inCav = InChamfer(lx - ix0, ly - iy0, iw, ih, InCh);
+                    if (!inCav)
+                    {
+                        int dOut = ChamferDistEdge(lx, ly, cw, ch, OutCh);
+                        int cdIn = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, InCh);
+                        int dl = lx, dr = cw - 1 - lx, dt = ly, db = ch - 1 - ly;
+                        bool onTop = dt <= dl && dt <= dr && dt <= db;
+                        bool onLeft = dl < dt && dl <= db && dl < dr;
+                        bool onLit = onTop || onLeft;
+                        bool inCor = (lx < Bezel + InCh || lx >= cw - Bezel - InCh) && (ly < Bezel + InCh || ly >= ch - Bezel - InCh);
+
+                        Color32 c;
+                        if (cdIn == -1) c = inCor && onLit ? corGl : inCor ? corHi : mid;
+                        else if (cdIn == -2) c = inCor ? corMd : OfferEdge;
+                        else if (dOut == 0) c = onLit ? ((selected && onTop) ? gl : hi) : deep;
+                        else if (dOut == 1) c = onLit ? (inCor ? corHi : mid) : body;
+                        else if (dOut == 2) c = onLit ? mid : Mix(deep, body, 0.72f);
+                        else c = onLit ? body : Mix(deep, body, 0.62f);
+                        p.Set(x0 + lx, y0 + ly, c);
+                    }
+                    else
+                    {
+                        int cd = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, InCh);
+                        if (cd == 0)
+                        {
+                            if (ly - iy0 <= InCh || lx - ix0 <= InCh) SetDotA(p, x0 + lx, y0 + ly, new Color32(5, 4, 8, 255), 0.72f);
+                            else SetDotA(p, x0 + lx, y0 + ly, corMd, 0.35f);
+                        }
+                        else if (cd == 1 && (ly - iy0 <= InCh + 1 || lx - ix0 <= InCh + 1))
+                            SetDotA(p, x0 + lx, y0 + ly, new Color32(5, 4, 8, 255), 0.36f);
+                    }
+                }
+            }
+
+            // 6) 四隅角金具 & コーナー装飾 (レアはアンティーク金)
+            int ornLvl = pal.orn + (rare ? 1 : 0);
+            int[] cxs = { Bezel + 2, cw - Bezel - 3, Bezel + 2, cw - Bezel - 3 };
+            int[] cys = { Bezel + 2, Bezel + 2, ch - Bezel - 3, ch - Bezel - 3 };
+            int[] sxs = { 1, -1, 1, -1 };
+            int[] sys = { 1, 1, -1, -1 };
+            for (int ci = 0; ci < 4; ci++)
+            {
+                int cxc = cxs[ci], cyc = cys[ci], sx = sxs[ci], sy = sys[ci];
+                Color32 cdc = Mix(corMd, corDk, 0.35f);
+                p.Set(x0 + cxc, y0 + cyc, (sx == 1 && sy == 1) ? corGl : corHi);
+                p.Set(x0 + cxc + sx, y0 + cyc, corMd);
+                p.Set(x0 + cxc, y0 + cyc + sy, corMd);
+                if (ornLvl >= 1)
+                    for (int k = 1; k < 4; k++) p.Set(x0 + cxc + sx * k, y0 + cyc - sy * k, k < 3 ? corHi : cdc);
+                if (ornLvl >= 2)
+                    for (int k = 3; k < 9; k++)
+                    {
+                        p.Set(x0 + (sx > 0 ? k : cw - 1 - k), y0 + (sy > 0 ? 1 : ch - 2), sy > 0 ? corHi : corMd);
+                        p.Set(x0 + (sx > 0 ? 1 : cw - 2), y0 + (sy > 0 ? k : ch - 1 - k), sx > 0 ? corHi : corMd);
+                    }
+            }
+
+            // サイドリベット + 上下ダイヤ象嵌
+            int midY = ch / 2;
+            p.Set(x0 + 2, y0 + midY, hi); p.Set(x0 + 2, y0 + midY + 1, deep);
+            p.Set(x0 + cw - 3, y0 + midY, mid); p.Set(x0 + cw - 3, y0 + midY + 1, deep);
+            int cx = x0 + cw / 2;
+            if (rare)
+            {
+                int ty = y0 + 2;
+                p.Set(cx, ty - 1, corGl);
+                p.Set(cx - 2, ty, corMd); p.Set(cx - 1, ty, corHi); p.Set(cx, ty, corGl); p.Set(cx + 1, ty, corHi); p.Set(cx + 2, ty, corMd);
+                p.Set(cx, ty + 1, corMd);
+            }
+            {
+                int by = y0 + ch - 3;
+                p.Set(cx, by - 1, corGl);
+                p.Set(cx - 2, by, corMd); p.Set(cx - 1, by, corHi); p.Set(cx, by, corGl); p.Set(cx + 1, by, corHi); p.Set(cx + 2, by, corMd);
+                p.Set(cx, by + 1, corMd);
+            }
+
+            // 7) 境界ヘアライン + ダイヤ
+            int barY = y0 + ArtBot;
+            int dx0 = x0 + Bezel + 5, dx1 = x0 + cw - Bezel - 5;
+            float half = Mathf.Max(1f, (dx1 - dx0) * 0.5f);
+            for (int x = dx0; x < dx1; x++)
+            {
+                float d = Mathf.Abs(x - cx) / half;
+                if (d < 0.72f) p.Set(x, barY, corMd);
+                else if (d < 0.94f) SetDotA(p, x, barY, corMd, 0.45f);
+            }
+            p.Set(cx, barY - 1, corHi);
+            p.Set(cx - 1, barY, corHi); p.Set(cx, barY, Mix(corHi, OfferBone, 0.6f)); p.Set(cx + 1, barY, corHi);
+            p.Set(cx, barY + 1, corMd);
+
+            // 8) カード名 (中央揃え・暗影付き)
+            string nm = Game2DJpFont.Clip(name ?? "", cw - 14);
+            int nw = Game2DJpFont.Width(nm);
+            Color32 nameCol = disabled ? Game2DKit.Dim : (rare ? new Color32(252, 238, 198, 255) : pal.name);
+            Game2DJpFont.Draw(p, nm, cx - nw / 2 + 1, y0 + 60, Game2DKit.Dark);
+            Game2DJpFont.Draw(p, nm, cx - nw / 2, y0 + 59, nameCol);
+
+            // 9) 下段リボンタグ群 (種別 + レア/条件/タグ。効果説明は下段詳細ベイへ委任)
+            var pillTexts = new List<string>(3);
+            var pillCols = new List<Color32>(3);
+            if (!string.IsNullOrEmpty(kindLabel))
+            {
+                pillTexts.Add(kindLabel);
+                pillCols.Add(disabled ? Game2DKit.Faint : pal.hi);
+            }
+            if (!string.IsNullOrEmpty(marksText))
+            {
+                var parts = marksText.Split('・');
+                for (int pi = 0; pi < parts.Length && pillTexts.Count < 3; pi++)
+                {
+                    string pt = parts[pi].Trim();
+                    if (string.IsNullOrEmpty(pt) || pt == kindLabel) continue;
+                    Color32 ac = disabled ? Game2DKit.Faint
+                               : pt == "レア" ? OfferGoldHi
+                               : AxisColorOf(pt).r != Game2DKit.Dim.r || AxisColorOf(pt).g != Game2DKit.Dim.g ? AxisColorOf(pt)
+                               : Mix(pal.hi, OfferBone, 0.35f);
+                    pillTexts.Add(pt);
+                    pillCols.Add(ac);
+                }
+            }
+            if (pillTexts.Count > 0)
+            {
+                int availW = cw - 2 * Bezel - 4;
+                int pad = 5, gap = 3;
+                int[] ws = new int[pillTexts.Count];
+                int tot = 0;
+                for (int i = 0; i < pillTexts.Count; i++) { ws[i] = Game2DJpFont.Width(pillTexts[i]) + pad * 2; tot += ws[i]; }
+                tot += (pillTexts.Count - 1) * gap;
+                if (tot > availW)
+                {
+                    pad = 3; gap = 2; tot = 0;
+                    for (int i = 0; i < pillTexts.Count; i++) { ws[i] = Game2DJpFont.Width(pillTexts[i]) + pad * 2; tot += ws[i]; }
+                    tot += (pillTexts.Count - 1) * gap;
+                }
+                int px = cx - Mathf.Min(tot, availW) / 2;
+                int py = y0 + 75;
+                const int Ph = 13;
+                for (int i = 0; i < pillTexts.Count; i++)
+                {
+                    int w = ws[i];
+                    if (px + w > x0 + cw - Bezel - 1) break;
+                    Color32 ac = pillCols[i];
+                    Color32 bg = Mix(new Color32(12, 10, 15, 255), ac, 0.18f);
+                    Color32 rimHi = Mix(ac, OfferBone, 0.32f);
+                    Color32 rimDk = Mix(new Color32(14, 10, 14, 255), ac, 0.45f);
+                    p.Rect(px + 1, py, w - 2, 1, rimHi);
+                    p.Rect(px + 1, py + Ph - 1, w - 2, 1, rimDk);
+                    p.Rect(px, py + 1, 1, Ph - 2, ac);
+                    p.Rect(px + w - 1, py + 1, 1, Ph - 2, rimDk);
+                    p.Rect(px + 1, py + 1, w - 2, Ph - 2, bg);
+                    Color32 tc = disabled ? Game2DKit.Dim : Mix(ac, OfferBone, 0.58f);
+                    Game2DJpFont.Draw(p, pillTexts[i], px + pad, py + 2, tc);
+                    px += w + gap;
+                }
+            }
+
+            // 10) 選択中のみ上部 ▼ インジケータ (白縁取り + 暗縁取りで高コントラスト)
+            if (selected)
+                DrawShopChevron(p, cx, y0 - 2);
+        }
+
+        /// <summary>1× dot の高コントラスト選択 ▼ (黒縁 + 明象牙)。</summary>
+        internal static void DrawShopChevron(KitPix p, int cx, int tipY)
+        {
+            for (int row = 0; row < 4; row++)
+            {
+                int hw = row;
+                int y = tipY - row;
+                p.Set(cx - hw - 1, y, OfferEdge);
+                p.Set(cx + hw + 1, y, OfferEdge);
+                if (row == 0) p.Set(cx, y + 1, OfferEdge);
+                for (int dx = -hw; dx <= hw; dx++)
+                    p.Set(cx + dx, y, row == 3 ? OfferGoldGl : OfferBone);
+            }
+            for (int dx = -4; dx <= 4; dx++) p.Set(cx + dx, tipY - 4, OfferEdge);
         }
 
         /// <summary>軸バッジの色 (整備盤の種火配色と整合しつつ暗いカード面で読みやすい彩度に保つ)。</summary>

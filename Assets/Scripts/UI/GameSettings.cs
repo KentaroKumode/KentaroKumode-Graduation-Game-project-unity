@@ -25,17 +25,17 @@ namespace UI
             new Def { pref = "Settings.bgm",      name = "BGM",        min = 1, max = 100, def = 100, desc = "音楽の音量 (メインの音量に掛かる)。" },
             new Def { pref = "Settings.se",       name = "SE",         min = 1, max = 100, def = 80,  desc = "効果音の音量 (メインの音量に掛かる)。" },
             new Def { pref = "Settings.bright",   name = "明るさ",     min = 1, max = 100, def = 50,  desc = "液晶全体の明るさ。 50 が標準。" },
-            new Def { pref = "Settings.scan",     name = "走査線",     min = 0, max = 100, def = 50,  desc = "横線の暗い帯の濃さ。 50 が標準・0 で切。" },
-            new Def { pref = "Settings.curve",    name = "湾曲",       min = 0, max = 100, def = 50,  desc = "画面のふくらみ。 50 が標準・0 で平ら。" },
-            new Def { pref = "Settings.chroma",   name = "色収差",     min = 0, max = 100, def = 50,  desc = "縁ほど赤と青がずれる強さ。 50 が標準・0 で切。" },
-            new Def { pref = "Settings.vignette", name = "ビネット",   min = 0, max = 100, def = 50,  desc = "四隅の暗さ。 50 が標準・0 で切。" },
-            new Def { pref = "Settings.noise",    name = "ノイズ",     min = 0, max = 100, def = 50,  desc = "横線のノイズとフィルムの粒。 50 が標準・0 で切。" },
+            new Def { pref = "Settings.scan",     name = "走査線",     min = 0, max = 100, def = 25,  desc = "横線の暗い帯の濃さ。 25 が標準・0 で切。" },
+            new Def { pref = "Settings.curve",    name = "湾曲",       min = 0, max = 100, def = 25,  desc = "画面のふくらみ。 25 が標準・0 で平ら。" },
+            new Def { pref = "Settings.chroma",   name = "色収差",     min = 0, max = 100, def = 25,  desc = "縁ほど赤と青がずれる強さ。 25 が標準・0 で切。" },
+            new Def { pref = "Settings.vignette", name = "ビネット",   min = 0, max = 100, def = 25,  desc = "四隅の暗さ。 25 が標準・0 で切。" },
+            new Def { pref = "Settings.noise",    name = "ノイズ",     min = 0, max = 100, def = 25,  desc = "横線のノイズとフィルムの粒。 25 が標準・0 で切。" },
             // 2026-11-16 (作者の依頼「走査線で文章が読みづらい」): 液晶のドット字の行送りと字の送りに足す dot (Game2DJpFont.LineH / Advance が読む・全部の画面の文に効く)
             //   行間の既定は 1 (2026-11-17・作者の依頼)。 保存した値がある人はそれが優先 (V の PlayerPrefs.GetInt(pref, def))。 既定に戻すのは設定の窓の [既定に戻す]
             new Def { pref = "Settings.lineGap",  name = "行間",       min = 0, max = MaxLineGap, def = 1, desc = "文の行と行の間に足す。 1 が標準。" },
             new Def { pref = "Settings.charGap",  name = "字間",       min = 0, max = MaxCharGap, def = 0, desc = "字と字の間に足す。 0 が標準。" },
             // 2026-11-17 (作者の依頼): ブルーム (にじみ) の強さ。 液晶の _Bloom と _Halo に掛ける (周りの明るさでの抑え方は変えない・Game2DSettingsApply)
-            new Def { pref = "Settings.bloom",    name = "ブルーム",   min = 0, max = 100, def = 50,  desc = "明るい所から光がにじむ強さ。 50 が標準・0 で切。" },
+            new Def { pref = "Settings.bloom",    name = "ブルーム",   min = 0, max = 100, def = 25,  desc = "明るい所から光がにじむ強さ。 25 が標準・0 で切。" },
             new Def { pref = "Settings.parry",    name = "パリィ",     min = 0, max = 1,   def = 1,   desc = "致死攻撃の回避。1=手動タイミング入力 / 0=オート(確率)。" },
         };
 

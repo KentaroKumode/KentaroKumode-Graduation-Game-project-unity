@@ -18,7 +18,15 @@ namespace UI.Game2D
 
         private static readonly GameSettings.Key[] ScreenKeys = { GameSettings.Key.Bright, GameSettings.Key.Scan, GameSettings.Key.Curve, GameSettings.Key.Chroma, GameSettings.Key.Vignette, GameSettings.Key.Noise,
                                                                   GameSettings.Key.Bloom, GameSettings.Key.LineGap, GameSettings.Key.CharGap };      // ブルーム (2026-11-17)・行間・字間 (2026-11-16)
+        private static readonly GameSettings.Key[] CrtKeys = { GameSettings.Key.Scan, GameSettings.Key.Curve, GameSettings.Key.Chroma, GameSettings.Key.Vignette, GameSettings.Key.Noise, GameSettings.Key.Bloom };
         private static readonly GameSettings.Key[] SoundKeys = { GameSettings.Key.Master, GameSettings.Key.Bgm, GameSettings.Key.Se };
+
+        private static bool IsCrispMode()
+        {
+            for (int i = 0; i < CrtKeys.Length; i++)
+                if (GameSettings.Get(CrtKeys[i]) != 0) return false;
+            return true;
+        }
 
         private static Game2DSettingsPanel _inst;
         private ScreenDef _def;
@@ -165,7 +173,8 @@ namespace UI.Game2D
             if (k == GameSettings.Key.Bright) return v == 50 ? "標準" : "標準の ×" + GameSettings.Brightness.ToString("0.00");
             if (k == GameSettings.Key.LineGap || k == GameSettings.Key.CharGap) return v == GameSettings.Defs[(int)k].def ? "標準" : "+" + v + " dot";      // 標準 = 既定の値 (行間は 1・2026-11-17)
             if (v == 0) return "切";
-            return v == 50 ? "標準" : "標準の ×" + GameSettings.FxScale(k).ToString("0.00");
+            int def = GameSettings.Defs[(int)k].def;
+            return v == def ? "標準" : "強さ " + v + "%";
         }
 
         private ScreenDef Build()
@@ -180,15 +189,25 @@ namespace UI.Game2D
                 canvas = _settings,
                 footer = null,
             };
-            d.buttons.Add(new ModalBtn { label = "すべて既定に戻す", action = "reset", left = true });
+            d.buttons.Add(new ModalBtn { label = IsCrispMode() ? "標準 CRT" : "くっきり表示", action = "crt_preset", left = true });
+            d.buttons.Add(new ModalBtn { label = "既定に戻す", action = "reset", left = true });
             d.buttons.Add(new ModalBtn { label = KeyGlyph.Esc + " 閉じる", action = "close", primary = true });
             d.onAction = (a, _) =>
             {
                 if (a == "close") { Close(); return; }
+                if (a == "crt_preset")
+                {
+                    bool toStandard = IsCrispMode();
+                    foreach (var k in CrtKeys) GameSettings.Set(k, toStandard ? GameSettings.Defs[(int)k].def : 0);
+                    Rebuild();
+                    modal.ShowToast(toStandard ? "標準 CRT (既定 25) に戻した" : "くっきり表示 (CRT 効果をすべて切) にした");
+                    return;
+                }
                 if (a == "reset")
                 {
                     foreach (var k in ScreenKeys) GameSettings.Set(k, GameSettings.Defs[(int)k].def);
                     foreach (var k in SoundKeys) GameSettings.Set(k, GameSettings.Defs[(int)k].def);
+                    Rebuild();
                     modal.ShowToast("既定に戻した");
                 }
             };
@@ -532,7 +551,7 @@ namespace UI.Game2D
                 if (remW > 8 && !string.IsNullOrEmpty(status))
                     Game2DJpFont.Draw(p, Game2DJpFont.Clip(status, remW), sx, y1, statusCol);
                 if (!string.IsNullOrEmpty(desc))
-                    Game2DJpFont.Draw(p, Game2DJpFont.Clip(desc, maxW), tx, y2, Game2DKit.Dim);
+                    Game2DJpFont.Draw(p, Game2DJpFont.Clip(desc, maxW), tx, y2, Game2DKit.Ink);
             }
 
             public void DrawOverlay(KitPix p) { }

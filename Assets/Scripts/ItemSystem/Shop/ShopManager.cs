@@ -224,13 +224,8 @@ namespace ItemSystem.Shop
             return true;
         }
 
-        /// <summary>囮罠 (8G) を買う。 在庫の上限は無い。</summary>
-        public bool TryBuyLure(RunState run)
-        {
-            if (!TryBuyMapTool(run, GameLoop.ItemIds.Lure, MapSystem.FreeMove.FreeMapParams.ShopLurePrice)) return false;
-            MetaProgression.Achievements.AchievementService.NoteShopPurchase(run.coins, countsAsItem: true, surcharged: false);   // 囮罠は品 (清貧に数える・作者 2026-11-17)
-            return true;
-        }
+        /// <summary>[撤去 2026-12-14] 囮罠はゲームから廃止されたため常に false を返す。</summary>
+        public bool TryBuyLure(RunState run) => false;
 
         /// <summary>値下げ交渉の後の割増 (<see cref="RobberySurcharge"/>) が今の店の品の値段に掛かっているか (実績〈面の皮〉が読む)。</summary>
         public static bool RobberySurchargeActive(RunState run)
@@ -351,7 +346,8 @@ namespace ItemSystem.Shop
             //   **枠を武器 (購入 0.12/ラン) と旧・拡張枠 (0.00/ラン) から移した。** 陳列数 12 は据え置き。
             //   パッシブは購入 6.12/ラン の主力枠で、 パッシブ購入数はクリア率の主要駆動源
             //   (旧測定: 7.30 → 9.37 個で 57.8% → 68.3%)。 死に枠を主力枠へ振り替える。
-            for (int i = 0; i < 5; i++)
+            // パッシブ ×6 (2026-12-14: 囮罠廃止に伴い物資の包を右下へ移し、上段を秘宝 6 枠へ拡張)
+            for (int i = 0; i < 6; i++)
                 inv.slots.Add(BuildSlot(ShopSlotKind.Passive, inv.priceMultiplier));
             _passUpSlotsLeft = 0;
 

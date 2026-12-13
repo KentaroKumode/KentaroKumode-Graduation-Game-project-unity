@@ -177,7 +177,7 @@ namespace MapSystem.FreeMove
         /// <summary>踏んだ追跡者を足止めするターン。</summary>
         public const int LureHoldTurns = 2;
         public const int ShopLurePrice = 8;
-        public const int StartLures = 2;
+        public const int StartLures = 0;
 
         // ── 物資の補給 ─────────────────────────────────────────
         /// <summary>通常戦・エリート戦の物資 (2026-11-04: 30 / 80 → 0)。 物資は店で買って補給する。

@@ -16,13 +16,12 @@ namespace UI.Game2D
         public const int TabSell = 2;
 
         public const int ActionPack = -3;
-        public const int ActionLure = -4;
 
         public sealed class ShelfEntry
         {
             public int col, row;
-            public int actionId;          // 0..9 = ShopInventory slot index, -3 = 物資の包, -4 = 囮罠
-            public string name, kindLabel, groupLabel, priceText, detailPriceText, desc, iconId, badgeText;
+            public int actionId;          // 0..10 = ShopInventory slot index, -3 = 物資の包
+            public string name, axis, kindLabel, groupLabel, priceText, detailPriceText, desc, iconId, badgeText;
             public ItemRarity? rarity;
             public bool soldOut, disabled, isSupply, advised;
         }
@@ -30,6 +29,7 @@ namespace UI.Game2D
         public sealed class CardEntry
         {
             public int slotIndex;
+            public CombatSystem.TerminalKind kind;
             public string id, name, kindLabel, marksText, shortEffect, priceText, desc;
             public Color32 kindColor;
             public bool rare, soldOut, disabled, advised;
@@ -314,8 +314,8 @@ namespace UI.Game2D
             else if (tab == TabCards) glint |= DrawCards(p, glintTick);
             else glint |= DrawSell(p, glintTick);
 
-            // 4. 下段ベイ (専用行商人台詞窓 ⇔ 品詳細)
-            _bottomBayR = new RectInt(16, 180, 448, 52);
+            // 4. 下段ベイ (専用行商人台詞窓 ⇔ 品詳細・A-7 で 3 行説明の行間確保のため 176..234 へ拡張)
+            _bottomBayR = new RectInt(16, 176, 448, 58);
             int focus = FocusIndex;
             if (_showDialogue || focus < 0)
                 DrawDialogueBottomBay(p, CurrentCount > 0);
@@ -340,7 +340,7 @@ namespace UI.Game2D
             }
             if (_hoverKw && !string.IsNullOrEmpty(kwTip) && _kwR.width > 0)
             {
-                Game2DModal.ItemTip(p, SplitTip(kwTip), _kwR);
+                DrawKwBanner(p, kwTip, _kwR);
                 return;
             }
             if (_hoverBtn >= 0 && _hoverBtn < buttons.Count && _hoverBtn < _btnR.Count)
@@ -348,6 +348,31 @@ namespace UI.Game2D
                 string tip = buttons[_hoverBtn].tip;
                 if (!string.IsNullOrEmpty(tip))
                     Game2DModal.ItemTip(p, SplitTip(tip), _btnR[_hoverBtn]);
+            }
+        }
+
+        /// <summary>「出現」ホバー説明を HUD 直下の空き帯 (y=28..43) に 1 行コンパクト帯で表示し、上段秘宝の遮蔽を防ぐ (B-3)。</summary>
+        private static void DrawKwBanner(KitPix p, string tip, RectInt anchor)
+        {
+            const int H = 15;
+            int maxW = 448 - 12;
+            string line = Game2DJpFont.Clip(tip, maxW);
+            int w = Game2DJpFont.Width(line) + 12;
+            int x = Mathf.Clamp(anchor.x + (anchor.width - w) / 2, 16, 464 - w);
+            int y = anchor.yMax + 1;
+            p.Box(x, y, w, H, new Color32(18, 16, 18, 255), Game2DKit.K5bGoldHi);
+            int colon = line.IndexOf(": ");
+            if (colon > 0)
+            {
+                string head = line.Substring(0, colon + 2);
+                string rest = line.Substring(colon + 2);
+                int hx = x + 6;
+                hx += Game2DJpFont.Draw(p, head, hx, y + 2, Game2DKit.Amber);
+                Game2DJpFont.Draw(p, rest, hx, y + 2, Game2DKit.Ivory);
+            }
+            else
+            {
+                Game2DJpFont.Draw(p, line, x + 6, y + 2, Game2DKit.Ivory);
             }
         }
 
@@ -461,22 +486,21 @@ namespace UI.Game2D
             }
         }
 
-        // ── タブ 0: 棚 (秘宝 5 + 消耗品 3 + 賽 1 + 素材 1 + 補給 2・縦仕切りなし) ──
+        // ── タブ 0: 棚 (上段: 秘宝 6 / 下段: 消耗品 3 + 賽 1 + 素材 1 + 補給 1・縦仕切りなし) ──
 
         private bool DrawShelf(KitPix p, int glintTick)
         {
             bool glint = false;
             // 段見出し (壁板に馴染むドロップシャドウ付き・暗い木壁上でも視認できる明度)
             DrawTextShadow(p, "秘宝", 86, 30, ShelfHeadingCol);
-            DrawTextShadow(p, "補給", 390, 30, ShelfHeadingCol);
 
             string prevRow1Group = null;
             for (int i = 0; i < shelfItems.Count; i++)
             {
                 var e = shelfItems[i];
-                if (e.row == 1 && e.col < 5 && !string.IsNullOrEmpty(e.groupLabel) && e.groupLabel != prevRow1Group)
+                if (e.row == 1 && !string.IsNullOrEmpty(e.groupLabel) && e.groupLabel != prevRow1Group)
                 {
-                    int gx = 84 + e.col * 60 + 2;
+                    int gx = 84 + e.col * 61 + 2;
                     DrawTextShadow(p, e.groupLabel, gx, 106, ShelfHeadingCol);
                     prevRow1Group = e.groupLabel;
                 }
@@ -486,18 +510,19 @@ namespace UI.Game2D
             for (int i = 0; i < shelfItems.Count; i++)
             {
                 var e = shelfItems[i];
-                int cellX = e.col < 5 ? 84 + e.col * 60 : 390;
+                int cellX = 84 + e.col * 61;
                 const int CellW = 56;
                 int cx = cellX + CellW / 2;
-                int shelfY = e.row == 0 ? 74 : 156;
-                int tagY = e.row == 0 ? 81 : 161;
+                int shelfY = e.row == 0 ? 74 : 154;
+                int tagY = e.row == 0 ? 81 : 159;
 
-                var hitR = new RectInt(cellX, e.row == 0 ? 40 : 118, CellW, e.row == 0 ? 58 : 60);
+                var hitR = new RectInt(cellX, e.row == 0 ? 40 : 116, CellW, e.row == 0 ? 58 : 60);
                 _itemR.Add(hitR);
 
                 bool isSel = i == sel;
                 bool isFocus = i == focus;
-                bool lift = (isSel || isFocus) && !e.soldOut;
+                // A-6: 確定選択 (isSel) のみ持ち上げ + 金枠 + ▼。ホバーのみ (isFocus && !isSel) は控えめな細角印のみ
+                bool lift = isSel && !e.soldOut;
 
                 int ix = cx - 16;
                 int iy = shelfY - 31 - (lift ? 2 : 0);
@@ -512,25 +537,31 @@ namespace UI.Game2D
                     else
                         p.SubPane(ix, iy, 32, 32, Game2DKit.Off, Game2DKit.K5bGoldDim);
 
-                    if (isFocus || isSel)
+                    if (isSel)
                     {
-                        var tickCol = isSel ? (e.disabled ? Game2DKit.Ink : Game2DKit.Gold) : Game2DKit.K5bAmberHi;
-                        p.Ticks(ix - 3, iy - 3, 38, 38, tickCol, 5);
+                        p.Ticks(ix - 3, iy - 3, 38, 38, e.disabled ? Game2DKit.Ink : Game2DKit.Gold, 5);
+                        Game2DModal.DrawShopChevron(p, cx, iy - 2);
+                    }
+                    else if (isFocus)
+                    {
+                        p.Ticks(ix - 2, iy - 2, 36, 36, Game2DKit.K5bGoldMid, 3);
                     }
 
-                    if (!string.IsNullOrEmpty(e.badgeText) && e.col == 5 && e.row == 0)
+                    if (!string.IsNullOrEmpty(e.badgeText) && e.col == 5 && e.row == 1)
                     {
                         int bw = Game2DJpFont.Width(e.badgeText) + 6;
                         int bx = 448 - bw;
-                        p.Box(bx, 29, bw, 13, new Color32(22, 18, 16, 255), Game2DKit.K5bGoldDim);
-                        Game2DJpFont.Draw(p, e.badgeText, bx + 3, 30, e.disabled ? Game2DKit.Dim : Game2DKit.Amber);
+                        p.Box(bx, 105, bw, 13, new Color32(22, 18, 16, 255), Game2DKit.K5bGoldDim);
+                        Game2DJpFont.Draw(p, e.badgeText, bx + 3, 106, e.disabled ? Game2DKit.Dim : Game2DKit.Amber);
                     }
                 }
                 else
                 {
                     BlendRect(p, cx - 12, shelfY - 3, 24, 2, SoldSmudge, 0.45f);
-                    if (isFocus || isSel)
+                    if (isSel)
                         p.Ticks(cx - 17, shelfY - 32, 34, 34, Game2DKit.Dim, 4);
+                    else if (isFocus)
+                        p.Ticks(cx - 16, shelfY - 31, 32, 32, Game2DKit.Faint, 3);
                 }
 
                 bool tagSelected = isSel && !e.disabled && !e.soldOut;
@@ -543,12 +574,13 @@ namespace UI.Game2D
             return glint;
         }
 
-        // ── タブ 1: カード (カウンター直置き大型カード 3 枚・62×36 フル絵) ──
+        // ── タブ 1: カード (報酬提示カードと同一フレーム・A-5 / A-6) ──
 
         private bool DrawCards(KitPix p, int glintTick)
         {
             bool glint = false;
-            DrawTextShadow(p, "カードの棚", 86, 32, Game2DKit.Dim);
+            // B-4: 木壁上で読める明色 + 暗縁影
+            DrawTextOutline(p, "カードの棚", 86, 32, ShelfHeadingCol);
 
             int n = cardItems.Count;
             if (n == 0)
@@ -571,70 +603,33 @@ namespace UI.Game2D
                 int cx = cx0 + CW / 2;
                 bool isSel = i == sel;
                 bool isFocus = i == focus;
-                int cy0 = 54 - ((isSel || isFocus) && !c.soldOut ? 3 : 0);
+                // A-6: 確定選択 (isSel) のみ持ち上げ・金枠・▼・黄値札。ホバーのみは控えめな細枠プレビュー
+                int cy0 = 52 - (isSel && !c.soldOut ? 3 : 0);
 
-                _itemR.Add(new RectInt(cx0, 50, CW, 127));
+                _itemR.Add(new RectInt(cx0, 48, CW, 126));
                 _itemFxR.Add(new RectInt(cx0, cy0, CW, CH));
-
-                // カウンター天板の接地影
-                BlendRect(p, cx0 + 4, 154, CW - 8, 4, ShadowTint, 0.56f);
 
                 if (c.soldOut)
                 {
-                    p.SubPane(cx0, 54, CW, CH, Game2DKit.OffBody, Game2DKit.K5bGoldDim);
+                    BlendRect(p, cx0 + 4, 152, CW - 8, 4, ShadowTint, 0.50f);
+                    p.SubPane(cx0, 52, CW, CH, Game2DKit.OffBody, Game2DKit.K5bGoldDim);
                     int sw = Game2DJpFont.Width("売切");
-                    Game2DJpFont.Draw(p, "売切", cx - sw / 2, 54 + (CH - Game2DJpFont.Cell) / 2, Game2DKit.Faint);
-                    if (isSel || isFocus)
-                        p.Ticks(cx0 - 3, 51, CW + 6, CH + 6, Game2DKit.Dim, 5);
+                    Game2DJpFont.Draw(p, "売切", cx - sw / 2, 52 + (CH - Game2DJpFont.Cell) / 2, Game2DKit.Faint);
+                    if (isSel)
+                        p.Ticks(cx0 - 3, 49, CW + 6, CH + 6, Game2DKit.Dim, 5);
+                    else if (isFocus)
+                        p.Ticks(cx0 - 2, 50, CW + 4, CH + 4, Game2DKit.Faint, 3);
                 }
                 else
                 {
-                    Color32 rim = isSel ? Game2DKit.K5bAmberHi
-                                : isFocus ? Game2DKit.K5bGoldHi
-                                : c.disabled ? Game2DKit.K5bGoldDim
-                                : c.rare ? Game2DKit.Gold
-                                : c.kindColor;
-                    Color32 body = isSel ? new Color32(44, 36, 28, 255)
-                                 : isFocus ? new Color32(36, 30, 24, 255)
-                                 : c.disabled ? Game2DKit.OffBody
-                                 : new Color32(30, 25, 20, 255);
-                    p.SubPane(cx0, cy0, CW, CH, body, rim);
-
-                    var headCol = new Color32((byte)(c.kindColor.r / 3), (byte)(c.kindColor.g / 3), (byte)(c.kindColor.b / 3), 255);
-                    if (c.disabled) headCol = new Color32((byte)(headCol.r / 2), (byte)(headCol.g / 2), (byte)(headCol.b / 2), 255);
-                    p.Rect(cx0 + 2, cy0 + 2, CW - 4, 16, headCol);
-                    p.Rect(cx0 + 2, cy0 + 18, CW - 4, 1, rim);
-
-                    string nm = Game2DJpFont.Clip(c.name ?? "", CW - 10);
-                    Game2DJpFont.Draw(p, nm, cx - Game2DJpFont.Width(nm) / 2, cy0 + 4,
-                        c.disabled ? Game2DKit.Dim : (isSel || isFocus ? Game2DKit.Ivory : Game2DKit.Ink));
-
-                    // 62×36 フルカードアート (CardArt は下→上格納なので上下反転して打つ)
-                    int ax = cx - 31, ay = cy0 + 23;
-                    p.Box(ax - 1, ay - 1, 64, 38, Game2DKit.PlateEdge, Game2DKit.K5bGoldDim);
-                    BlitCardArt(p, Game2DBattleLcd.CardArt(c.id), ax, ay, c.disabled);
-
-                    string kind = c.kindLabel ?? "";
-                    Game2DJpFont.Draw(p, kind, cx0 + 8, cy0 + 65, c.disabled ? Game2DKit.Dim : c.kindColor);
-                    if (!string.IsNullOrEmpty(c.marksText))
-                    {
-                        int maxMarkW = Mathf.Max(16, CW - 20 - Game2DJpFont.Width(kind));
-                        string mk = Game2DJpFont.Clip(c.marksText, maxMarkW);
-                        Game2DJpFont.Draw(p, mk, cx0 + CW - 8 - Game2DJpFont.Width(mk), cy0 + 65,
-                            c.disabled ? Game2DKit.Faint : (c.rare ? Game2DKit.Gold : Game2DKit.Dim));
-                    }
-                    if (!string.IsNullOrEmpty(c.shortEffect))
-                    {
-                        string se = Game2DJpFont.Clip(c.shortEffect, CW - 10);
-                        Game2DJpFont.Draw(p, se, cx - Game2DJpFont.Width(se) / 2, cy0 + 81, c.disabled ? Game2DKit.Dim : Game2DKit.Ink);
-                    }
-
-                    if (isSel || isFocus)
-                        p.Ticks(cx0 - 3, cy0 - 3, CW + 6, CH + 6, isSel ? (c.disabled ? Game2DKit.Ink : Game2DKit.Gold) : Game2DKit.K5bAmberHi, 5);
+                    Game2DModal.DrawShopTerminalCard(
+                        p, cx0, cy0, CW, CH,
+                        c.kind, c.rare, isSel, isFocus && !isSel, c.disabled,
+                        c.name, c.kindLabel, c.marksText, Game2DBattleLcd.CardArt(c.id));
                 }
 
                 ItemRarity? cardGem = c.rare ? ItemRarity.GOLD : (ItemRarity?)null;
-                glint |= DrawPriceTag(p, cx, 161, CW, c.priceText, cardGem, isSel && !c.disabled && !c.soldOut, isFocus && !isSel && !c.soldOut, c.disabled, c.soldOut, glintTick);
+                glint |= DrawPriceTag(p, cx, 159, CW, c.priceText, cardGem, isSel && !c.disabled && !c.soldOut, isFocus && !isSel && !c.soldOut, c.disabled, c.soldOut, glintTick);
 
                 if (c.advised)
                     DrawAdviceBox(p, new RectInt(cx0 - 2, cy0 - 2, CW + 4, CH + 4));
@@ -719,25 +714,25 @@ namespace UI.Game2D
 
         private void DrawDialogueBottomBay(KitPix p, bool hasItems)
         {
-            const int DX = 16, DY = 180, DW = 448, DH = 52;
+            const int DX = 16, DY = 176, DW = 448, DH = 58;
             p.DrawK5bFrame(DX, DY, DW, DH, DialogueBody, dialogueWarn ? Game2DKit.Amber : Game2DKit.K5bGoldHi, shadow: true);
 
             // 46×46 真鍮ベゼル内に 22×22 @ 2× = 44×44 行商人ポートレート
-            const int PX = DX + 6, PY = DY + 3;
+            const int PX = DX + 6, PY = DY + 6;
             p.Box(PX, PY, 46, 46, PortraitBack, Game2DKit.K5bGoldMid);
             var portrait = Game2DModal.LoadEnemyPortrait("shady_merchant");
             if (portrait != null)
                 BlitCroppedScaled(p, portrait, MerchantFaceCrop, PX + 1, PY + 1, 2);
 
             int tx = PX + 52;
-            Game2DJpFont.Draw(p, merchantSpeaker ?? "行商人", tx, DY + 5, Game2DKit.Amber);
+            Game2DJpFont.Draw(p, merchantSpeaker ?? "行商人", tx, DY + 6, Game2DKit.Amber);
             if (hasItems)
             {
                 const string Hint = "品を指すと詳細へ";
-                Game2DJpFont.Draw(p, Hint, DX + DW - 10 - Game2DJpFont.Width(Hint), DY + 5, HintSubCol);
+                Game2DJpFont.Draw(p, Hint, DX + DW - 10 - Game2DJpFont.Width(Hint), DY + 6, HintSubCol);
             }
             int textW = DX + DW - 10 - tx;
-            p.Rect(tx, DY + 19, textW, 1, Game2DKit.K5bGoldDim);
+            p.Rect(tx, DY + 20, textW, 1, Game2DKit.K5bGoldDim);
 
             string line = string.IsNullOrEmpty(merchantLine) ? "「……品物は揃っている」" : merchantLine;
             var lines = Game2DJpFont.Lines(line, textW);
@@ -746,15 +741,15 @@ namespace UI.Game2D
             {
                 string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", textW) : lines[i];
                 Color32 col = dialogueWarn && i > 0 ? Game2DKit.Amber : Game2DKit.Ivory;
-                Game2DJpFont.Draw(p, s, tx, DY + 23 + i * 13, col);
+                Game2DJpFont.Draw(p, s, tx, DY + 25 + i * 14, col);
             }
         }
 
-        // ── 下段ベイ: モード B = 品詳細 ──
+        // ── 下段ベイ: モード B = 品詳細 (A-4: 品名横の色付き [タグ] / A-7: 3 行行間・下線確保) ──
 
         private bool DrawDetailBottomBay(KitPix p, int focusIdx, int glintTick)
         {
-            string name = "", kindLabel = "", priceStr = "", desc = "";
+            string name = "", axis = null, kindLabel = "", priceStr = "", desc = "";
             ItemRarity? rarity = null;
             bool soldOut = false, disabled = false;
             Color32? nameColOverride = null;
@@ -763,6 +758,7 @@ namespace UI.Game2D
             {
                 var e = shelfItems[focusIdx];
                 name = e.name;
+                axis = e.axis;
                 kindLabel = e.kindLabel;
                 priceStr = !string.IsNullOrEmpty(e.detailPriceText) ? e.detailPriceText : e.priceText;
                 desc = e.soldOut ? "売り切れ。" : (e.desc ?? "");
@@ -799,7 +795,7 @@ namespace UI.Game2D
                 return false;
             }
 
-            const int DX = 16, DY = 180, DW = 448, DH = 52, Pad = 10;
+            const int DX = 16, DY = 176, DW = 448, DH = 58, Pad = 10;
             p.DrawK5bFrame(DX, DY, DW, DH, Game2DKit.OffBody, Game2DKit.K5bGoldMid, shadow: true);
 
             int hy = DY + 3;
@@ -823,12 +819,17 @@ namespace UI.Game2D
                 glint |= DrawGem2x2(p, lx, hy + 1, rarity.Value, false, false, glintTick);
                 lx += 14;
             }
-            int maxNameW = Mathf.Max(20, rx - lx - 8);
+            string axisTag = !soldOut && !string.IsNullOrEmpty(axis) ? "[" + axis + "]" : null;
+            int axisTagW = axisTag != null ? Game2DJpFont.Width(axisTag) + 6 : 0;
+            int maxNameW = Mathf.Max(20, rx - lx - 8 - axisTagW);
             Color32 nameCol = soldOut ? Game2DKit.Faint : (nameColOverride ?? RarityNameColor(rarity));
-            Game2DJpFont.Draw(p, Game2DJpFont.Clip(name ?? "", maxNameW), lx, hy, nameCol);
+            string clippedName = Game2DJpFont.Clip(name ?? "", maxNameW);
+            lx += Game2DJpFont.Draw(p, clippedName, lx, hy, nameCol);
+            if (axisTag != null)
+                Game2DJpFont.Draw(p, axisTag, lx + 6, hy, Game2DModal.AxisColor(axis));
 
             int textW = DW - Pad * 2;
-            p.Rect(DX + Pad, DY + 16, textW, 1, Game2DKit.K5bGoldDim);
+            p.Rect(DX + Pad, DY + 15, textW, 1, Game2DKit.K5bGoldDim);
 
             if (!string.IsNullOrEmpty(desc))
             {
@@ -839,13 +840,14 @@ namespace UI.Game2D
                 for (int i = 0; i < nl; i++)
                     drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", textW) : lines[i]);
 
-                int y0 = nl <= 2 ? DY + 20 : DY + 18;
-                int pitch = nl <= 2 ? 13 : 11;
+                // A-7: 3 行時も pitch=13 (y=193, 206, 219 / 下線 230 / 下枠 232) で行間とキーワード下線を両立
+                int y0 = nl <= 2 ? DY + 20 : DY + 17;
+                int pitch = nl <= 2 ? 15 : 13;
                 var descCol = soldOut ? Game2DKit.Dim : Game2DKit.Ink;
                 var dimCol = soldOut ? Game2DKit.Faint : Game2DKit.Dim;
                 var mask = Game2DModal.BuildCapDimMask(drawn, nl);
                 for (int i = 0; i < nl; i++)
-                    Game2DModal.DrawTermLineDimmed(p, drawn[i], DX + Pad, y0 + i * pitch, descCol, dimCol, mask != null ? mask[i] : null, _termHits, underline: nl <= 2);
+                    Game2DModal.DrawTermLineDimmed(p, drawn[i], DX + Pad, y0 + i * pitch, descCol, dimCol, mask != null ? mask[i] : null, _termHits, underline: true);
             }
             return glint;
         }
@@ -1051,19 +1053,19 @@ namespace UI.Game2D
             }
             else
             {
-                var body = disabled ? new Color32(24, 20, 17, 255) : hovered ? new Color32(44, 34, 24, 255) : new Color32(34, 27, 21, 255);
-                var rim = disabled ? new Color32(68, 58, 48, 255) : hovered ? Game2DKit.K5bAmberHi : new Color32(112, 92, 62, 255);
+                var body = disabled ? new Color32(24, 20, 17, 255) : hovered ? new Color32(40, 32, 24, 255) : new Color32(34, 27, 21, 255);
+                var rim = disabled ? new Color32(72, 62, 52, 255) : hovered ? Game2DKit.K5bGoldMid : new Color32(112, 92, 62, 255);
                 var bot = new Color32(26, 20, 16, 255);
                 p.Box(x, y, w, TagH, body, Game2DKit.PlateEdge);
                 p.Rect(x + 1, y + 1, w - 2, 1, rim);
                 p.Rect(x + 1, y + TagH - 2, w - 2, 1, bot);
                 p.Rect(x + 1, y + 1, 1, TagH - 2, rim);
                 p.Rect(x + w - 2, y + 1, 1, TagH - 2, bot);
-                txtCol = disabled ? Game2DKit.Faint : Game2DKit.Gold;
+                txtCol = disabled ? BtnDisabledInk : Game2DKit.Gold;
             }
 
             // 値札上端の真鍮ピン 1px
-            p.Set(cx, y, selected || hovered ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
+            p.Set(cx, y, selected ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
 
             int sx = x + (w - innerW) / 2;
             bool glint = false;
@@ -1076,6 +1078,17 @@ namespace UI.Game2D
         private static void DrawTextShadow(KitPix p, string s, int x, int y, Color32 col)
         {
             Game2DJpFont.Draw(p, s, x + 1, y + 1, Game2DKit.PlateEdge);
+            Game2DJpFont.Draw(p, s, x, y, col);
+        }
+
+        private static void DrawTextOutline(KitPix p, string s, int x, int y, Color32 col)
+        {
+            var e = Game2DKit.PlateEdge;
+            Game2DJpFont.Draw(p, s, x - 1, y, e);
+            Game2DJpFont.Draw(p, s, x + 1, y, e);
+            Game2DJpFont.Draw(p, s, x, y - 1, e);
+            Game2DJpFont.Draw(p, s, x, y + 1, e);
+            Game2DJpFont.Draw(p, s, x + 1, y + 1, e);
             Game2DJpFont.Draw(p, s, x, y, col);
         }
 

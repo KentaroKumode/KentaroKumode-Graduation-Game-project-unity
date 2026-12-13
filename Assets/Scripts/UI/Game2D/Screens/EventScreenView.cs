@@ -131,6 +131,8 @@ namespace UI.Game2D
         public List<string> lines = new List<string>();
         /// <summary>ダイスロール再生中に本文帯へ残す導入文 (着地フレームで自動的に lines へ切り替わる)。</summary>
         public List<string> rollingLines;
+        /// <summary>ダイスロール再生中に上部バーへ残す事前スナップショット (HP・物資などの先バレ防止)。</summary>
+        public List<EventLayout.BarItem> rollingBar;
         /// <summary>行ごとの色 (結果頁で得失を色分けする時に指定・null または範囲外は既定の本文色 Ink)。</summary>
         public List<Color32> lineColors;
         /// <summary>上の帯の値 (航行の数値・左から HP・物資・ゴールド・素材・ターン・捕捉中)。 null か空なら帯を出さない。</summary>
@@ -322,10 +324,11 @@ namespace UI.Game2D
         /// <summary>上の帯: 暖色 K5b 半透明板 (alpha 175・K5bGoldDim) にアイコン付き航行値を並べる。</summary>
         private void TopBar(KitPix p, int cell)
         {
-            if (bar == null || bar.Count == 0) return;
+            var activeBar = dieOverlay.IsRolling && rollingBar != null && rollingBar.Count > 0 ? rollingBar : bar;
+            if (activeBar == null || activeBar.Count == 0) return;
             Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PlateFill, Game2DKit.K5bGoldDim, alpha: 175, shadow: false);
             int x = EventLayout.BarX + EventLayout.BarPadX, ty = EventLayout.BarY + EventLayout.TextDy(EventLayout.BarH, cell), right = EventLayout.BarX + EventLayout.BarW - EventLayout.BarPadX;
-            foreach (var it in bar)
+            foreach (var it in activeBar)
             {
                 int w = EventLayout.BarItemW(it, Game2DJpFont.Advance);
                 if (x + w > right) break;
@@ -390,7 +393,7 @@ namespace UI.Game2D
                 if (isDie)
                 {
                     var dc = c.dieCheck.Value;
-                    string pctTxt = Mathf.RoundToInt(Mathf.Clamp01(dc.chance) * 100f) + "%";
+                    string pctTxt = "賽判定: " + Mathf.RoundToInt(Mathf.Clamp01(dc.chance) * 100f) + "%";
                     int pw = Game2DJpFont.Width(pctTxt);
                     cx -= pw;
                     Text(p, pctTxt, cx, ty, c.disabled ? Bad : EventDieCheckOverlay.ChanceChipColor(dc.chance));
@@ -440,12 +443,17 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>非選択の選択肢へマウスを乗せた時、左余白に注釈（不可理由・代償詳細）を浮かべて即座に確認できるようにする。</summary>
+        /// <summary>非選択の選択肢へマウスを乗せた時、左余白に注釈（不可理由・代償詳細・賽判定条件）を浮かべて即座に確認できるようにする。</summary>
         private void DrawHoverChoiceNote(KitPix p, int LH)
         {
             if (_hoverBox < 0 || _hoverBox == sel || choices == null || _hoverBox >= choices.Count || _hoverBox >= _boxR.Count) return;
             var c = choices[_hoverBox];
             var nl = NoteLinesOf(c);
+            if (nl.Count == 0 && c.dieCheck.HasValue)
+            {
+                var dc = c.dieCheck.Value;
+                nl.Add("賽判定: " + EventDieCheckMath.ConditionTag(dc.kind, dc.target) + " (選択で詳細)");
+            }
             if (nl.Count == 0) return;
             int maxLineW = 0;
             for (int i = 0; i < nl.Count; i++) maxLineW = Mathf.Max(maxLineW, Game2DJpFont.Width(nl[i]));
@@ -454,9 +462,11 @@ namespace UI.Game2D
             int nx = Mathf.Max(8, EventLayout.ColX - nw - 6);
             int ny = Mathf.Clamp(_boxR[_hoverBox].y, 24, Mathf.Max(24, EventLayout.PlateY - nh - 4));
             bool badNote = c.disabled || c.dangerNote;
-            ShadeSubPane(p, nx, ny, nw, nh, PlateFill, 226, badNote ? Bad : Game2DKit.K5bGoldHi);
+            var edgeCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBorderSel : Game2DKit.K5bGoldHi;
+            var txtCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBar : Warn;
+            ShadeSubPane(p, nx, ny, nw, nh, PlateFill, 226, edgeCol);
             for (int k = 0; k < nl.Count; k++)
-                Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, badNote ? Bad : Warn);
+                Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, txtCol);
         }
 
         /// <summary>字を打つ: 先に周り 1 dot (8 方向) を暗い縁取り (<see cref="Rim"/>)、 その上に字 (結末の画面の本文と同じ対処)。 戻り値 = 幅。</summary>

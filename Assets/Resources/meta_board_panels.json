@@ -13,7 +13,7 @@
 
     { "id": "unit_atk_tune",     "name": "攻撃カードチューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "AttackTune" },
     { "id": "unit_blk_tune",     "name": "防御カードチューナー", "shape": "I2", "source": "shop", "cost": 80, "module": "BlockTune" },
-    { "id": "unit_axis_ticket",  "name": "軸指定リレー", "shape": "I2", "source": "shop", "cost": 80, "module": "AxisTicket" },
+    { "id": "unit_axis_ticket",  "name": "ベクトル指向リレー", "shape": "I2", "source": "shop", "cost": 80, "module": "AxisTicket" },
     { "id": "unit_tactic_knife", "name": "戦術カートリッジ",   "shape": "I2", "source": "shop", "cost": 80, "module": "TacticKnife" },
     { "id": "unit_compression",  "name": "間引きフィルタ",   "shape": "I2", "source": "shop", "cost": 80, "module": "Compression" },
     { "id": "unit_supply",       "name": "補給ユニット", "shape": "I2", "source": "shop", "cost": 80, "stats": { "restHealPct": 15, "outpostSupplyPct": 50 } },

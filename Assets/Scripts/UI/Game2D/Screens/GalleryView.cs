@@ -267,12 +267,16 @@ namespace UI.Game2D
                 Game2DTutorialText.All.Length + "節",
             };
             int x0 = (Game2DLayout.Width - (4 * TileW + 3 * TileGap)) / 2;
+            // A-13: 入口タイルの二重ハイライトを防止 (ホバー中はいずれか 1 枚のみアクティブ表示)
+            int hoverTile = -1;
+            for (int k = 0; k < 4; k++) if (IsHover(HitKind.Tile, k)) { hoverTile = k; break; }
+            int activeTile = hoverTile >= 0 ? hoverTile : _entrySel;
             for (int k = 0; k < 4; k++)
             {
-                bool on = k == _entrySel, hv = IsHover(HitKind.Tile, k);
+                bool on = k == activeTile;
                 int x = x0 + k * (TileW + TileGap), y = TileY;
                 Shade(p, x, y, TileW, TileH, on ? SelCol : PlateCol, (byte)(on ? 232 : 212),
-                    on ? Game2DKit.K5bGoldHi : hv ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid);
+                    on ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
                 if (on) p.Rect(x + 5, y + 2, TileW - 10, 2, BarCol);      // 角スタッドを避けた上辺アクセント帯
                 Text(p, (k + 1).ToString(), x + 7, y + 6, on ? BarCol : Dim);
                 GalleryIcons.Draw(p, k, x + (TileW - IconSize) / 2, y + 14, on, Ink, Dim, Off, SelCol, ShadowCol);

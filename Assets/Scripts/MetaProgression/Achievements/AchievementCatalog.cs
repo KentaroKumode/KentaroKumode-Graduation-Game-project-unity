@@ -84,7 +84,7 @@ namespace MetaProgression.Achievements
                 case C.Ending: return "結末";
                 case C.Challenge: return "挑戦カード";
                 case C.CombatSkill: return "戦闘の腕前";
-                case C.Keyword: return "キーワード";
+                case C.Keyword: return "タグ";
                 case C.DiceRole: return "出目と役";
                 case C.Terminal: return "カード";
                 case C.ClassWeapon: return "職業と武器";
@@ -179,7 +179,6 @@ namespace MetaProgression.Achievements
             D(PursuerWin, C.Navigation, 2, "狩る側", "追跡者を倒す"),
             D(PursuerUnseen, C.Navigation, 3, "忍び足", "縄張りの宝を取り、一度も見つからずにボスまで抜ける"),      // 2026-11-24 仮 (縄張りは必ず避けられる + 隣で見つかるだけでは緩いので宝を条件に・作者の承認待ち)
             D(FamiliarWin, C.Navigation, 1, "猟犬払い", "使い魔を倒す"),
-            D(LureHit, C.Navigation, 2, "罠師", "囮罠で、追跡者を足止めする"),
             D(StormBoss, C.Navigation, 4, "嵐の目", "嵐が最後の段まで進んだ層で、ボスを倒す"),
             D(ProvisionZeroBoss, C.Navigation, 3, "荷は空", "物資が0のまま、ボスを倒す"),
 

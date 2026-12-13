@@ -38,8 +38,8 @@ namespace UI.Game2D
         /// <summary>見出し行のアクションボタン上端 (選択肢列の真下右寄せ・y = 180)。</summary>
         public static int OpY => PlateY + 3;
 
-        // ── 右上の選択肢列 (背景アート x 0〜274, y 20〜176 を広く開ける) ──
-        public const int ColX = 276, ColW = SafeR - ColX;
+        // ── 右上の選択肢列 (背景アート x 0〜244, y 20〜176 を開けつつ「賽判定: NN%」も文字切れせず収容) ──
+        public const int ColX = 246, ColW = SafeR - ColX;
         /// <summary>箱の高さと箱の間。</summary>
         public const int BoxH = 20, BoxGap = 3;
         /// <summary>箱の左端から番号・名前の字の左端。 札は箱の右端から ChipR 内側で右寄せ。</summary>

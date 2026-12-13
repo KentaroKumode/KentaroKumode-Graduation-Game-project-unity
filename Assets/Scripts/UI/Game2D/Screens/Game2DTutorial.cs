@@ -34,7 +34,7 @@ namespace UI.Game2D
         public const string Role = "役";
         public const string Crit = "会心";
         public const string ForceCrit = "確定会心";
-        public const string Keyword = "キーワード";
+        public const string Keyword = "タグ";
         public const string Poison = "毒";
         public const string Bleed = "出血";
         public const string Charge = "充電";
@@ -174,7 +174,7 @@ namespace UI.Game2D
             new Topic(TutorialTopics.RunAndReturn, Scene.Title, ManualOnly),
             new Topic(TutorialTopics.WalkLayer, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.Storm, Scene.Map, null,
-                "宝・秘宝の取得や戦闘の勝利で**不安定**が溜まり、一定に達すると**嵐**が始まる。安全な輪の外へ歩くと **HP を失い**、輪はボスへ向かって縮む。\n右上の 4 箱は**出現の枠**。秘宝を取ると軸が登録され、4 枠埋まると以後その 4 軸と枠外だけが出る。"),
+                "宝・秘宝の取得や戦闘の勝利で**不安定**が溜まり、一定に達すると**嵐**が始まる。安全な輪の外へ歩くと **HP を失い**、輪はボスへ向かって縮む。\n右上の 4 箱は**出現の枠**。秘宝を取るとタグが登録され、4 枠埋まると以後その 4 タグと枠外だけが出る。"),
             new Topic(TutorialTopics.AxisLock, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.Patrol, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.Outpost, Scene.Map, ManualOnly),
@@ -274,7 +274,7 @@ namespace UI.Game2D
         private string _shortBody;
         private readonly List<Page> _pages = new List<Page>();
         private int _page, _w, _h, _px, _py, _hoverBtn = -1, _lastOwned = -1;
-        private float _t; private bool _dirty;
+        private float _t; private bool _dirty, _manual;
         private readonly List<RectInt> _btnR = new List<RectInt>();
         private readonly List<string> _btnA = new List<string>();
         private bool _locked;
@@ -325,14 +325,14 @@ namespace UI.Game2D
             var gm = GameManager.Instance;
             if (gm == null) { if (_cur != null) Hide(); SyncInput(); return; }
             // ラン指定で手引きの文を止める間 (チュートリアルのラン・RunSpec.hide): BOT の時と同じく出さず、 見た印も付けない (本編でまた出る)
-            if (Application.isBatchMode || GameHooks.BotDriving || RunSpec.Hides(RunSpec.HideHandbook))
+            if (Application.isBatchMode || GameHooks.BotDriving || (!_manual && RunSpec.Hides(RunSpec.HideHandbook)))
             {
                 _queue.Clear();
                 if (_cur != null) Hide();          // 印は付けない (人が遊ぶ時にまた出る)
                 SyncInput(); return;
             }
             Watch(gm);
-            if (_cur != null && !SceneOk(Table[IndexOf(_cur)].scene, gm, true)) Hide();      // 場面が消えた (ロード画面が始まった・戦闘が閉じた): 下げて頼み直しを待つ
+            if (_cur != null && !_manual && !SceneOk(Table[IndexOf(_cur)].scene, gm, true)) Hide();      // 場面が消えた (ロード画面が始まった・戦闘が閉じた): 下げて頼み直しを待つ
             if (_cur == null) TryStart(gm);
             if (_cur != null) { HandleInput(); }
             if (_cur != null) { Track(); Draw(); }
@@ -451,9 +451,31 @@ namespace UI.Game2D
             Show(pick);
         }
 
+        /// <summary>用語・ゲージの [?] ボタン等から該当 1 節の手引き全文をその場で開く (既読問わず開く・クリック/Esc で即復帰)。</summary>
+        public static bool OpenTopic(string title)
+        {
+            if (string.IsNullOrEmpty(title) || Application.isBatchMode || GameHooks.BotDriving) return false;
+            if (_inst == null) Attach();
+            if (_inst == null) return false;
+            var entry = Game2DTutorialText.Find(title);
+            if (entry == null) return false;
+            _inst._manual = true;
+            _inst._entry = entry;
+            _inst._shortBody = null;      // 手動オープンは要約ではなく手引き全文をしっかり見せる
+            _cur = title; _inst._page = 0; _inst._t = 0f; _inst._hoverBtn = -1; _inst._dirty = true;
+            _inst._focus = null;
+            _inst.Layout();
+            _inst._dimImg.enabled = true;
+            _inst.transform.SetAsLastSibling();
+            _inst.SyncInput();
+            Game2DSfx.Play("ui_open", 0.8f);
+            return true;
+        }
+
         private void Show(string title)
         {
             _entry = Game2DTutorialText.Find(title); if (_entry == null) return;
+            _manual = false;
             int idx = IndexOf(title);
             _shortBody = idx >= 0 ? Table[idx].shortBody : null;
             _cur = title; _page = 0; _t = 0f; _hoverBtn = -1; _dirty = true;
@@ -465,7 +487,7 @@ namespace UI.Game2D
         }
 
         /// <summary>下げる (印は付けない)。</summary>
-        private void Hide() { _cur = null; _entry = null; _shortBody = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
+        private void Hide() { _manual = false; _cur = null; _entry = null; _shortBody = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
 
         // ── 強調 (issue #109) ──
         //   節ごとに「見てほしい部品」を決め、 その RectTransform の四隅から 480×270 の格子での範囲を求める (座標は部品の側が持つ)。

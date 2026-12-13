@@ -1595,14 +1595,18 @@ namespace UI.Game2D.Battle
             }
         }
 
+        /// <summary>前のターンに敵の攻撃で失った HP (基本カード〈応急処置〉のツールチップ表示用)。</summary>
+        public int PrevTurnHpLoss => LiveCtx?.prevTurnEnemyHpLoss ?? 0;
+
         public List<string> SupportTipLines()
         {
-            var l = new List<string>(7);
+            var l = new List<string>(8);
             if (!HasSupport) return l;
             var s = LiveCtx?.supportState ?? default;
             int cap = SupportCore.AmmoCap(s.items);
             int iw = BattleLcdLayout.TipMaxW - 10;
             l.Add("援護・装填 " + s.ammo + "/" + cap + (SupportCore.Has(s.items, SupportItems.SiegeCannon) ? " (2以上獲得+2)" : ""));
+            l.AddRange(Game2DJpFont.Lines("札発動で装填増加・上限超えや専用札で射撃 ([?]で詳細)", iw));
 
             int bugle = SupportCore.BugleFlat(in s);
             int fletch = s.fletchingActiveTurn && SupportCore.Has(s.items, SupportItems.Fletching) ? SupportCore.FletchingFlatAdd : 0;

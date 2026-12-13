@@ -12,10 +12,10 @@ namespace UI.Game2D
         public struct Hit { public RectInt r; public string term; }
 
         /// <summary>用語の字の色 (アンティーク青銅・くすみ緑青)。</summary>
-        public static readonly Color32 Col = new Color32(0x8a, 0xb8, 0x96, 255);
-        /// <summary>ホバー可能用語の控えめな点線下線色 (CRT 滲み抑止・1px 間隔ドット)。</summary>
-        public static readonly Color32 UnderlineCol = new Color32(0x66, 0x94, 0x74, 255);
-        private const int TipW = 200, Pad = 4;
+        public static readonly Color32 Col = new Color32(0x96, 0xc8, 0xa4, 255);
+        /// <summary>ホバー可能用語の点線下線色 (A-11: CRT・暗いカード上でも視認できる明度へ底上げ)。</summary>
+        public static readonly Color32 UnderlineCol = new Color32(0x8c, 0xc2, 0x9c, 255);
+        private const int TipW = 200, TipAvoidW = 152, Pad = 4;
 
         /// <summary>1× dot 用語の直下に 1px 点線下線を引く (行間 1px 空けて次行へ干渉しない位置)。</summary>
         public static void DrawUnderline(KitPix p, int x, int y, int w)
@@ -75,17 +75,46 @@ namespace UI.Game2D
         }
 
         /// <summary>用語の説明の吹き出し。 anchor (用語の位置) の下に、 作図面の中へ収まるように置く。</summary>
-        public static void Tip(KitPix p, string term, RectInt anchor)
+        public static void Tip(KitPix p, string term, RectInt anchor) => Tip(p, term, anchor, default);
+
+        /// <summary>用語の説明の吹き出し。<paramref name="avoid"/> が指定されている場合はそのカード本体を避けて横側または上下余白へ配置する (B-3)。</summary>
+        public static void Tip(KitPix p, string term, RectInt anchor, RectInt avoid)
         {
             string desc = KeywordGlossary.Explain(term);
             if (string.IsNullOrEmpty(desc)) return;
             int LH = Game2DJpFont.LineH;
-            var lines = Game2DJpFont.Lines(desc, TipW);
+            bool hasAvoid = avoid.width > 0 && avoid.height > 0;
+            int wrapW = hasAvoid ? TipAvoidW : TipW;
+            var lines = Game2DJpFont.Lines(desc, wrapW);
             int w = 0; foreach (var l in lines) w = Mathf.Max(w, Game2DJpFont.Width(l));
             w += 2 * Pad; int h = lines.Count * LH + 2 * Pad;
-            int x = Mathf.Clamp(anchor.x, 0, Mathf.Max(0, p.w - w - 1));
-            int y = anchor.yMax + 2;
-            if (y + h + 1 > p.h) y = Mathf.Max(0, anchor.y - 2 - h);
+            int x, y;
+            if (hasAvoid)
+            {
+                int rightX = avoid.xMax + 4;
+                int leftX = avoid.x - w - 4;
+                if (rightX + w <= p.w - 2)
+                {
+                    x = rightX;
+                    y = Mathf.Clamp(anchor.y - 2, 4, Mathf.Max(4, p.h - h - 4));
+                }
+                else if (leftX >= 2)
+                {
+                    x = leftX;
+                    y = Mathf.Clamp(anchor.y - 2, 4, Mathf.Max(4, p.h - h - 4));
+                }
+                else
+                {
+                    x = Mathf.Clamp(avoid.x + (avoid.width - w) / 2, 2, Mathf.Max(2, p.w - w - 2));
+                    y = avoid.y - h - 2 >= 2 ? avoid.y - h - 2 : Mathf.Min(p.h - h - 2, avoid.yMax + 2);
+                }
+            }
+            else
+            {
+                x = Mathf.Clamp(anchor.x, 0, Mathf.Max(0, p.w - w - 1));
+                y = anchor.yMax + 2;
+                if (y + h + 1 > p.h) y = Mathf.Max(0, anchor.y - 2 - h);
+            }
             p.TipBox(x, y, w, h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
             for (int i = 0; i < lines.Count; i++) Game2DJpFont.Draw(p, lines[i], x + Pad, y + Pad + i * LH, Game2DKit.Ink);
         }
