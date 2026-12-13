@@ -500,7 +500,7 @@ namespace UI.Game2D
                 var e = shelfItems[i];
                 if (e.row == 1 && !string.IsNullOrEmpty(e.groupLabel) && e.groupLabel != prevRow1Group)
                 {
-                    int gx = 84 + e.col * 61 + 2;
+                    int gx = e.col == 5 ? 386 : 84 + e.col * 61 + 2;
                     DrawTextShadow(p, e.groupLabel, gx, 106, ShelfHeadingCol);
                     prevRow1Group = e.groupLabel;
                 }
@@ -540,7 +540,6 @@ namespace UI.Game2D
                     if (isSel)
                     {
                         p.Ticks(ix - 3, iy - 3, 38, 38, e.disabled ? Game2DKit.Ink : Game2DKit.Gold, 5);
-                        Game2DModal.DrawShopChevron(p, cx, iy - 2);
                     }
                     else if (isFocus)
                     {
@@ -550,7 +549,7 @@ namespace UI.Game2D
                     if (!string.IsNullOrEmpty(e.badgeText) && e.col == 5 && e.row == 1)
                     {
                         int bw = Game2DJpFont.Width(e.badgeText) + 6;
-                        int bx = 448 - bw;
+                        int bx = 450 - bw;
                         p.Box(bx, 105, bw, 13, new Color32(22, 18, 16, 255), Game2DKit.K5bGoldDim);
                         Game2DJpFont.Draw(p, e.badgeText, bx + 3, 106, e.disabled ? Game2DKit.Dim : Game2DKit.Amber);
                     }

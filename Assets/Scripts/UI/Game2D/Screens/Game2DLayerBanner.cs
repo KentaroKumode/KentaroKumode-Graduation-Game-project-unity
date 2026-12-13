@@ -110,6 +110,7 @@ namespace UI.Game2D
             {
                 if (!_debug && (Game2DLoadingScreen.Blocking || Game2DModal.Active || Game2DEventScreen.Showing
                     || gm.CurrentPhase != GameManager.GamePhase.MapNavigation)) return;      // ロード画面・窓が消えて地図に出てから出す
+                if (!_debug && gm.FreeMap != null && gm.FreeMap.Turn > 0) { _pending = false; return; }      // 既に移動・測量済みなら入場バナーを遅延再生しない
                 _pending = false; _playing = true; _t = 0f;
                 _playTurn = gm.FreeMap != null ? gm.FreeMap.Turn : -1;
                 _playVer = gm.FreeMap != null ? gm.FreeMap.Version : -1;
@@ -123,11 +124,10 @@ namespace UI.Game2D
             {
                 _playing = false; _img.enabled = false; return;
             }
-            // 移動・測量などで盤面が進んだら滞留を打ち切って素早くフェードアウトへ移行
+            // 移動・測量などで盤面が進んだら滞留を残さず即時消去する (A-1)
             if (!_debug && gm.FreeMap != null && (_playTurn >= 0 && gm.FreeMap.Turn != _playTurn || _playVer >= 0 && gm.FreeMap.Version != _playVer))
             {
-                float fastOut = InDur + Hold + OutDur * 0.65f;
-                if (_t < fastOut) _t = fastOut;
+                _playing = false; _img.enabled = false; return;
             }
             _t += Mathf.Min(0.05f, Time.unscaledDeltaTime);
             float total = InDur + Hold + OutDur;

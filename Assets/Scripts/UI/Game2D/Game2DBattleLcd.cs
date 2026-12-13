@@ -2181,10 +2181,11 @@ namespace UI.Game2D
             _c.Rect(0, y1, BattleCanvas.W, 1, cOut, e, false);
 
             if (openK < 0.65f) return;
-            // 左右区切り線 (ダイスが左へスライドした後にすっきり見せる)
-            float textK = Mathf.Clamp01((_bandWaitT - 0.04f) / 0.11f);
-            if (!BandWaiting) textK = 1f;
-            if (textK <= 0.05f) return;
+            // A-3 挙動 2: PRoll 中 (中央着地時) は右列テキストを出さず、Wire で左スライド後に表示する
+            float textK = _sim != null && _sim.phase == Game2DBattleSim.P.PRoll
+                ? 0f
+                : BandWaiting ? Mathf.Clamp01((_bandWaitT - 0.06f) / 0.09f) : 1f;
+            if (textK <= 0.10f) return;
             _c.Rect(202, y0 + 8, 1, Mathf.Max(4, h - 16), cMid, 0.65f * textK, false);
 
             string title, sub;
