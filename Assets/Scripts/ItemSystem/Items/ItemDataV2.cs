@@ -150,6 +150,15 @@ namespace ItemSystem
         [Header("説明")]
         [TextArea(2, 4)]
         public string description = "";
+        public string simpleDescription = "";
+        public string simpleCaution = "";
+
+        /// <summary>現在モード (簡易 / 詳細) に応じた表示用説明文を返す。簡易文が無い品は原文そのまま。</summary>
+        public string ResolveDescription(bool simple)
+        {
+            if (!simple || string.IsNullOrEmpty(simpleDescription)) return description ?? "";
+            return string.IsNullOrEmpty(simpleCaution) ? simpleDescription : simpleDescription + "\n" + simpleCaution;
+        }
         
         [Header("価格設定")]
         public PriceRange buyPrice;

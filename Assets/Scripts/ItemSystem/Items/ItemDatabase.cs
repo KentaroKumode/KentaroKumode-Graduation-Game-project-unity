@@ -217,6 +217,8 @@ namespace ItemSystem
             item.internalName = jsonItem.id;
             item.displayName = jsonItem.name;
             item.description = jsonItem.description;
+            item.simpleDescription = jsonItem.simpleDescription ?? "";
+            item.simpleCaution = jsonItem.simpleCaution ?? "";
             item.flavorText = jsonItem.flavorText;
             
             // Enum変換

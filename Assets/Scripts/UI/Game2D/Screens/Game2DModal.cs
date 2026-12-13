@@ -6,7 +6,7 @@ namespace UI.Game2D
 {
     public sealed class ModalItem
     {
-        public string icon, name, desc, value, tag; public Color32? tone, tagTone; public bool disabled;
+        public string icon, name, desc, simpleDesc, value, tag; public Color32? tone, tagTone; public bool disabled;
         /// <summary>升目の窓 (店の棚) で、 売れた品。 絵の代わりに「SOLD OUT」の空き枠を出す。</summary>
         public bool soldOut;
         /// <summary>品のレアリティ (2026-11-08)。 付いていると、 アイコンの枠をレアリティの絵 (<see cref="Game2DKit.RarityFrame"/>) で描く。
@@ -187,6 +187,38 @@ namespace UI.Game2D
         private int _hoverStep = -1;
         private RectInt _bagR;
         private bool _hoverBag;
+        private RectInt _descToggleR;
+        private bool _hoverDescToggle;
+
+        internal static string ActiveModalDesc(ModalItem it)
+            => it == null ? null : (ItemCardInfo.SimpleDescMode && !string.IsNullOrEmpty(it.simpleDesc) ? it.simpleDesc : it.desc);
+
+        private static bool HasAnySimpleDesc(ScreenDef d)
+        {
+            if (d == null) return false;
+            var items = d.Items;
+            for (int i = 0; i < items.Count; i++)
+                if (items[i] != null && !string.IsNullOrEmpty(items[i].simpleDesc)) return true;
+            return false;
+        }
+
+        internal static void DrawDescTogglePill(KitPix p, int x, int y, bool hovered, out RectInt rect)
+        {
+            const int Half = 25, H = 13;
+            int w = Half * 2 + 1;
+            rect = new RectInt(x, y, w, H);
+            bool simple = ItemCardInfo.SimpleDescMode;
+            p.Rect(x, y, w, H, new Color32(22, 16, 14, 255));
+            var rim = hovered ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid;
+            p.Rect(x, y, w, 1, rim); p.Rect(x, y + H - 1, w, 1, rim);
+            p.Rect(x, y, 1, H, rim); p.Rect(x + w - 1, y, 1, H, rim);
+            var onBg = new Color32(92, 60, 38, 255);
+            if (simple) p.Rect(x + 1, y + 1, Half - 1, H - 2, onBg);
+            else p.Rect(x + Half + 1, y + 1, Half - 1, H - 2, onBg);
+            p.Rect(x + Half, y + 1, 1, H - 2, Game2DKit.K5bGoldMid);
+            Game2DJpFont.Draw(p, "簡易", x + (Half - Game2DJpFont.Width("簡易")) / 2, y, simple ? Game2DKit.Ivory : Game2DKit.Dim);
+            Game2DJpFont.Draw(p, "詳細", x + Half + 1 + (Half - Game2DJpFont.Width("詳細")) / 2, y, !simple ? Game2DKit.Ivory : Game2DKit.Dim);
+        }
 
         // ── 商店ダブルクリック購入フック・軽量確認オーバーレイ ──
         private const float DoubleClickSec = 0.35f;
@@ -479,6 +511,12 @@ namespace UI.Game2D
                             _def.onBag();
                             return;
                         }
+                        else if (_def.canvas == null && _def.tabs == null && _def.topTabs == null && HasAnySimpleDesc(_def) && Input.GetKeyDown(KeyCode.Tab))
+                        {
+                            ItemCardInfo.ToggleSimpleDescMode();
+                            Game2DSfx.Play("ui_click");
+                            _dirty = true;
+                        }
                         if (!hadConfirm || _confirm != null) HandlePointer();
                     }      // 手引きの板が上にある間は押させない
                     var cv = _def?.canvas;
@@ -593,7 +631,7 @@ namespace UI.Game2D
                 HandleConfirmPointer(cd, ok);
                 return;
             }
-            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverBag) { _hoverBag = false; _dirty = true; } if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_hoverHead >= 0) { _hoverHead = -1; _dirty = true; } if (_hoverStep >= 0) { _hoverStep = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
+            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverBag) { _hoverBag = false; _dirty = true; } if (_hoverDescToggle) { _hoverDescToggle = false; _dirty = true; } if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_hoverHead >= 0) { _hoverHead = -1; _dirty = true; } if (_hoverStep >= 0) { _hoverStep = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
             bool hBag = _bagR.width > 0 && Hit(d, _bagR);
             if (hBag != _hoverBag)
             {
@@ -604,6 +642,19 @@ namespace UI.Game2D
             {
                 Game2DSfx.Play("ui_click");
                 _def.onBag();
+                return;
+            }
+            bool hDt = _descToggleR.width > 0 && Hit(d, _descToggleR);
+            if (hDt != _hoverDescToggle)
+            {
+                if (hDt) Game2DSfx.Play("ui_hover", 0.6f);
+                _hoverDescToggle = hDt; _dirty = true;
+            }
+            if (hDt && Input.GetMouseButtonDown(0))
+            {
+                ItemCardInfo.ToggleSimpleDescMode();
+                Game2DSfx.Play("ui_click");
+                _dirty = true;
                 return;
             }
             int hr = -1, ht = -1, hb = -1;
@@ -1038,8 +1089,9 @@ namespace UI.Game2D
             int w = Mathf.Min(220, maxW);
             bool hasCurse = !string.IsNullOrEmpty(it.curse);
             int headRows = hasCurse ? 2 : 1;
-            var lines = string.IsNullOrEmpty(it.desc) ? new List<string>() : Game2DJpFont.Lines(it.desc, w - 2 * Pad);
-            if ((lines.Count + headRows) * LH + 2 * Pad + 3 > maxH) { w = maxW; lines = string.IsNullOrEmpty(it.desc) ? lines : Game2DJpFont.Lines(it.desc, w - 2 * Pad); }
+            string tipDesc = ActiveModalDesc(it);
+            var lines = string.IsNullOrEmpty(tipDesc) ? new List<string>() : Game2DJpFont.Lines(tipDesc, w - 2 * Pad);
+            if ((lines.Count + headRows) * LH + 2 * Pad + 3 > maxH) { w = maxW; lines = string.IsNullOrEmpty(tipDesc) ? lines : Game2DJpFont.Lines(tipDesc, w - 2 * Pad); }
             string head = Game2DJpFont.Clip(it.name ?? "", w - 2 * Pad);
             string curse = hasCurse ? Game2DJpFont.Clip(it.curse, w - 2 * Pad) : null;
             int cw = Game2DJpFont.Width(head);
@@ -1056,10 +1108,13 @@ namespace UI.Game2D
             Game2DJpFont.Draw(p, head, x + Pad, y + Pad, it.tone ?? Game2DKit.Ink);
             if (hasCurse) Game2DJpFont.Draw(p, curse, x + Pad, y + Pad + LH, CurseRed);
             if (nl > 0) p.Rect(x + Pad, y + Pad + headRows * LH, w - 2 * Pad, 1, Game2DKit.K5bGoldDim);
+            var warnCol = new Color32(242, 162, 108, 255);
+            bool tipWarn = false;
             for (int i = 0; i < nl; i++)
             {
                 string s = i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", w - 2 * Pad) : lines[i];
-                Game2DJpFont.Draw(p, s, x + Pad, y + Pad + headRows * LH + 3 + i * LH, Game2DKit.Ink);
+                if (s.StartsWith("※")) tipWarn = true;
+                Game2DJpFont.Draw(p, s, x + Pad, y + Pad + headRows * LH + 3 + i * LH, tipWarn ? warnCol : Game2DKit.Ink);
             }
         }
 
@@ -1756,7 +1811,8 @@ namespace UI.Game2D
             var nameCol = it.soldOut ? Game2DKit.Dim : (it.tone ?? Game2DKit.Ivory);
             Game2DJpFont.Draw(p, Game2DJpFont.Clip(name, maxNameW), x0 + padX, hy, nameCol);
             p.Rect(x0 + padX, detailY + 15, textW, 1, Game2DKit.K5bGoldDim);
-            string desc = !string.IsNullOrEmpty(it.desc) ? it.desc : it.soldOut ? "売り切れ。" : "";
+            string dText = ActiveModalDesc(it);
+            string desc = !string.IsNullOrEmpty(dText) ? dText : it.soldOut ? "売り切れ。" : "";
             if (string.IsNullOrEmpty(desc)) return;
             int descY = detailY + 17, descH = h - 18;
             var descCol = it.soldOut ? Game2DKit.Dim : Game2DKit.Ink;
@@ -1869,6 +1925,7 @@ namespace UI.Game2D
             var d = _def; var p = Reuse(ref _lastPix, d.w, d.h);
             _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _barR.Clear(); _segR.Clear(); _iconR.Clear(); _topR.Clear(); _headR.Clear(); _headTip.Clear(); _stepR[0] = _stepR[1] = default;
             _bagR = d.showBag && d.onBag != null ? new RectInt(Mathf.Max(2, 16 - _px), Mathf.Max(2, d.bagY - _py), 22, 22) : default;
+            _descToggleR = default;
             bool offerCards = IsOfferCards(d);
             if (offerCards) CardOfferScrimBackdrop(p);
             else if (d.bare) BareBackdrop(p);
@@ -2005,13 +2062,19 @@ namespace UI.Game2D
             {
                 p.Rect(x0, detailY - 3, iw, 1, Game2DKit.Faint);
                 _termR.Clear();
-                if (_sel >= 0 && _sel < items.Count && !string.IsNullOrEmpty(items[_sel].desc))
+                string selDesc = (_sel >= 0 && _sel < items.Count) ? ActiveModalDesc(items[_sel]) : null;
+                if (!string.IsNullOrEmpty(selDesc))
                 {
-                    var dlines = Game2DJpFont.Lines(items[_sel].desc, iw - 4);
+                    var dlines = Game2DJpFont.Lines(selDesc, iw - 4);
                     int dcnt = Mathf.Min(dlines.Count, JDetail);
                     var dmask = BuildCapDimMask(dlines, dcnt);
+                    var warnCol = new Color32(242, 162, 108, 255);
+                    bool inW = false;
                     for (int i = 0; i < dcnt; i++)
-                        DrawTermLineDimmed(p, dlines[i], x0 + 2, detailY + i * LH, Game2DKit.Ink, Game2DKit.Dim, dmask != null ? dmask[i] : null, _termR);
+                    {
+                        if (dlines[i].StartsWith("※")) inW = true;
+                        DrawTermLineDimmed(p, dlines[i], x0 + 2, detailY + i * LH, inW ? warnCol : Game2DKit.Ink, Game2DKit.Dim, inW ? null : (dmask != null ? dmask[i] : null), _termR);
+                    }
                 }
             }
             PlateButtons(p, d, btnY);
@@ -2085,6 +2148,12 @@ namespace UI.Game2D
                 if (HeadTip(out var hTip, out var hAt)) ItemTip(p, hTip, hAt);
             }
             if (_bagR.width > 0) Game2DNavExtras.DrawBagButton(p, _bagR.x, _bagR.y, _hoverBag);
+            if (HasAnySimpleDesc(d))
+            {
+                int dx = offerCards ? (_bagR.width > 0 ? _bagR.x + _bagR.width + 6 : 16) : (d.w - Inset - 52);
+                int dy = offerCards ? 11 : (Inset - 5);
+                DrawDescTogglePill(p, dx, dy, _hoverDescToggle, out _descToggleR);
+            }
             if (d.cards) { FinishCards(p, d); return; }
             if (_confirm != null) { DimPixels(p, 0.45f); DrawConfirmOverlay(p, d.w, d.h); }
             else if (_termHover != null) TermText.Tip(p, _termHover, _termHoverAt);

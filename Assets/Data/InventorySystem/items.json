@@ -178,7 +178,9 @@
         "猛りI"
       ],
       "family": "axe",
-      "tier": 2
+      "tier": 2,
+      "simpleDescription": "毎ターン攻撃が徐々に伸び、命中ごとにボスの混乱を溜める。",
+      "simpleCaution": "※攻撃上昇は最大+5"
     },
     {
       "id": "血塗りの戦斧",
@@ -207,7 +209,9 @@
         "鎧砕きI"
       ],
       "family": "axe",
-      "tier": 3
+      "tier": 3,
+      "simpleDescription": "毎ターン攻撃が伸び、命中で敵防御を削り混乱を溜める。防御0の敵に大ダメージ。",
+      "simpleCaution": "※攻撃上昇は最大+9"
     },
     {
       "id": "血帝廻天",
@@ -238,7 +242,9 @@
         "血令"
       ],
       "family": "axe",
-      "tier": 4
+      "tier": 4,
+      "simpleDescription": "長期戦・防御破壊・捨て身攻撃で火力を大きく伸ばし、受けたダメージを血に溜めて次の攻撃と回復に変える。",
+      "simpleCaution": "※捨て身は防御札に挿さないターン限定"
     },
     {
       "id": "鍛鉄の剣",
@@ -295,7 +301,9 @@
         "一対一I"
       ],
       "family": "sword",
-      "tier": 3
+      "tier": 3,
+      "simpleDescription": "攻撃札の出目を大きく伸ばし、単体戦では攻防どちらも安定して強化する。",
+      "simpleCaution": "※単体戦ボーナスは敵1体時のみ"
     },
     {
       "id": "デュランダル",
@@ -326,7 +334,9 @@
         "不滅の刃"
       ],
       "family": "sword",
-      "tier": 4
+      "tier": 4,
+      "simpleDescription": "攻撃札の出目を大幅強化し、攻防両方に挿し続けるほどブロック変換と連続火力が増す。",
+      "simpleCaution": "※単体戦強化あり・連続強化は最大+72%"
     },
     {
       "id": "盗賊の短刀",
@@ -383,7 +393,9 @@
         "連刃I"
       ],
       "family": "dagger",
-      "tier": 3
+      "tier": 3,
+      "simpleDescription": "序盤の攻撃力と初手手札を増やし、攻撃札を複数使うターンに防御無視の追撃を放つ。",
+      "simpleCaution": "※序盤強化は5ターン目まで・連刃は攻撃2枚以上"
     },
     {
       "id": "ノクタリア",
@@ -414,7 +426,9 @@
         "処刑"
       ],
       "family": "dagger",
-      "tier": 4
+      "tier": 4,
+      "simpleDescription": "序盤の手札と手数で押す短剣。会心や連続攻撃が防御を無視し、弱った敵を一気に処刑する。",
+      "simpleCaution": "※処刑はHP15%以下(ボス10%以下)"
     },
     {
       "id": "鉄盾",
@@ -442,7 +456,8 @@
         "城壁I"
       ],
       "family": "shield",
-      "tier": 2
+      "tier": 2,
+      "simpleDescription": "受け止めて余ったブロックをシールドへ変換し、【ジャスト防御】でさらに上乗せする。"
     },
     {
       "id": "聖騎士の盾",
@@ -471,7 +486,8 @@
         "シールドバッシュI"
       ],
       "family": "shield",
-      "tier": 3
+      "tier": 3,
+      "simpleDescription": "余剰ブロックを高効率でシールドに変え、防御せずに攻めたターンはシールドの半分を攻撃へ転じる。"
     },
     {
       "id": "ドーンブリンガー",
@@ -502,7 +518,9 @@
         "黎明"
       ],
       "family": "shield",
-      "tier": 4
+      "tier": 4,
+      "simpleDescription": "余剰ブロック以上のシールドを蓄え、攻撃専念時に全シールドを火力へ変換。完封時は敵の最大HPも削る。",
+      "simpleCaution": "※堅守の構えは防御に2個以上・3Tに1回"
     },
     {
       "id": "竜閃",
@@ -527,7 +545,9 @@
       "skills": [
         "画竜点睛",
         "無我無心"
-      ]
+      ],
+      "simpleDescription": "常に会心確定。攻撃札1枚に最大出目を集中させると超高火力と混乱を与える一撃特化の刀。",
+      "simpleCaution": "※攻撃札を2枚以上使うと武器攻撃力0"
     },
     {
       "id": "百人切りの鉈",
@@ -538,7 +558,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "出血",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "攻撃命中で出血を付与し、出血が溜まった瀕死の敵を即座に処刑する。",
+      "simpleCaution": "※処刑は出血6以上・ボスは基準半分(最大25%)"
     },
     {
       "id": "力みの小手",
@@ -550,7 +572,9 @@
       "basePrice": 9,
       "skill": "力みの小手",
       "axis": "シールド",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "シールドを得るたび力を溜め、次の攻撃ターンにまとめて基礎攻撃へ上乗せする。",
+      "simpleCaution": "※攻撃札に挿したターンに全消費"
     },
     {
       "id": "血吸いの護石",
@@ -561,7 +585,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "血吸いの護石",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "敵の出血が減るたび、減った量に応じたブロックを得る。",
+      "simpleCaution": "※1ターン最大14・攻撃中の消費分は次ターン"
     },
     {
       "id": "敗残兵の部隊章",
@@ -572,7 +598,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "敗残兵の部隊章",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "シールドを失うたび戦闘中の与ダメージが段階的に上がっていく。",
+      "simpleCaution": "※最大10回(+120%)まで累積"
     },
     {
       "id": "重装兵の隠し刃",
@@ -584,7 +612,8 @@
       "basePrice": 9,
       "skill": "重装兵の隠し刃",
       "axis": "シールド",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "【ジャスト防御】成功時に敵の予告攻撃の倍以上の防御無視反撃を与え、ボスダウン中はシールドを維持する。"
     },
     {
       "id": "工廠の材料箱",
@@ -595,7 +624,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "工廠の材料箱",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "開幕に臨界を得て、爆発を起こすたびこの戦闘中の防御が上がる。",
+      "simpleCaution": "※防御上昇は最大+12"
     },
     {
       "id": "無限モーター",
@@ -606,7 +637,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "無限モーター",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "ブロックで敵の攻撃を完封したターン、余ったブロック量に応じて充電を得る。",
+      "simpleCaution": "※1ターン最大+8"
     },
     {
       "id": "呼雷粉",
@@ -617,7 +650,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "呼雷粉",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "振り直しを行うたび充電を大きく得る。",
+      "simpleCaution": "※1ターン最大2回(+16まで)"
     },
     {
       "id": "点火スパナ",
@@ -628,7 +663,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "点火スパナ",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "攻撃のたび臨界を稼ぎ、爆発したターンは次の手札が増える。",
+      "simpleCaution": "※手札+1は1ターン1回"
     },
     {
       "id": "逆さ避雷針",
@@ -639,7 +676,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "被弾時に充電を消費してダメージを減らし、このターン使った防御札を自動で【再起動】する。",
+      "simpleCaution": "※充電5消費・1ターン1回"
     },
     {
       "id": "過負荷チューナー",
@@ -651,7 +690,9 @@
       "basePrice": 9,
       "skill": "過負荷チューナー",
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "過充電中に充電を消費すると、消費直後に充電が少し戻ってくる。",
+      "simpleCaution": "※充電2以上消費時・1ターン最大3回"
     },
     {
       "id": "雷壷",
@@ -664,7 +705,9 @@
       "basePrice": 9,
       "skill": "雷壷",
       "axis": "充電",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "充電の上限30を撤廃し、いくらでも溜められるようになる。",
+      "simpleCaution": "※毎ターン終了時、30超過分の1/4を失う"
     },
     {
       "id": "乾き火口箱",
@@ -686,7 +729,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "炉番の外套",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "敵が攻撃したターン終了時、敵の攻撃力に応じて臨界を溜める。",
+      "simpleCaution": "※ブロックで防いだ分も対象・最大+12"
     },
     {
       "id": "過熱石",
@@ -696,7 +741,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "攻撃札に複数のダイスを挿したターン、追加で臨界を大きく溜める。",
+      "simpleCaution": "※2個で+6・3個すべて攻撃なら+12"
     },
     {
       "id": "溢れ取りの鋳型",
@@ -708,7 +755,8 @@
       "basePrice": 9,
       "skill": "溢れ取りの鋳型",
       "axis": "臨界",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "爆発時に閾値から溢れた臨界ぶん爆発ダメージと次の1撃の威力を高める。"
     },
     {
       "id": "帳簿外の爆薬",
@@ -720,7 +768,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "臨界",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "臨界の獲得量を増やし、閾値超過分を残して1ターンに連続で爆発させ、連発するほど威力を高める。",
+      "simpleCaution": "※1ターン最大5回まで連続爆発"
     },
     {
       "id": "恒温の竈",
@@ -730,7 +780,8 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "戦闘開始時から臨界が半分溜まった状態になり、爆発後も0に戻らず10残る。"
     },
     {
       "id": "早沸かし釜",
@@ -754,7 +805,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "余熱の炉壁",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "開幕に臨界を得て、爆発するたび爆発ダメージの一部をそのターンのブロックに変える。",
+      "simpleCaution": "※ブロックは1回最大28"
     },
     {
       "id": "八日目の灰燼",
@@ -766,7 +819,9 @@
       "basePrice": 10,
       "skill": "八日目の灰燼",
       "axis": "臨界",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "超臨界爆発の威力を2倍にし、致死ダメージ時は臨界を全消費してHP1で耐えつつ大反撃を返す。",
+      "simpleCaution": "※踏みとどまりは臨界18以上・1戦闘1回"
     },
     {
       "id": "鉛入りの手斧",
@@ -776,7 +831,8 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "攻撃札に4以上の出目を挿して当てると、敵に出血を与える。"
     },
     {
       "id": "破城斧",
@@ -788,7 +844,9 @@
       "basePrice": 10,
       "skill": "破城斧",
       "axis": "シールド",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "攻撃札ごとにシールドを少量消費し、その攻撃を防御全無視＆大幅強化する。",
+      "simpleCaution": "※シールド6以上のターン限定・1枚につき3消費"
     },
     {
       "id": "銑鉄棍",
@@ -800,7 +858,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "銑鉄棍",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "会心が出なかった攻撃も、会心率に応じて与ダメージが上乗せされる保険効果。",
+      "simpleCaution": "※会心率100%分まで反映"
     },
     {
       "id": "毒棘の小盾",
@@ -811,7 +871,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "毒棘の小盾",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "防御札使用ターンにブロックを増やし、防いだダメージに応じて敵に毒を与える。",
+      "simpleCaution": "※毒付与は最大+6"
     },
     {
       "id": "焦げ導線",
@@ -823,7 +885,9 @@
       "basePrice": 9,
       "skill": "焦げ導線",
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "充電を消費するたび防御無視ダメージを与え、【再起動】を絡めると上限と追加ダメージが伸びる。",
+      "simpleCaution": "※基本1ターン最大110(再起動ごと+30)"
     },
     {
       "id": "加重の拳套",
@@ -833,7 +897,8 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "skill": "加重の拳套"
+      "skill": "加重の拳套",
+      "simpleDescription": "同じターンの2回目以降の攻撃が通るたび、最終与ダメージを伸ばす。"
     },
     {
       "id": "避雷の鉢金",
@@ -844,7 +909,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "避雷の鉢金",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "敵の攻撃を受けたターン終了時、敵の予告攻撃の大きさに応じて充電を溜める。",
+      "simpleCaution": "※ブロック完封も含む・最大+8"
     },
     {
       "id": "緑染みの小刀",
@@ -854,7 +921,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "攻撃札を発動するたび敵に毒を与える。",
+      "simpleCaution": "※1ターン最大3回(+6まで)"
     },
     {
       "id": "蛇血瓶",
@@ -864,7 +933,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "攻撃札に4以上の出目を挿して発動するたび、敵に毒を与える。",
+      "simpleCaution": "※1ターン最大3回(+9まで)"
     },
     {
       "id": "主を看取る香炉",
@@ -875,7 +946,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "主を看取る香炉",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "毒ダメージや【劇症】が起きるたび、戦闘中の与ダメージが累積で上がる。",
+      "simpleCaution": "※最大+60%まで"
     },
     {
       "id": "蓋付きの毒指輪",
@@ -887,7 +960,9 @@
       "basePrice": 9,
       "skill": "蓋付きの毒指輪",
       "axis": "毒",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "序盤5ターンの毒付与と【劇症】を強化し、毒26以上の敵へ攻撃時に自動で【劇症】を起こす。",
+      "simpleCaution": "※自動劇症は1T1回・発動ターンは被ダメ+20%"
     },
     {
       "id": "廃庭の霧吹き",
@@ -899,7 +974,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "廃庭の霧吹き",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "敵の攻撃時にも毒を減らさずに半分の威力で毒ダメージを与える。",
+      "simpleCaution": "※1ターン1回"
     },
     {
       "id": "水揚げの麻痺瓶",
@@ -911,7 +988,9 @@
       "basePrice": 9,
       "skill": "水揚げの麻痺瓶",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "敵の毒に応じて敵の攻撃力を下げ、ノーダメージで受け切るとさらに毒を与える。",
+      "simpleCaution": "※攻撃低下は最大-10"
     },
     {
       "id": "雷鯰の棘",
@@ -922,7 +1001,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "雷鯰の棘",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "過充電中、攻撃が敵の防御を貫通し、命中ごとにボスの混乱を溜める。",
+      "simpleCaution": "※充電10以上で発動・防御8無視"
     },
     {
       "id": "血に澄む紅玉",
@@ -932,7 +1013,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "出血中の敵に対し、毎ターン最初の攻撃の基礎火力と出血付与を強化する。",
+      "simpleCaution": "※敵の出血4以上が条件"
     },
     {
       "id": "鋸刃の山刀",
@@ -942,7 +1025,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "攻撃命中で出血を与え、敵のHPが減るほど付与量が大きく増える。",
+      "simpleCaution": "※敵HP50%未満でさらに+1・25%未満で+3"
     },
     {
       "id": "逆締めの止血帯",
@@ -954,7 +1039,9 @@
       "basePrice": 9,
       "skill": "逆締めの止血帯",
       "axis": "出血",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンに攻撃を複数回当てると、ターン終了時に敵の出血に応じた防御無視ダメージを与える。",
+      "simpleCaution": "※2回で出血×2・3回以上で×3"
     },
     {
       "id": "血桜",
@@ -966,7 +1053,9 @@
       "basePrice": 10,
       "skill": "血桜",
       "axis": "出血",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "2回目以降の攻撃で敵の出血を1消費し、残っていた出血量に応じて最終与ダメージを大幅強化する。",
+      "simpleCaution": "※敵の出血5以上・最大+210%"
     },
     {
       "id": "医書の隠し針",
@@ -979,7 +1068,8 @@
       "basePrice": 9,
       "skill": "医書の隠し針",
       "axis": "出血",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "敵の出血が自然減衰しなくなり、出血量に応じて全攻撃の基礎火力が上がる。"
     },
     {
       "id": "血呼びの腕輪",
@@ -990,7 +1080,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "血呼びの腕輪",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "開幕に敵へ出血を与え、さらに毎ターン最初の攻撃命中時にも出血を上乗せする。"
     },
     {
       "id": "雷神槍",
@@ -1002,7 +1093,9 @@
       "basePrice": 10,
       "skill": "雷神槍",
       "axis": "充電",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "そのターンに消費した充電量に応じて、全攻撃の最終与ダメージを大きく強化する。",
+      "simpleCaution": "※充電6以上消費したターンのみ発動"
     },
     {
       "id": "貸与された時間",
@@ -1015,7 +1108,9 @@
       "basePrice": 10,
       "skill": "貸与された時間",
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "充電を累計消費するたび、敵の激化を遅らせつつ次ターンの手札を増やす。",
+      "simpleCaution": "※累計15消費ごと・1戦闘最大4回"
     },
     {
       "id": "烈刃",
@@ -1027,7 +1122,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "烈刃",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "【過熱】中の攻撃が、この戦闘の爆発回数に応じて大幅強化される。",
+      "simpleCaution": "※最大+90%"
     },
     {
       "id": "帯電の胸甲",
@@ -1038,7 +1135,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "帯電の胸甲",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "1ターンに充電を消費するたび、そのターンのブロックを得る。",
+      "simpleCaution": "※4消費ごと+6・1ターン最大3回"
     },
     {
       "id": "燻りの革胸当て",
@@ -1059,7 +1158,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "測量師の片眼鏡",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "マップを歩くほど歩数が溜まり、次の戦闘中の会心率を割合で大きく引き上げる。",
+      "simpleCaution": "※戦闘終了時に歩数リセット"
     },
     {
       "id": "毒固めの腕環",
@@ -1070,7 +1171,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "毒固めの腕環",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "ターン開始時、敵の毒の量に応じてそのターンのブロックを得る。",
+      "simpleCaution": "※最大+10"
     },
     {
       "id": "火打ち底の旅靴",
@@ -1081,7 +1184,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "火打ち底の旅靴",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "開幕に臨界を得て、さらにマップを歩いたぶんだけ開幕臨界を上乗せする。",
+      "simpleCaution": "※歩行蓄積は最大20・戦闘ごとにリセット"
     },
     {
       "id": "聖路の白靴",
@@ -1092,7 +1197,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "聖路の白靴",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "マップを歩くほどシールドを蓄え、次の戦闘開始時にまとめて得る。",
+      "simpleCaution": "※最大20・戦闘ごとにリセット"
     },
     {
       "id": "血車",
@@ -1104,7 +1211,9 @@
       "basePrice": 9,
       "skill": "血車",
       "axis": "出血",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "秘宝で敵の出血を消費するたび、消費量に応じた防御無視ダメージを与え次ターンの手札を増やす。",
+      "simpleCaution": "※手札+1は1ターン1回"
     },
     {
       "id": "腐し刃",
@@ -1116,7 +1225,9 @@
       "basePrice": 9,
       "skill": "腐し刃",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "攻撃命中で毒を付与しつつ、敵の毒量に応じて攻撃の与ダメージを伸ばす。",
+      "simpleCaution": "※与ダメ上昇は最大+45%"
     },
     {
       "id": "溶金の領主剣",
@@ -1137,7 +1248,9 @@
           }
         }
       ],
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "このランで消費したゴールド総量に応じて与ダメージが青天井に伸び続ける。",
+      "simpleCaution": "※取得前の消費分も対象・上限なし"
     },
     {
       "id": "天工開物",
@@ -1149,7 +1262,9 @@
       "basePrice": 9,
       "skill": "天工開物",
       "axis": "臨界",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "武器強化のたびラン中の爆発威力が累積上昇し、【過熱】ターンは攻撃が敵防御を貫通する。",
+      "simpleCaution": "※過熱時は防御12無視"
     },
     {
       "id": "二拍目の心臓",
@@ -1160,7 +1275,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "二拍目の心臓",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "初めてHP半分以下になったとき大シールドを張り、以降シールド獲得強化と吸収時の防御無視反撃を得る。",
+      "simpleCaution": "※発動は1戦闘1回"
     },
     {
       "id": "灼線鞭",
@@ -1171,7 +1288,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンに充電を複数回消費すると最強の攻撃札を無料で【再起動】し、【再起動】攻撃の威力も大幅強化する。",
+      "simpleCaution": "※消費2回以上で1回(条件で2回)・威力最大+160%"
     },
     {
       "id": "毒草摘みの杖",
@@ -1183,7 +1302,9 @@
       "basePrice": 8,
       "skill": "毒草摘みの杖",
       "axis": "毒",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "マップを歩くほど毒を蓄え、次の戦闘開始時にまとめて敵へ与える。",
+      "simpleCaution": "※最大16・戦闘ごとにリセット"
     },
     {
       "id": "寸鉄",
@@ -1196,7 +1317,8 @@
       "basePrice": 10,
       "skill": "寸鉄",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "【練気】の上限を25へ引き上げ、【練気】ありの会心攻撃が敵の防御を完全に無視する。"
     },
     {
       "id": "戦果の天秤",
@@ -1206,7 +1328,8 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "戦闘勝利時の獲得ゴールドを増やし、エリート・ボス撃破時はさらに追加ゴールドを得る。"
     },
     {
       "id": "脈打たぬ鋼の心臓",
@@ -1217,7 +1340,8 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "脈打たぬ鋼の心臓",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "勝つほど増える開幕シールドを得て、シールド30以上の間はターン開始時の半減を防ぐ。"
     },
     {
       "id": "血脈の災環",
@@ -1229,7 +1353,9 @@
       "basePrice": 10,
       "skill": "血脈の災環",
       "axis": "出血",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "敵の出血が減るたび防御無視ダメージを与え、その一部をHP回復に変える。",
+      "simpleCaution": "※回復は1ターン最大10"
     },
     {
       "id": "無害灯",
@@ -1240,7 +1366,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "無害灯",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "臨界を消費して敵の直接攻撃によるHPダメージを無効化し、爆発の半分相当の反撃を返す。",
+      "simpleCaution": "※臨界12以上時(10消費)・1戦闘2回まで"
     },
     {
       "id": "毒塗りの楔",
@@ -1251,7 +1379,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "毒塗りの楔",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "防御札に2個以上挿したターンに敵の攻撃を受けると、敵に毒を返す。"
     },
     {
       "id": "口縫いの毒糸",
@@ -1262,7 +1391,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "口縫いの毒糸",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "毒が溜まった敵の大技ダメージを割合で下げ、毒がさらに深ければ通常攻撃も弱める。",
+      "simpleCaution": "※毒10以上で大技-20%・毒20以上でさらに-2"
     },
     {
       "id": "瑠璃砥石",
@@ -1273,7 +1404,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "瑠璃砥石",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "会心率を上げ、同じターンに連続会心や集中会心を出すほど戦闘中の会心率と倍率を累積強化する。",
+      "simpleCaution": "※最大8回まで累積"
     },
     {
       "id": "遅効の毒刃",
@@ -1286,7 +1419,9 @@
       "basePrice": 10,
       "skill": "遅効の毒刃",
       "axis": "毒",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "命中で毒を付与し、起爆を重ねるほど威力上昇。起爆後に残りHPが毒基準以下の敵を即死させる。",
+      "simpleCaution": "※威力上昇は最大+60%・ボスは即死基準半分"
     },
     {
       "id": "医家の反り刃",
@@ -1296,7 +1431,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "HP満タンまたは半分以下の敵へ攻撃するたび、追加で出血を与える。",
+      "simpleCaution": "※1ターン最大3回"
     },
     {
       "id": "鏡返しの小盾",
@@ -1308,7 +1445,9 @@
       "basePrice": 7,
       "skill": "鏡返しの小盾",
       "axis": "シールド",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "ブロックやシールドで防いだダメージに応じ、現在シールド量で倍増する防御無視反撃を返す。",
+      "simpleCaution": "※【ジャスト防御】なら基礎倍率130%"
     },
     {
       "id": "鎧縫いの針",
@@ -1327,7 +1466,9 @@
           "on": "OnWired"
         }
       ],
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "敵の出血量ぶん防御を無視し、出血が深い敵には命中ごとにボスの混乱も溜める。",
+      "simpleCaution": "※混乱+1は出血10以上"
     },
     {
       "id": "燧石の指輪",
@@ -1339,7 +1480,8 @@
       "basePrice": 10,
       "axis": "臨界",
       "branch": "A",
-      "skill": "燧石の指輪"
+      "skill": "燧石の指輪",
+      "simpleDescription": "攻撃2回以上のターンは臨界獲得が2倍になり、爆発するたび同ターンの次の爆発と全攻撃が累積強化される。"
     },
     {
       "id": "サーベル・ワルツ",
@@ -1349,7 +1491,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "サーベル・ワルツ"
+      "skill": "サーベル・ワルツ",
+      "simpleDescription": "[剣の舞]の所持数に応じて与ダメージを大幅強化し、店や宝箱の伝説枠が[剣の舞]に変わりやすくなる。",
+      "simpleCaution": "※4枚揃うと合体して〈無銘の剣舞譜〉へ変化"
     },
     {
       "id": "エスパーダ・パソドブレ",
@@ -1359,7 +1503,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "エスパーダ・パソドブレ"
+      "skill": "エスパーダ・パソドブレ",
+      "simpleDescription": "[剣の舞]の所持数に応じて与ダメージを極めて大きく伸ばす。",
+      "simpleCaution": "※被ダメ+20%・4枚揃うと〈無銘の剣舞譜〉へ変化"
     },
     {
       "id": "フルーレ・バレエ",
@@ -1369,7 +1515,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "フルーレ・バレエ"
+      "skill": "フルーレ・バレエ",
+      "simpleDescription": "[剣の舞]の所持数に応じて与ダメージを強化し、敗北時はこの品を消費してHP1で生還する。",
+      "simpleCaution": "※4枚揃うと合体して〈無銘の剣舞譜〉へ変化"
     },
     {
       "id": "ファコン・タンゴ",
@@ -1379,7 +1527,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "ファコン・タンゴ"
+      "skill": "ファコン・タンゴ",
+      "simpleDescription": "[剣の舞]の所持数に応じて与ダメージを大きく強化する。",
+      "simpleCaution": "※4枚揃うと合体して〈無銘の剣舞譜〉へ変化"
     },
     {
       "id": "無銘の剣舞譜",
@@ -1389,7 +1539,8 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 0,
-      "skill": "無銘の剣舞譜"
+      "skill": "無銘の剣舞譜",
+      "simpleDescription": "戦闘と命中ごとに「剣先」が青天井に累積。全攻撃が防御無視・確定会心・2回命中になり、攻撃時回復と被弾時反撃も得る。"
     },
     {
       "id": "小回復薬",
@@ -1530,7 +1681,9 @@
       "flavorText": "とうに返せぬ相手からのもの。読み返すたび、送り主の声を忘れていく。",
       "category": "Consumable",
       "rarity": "LEGENDARY",
-      "basePrice": 7
+      "basePrice": 7,
+      "simpleDescription": "次のターンの被ダメージを完全に0にする。",
+      "simpleCaution": "※3回まで使用可能"
     },
     {
       "id": "風替わりの羽根",
@@ -1541,7 +1694,9 @@
       "rarity": "BRONZE",
       "basePrice": 5,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "今の手札をすべて捨て、同じ枚数を引き直す。",
+      "simpleCaution": "※戦闘中専用"
     },
     {
       "id": "無銘の潤滑油",
@@ -1552,7 +1707,9 @@
       "rarity": "BRONZE",
       "basePrice": 5,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "このターン、すべてのカードに出目条件を無視して挿せるようにする。",
+      "simpleCaution": "※戦闘中専用"
     },
     {
       "id": "鎧割りの酸瓶",
@@ -1563,7 +1720,9 @@
       "rarity": "SILVER",
       "basePrice": 6,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "この戦闘中、敵の防御を大きく下げる。",
+      "simpleCaution": "※戦闘中専用・防御-12(下限0)"
     },
     {
       "id": "急所突きの針",
@@ -1574,7 +1733,9 @@
       "rarity": "SILVER",
       "basePrice": 6,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "次の1撃を会心確定・防御無視にする。",
+      "simpleCaution": "※戦闘中専用"
     },
     {
       "id": "瞬光ランタン",
@@ -1585,7 +1746,9 @@
       "rarity": "SILVER",
       "basePrice": 7,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "敵に15ダメージを与え、ボスの混乱を大きく溜める。",
+      "simpleCaution": "※戦闘中専用・混乱+10"
     },
     {
       "id": "反転の砂",
@@ -1596,7 +1759,9 @@
       "rarity": "GOLD",
       "basePrice": 8,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "敵の激化段階を1つ戻す（段階0なら次ターンの進行を止める）。",
+      "simpleCaution": "※戦闘中専用"
     },
     {
       "id": "倍化の共鳴玉",
@@ -1607,7 +1772,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "このターン、ダイスを挿したカードがすべて2回発動する。",
+      "simpleCaution": "※戦闘中専用"
     },
     {
       "id": "複製の水銀",
@@ -1618,7 +1785,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "consFamily": "tactic",
-      "tier": 1
+      "tier": 1,
+      "simpleDescription": "手札のカード1枚を選び、その写しを2枚手札に加える。",
+      "simpleCaution": "※戦闘中専用・その戦闘中のみ有効"
     },
     {
       "id": "囮罠",
@@ -1628,7 +1797,9 @@
       "category": "Consumable",
       "rarity": "BRONZE",
       "basePrice": 8,
-      "consFamily": "lure"
+      "consFamily": "lure",
+      "simpleDescription": "マップ上の現在地に仕掛け、近くの追跡者を誘導して2ターン足止めする。",
+      "simpleCaution": "※マップ専用・8ターンで消滅"
     },
     {
       "id": "瞬間研磨剤",
@@ -1648,7 +1819,9 @@
       "category": "Consumable",
       "rarity": "GOLD",
       "basePrice": 0,
-      "unique": true
+      "unique": true,
+      "simpleDescription": "戦闘中、HP80%以上を保つ間は被ダメージを大幅に軽減する。",
+      "simpleCaution": "※一度でも80%未満になると破棄"
     },
     {
       "id": "痛覚遮断剤",
@@ -1658,7 +1831,9 @@
       "category": "Consumable",
       "rarity": "GOLD",
       "basePrice": 0,
-      "unique": true
+      "unique": true,
+      "simpleDescription": "使用ターンにHP1で踏みとどまり、次ターン開始時にHP1なら超高火力になる背水の薬。",
+      "simpleCaution": "※強化発動ターンの攻撃終了時に死亡"
     },
     {
       "id": "仕込み刃",
@@ -1668,7 +1843,8 @@
       "category": "Consumable",
       "rarity": "GOLD",
       "basePrice": 0,
-      "unique": true
+      "unique": true,
+      "simpleDescription": "次のターンの被ダメージを0にし、防いだ分の5倍を軽減不可ダメージで返す。"
     },
     {
       "id": "シュヴァリエのレイピア",
@@ -1678,7 +1854,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "noSellValue": true
+      "noSellValue": true,
+      "simpleDescription": "戦闘中に任意で切替可能。発動中は攻撃できない代わりに防いだダメージの2倍を反撃し、解除翌ターンは手札増＆確定会心。",
+      "simpleCaution": "※消費しない・発動中は攻撃札使用不可"
     },
     {
       "id": "十五年目の計測器",
@@ -1689,7 +1867,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "十五年目の計測器",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "充電が上限に達したターン、次の攻撃の基礎火力を強化する。",
+      "simpleCaution": "※1ターン1回"
     },
     {
       "id": "荒砥",
@@ -1700,7 +1880,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "荒砥",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "攻撃のたび臨界を稼ぎ、爆発するたび戦闘中の与ダメージを累積強化する。",
+      "simpleCaution": "※次ターンから反映・最大+40%"
     },
     {
       "id": "肩当て",
@@ -1721,7 +1903,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "二度目の打金",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "【過熱】中とその次のターン、すべての攻撃を強化する。"
     },
     {
       "id": "擦り減った小盾",
@@ -1732,7 +1915,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "axis": "シールド",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "防御札に挿したダイスごとにシールドを得て、【ジャスト防御】の成立条件も緩める。",
+      "simpleCaution": "※余剰0〜4までジャスト防御成立"
     },
     {
       "id": "黄金色の封蝋",
@@ -1752,7 +1937,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "同じショップで2品目以降を買うとき、価格を大きく割り引く。",
+      "simpleCaution": "※10G引き・下限1G"
     },
     {
       "id": "銭皿",
@@ -1783,7 +1970,9 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "noSellValue": true
+      "noSellValue": true,
+      "simpleDescription": "戦闘に敗北するとき一度だけ、HP全回復で戦闘から離脱して生き延びる。",
+      "simpleCaution": "※発動後消滅・ボス戦では発動しない"
     },
     {
       "id": "燐晶",
@@ -1794,7 +1983,8 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "燐晶",
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "【過熱】ターン終了時にHPを回復し、爆発を2回以上起こして勝つと最大HPが永続上昇する。"
     },
     {
       "id": "幸運の硬貨",
@@ -1805,7 +1995,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "幸運の硬貨",
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "同じ出目が2個以上出たターンにゴールドを得る。",
+      "simpleCaution": "※1戦闘最大16G"
     },
     {
       "id": "英雄の意志",
@@ -1816,7 +2008,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "英雄の意志",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "強敵の大技・チャージ中にシールドを得て、【ジャスト防御】成功時は次のダウン倍率を上げ追加シールドも得る。",
+      "simpleCaution": "※エリート・ボス戦限定・ダウン倍率最大+1.0"
     },
     {
       "id": "激情の刃",
@@ -1827,7 +2021,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "出血",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンに攻撃を3回以上当てると、3回目以降の攻撃に敵の出血の半分を上乗せする。",
+      "simpleCaution": "※上乗せは最大+35"
     },
     {
       "id": "相棒の魂",
@@ -1838,7 +2034,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "相棒の魂",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "シールドが割られたとき7割の量で即座に張り直し、次ターンの攻撃を強化する。",
+      "simpleCaution": "※1戦闘1回"
     },
     {
       "id": "根拠のない確信",
@@ -1888,7 +2086,9 @@
       "basePrice": 9,
       "skill": "斬り重ねの鞘",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "会心を出したターン終了時に会心倍率と防御が累積上昇する。",
+      "simpleCaution": "※最大6層・非会心ターンは半減(練気5以上で維持)"
     },
     {
       "id": "一点読みの片眼",
@@ -1900,7 +2100,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "一点読みの片眼",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "会心率と【練気】連動の会心倍率を大きく高める。",
+      "simpleCaution": "※非会心攻撃は与ダメ-45%・倍率最大+0.95"
     },
     {
       "id": "返し刃の留め金",
@@ -1951,7 +2153,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "継ぎ足しの蓄電瓶",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "防御・補助のカードに挿したダイスごとに充電を得る。",
+      "simpleCaution": "※1ターン最大+4"
     },
     {
       "id": "当て布の籠手",
@@ -1974,7 +2178,9 @@
       "basePrice": 8,
       "skill": "研ぎ師の見立て書",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "会心を出すたびブロックを得て、同ターン2回以上会心するとさらに追加ブロックを得る。",
+      "simpleCaution": "※追加+6は1ターン1回"
     },
     {
       "id": "重ね斬りの型",
@@ -1986,7 +2192,8 @@
       "basePrice": 9,
       "skill": "重ね斬りの型",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "同ターンに会心が2回続くと、3回目以降の攻撃の会心率・【練気】連動倍率を高め、会心時にブロックも得る。"
     },
     {
       "id": "血止め知らずの針箱",
@@ -1996,7 +2203,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "1ターンに攻撃が2回以上当たると、2回目以降の出血付与量を上乗せする。",
+      "simpleCaution": "※固定+3(累積しない)"
     },
     {
       "id": "凝血の小瓶",
@@ -2007,7 +2216,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "凝血の小瓶",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "敵の出血が深い間は敵の攻撃力を下げ、さらに溜まればボスの大技倍率も下げる。",
+      "simpleCaution": "※出血15以上で攻撃-20%・24以上で大技-0.5"
     },
     {
       "id": "瘴気溜まりの壺",
@@ -2018,7 +2229,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "瘴気溜まりの壺",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "ターン開始時の毒ダメージで減る直前に、敵の毒を上乗せする。",
+      "simpleCaution": "※敵に毒が1以上あるとき限定"
     },
     {
       "id": "腐れ沼の苔玉",
@@ -2031,7 +2244,9 @@
       "basePrice": 9,
       "skill": "腐れ沼の苔玉",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "ターン開始時に毒が半減せず75%残るようになる。",
+      "simpleCaution": "※【劇症】による消費には影響しない"
     },
     {
       "id": "焚き足しの炭",
@@ -2041,7 +2256,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "臨界を獲得するたび獲得量を上乗せする。",
+      "simpleCaution": "※1ターン最大8回"
     },
     {
       "id": "火花読みの眼鏡",
@@ -2052,7 +2269,9 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "爆発ダメージが敵の防御を完全無視し、爆発を重ねるほど威力が大きく伸びる。",
+      "simpleCaution": "※威力上昇は最大+200%"
     },
     {
       "id": "漏電する銅線",
@@ -2063,7 +2282,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "漏電する銅線",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "前のターンに充電を消費していると、ターン開始時に消費量の一部が充電として返ってくる。",
+      "simpleCaution": "※消費量の30%・最大+6"
     },
     {
       "id": "二股の導線",
@@ -2074,7 +2295,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "充電",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "充電を消費して、このターン発動した攻撃または防御札1枚を【再起動】する。",
+      "simpleCaution": "※1ターン1回・充電秘宝が多いほど消費減(最小4)"
     },
     {
       "id": "油染みの盾革",
@@ -2085,7 +2308,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "油染みの盾革",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "前のターンに敵の攻撃をHP無傷で防いだ場合、次ターン開始時のシールド減衰を50%から30%へ抑える。"
     },
     {
       "id": "盾押しの心得",
@@ -2098,7 +2322,8 @@
       "basePrice": 9,
       "skill": "盾押しの心得",
       "axis": "シールド",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "攻撃札に挿したターン、現在のシールドの65%を全攻撃の基礎火力へ上乗せする。"
     },
     {
       "id": "狙い目の刻み",
@@ -2109,7 +2334,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "狙い目の刻み",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "攻撃札に4〜6の高い出目を挿すほど、その攻撃の会心率が大きく上がる。",
+      "simpleCaution": "※出目4:+10% / 5:+16% / 6:+26%"
     },
     {
       "id": "一の矢",
@@ -2121,7 +2348,9 @@
       "basePrice": 7,
       "skill": "一の矢",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心時、消費した【練気】に応じて会心倍率を大きく上げ、ブロックも少し得る。",
+      "simpleCaution": "※出目5以上なら倍率さらに+0.50"
     },
     {
       "id": "余韻の鈴",
@@ -2133,7 +2362,8 @@
       "basePrice": 7,
       "skill": "余韻の鈴",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "前のターンに出した会心回数に応じ、このターンの会心率とブロックを上げる。"
     },
     {
       "id": "受け流しの扇",
@@ -2144,7 +2374,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "受け流しの扇",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "防御札を使って敵の攻撃を完封すると、次ターンの会心率とブロックが上がり初回会心で敵防御も削る。"
     },
     {
       "id": "刃こぼれの見立て",
@@ -2156,7 +2387,9 @@
       "basePrice": 8,
       "skill": "刃こぼれの見立て",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心した攻撃が敵の防御を貫通し、ボスの混乱も大きく溜める。",
+      "simpleCaution": "※防御12無視・混乱+3"
     },
     {
       "id": "負け越しの賽",
@@ -2167,7 +2400,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "負け越しの賽",
-      "axis": ""
+      "axis": "",
+      "simpleDescription": "役なしのターン終了時に次ターンのブロックと振り直し回数を補い、振り直していたなら手札も増える。",
+      "simpleCaution": "※振り直し+1は1戦闘1回"
     },
     {
       "id": "連なる閃き",
@@ -2179,7 +2414,9 @@
       "basePrice": 9,
       "skill": "連なる閃き",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "前のターンに続いて会心を出すとブロックを得て、その攻撃以降の最終与ダメージを【練気】連動で強化する。",
+      "simpleCaution": "※ブロック+6は1T1回・与ダメ最大+36%"
     },
     {
       "id": "抜き打ちの作法",
@@ -2191,7 +2428,9 @@
       "basePrice": 9,
       "skill": "抜き打ちの作法",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "開幕に【練気】を得て、【集中】会心時の会心倍率を大幅に跳ね上げる。",
+      "simpleCaution": "※集中時会心率低下あり(1T目・ダウン中は上昇)"
     },
     {
       "id": "千里眼の水晶",
@@ -2203,7 +2442,9 @@
       "basePrice": 10,
       "skill": "千里眼の水晶",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンに複数回会心、または【練気】4以上で会心すると、次ターンの手札・会心率・ブロックをまとめて強化する。",
+      "simpleCaution": "※1ターン1回"
     },
     {
       "id": "予備の蓄電池",
@@ -2236,7 +2477,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "火打ちの針",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "攻撃札を発動するたび充電を稼ぐ（【再起動】も含む）。",
+      "simpleCaution": "※1ターン最大3回"
     },
     {
       "id": "蓄電の小手",
@@ -2247,7 +2490,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "蓄電の小手",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "そのターンに充電を消費するたび、全攻撃の基礎火力が累積で上がる。",
+      "simpleCaution": "※4消費ごと+5"
     },
     {
       "id": "引き直しの撃鉄",
@@ -2258,7 +2503,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "引き直しの撃鉄",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "【再起動】を行うたび、そのターンの攻撃の基礎火力が累積で上がる。"
     },
     {
       "id": "絶縁の外套",
@@ -2269,7 +2515,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "絶縁の外套",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "過充電でターンを始めると、ブロックを得てそのターンの被ダメージも減らす。",
+      "simpleCaution": "※充電10以上で発動"
     },
     {
       "id": "避雷の杭",
@@ -2280,7 +2528,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "避雷の杭",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "1ターンに充電を多く消費すると、ボスの混乱を溜めてブロックも得る。",
+      "simpleCaution": "※充電8以上消費・1ターン1回"
     },
     {
       "id": "雷鳴の太鼓",
@@ -2292,7 +2542,9 @@
       "basePrice": 9,
       "skill": "雷鳴の太鼓",
       "axis": "充電",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "充電上限を上げ、攻撃ターンに充電を消費して【オーバークロック】を発動し最初の1撃を防無＆大幅強化する。",
+      "simpleCaution": "※充電12以上時(9消費)・1ターン1回"
     },
     {
       "id": "欠け刃のナイフ",
@@ -2313,7 +2565,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "棘付きの籠手",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "ブロックで敵の攻撃を完封すると敵に出血を与え、次ターン最初の攻撃も強化する。"
     },
     {
       "id": "裂け目の楔",
@@ -2323,7 +2576,8 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "攻撃札に1〜3の低い出目を挿して当てるたび、敵に出血を与える。"
     },
     {
       "id": "血の滴る刃先",
@@ -2334,7 +2588,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "血の滴る刃先",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "出血中の敵へ攻撃するたびHPを少量回復する。",
+      "simpleCaution": "※敵の出血4以上・1ターン最大4回復"
     },
     {
       "id": "止血禁じの軟膏",
@@ -2345,7 +2601,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "止血禁じの軟膏",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "敵の出血の自然減衰を大幅に緩やかにする。"
     },
     {
       "id": "紅の搾り具",
@@ -2357,7 +2614,9 @@
       "basePrice": 10,
       "skill": "紅の搾り具",
       "axis": "出血",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "出血中の敵へ当てたとき出血を少量消費し、残り出血量に応じた防御無視ダメージとボス混乱を与える。",
+      "simpleCaution": "※出血6以上(3消費)・1ターン1回"
     },
     {
       "id": "涸れぬ血晶",
@@ -2369,7 +2628,9 @@
       "basePrice": 10,
       "skill": "涸れぬ血晶",
       "axis": "出血",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "すでに出血が溜まっている敵への出血付与量がすべて2倍になる。",
+      "simpleCaution": "※敵の出血6以上が条件"
     },
     {
       "id": "酸の小瓶",
@@ -2380,7 +2641,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "酸の小瓶",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "敵の攻撃時に毒を返し、毒が溜まっている間は敵の防御を下げる。",
+      "simpleCaution": "※防御-4は敵の毒8以上"
     },
     {
       "id": "毒針の指輪",
@@ -2391,7 +2654,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "毒針の指輪",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "毎ターン最初の攻撃命中時に毒を与え、すでに毒状態の敵には付与量が増える。"
     },
     {
       "id": "腐葉土の袋",
@@ -2402,7 +2666,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "腐葉土の袋",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "ターン開始時、敵の毒が少なければ毒を足し、十分溜まっていれば自分の攻撃力を上げる。",
+      "simpleCaution": "※分岐は敵の毒12"
     },
     {
       "id": "麻痺の吹き矢",
@@ -2414,7 +2680,9 @@
       "basePrice": 9,
       "skill": "麻痺の吹き矢",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "敵の毒に応じて防御を貫通し、毒が十分溜まれば敵の防御を完全に無視する。",
+      "simpleCaution": "※毒12以上で防御全無視"
     },
     {
       "id": "瘴気の外套",
@@ -2426,7 +2694,9 @@
       "basePrice": 10,
       "skill": "瘴気の外套",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "敵の毒が深い間は被ダメージを割合軽減し、さらに溜まれば毎ターン終了時に毒消費なしで【劇症】の半分のダメージを与える。",
+      "simpleCaution": "※軽減は毒8以上・追加ダメージは毒15以上"
     },
     {
       "id": "毒溜まりの主",
@@ -2438,7 +2708,9 @@
       "basePrice": 10,
       "skill": "毒溜まりの主",
       "axis": "毒",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "敵の毒が深い間、ターン開始時の毒ダメージが2回発動し、2回目では毒が減らない。",
+      "simpleCaution": "※敵の毒10以上が条件"
     },
     {
       "id": "白濁の義眼",
@@ -2450,7 +2722,9 @@
       "basePrice": 10,
       "skill": "白濁の義眼",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心で敵防御を全無視＆混乱を溜め、攻撃後に弱った敵を即死させる。",
+      "simpleCaution": "※集中時会心率低下あり・【練気】1以上消費"
     },
     {
       "id": "死相の面頬",
@@ -2461,7 +2735,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "死相の面頬",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "会心を出したターン、敵の攻撃を【練気】量に応じて割合軽減し、【練気】3以上の会心は敵シールドを貫通する。",
+      "simpleCaution": "※軽減上限45%(大技時は上限55%)"
     },
     {
       "id": "戻り血の頭骨",
@@ -2473,7 +2749,9 @@
       "basePrice": 10,
       "skill": "戻り血の頭骨",
       "axis": "出血",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "秘宝で消費した敵の出血が、次のターン開始時にそのまま全量戻ってくる。",
+      "simpleCaution": "※自然減衰した分は戻らない"
     },
     {
       "id": "血の楔",
@@ -2484,7 +2762,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "血の楔",
-      "axis": "出血"
+      "axis": "出血",
+      "simpleDescription": "敵の出血量に応じて敵のシールド・回復・軽減を弱体化し、出血が深い間は全攻撃の最終与ダメージを大幅強化する。",
+      "simpleCaution": "※与ダメ+65%は敵の出血8以上"
     },
     {
       "id": "腐蝕の王冠",
@@ -2496,7 +2776,8 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "腐蝕の王冠",
-      "axis": "毒"
+      "axis": "毒",
+      "simpleDescription": "敵の毒上限99を撤廃して毒付与を1.5倍にし、形態変化時も毒の半分を引き継ぐ。"
     },
     {
       "id": "骨溶かしの黒油",
@@ -2508,7 +2789,8 @@
       "basePrice": 10,
       "skill": "骨溶かしの黒油",
       "axis": "毒",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "よろめき中にもダウン同等の2倍ダメージが通り、ダウン・よろめき中の毒と【劇症】ダメージが2倍。ボスダウン時に毒も付与。"
     },
     {
       "id": "暴れ窯の火床",
@@ -2519,7 +2801,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "臨界",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "超臨界爆発のダメージを大幅強化し、起こすたび爆発の閾値も下がっていく。",
+      "simpleCaution": "※閾値低下は最大-16"
     },
     {
       "id": "柱折りの発破筒",
@@ -2530,7 +2814,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "axis": "臨界"
+      "axis": "臨界",
+      "simpleDescription": "超臨界の爆発でボスのダウンを延長し、爆発ダメージを大幅強化する。",
+      "simpleCaution": "※延長+1T・1戦闘2回まで"
     },
     {
       "id": "溜め撃ちの誘導コイル",
@@ -2541,7 +2827,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "skill": "溜め撃ちの誘導コイル",
-      "axis": "充電"
+      "axis": "充電",
+      "simpleDescription": "充電を累計消費するたび【再起動】回数連動の防御無視ダメージを与え、【再起動】と次の1撃を大幅強化する。",
+      "simpleCaution": "※累計6消費ごと・1ターン最大2回"
     },
     {
       "id": "黒錫のライデン瓶",
@@ -2553,7 +2841,9 @@
       "basePrice": 10,
       "skill": "黒錫のライデン瓶",
       "axis": "充電",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "充電を大量消費してターンを終えると敵最大HP割合の防御無視ダメージを与え、次のダウン倍率強化と開始時充電を得る。",
+      "simpleCaution": "※充電10以上消費・1ターン1回"
     },
     {
       "id": "落城の礎石",
@@ -2565,7 +2855,9 @@
       "basePrice": 10,
       "skill": "落城の礎石",
       "axis": "シールド",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "1ターンにシールドを大きく失うと、次ターンの攻撃を大幅強化し、失った量に応じてボスの混乱も溜める。",
+      "simpleCaution": "※シールド8以上喪失・混乱は1T最大+4"
     },
     {
       "id": "防人の軍標",
@@ -2578,7 +2870,8 @@
       "basePrice": 10,
       "skill": "防人の軍標",
       "axis": "シールド",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "【ジャスト防御】成功のたび、所持シールド秘宝数に応じて最終与ダメージを累積強化し次ターンの手札も増やす。"
     },
     {
       "id": "帯革の薬嚢",
@@ -2588,7 +2881,8 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "skill": "帯革の薬嚢"
+      "skill": "帯革の薬嚢",
+      "simpleDescription": "戦闘中に消耗品を使うたび、カードを1枚引いてブロックも得る。"
     },
     {
       "id": "切り捨ての半券",
@@ -2599,7 +2893,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てカードを使ったターン、攻撃の基礎火力とブロックを大きく上げる。",
+      "simpleCaution": "※1ターン1回"
     },
     {
       "id": "二度点きの燐寸",
@@ -2609,7 +2905,9 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "skill": "二度点きの燐寸"
+      "skill": "二度点きの燐寸",
+      "simpleDescription": "戦闘で最初に使った消耗品を消費せず、その戦闘中にもう1回使えるようにする。",
+      "simpleCaution": "※1戦闘1回・未使用分は戦闘終了時に消滅"
     },
     {
       "id": "行商人の見本箱",
@@ -2620,7 +2918,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "行商人の見本箱",
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "店の護符と油を半額にし、戦闘開始時に消耗品が無ければ護符か油を1個一時的に借りられる。",
+      "simpleCaution": "※借りた品はその戦闘中のみ有効"
     },
     {
       "id": "嵐読みの風見鶏",
@@ -2629,7 +2929,8 @@
       "flavorText": "錆びたブリキの鶏が、風の吹かない地下の層でもせわしなく首を回す。嘴の向いた方角には、たいてい何かが落ちている。",
       "category": "Passive",
       "rarity": "BRONZE",
-      "basePrice": 7
+      "basePrice": 7,
+      "simpleDescription": "嵐のマスでの戦闘に勝つたびゴールドを得て、不安定化も下げる。"
     },
     {
       "id": "気圧計のペンダント",
@@ -2639,7 +2940,8 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "skill": "気圧計のペンダント"
+      "skill": "気圧計のペンダント",
+      "simpleDescription": "嵐のフェーズが進んでいるほど、戦闘開始時のシールドと戦闘中の攻撃力が上がる。"
     },
     {
       "id": "防嵐の天幕",
@@ -2648,7 +2950,9 @@
       "flavorText": "重い帆布に鉛の錘を縫い込んだ野営幕。嵐が近づく層でも、この幕の下だけは空気が不思議と静まり返る。",
       "category": "Passive",
       "rarity": "GOLD",
-      "basePrice": 9
+      "basePrice": 9,
+      "simpleDescription": "各層で最初の3回の獲得行動による不安定化の上昇を半減する。",
+      "simpleCaution": "※各層3回まで"
     },
     {
       "id": "研ぎ代の領収書",
@@ -2659,7 +2963,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "研ぎ代の領収書",
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "店や休憩で山札からカードを削除するたび、ラン中の全攻撃の基礎火力が累積で上がる。"
     },
     {
       "id": "相場師の算盤",
@@ -2670,7 +2975,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "skill": "相場師の算盤",
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "店でリロールするたび、ラン中の開幕ブロックと初回攻撃の基礎火力が累積で上がる。",
+      "simpleCaution": "※最大10回まで累積"
     },
     {
       "id": "黄金の通行手形",
@@ -2680,7 +2987,9 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "店の品々を25%引きにし、秘宝の棚の最初の2枠を1段上のレア度へ引き上げる。",
+      "simpleCaution": "※強化素材・物資・リロールは割引対象外"
     },
     {
       "id": "目利きの紹介状",
@@ -2690,7 +2999,8 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "金"
+      "axis": "金",
+      "simpleDescription": "入店ごとに最初の通常リロールが無料になり、タグ指定リロールの追加費用も半額になる。"
     },
     {
       "id": "戦利の目録",
@@ -2699,7 +3009,8 @@
       "flavorText": "色違いの見出し札を挟み込んだ厚手の目録。戦場の跡から拾い上げるべき品が、等級ごとに余さず記されている。",
       "category": "Passive",
       "rarity": "SILVER",
-      "basePrice": 8
+      "basePrice": 8,
+      "simpleDescription": "戦闘後のカード報酬の選択肢が1枚増える。"
     },
     {
       "id": "古物商の交換帳",
@@ -2708,7 +3019,8 @@
       "flavorText": "馴染みの客が好む品目だけを書き留めた革表紙の帳面。頁をめくる手間が省けるぶん、話も早い。",
       "category": "Passive",
       "rarity": "GOLD",
-      "basePrice": 9
+      "basePrice": 9,
+      "simpleDescription": "交換マスの秘宝2択が、出現枠の中で最も所持数が多いタグの秘宝に確定する。"
     },
     {
       "id": "焼き入れの挟み",
@@ -2720,7 +3032,8 @@
       "basePrice": 7,
       "skill": "焼き入れの挟み",
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てカードを使うたび防御無視ダメージを与え、同ターンに使った枚数ぶん全攻撃の基礎火力を上げる。"
     },
     {
       "id": "組み置きの配線束",
@@ -2741,7 +3054,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "axis": "山札",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "前のターンから手札に残したカードを発動したターン、攻撃火力とブロックを大きく上げる。"
     },
     {
       "id": "備えの鐘",
@@ -2751,7 +3065,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "補助カードを発動するたびブロックを得る。",
+      "simpleCaution": "※1ターン最大3回"
     },
     {
       "id": "空回りの錘",
@@ -2761,7 +3077,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "カードに挿さずに余らせた出目1個につき、次ターンのドロー枚数が増える。",
+      "simpleCaution": "※1ターン最大2枚"
     },
     {
       "id": "灰払いの箒",
@@ -2772,7 +3090,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てカードを使うたびブロックを得て、次ターンの手札も増える。",
+      "simpleCaution": "※手札+1は1ターン1回"
     },
     {
       "id": "早回しのゼンマイ",
@@ -2782,7 +3102,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "山札を切り直したターン、切り直した枚数に応じて攻撃の基礎火力とブロックを大きく上げる。",
+      "simpleCaution": "※攻撃上昇は最大+15"
     },
     {
       "id": "仕込みの切替器",
@@ -2793,7 +3115,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "仕込みの切替器",
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "基本以外のカードを3枚発動したターン、次ターンの手札が増え攻撃命中でボスの混乱も溜まる。"
     },
     {
       "id": "型合わせの古鍵",
@@ -2804,7 +3127,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "axis": "山札",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "出目条件付きのカードを発動すると、攻撃・防御なら出力増、補助ならブロックを得る。"
     },
     {
       "id": "整理された工具箱",
@@ -2814,7 +3138,9 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "山札がスリムな状態で戦闘を始めると、毎ターンの手札が増える。",
+      "simpleCaution": "※戦闘開始時の山札18枚以下が条件"
     },
     {
       "id": "再利用のるつぼ",
@@ -2826,7 +3152,8 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てカードを使ったターン、この戦闘での累計使用回数ぶん全攻撃の基礎火力を大きく上げる。"
     },
     {
       "id": "無銘の設計図",
@@ -2837,7 +3164,9 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "山札を切り直すたび、捨て札の基本カード1枚をその戦闘から自動で圧縮除外する。",
+      "simpleCaution": "※山札3枚以下・最後の攻撃札は外さない"
     },
     {
       "id": "継ぎ目のない導線",
@@ -2848,7 +3177,8 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "山札",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "補助カードを発動するたび、そのターンの全攻撃の火力・貫通・最終与ダメージとブロックを大幅強化する。"
     },
     {
       "id": "取っておきの銀弾",
@@ -2859,7 +3189,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "山札",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "「残す」で手札に抱え続けたカードを発動すると、持ち越したターン数に応じて最終与ダメージが大きく跳ね上がる。",
+      "simpleCaution": "※1Tごと+25%・上限なし"
     },
     {
       "id": "解体屋の袋",
@@ -2870,7 +3202,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てカードを使うたび、直前に除外された使い捨てカード1枚を次ターンの手札へ回収する。",
+      "simpleCaution": "※1戦闘最大5回"
     },
     {
       "id": "常設の作業台",
@@ -2882,7 +3216,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "山札",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "開幕に山札の常設カードをすべて場へ出し、場の常設枚数に応じて攻防と最終与ダメージを大きく上げる。",
+      "simpleCaution": "※ボーナス対象は最大3枚まで"
     },
     {
       "id": "廃材組みの蒸気機関",
@@ -2893,7 +3229,8 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "山札",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "使い捨てを2回以上使った後、累計使用回数に応じて全攻撃の最終与ダメージが伸び続ける。"
     },
     {
       "id": "永久機関の主軸",
@@ -2904,7 +3241,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "axis": "山札"
+      "axis": "山札",
+      "simpleDescription": "山札を切り直すたび追加ドローし、そのターン挿したカードがすべて2回発動する。",
+      "simpleCaution": "※追加ドローは1ターン最大4枚"
     },
     {
       "id": "先陣の狼煙",
@@ -2915,7 +3254,8 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "先陣の狼煙",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "開幕に【装填】を得て、1ターン目開始時に防御完全無視の援護矢を1発放つ。"
     },
     {
       "id": "腰だめの矢筒",
@@ -2927,7 +3267,9 @@
       "basePrice": 7,
       "skill": "腰だめの矢筒",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "主攻撃が命中すると援護矢で追撃し、【装填】が6以上なら2発に増える。",
+      "simpleCaution": "※防御50%無視・1ターン1回"
     },
     {
       "id": "見張りの短弓",
@@ -2938,7 +3280,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "見張りの短弓",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "防御札使用ターンにブロックを得て、敵の攻撃をHP無傷で防ぎ切ると援護矢で反撃する。",
+      "simpleCaution": "※防御50%無視"
     },
     {
       "id": "合図の木札",
@@ -2948,7 +3292,9 @@
       "category": "Passive",
       "rarity": "BRONZE",
       "basePrice": 7,
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "攻撃札と防御・補助札を併用したターン、援護矢を2発放ち【装填】も得る。",
+      "simpleCaution": "※防御50%無視・1ターン1回"
     },
     {
       "id": "追撃の弾帯",
@@ -2959,7 +3305,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "攻撃札を2枚以上発動したターン、【装填】を得て援護矢も1発放つ。",
+      "simpleCaution": "※防御50%無視・1ターン1回"
     },
     {
       "id": "撃鉄の尾錠",
@@ -2970,7 +3318,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンにカードを3枚以上発動すると、援護矢を2発放つ。",
+      "simpleCaution": "※防御50%無視・1ターン1回"
     },
     {
       "id": "火薬の革袋",
@@ -2981,7 +3331,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "振り直し回数を増やし、振り直したターンに【装填】と援護矢1発を得る。",
+      "simpleCaution": "※振り直し+1は1戦闘1回・矢は1T1回"
     },
     {
       "id": "鉄鋲の肩盾",
@@ -2992,7 +3344,9 @@
       "rarity": "BRONZE",
       "basePrice": 7,
       "skill": "鉄鋲の肩盾",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "開幕にブロックと【装填】を得て、1ターン目をHP無傷で終えると援護矢を1発放つ。",
+      "simpleCaution": "※防御50%無視"
     },
     {
       "id": "斥候の歩測器",
@@ -3003,7 +3357,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "斥候の歩測器",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "マップを歩くほど蓄積し、次の戦闘開始時に蓄積数ぶん援護矢を連射して同数の【装填】も得る。",
+      "simpleCaution": "※最大6蓄積"
     },
     {
       "id": "進軍の角笛",
@@ -3014,7 +3370,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "進軍の角笛",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "開幕に【装填】を得て、【援護】を当てるたび戦闘中の全【援護】の基礎威力が累積で上がる。",
+      "simpleCaution": "※4発ごと+1(最大+5・重砲撃は2倍適用)"
     },
     {
       "id": "観測手の単眼鏡",
@@ -3025,7 +3383,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "観測手の単眼鏡",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "全【援護】の防御無視率を上げ、着弾を重ねるたび戦闘中の【援護】与ダメージも累積で伸ばす。",
+      "simpleCaution": "※防御無視+25%・与ダメ最大+20%"
     },
     {
       "id": "防壁の矢狭間",
@@ -3036,7 +3396,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "防壁の矢狭間",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "【援護】を発射するたびそのターンのブロックを得る。",
+      "simpleCaution": "※1ターン最大+14"
     },
     {
       "id": "予備の矢束",
@@ -3047,7 +3409,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "予備の矢束",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "開幕に援護矢を撃ち、援護矢で累計ダメージを与えるたび追撃矢を放つ。初回作動時は混乱と次手札も増加。",
+      "simpleCaution": "※累計75ダメごと・防御50%無視"
     },
     {
       "id": "制圧の煙幕弾",
@@ -3058,7 +3422,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "制圧の煙幕弾",
-      "axis": "援護"
+      "axis": "援護",
+      "simpleDescription": "【援護】を3発以上または重砲撃を当てたターン、敵の攻撃ダメージを割合で下げる。",
+      "simpleCaution": "※通常-15%・大技-25%・1ターン1回"
     },
     {
       "id": "斉射のメトロノーム",
@@ -3070,7 +3436,9 @@
       "basePrice": 9,
       "skill": "斉射のメトロノーム",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "手札のカードを発動するたび【装填】1を消費し、援護矢を3発連射する。",
+      "simpleCaution": "※防御50%無視・1ターン最大3回"
     },
     {
       "id": "双射の合わせ鏡",
@@ -3082,7 +3450,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "【装填】を消費して援護矢を撃つたび、追加の鏡矢を1発追撃する。",
+      "simpleCaution": "※防御50%無視"
     },
     {
       "id": "風切りの矢羽根",
@@ -3094,7 +3464,9 @@
       "basePrice": 9,
       "skill": "風切りの矢羽根",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "援護矢が5発着弾するたび敵シールド貫通の風矢を2発放つ。初回作動時は【援護】強化と次手札+1も得る。",
+      "simpleCaution": "※追加派生矢はカウント外"
     },
     {
       "id": "轟きの鉄球",
@@ -3106,7 +3478,9 @@
       "basePrice": 9,
       "skill": "轟きの鉄球",
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【装填】4以上のターンに主攻撃命中時、全【装填】を消費して防御完全無視の重砲撃を放ちブロックも得る。",
+      "simpleCaution": "※1ターン1回・消費装填が多いほど高威力"
     },
     {
       "id": "照準の歯車",
@@ -3118,7 +3492,9 @@
       "basePrice": 9,
       "skill": "照準の歯車",
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "重砲撃を撃たずにターンを終えると【装填】を溜め、次の重砲撃の威力を累積強化する。",
+      "simpleCaution": "※威力上昇は最大+110%"
     },
     {
       "id": "導火の火皿",
@@ -3129,7 +3505,9 @@
       "rarity": "GOLD",
       "basePrice": 9,
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "重砲撃や攻撃命中に合わせて【装填】4を消費し、防御完全無視の焼夷散弾3発とボス混乱を与える。",
+      "simpleCaution": "※装填4以上消費・1ターン1回"
     },
     {
       "id": "連射の銀杯",
@@ -3141,7 +3519,9 @@
       "basePrice": 10,
       "skill": "連射の銀杯",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "【援護】が5発着弾するたび【装填】を補充し、同ターンの着弾数に応じて【援護】ダメージも伸ばす。",
+      "simpleCaution": "※与ダメ上昇は最大+65%"
     },
     {
       "id": "無尽の矢筒",
@@ -3153,7 +3533,9 @@
       "basePrice": 10,
       "skill": "無尽の矢筒",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "毎ターン【装填】を得て、他秘宝で【装填】を得たときに3以上あれば消費して乱れ矢を5発連射する。",
+      "simpleCaution": "※装填3消費・防御50%無視"
     },
     {
       "id": "攻城の巨砲",
@@ -3164,7 +3546,8 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【装填】上限を24へ倍増し大量獲得時の伸びも強化。装填7以上の重砲撃を大幅強化しボス混乱も与える。"
     },
     {
       "id": "二連の臼砲",
@@ -3175,7 +3558,8 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "重砲撃・焼夷散弾の直後に防御完全無視の徹甲弾を追加発射。装填6以上で未発射のターン末には自動で重砲撃を放つ。"
     },
     {
       "id": "残響の音叉",
@@ -3187,7 +3571,8 @@
       "basePrice": 10,
       "skill": "残響の音叉",
       "axis": "援護",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "前のターンに【援護】で30以上ダメージを与えると、次ターン開始時に防御完全無視の残響矢を最大5発放つ。"
     },
     {
       "id": "総攻撃の軍配",
@@ -3199,7 +3584,9 @@
       "basePrice": 10,
       "skill": "総攻撃の軍配",
       "axis": "援護",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "強敵戦の開始時に【装填】を満タンにし、【援護】の累計着弾数に応じて通常攻撃と【援護】の両方を強化する。",
+      "simpleCaution": "※最大+30%まで累積"
     },
     {
       "id": "劇毒の火薬庫",
@@ -3211,7 +3598,9 @@
       "basePrice": 9,
       "skill": "劇毒の火薬庫",
       "axis": "毒",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【劇症】の倍率とHP割合ダメージを強化し、1ターンに毒を大量付与すると自動で【劇症】を起こす。",
+      "simpleCaution": "※毒+8＆合計18以上・1T1回・発動Tは被ダメ+25%"
     },
     {
       "id": "必殺の照準器",
@@ -3222,7 +3611,9 @@
       "rarity": "LEGENDARY",
       "basePrice": 10,
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【練気】を2以上使った【集中】会心時、その攻撃を【練気】消費なし＆高倍率でもう1回発動する。",
+      "simpleCaution": "※集中時会心率低下あり・1ターン1回"
     },
     {
       "id": "渾身の鉄兜",
@@ -3234,7 +3625,8 @@
       "basePrice": 8,
       "skill": "渾身の鉄兜",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心時に【練気】連動で最終与ダメージを大幅強化し、集中が外れてもブロックで守りを補う。"
     },
     {
       "id": "脈打ちの測り針",
@@ -3245,7 +3637,9 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "脈打ちの測り針",
-      "axis": "会心"
+      "axis": "会心",
+      "simpleDescription": "直前の攻撃が会心だった場合、次の攻撃の会心率と会心倍率を大きく上げる。",
+      "simpleCaution": "※ターン跨ぎ有効・非会心で解除"
     },
     {
       "id": "見切りの目印",
@@ -3257,7 +3651,9 @@
       "basePrice": 7,
       "skill": "見切りの目印",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "1ターンに攻撃札を2枚以上発動すると、2回目以降の攻撃の会心率を上げる。",
+      "simpleCaution": "※【練気】3以上なら+20%"
     },
     {
       "id": "白刃の鏡砥",
@@ -3269,7 +3665,8 @@
       "basePrice": 9,
       "skill": "白刃の鏡砥",
       "axis": "会心",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "会心攻撃の倍率を【練気】に応じて上げ、同ターン2回目以降の会心ごとにブロックも得る。"
     },
     {
       "id": "初太刀の黒鞘",
@@ -3281,7 +3678,8 @@
       "basePrice": 7,
       "skill": "初太刀の黒鞘",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心時にブロックを得て次ターン初回攻撃を【練気】連動で大幅強化。外れても次回会心率を補う。"
     },
     {
       "id": "細目の覗き筒",
@@ -3293,7 +3691,8 @@
       "basePrice": 7,
       "skill": "細目の覗き筒",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心が【練気】連動で敵防御を大きく貫通し、会心倍率とブロックも上げる。"
     },
     {
       "id": "一閃の極意",
@@ -3305,7 +3704,9 @@
       "basePrice": 9,
       "skill": "一閃の極意",
       "axis": "会心",
-      "branch": "B"
+      "branch": "B",
+      "simpleDescription": "【集中】会心を出すたび、消費した【練気】に応じて戦闘中の会心倍率が累積で跳ね上がる。",
+      "simpleCaution": "※集中時会心率低下あり・倍率最大+1.76"
     },
     {
       "id": "静止の振り子",
@@ -3317,7 +3718,9 @@
       "basePrice": 9,
       "skill": "静止の振り子",
       "axis": "シールド",
-      "branch": "A"
+      "branch": "A",
+      "simpleDescription": "攻撃札を1枚も使わず敵の攻撃を完封すると、次ターンの全攻撃を大幅強化する。",
+      "simpleCaution": "※通常+60%・【ジャスト防御】なら+130%"
     },
     {
       "id": "隙突きの短槍",
@@ -3337,7 +3740,8 @@
       "category": "Passive",
       "rarity": "SILVER",
       "basePrice": 8,
-      "skill": "崩しの一手"
+      "skill": "崩しの一手",
+      "simpleDescription": "ボスの混乱を満たしたターン、次ターンの手札と全攻撃の基礎火力を大きく上げる。"
     },
     {
       "id": "構え崩しの鉄杭",
@@ -3347,7 +3751,8 @@
       "category": "Passive",
       "rarity": "GOLD",
       "basePrice": 9,
-      "skill": "構え崩しの鉄杭"
+      "skill": "構え崩しの鉄杭",
+      "simpleDescription": "ダウンや〈封じ〉で敵の大技を止めると、最大HP10%の軽減不可ダメージを与え次ターンにブロックも得る。"
     },
     {
       "id": "背水の錨",
@@ -3402,7 +3807,8 @@
       "rarity": "SILVER",
       "basePrice": 8,
       "skill": "割れ盾の仕返し",
-      "axis": "シールド"
+      "axis": "シールド",
+      "simpleDescription": "シールド吸収のたび現在シールド連動の防御無視反撃を返し、割られた時は大反撃と次ターン火力強化を得る。"
     },
     {
       "id": "油布の靴",
@@ -3411,7 +3817,8 @@
       "flavorText": "油を吸わせた布を幾重にも巻いた靴。砂は噛まずに滑り落ちる。匂いだけは、どうにもならない。",
       "category": "Passive",
       "rarity": "BRONZE",
-      "basePrice": 7
+      "basePrice": 7,
+      "simpleDescription": "砂嵐での移動物資ペナルティを無効化し、雹嵐での移動HP減少も軽減する。"
     },
     {
       "id": "地図売りの走り書き",
@@ -3420,7 +3827,9 @@
       "flavorText": "市場の地図売りが、売り物にならない走り書きを包み紙にしていた。降り口の周りだけやけに詳しく、そこから先は余白のまま終わっている。",
       "category": "Passive",
       "rarity": "SILVER",
-      "basePrice": 8
+      "basePrice": 8,
+      "simpleDescription": "層に入った瞬間、前哨基地から半径5マスの点の種類をすべて開示する。",
+      "simpleCaution": "※戦闘名と敵種別は非表示"
     },
     {
       "id": "鏡の護符",
@@ -3429,7 +3838,8 @@
       "flavorText": "『目を合わせるな、銅板を向けろ。連中は自分の顔を知らない』——古い除け札の裏書き。",
       "category": "Passive",
       "rarity": "SILVER",
-      "basePrice": 8
+      "basePrice": 8,
+      "simpleDescription": "使い魔に隣接しても見つからなくなり、同じ点に重ならない限り発見されない。"
     },
     {
       "id": "夜目の指輪",
@@ -3438,7 +3848,9 @@
       "flavorText": "内側に小さな黒い石を埋めた指輪。はめていると暗がりの方が目に優しく、灯りを持たずに商いをする連中が好んで指に通した。",
       "category": "Passive",
       "rarity": "GOLD",
-      "basePrice": 9
+      "basePrice": 9,
+      "simpleDescription": "常時2歩先まで視界が広がり、ショップでの物資価格も半額になる。",
+      "simpleCaution": "※物資割引は〈補給商の割符〉と重複しない"
     },
     {
       "id": "補給商の割符",
@@ -3447,7 +3859,9 @@
       "flavorText": "補給商の組合が取引先に渡す木札の片割れ。割れ目さえ合えば、天幕の主は持ち主の顔を確かめもしない。",
       "category": "Passive",
       "rarity": "GOLD",
-      "basePrice": 9
+      "basePrice": 9,
+      "simpleDescription": "前哨基地の補給量が増え、ショップでの物資価格も半額になる。",
+      "simpleCaution": "※物資割引は〈夜目の指輪〉と重複しない"
     },
     {
       "id": "渡り鳥の羅盤",
@@ -3475,7 +3889,8 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "追っ手殺しの刃"
+      "skill": "追っ手殺しの刃",
+      "simpleDescription": "エリート・ボス・追跡者に対して防御貫通＆最終与ダメージ増、撃破時にHP20%回復。"
     },
     {
       "id": "前哨の旗",
@@ -3485,7 +3900,9 @@
       "category": "Passive",
       "rarity": "LEGENDARY",
       "basePrice": 10,
-      "skill": "前哨の旗"
+      "skill": "前哨の旗",
+      "simpleDescription": "開幕の手札を増やし、毎ターン最初の攻撃を大幅強化しつつボスの混乱も溜める。",
+      "simpleCaution": "※初回強化は1ターン1回"
     },
     {
       "id": "止まらない時計",
@@ -3572,7 +3989,9 @@
         4,
         5,
         6
-      ]
+      ],
+      "simpleDescription": "偶数は防御+1、奇数は攻撃+1を付与する。",
+      "simpleCaution": "※対応するカードに挿したときのみ"
     },
     {
       "id": "残り火の賽",
@@ -3589,7 +4008,9 @@
         6,
         6,
         7
-      ]
+      ],
+      "simpleDescription": "挿さずに捨てた出目の5倍を、次のターンの攻撃に上乗せする。",
+      "simpleCaution": "※次ターン攻撃時のみ・持ち越し1ターン分"
     },
     {
       "id": "渡し守の賽",
@@ -3623,7 +4044,8 @@
         5,
         5,
         6
-      ]
+      ],
+      "simpleDescription": "防御札に挿した出目が敵の最大出目を上回ると、出目の2倍のシールドを得る。"
     },
     {
       "id": "秤の賽",
@@ -3640,7 +4062,8 @@
         5,
         6,
         6
-      ]
+      ],
+      "simpleDescription": "他の2つの出目の真ん中の値になったとき、攻撃か防御に挿すと+5の補正を得る。"
     },
     {
       "id": "逆目の賽",
@@ -3675,7 +4098,8 @@
         7,
         8,
         8
-      ]
+      ],
+      "simpleDescription": "⑧が出るたびゴールドを得て、そのターンの〈癒し〉役の回復量も増える。"
     },
     {
       "id": "繋ぎの賽",
@@ -3692,7 +4116,9 @@
         5,
         6,
         6
-      ]
+      ],
+      "simpleDescription": "ターン終了時に挿したカード1枚を手札へ持ち越せる。",
+      "simpleCaution": "※使い捨てカードは残せない"
     },
     {
       "id": "目利きの賽",
@@ -3709,7 +4135,9 @@
         6,
         7,
         8
-      ]
+      ],
+      "simpleDescription": "所持中、ショップの秘宝・消耗品・武器・賽を15%引きで買える。",
+      "simpleCaution": "※強化素材・物資・リロールは対象外"
     },
     {
       "id": "兆し読みの賽",
@@ -3726,7 +4154,8 @@
         6,
         6,
         7
-      ]
+      ],
+      "simpleDescription": "敵が大技予告中のターン、攻撃・防御札に挿した出目が2倍になる。"
     },
     {
       "id": "墓標の賽",
@@ -3743,7 +4172,9 @@
         6,
         7,
         7
-      ]
+      ],
+      "simpleDescription": "致死ダメージ時に一度だけ砕けてHP1で生き延びる。",
+      "simpleCaution": "※発動後は〈角の取れた賽〉に戻る"
     },
     {
       "id": "逆巻きの賽",
@@ -3760,7 +4191,9 @@
         6,
         7,
         8
-      ]
+      ],
+      "simpleDescription": "攻撃札に2個以上挿すと激化を1段階戻し、0未満のマイナス段階では最終与ダメージが上がる。",
+      "simpleCaution": "※マイナスは-4まで・激化進行自体は通常通り"
     },
     {
       "id": "時計の賽",
@@ -3777,7 +4210,8 @@
         6,
         7,
         8
-      ]
+      ],
+      "simpleDescription": "場に〈時計〉札が置かれ、出目を挿すとその出目ぶん次の激化段階を先送りできる。"
     },
     {
       "id": "賭場の賽",
@@ -3794,7 +4228,8 @@
         8,
         9,
         9
-      ]
+      ],
+      "simpleDescription": "無料振り直しを使い切った後も、HPを1払えば何度でも振り直せる。"
     },
     {
       "id": "連なりの賽",
@@ -3811,7 +4246,8 @@
         7,
         8,
         9
-      ]
+      ],
+      "simpleDescription": "3つの連番でも役〈連なり〉が成立し、そのターン挿したカードがすべて2回発動する。"
     },
     {
       "id": "呪物の賽",
@@ -3828,7 +4264,9 @@
         7,
         8,
         9
-      ]
+      ],
+      "simpleDescription": "店以外で秘宝が出る際、確率で呪われた伝説秘宝へ変化する。",
+      "simpleCaution": "※呪われた伝説秘宝の取得時は最大HP-5"
     }
   ]
 }

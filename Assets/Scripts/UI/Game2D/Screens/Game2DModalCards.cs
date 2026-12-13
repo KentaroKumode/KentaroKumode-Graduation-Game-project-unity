@@ -1784,9 +1784,10 @@ namespace UI.Game2D
             int descEndPx = (hasFoot ? footRuleY - 2 : (CardBufPad + ch - bezel - 4)) * K;
             int dyPx = curYDot * K;
 
-            if (!string.IsNullOrEmpty(it.desc))
+            string cardDesc = ActiveModalDesc(it);
+            if (!string.IsNullOrEmpty(cardDesc))
             {
-                var lines = Game2DJpFont.Lines(it.desc, twFont);
+                var lines = Game2DJpFont.Lines(cardDesc, twFont);
                 int availPx = Mathf.Max(Game2DJpFont.Cell * DK, descEndPx - dyPx);
                 int pitch = 14 * DK;
                 if (lines.Count * pitch > availPx) pitch = 13 * DK;
@@ -1799,8 +1800,13 @@ namespace UI.Game2D
                 var dimMask = BuildCapDimMask(drawn, nl);
                 var ink = it.disabled ? Game2DKit.Faint : OfferInk;
                 var dimInk = it.disabled ? Game2DKit.Faint : OfferDimInk;
+                var warnInk = it.disabled ? Game2DKit.Faint : new Color32(242, 162, 108, 255);
+                bool inWarn = false;
                 for (int i = 0; i < nl; i++)
-                    DrawTermLineDimmedHi(f, drawn[i], mxD * K, dyPx + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, oxPx, oyPx, pitch, hits);
+                {
+                    if (drawn[i].StartsWith("※")) inWarn = true;
+                    DrawTermLineDimmedHi(f, drawn[i], mxD * K, dyPx + i * pitch, DK, inWarn ? warnInk : ink, dimInk, inWarn ? null : (dimMask != null ? dimMask[i] : null), oxPx, oyPx, pitch, hits);
+                }
             }
 
             if (hasFoot)

@@ -81,7 +81,7 @@ namespace UI.Game2D
         private int _hbSel, _hbScroll, _hbListTop; private bool _hbBody;
 
         // ── 当たり (描くたびに作り直す) ──
-        private enum HitKind { Tile, Back, ItemCell, Detail, BookRow, BookBody, BookList, AchRow, AchList, HandbookRow, HandbookBody, HandbookList }
+        private enum HitKind { Tile, Back, ItemCell, Detail, DescToggle, BookRow, BookBody, BookList, AchRow, AchList, HandbookRow, HandbookBody, HandbookList }
         private struct Hit { public RectInt r; public HitKind kind; public int idx; }
         private readonly List<Hit> _hits = new List<Hit>();
         private readonly List<TermText.Hit> _terms = new List<TermText.Hit>();   // 詳細の説明文の中の用語 (2026-11-27)
@@ -156,7 +156,7 @@ namespace UI.Game2D
                     if (owned) { sec.owned++; _itemOwned++; }
                     string cat = k == 0 ? "Weapon" : k == 2 ? "Consumable" : "Passive";
                     var card = ItemCardInfo.ForItem(it.id, ItemSystem.ItemDatabase.DisplayNameOf(it, it.id), cat, (int)it.rarity, it.description, it.flavorText,
-                        it.axis, it.family, it.tier, null, null, 1, Game2DJpFont.Advance);     // 売値・個数は出さない (図鑑)
+                        it.axis, it.family, it.tier, null, null, 1, Game2DJpFont.Advance, it.simpleDescription, it.simpleCaution);     // 売値・個数は出さない (図鑑)
                     List<string> skills = null;
                     if (k == 0 && it.passiveSkills != null)
                         foreach (var ps in it.passiveSkills)
@@ -417,10 +417,18 @@ namespace UI.Game2D
             _hits.Add(new Hit { r = new RectInt(x0, top, DetailW, h), kind = HitKind.Detail });
             DrawCell(p, c, x0 + Pad, Y0 + 9, InventoryLayout.Cell, false, false, glintTick);
             int W = DetailW - 2 * Pad;
-            Text(p, Game2DJpFont.Clip(c.card.name, W - 24), x0 + Pad + 24, Y0 + 12, Ink);
+            bool hasSimple = !string.IsNullOrEmpty(c.card.simpleDescription);
+            int nameMaxW = hasSimple ? W - 24 - 55 : W - 24;
+            Text(p, Game2DJpFont.Clip(c.card.name, nameMaxW), x0 + Pad + 24, Y0 + 12, Ink);
+            if (hasSimple)
+            {
+                Game2DModal.DrawDescTogglePill(p, x0 + DetailW - Pad - 51, Y0 + 11, IsHover(HitKind.DescToggle, 0), out var dtR);
+                _hits.Add(new Hit { r = dtR, kind = HitKind.DescToggle });
+            }
             var ls = DetailLines(c, W - 8);
             int y = Y0 + 32, LH = Game2DJpFont.LineH, nl = Mathf.Max(1, (B - 26 - y) / LH);
             _detailScroll = Mathf.Clamp(_detailScroll, 0, Mathf.Max(0, ls.Count - nl));
+            var warnCol = new Color32(242, 162, 108, 255);
             for (int i = 0; i < nl && _detailScroll + i < ls.Count; i++)
             {
                 var l = ls[_detailScroll + i];
@@ -437,15 +445,19 @@ namespace UI.Game2D
                     }
                     Text(p, l.Key, x0 + Pad, ty, Ink);
                 }
+                else if (l.Value == 6) Text(p, l.Key, x0 + Pad, ty, warnCol);
                 else if (l.Value == 2) TermLine(p, l.Key, x0 + Pad, ty, Ink);
                 else Text(p, l.Key, x0 + Pad, ty, l.Value == 1 || l.Value == 3 ? Dim : Ink);
             }
             if (ls.Count > nl) Scrollbar(p, x0 + DetailW - 6, y, y + nl * LH - 2, ls.Count, nl, _detailScroll);
             p.Rect(x0 + Pad, B - 23, DetailW - 2 * Pad, 1, Edge);
-            Text(p, Game2DJpFont.Clip(ls.Count > nl ? "← → 隣の品  ↑ ↓ 送る  Esc 閉じる" : "← → 隣の品  Esc 閉じる", W), x0 + Pad, B - 19, Dim);
+            string footHint = hasSimple
+                ? (ls.Count > nl ? "← → 隣  ↑ ↓ 送る  Tab 簡易/詳細  Esc 閉" : "← → 隣の品  Tab 簡易/詳細  Esc 閉じる")
+                : (ls.Count > nl ? "← → 隣の品  ↑ ↓ 送る  Esc 閉じる" : "← → 隣の品  Esc 閉じる");
+            Text(p, Game2DJpFont.Clip(footHint, W), x0 + Pad, B - 19, Dim);
         }
 
-        /// <summary>詳細の行 (文, 役) ── 1 = 付記 / 2 = 効果 / 5 = 武器の技 / 3 = フレーバー。 空の文は区切り。 折り返しは <see cref="JpTextLayout.Lines"/>。</summary>
+        /// <summary>詳細の行 (文, 役) ── 1 = 付記 / 2 = 効果 / 5 = 武器の技 / 6 = 制約※ / 3 = フレーバー。 空の文は区切り。 折り返しは <see cref="JpTextLayout.Lines"/>。</summary>
         private static List<KeyValuePair<string, int>> DetailLines(Cell c, int w)
         {
             var l = new List<KeyValuePair<string, int>>();
@@ -461,7 +473,10 @@ namespace UI.Game2D
                 if (Game2DJpFont.Width(part) <= w) cur = part; else { Add(part, 1); cur = ""; }
             }
             if (cur.Length > 0) l.Add(new KeyValuePair<string, int>(cur, 1));
-            if (!string.IsNullOrEmpty(c.card.description)) { Blank(); Add(c.card.description, 2); }
+            string actDesc = c.card.ActiveDescription;
+            string actCaut = c.card.ActiveCaution;
+            if (!string.IsNullOrEmpty(actDesc)) { Blank(); Add(actDesc, 2); }
+            if (!string.IsNullOrEmpty(actCaut)) { Add(actCaut, 6); }
             if (c.skills != null) foreach (var s in c.skills) { Blank(); Add(s, 5); }
             if (!string.IsNullOrEmpty(c.card.flavor)) { Blank(); Add(c.card.flavor, 3); }
             return l;
@@ -802,6 +817,7 @@ namespace UI.Game2D
                     if (_detail)
                     {
                         if (esc || ok) { _detail = false; Game2DSfx.Play("ui_close"); return true; }
+                        if (Input.GetKeyDown(KeyCode.Tab)) { ItemCardInfo.ToggleSimpleDescMode(); _detailScroll = 0; Game2DSfx.Play("ui_click"); return true; }
                         if (lf || rt) { int j = NextOwned(_itemSel, lf ? -1 : 1); if (j >= 0) { _itemSel = j; _detailScroll = 0; RevealItem(); Game2DSfx.Play("ui_click"); } return true; }
                         if (up || dn) { _detailScroll += up ? -1 : 1; return true; }
                         return false;
@@ -904,7 +920,7 @@ namespace UI.Game2D
             if (tm != _termHover) { _termHover = tm; _termAt = ta; redraw = true; }
             if (!Same(h, _hover))
             {
-                bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow || h.Value.kind == HitKind.HandbookRow);
+                bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.DescToggle || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow || h.Value.kind == HitKind.HandbookRow);
                 if (clickable) Game2DSfx.Play("ui_hover", 0.5f);
                 _hover = h; redraw = true;
             }
@@ -926,6 +942,11 @@ namespace UI.Game2D
                     else { _detail = false; _itemMsg = true; Game2DSfx.Error(); }
                     return true;
                 case HitKind.Detail: return redraw;
+                case HitKind.DescToggle:
+                    ItemCardInfo.ToggleSimpleDescMode();
+                    _detailScroll = 0;
+                    Game2DSfx.Play("ui_click");
+                    return true;
                 case HitKind.BookRow:
                     if (hit.idx != _bookSel) { _bookSel = hit.idx; _bookScroll = 0; }
                     _bookBody = false; Game2DSfx.Play("ui_click"); return true;

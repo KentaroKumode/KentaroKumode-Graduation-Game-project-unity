@@ -21,7 +21,7 @@ namespace UI.Game2D
         {
             public int col, row;
             public int actionId;          // 0..10 = ShopInventory slot index, -3 = 物資の包
-            public string name, axis, kindLabel, groupLabel, priceText, detailPriceText, desc, iconId, badgeText;
+            public string name, axis, kindLabel, groupLabel, priceText, detailPriceText, desc, simpleDesc, iconId, badgeText;
             public ItemRarity? rarity;
             public bool soldOut, disabled, isSupply, advised;
         }
@@ -38,7 +38,7 @@ namespace UI.Game2D
         public sealed class SellRowEntry
         {
             public int pageLocalIndex;
-            public string name, baseName, kindLabel, priceText, desc, iconId;
+            public string name, baseName, kindLabel, priceText, desc, simpleDesc, iconId;
             public ItemRarity? rarity;
             public bool advised;
         }
@@ -81,7 +81,7 @@ namespace UI.Game2D
         private int _hoverTab = -1;
         private int _hoverItem = -1;
         private int _hoverBtn = -1;
-        private bool _hoverKw, _hoverDeck;
+        private bool _hoverKw, _hoverDeck, _hoverDescToggle;
         private string _termHover;
         private RectInt _termHoverAt;
 
@@ -94,7 +94,7 @@ namespace UI.Game2D
         private readonly List<RectInt> _itemFxR = new List<RectInt>(12);
         private readonly List<RectInt> _btnR = new List<RectInt>(6);
         private readonly List<TermText.Hit> _termHits = new List<TermText.Hit>(16);
-        private RectInt _kwR, _goldPillR, _deckPillR, _bottomBayR;
+        private RectInt _kwR, _goldPillR, _deckPillR, _bottomBayR, _descToggleR;
 
         // ── 売買演出 (BuyFx / SellFx) ──
         private const float FxTickSec = 0.033f;
@@ -748,7 +748,8 @@ namespace UI.Game2D
 
         private bool DrawDetailBottomBay(KitPix p, int focusIdx, int glintTick)
         {
-            string name = "", axis = null, kindLabel = "", priceStr = "", desc = "";
+            _descToggleR = default;
+            string name = "", axis = null, kindLabel = "", priceStr = "", desc = "", simpleDesc = null;
             ItemRarity? rarity = null;
             bool soldOut = false, disabled = false;
             Color32? nameColOverride = null;
@@ -761,6 +762,7 @@ namespace UI.Game2D
                 kindLabel = e.kindLabel;
                 priceStr = !string.IsNullOrEmpty(e.detailPriceText) ? e.detailPriceText : e.priceText;
                 desc = e.soldOut ? "売り切れ。" : (e.desc ?? "");
+                simpleDesc = e.soldOut ? null : e.simpleDesc;
                 rarity = e.rarity;
                 soldOut = e.soldOut;
                 disabled = e.disabled;
@@ -786,6 +788,7 @@ namespace UI.Game2D
                 kindLabel = s.kindLabel;
                 priceStr = s.priceText;
                 desc = s.desc ?? "";
+                simpleDesc = s.simpleDesc;
                 rarity = s.rarity;
             }
             else
@@ -810,6 +813,11 @@ namespace UI.Game2D
                 rx -= Game2DJpFont.Width(kindLabel) + 10;
                 Game2DJpFont.Draw(p, kindLabel, rx, hy, Game2DKit.Dim);
             }
+            if (!soldOut && !string.IsNullOrEmpty(simpleDesc))
+            {
+                rx -= 51 + 8;
+                Game2DModal.DrawDescTogglePill(p, rx, DY + 2, _hoverDescToggle, out _descToggleR);
+            }
 
             int lx = DX + Pad;
             bool glint = false;
@@ -830,9 +838,10 @@ namespace UI.Game2D
             int textW = DW - Pad * 2;
             p.Rect(DX + Pad, DY + 15, textW, 1, Game2DKit.K5bGoldDim);
 
-            if (!string.IsNullOrEmpty(desc))
+            string showDesc = (!soldOut && ItemCardInfo.SimpleDescMode && !string.IsNullOrEmpty(simpleDesc)) ? simpleDesc : desc;
+            if (!string.IsNullOrEmpty(showDesc))
             {
-                var lines = Game2DJpFont.Lines(desc, textW);
+                var lines = Game2DJpFont.Lines(showDesc, textW);
                 int maxLines = lines.Count <= 2 ? 2 : 3;
                 int nl = Mathf.Min(lines.Count, maxLines);
                 var drawn = new List<string>(nl);
@@ -844,9 +853,14 @@ namespace UI.Game2D
                 int pitch = nl <= 2 ? 15 : 13;
                 var descCol = soldOut ? Game2DKit.Dim : Game2DKit.Ink;
                 var dimCol = soldOut ? Game2DKit.Faint : Game2DKit.Dim;
+                var warnCol = soldOut ? Game2DKit.Dim : new Color32(242, 162, 108, 255);
                 var mask = Game2DModal.BuildCapDimMask(drawn, nl);
+                bool inWarn = false;
                 for (int i = 0; i < nl; i++)
-                    Game2DModal.DrawTermLineDimmed(p, drawn[i], DX + Pad, y0 + i * pitch, descCol, dimCol, mask != null ? mask[i] : null, _termHits, underline: true);
+                {
+                    if (drawn[i].StartsWith("※")) inWarn = true;
+                    Game2DModal.DrawTermLineDimmed(p, drawn[i], DX + Pad, y0 + i * pitch, inWarn ? warnCol : descCol, dimCol, inWarn ? null : (mask != null ? mask[i] : null), _termHits, underline: true);
+                }
             }
             return glint;
         }
@@ -1356,7 +1370,7 @@ namespace UI.Game2D
             if (inside) _lastPointerLocal = local;
 
             int ht = -1, hi = -1, hb = -1;
-            bool hkw = false, hdk = false;
+            bool hkw = false, hdk = false, hdt = false;
             string tm = null;
             RectInt ta = default;
 
@@ -1367,6 +1381,7 @@ namespace UI.Game2D
                 for (int i = 0; i < _btnR.Count; i++) if (Hit(local, _btnR[i])) { hb = i; break; }
                 hkw = Hit(local, _kwR);
                 hdk = Hit(local, _deckPillR);
+                hdt = Hit(local, _descToggleR);
                 tm = TermText.At(_termHits, Mathf.FloorToInt(local.x), Mathf.FloorToInt(local.y), out ta);
             }
 
@@ -1376,13 +1391,13 @@ namespace UI.Game2D
                     _suppressHoverUntilMove = false;
             }
 
-            bool dirty = ht != _hoverTab || hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hdk != _hoverDeck || tm != _termHover;
+            bool dirty = ht != _hoverTab || hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hdk != _hoverDeck || hdt != _hoverDescToggle || tm != _termHover;
             if (hi >= 0 && hi != _hoverItem && !_suppressHoverUntilMove)
             {
                 Game2DSfx.Play("ui_hover", 0.65f);
                 if (_showDialogue) { _showDialogue = false; dirty = true; }
             }
-            else if ((ht >= 0 && ht != _hoverTab) || (hdk && !_hoverDeck) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
+            else if ((ht >= 0 && ht != _hoverTab) || (hdk && !_hoverDeck) || (hdt && !_hoverDescToggle) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
             {
                 Game2DSfx.Play("ui_hover", 0.7f);
             }
@@ -1397,10 +1412,19 @@ namespace UI.Game2D
             _hoverBtn = hb;
             _hoverKw = hkw;
             _hoverDeck = hdk;
+            _hoverDescToggle = hdt;
             _termHover = tm;
             _termHoverAt = ta;
 
             if (!inside || !click) return dirty;
+
+            if (hdt)
+            {
+                ResetDoubleClick();
+                ItemCardInfo.ToggleSimpleDescMode();
+                Game2DSfx.Play("ui_click");
+                return true;
+            }
 
             if (hdk)
             {
@@ -1502,6 +1526,12 @@ namespace UI.Game2D
             {
                 Game2DSfx.Play("ui_tab");
                 onTab?.Invoke((tab + 2) % 3);
+                return true;
+            }
+            if (Input.GetKeyDown(KeyCode.V))
+            {
+                ItemCardInfo.ToggleSimpleDescMode();
+                Game2DSfx.Play("ui_click");
                 return true;
             }
 

@@ -70,8 +70,10 @@ namespace UI.Game2D
             InventoryLayout.TipSize(texts, Game2DJpFont.Advance, LH, out int w, out int h);
             var b = InventoryLayout.TipBox(anchor, w, h);
             p.TipBox(b.x, b.y, b.w, b.h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
+            var warnCol = new Color32(242, 162, 108, 255);
             for (int i = 0; i < lines.Count; i++)
                 if (lines[i].role == 0) Game2DJpFont.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Amber);
+                else if (lines[i].role == 5) Game2DJpFont.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, warnCol);
                 else TermText.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Ink, null);   // 用語は強調だけ (吹き出しは升目に付いて動くので乗せられない)
         }
     }
@@ -110,10 +112,11 @@ namespace UI.Game2D
             var pages = InventoryLayout.Pages(lines, InventoryLayout.PerPage(b.h, LH), l => l.text.Length == 0);
             _pages = pages.Count; _page = Mathf.Clamp(_page, 0, _pages - 1);
             var pg = pages[_page];
+            var warnCol = new Color32(242, 162, 108, 255);
             for (int i = 0; i < pg.Count; i++)
             {
                 var l = pg[i];
-                var col = l.role == 0 ? Game2DKit.Amber : l.role == 1 ? Game2DKit.Dim : l.role == 3 ? Game2DKit.Dim : l.role == 4 ? Game2DKit.Red : Game2DKit.Ink;
+                var col = l.role == 0 ? Game2DKit.Amber : l.role == 1 ? Game2DKit.Dim : l.role == 3 ? Game2DKit.Dim : l.role == 4 ? Game2DKit.Red : l.role == 5 ? warnCol : Game2DKit.Ink;
                 if (l.role == 2 || l.role == 1) TermText.Draw(p, l.text, b.x + pad, b.y + pad + i * LH, col, _terms);
                 else Game2DJpFont.Draw(p, l.text, b.x + pad, b.y + pad + i * LH, col);
             }

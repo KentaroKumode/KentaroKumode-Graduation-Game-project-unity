@@ -363,6 +363,7 @@ namespace UI.Game2D
                             {
                                 name = ItemDatabase.DisplayNameOf(data, id),
                                 desc = data?.description,
+                                simpleDesc = data != null && !string.IsNullOrEmpty(data.simpleDescription) ? data.ResolveDescription(true) : null,
                                 icon = data != null ? data.id : id,
                                 rarity = data != null ? data.rarity : (ItemRarity?)null,
                             });
@@ -514,6 +515,7 @@ namespace UI.Game2D
             {
                 name = ItemDatabase.DisplayNameOf(data, id),
                 desc = data?.description,
+                simpleDesc = data != null && !string.IsNullOrEmpty(data.simpleDescription) ? data.ResolveDescription(true) : null,
                 icon = data != null ? data.id : id,
                 rarity = data != null ? data.rarity : (ItemRarity?)null,
                 axis = !string.IsNullOrEmpty(data?.axis) ? data.axis : null,
@@ -590,6 +592,7 @@ namespace UI.Game2D
                     rarity = data != null ? data.rarity : (ItemRarity?)null,
                     value = facesTxt,
                     desc = string.IsNullOrEmpty(data?.description) ? facesTxt : data.description,
+                    simpleDesc = data != null && !string.IsNullOrEmpty(data.simpleDescription) ? data.ResolveDescription(true) : null,
                 });
             }
             d.buttons.Add(B("替える", "pick", true));
@@ -741,7 +744,7 @@ namespace UI.Game2D
         /// <summary>現在アクティブな枠なしショップ画面 (検証・デバッグ用)。</summary>
         internal Game2DShopView ShopView => _shopView;
 
-        private struct SellEntry { public ShopManager.SellSource src; public int index, count; public string name, baseName, desc, icon, price; public ItemRarity? rarity; }
+        private struct SellEntry { public ShopManager.SellSource src; public int index, count; public string name, baseName, desc, simpleDesc, icon, price; public ItemRarity? rarity; }
 
         private static List<SellEntry> SellList(RunState run)
         {
@@ -781,7 +784,8 @@ namespace UI.Game2D
             string baseNm = ItemDatabase.DisplayNameOf(data, id);
             string kindTag = src == ShopManager.SellSource.Consumable ? "[消耗品] " : "[秘宝] ";
             // 売値は ShopManager.SellRange (売却・BOT と同じ口)。 売値 0G の品 (items.json の noSellValue) は「0G」と出て、 売れば 0G が入る
-            return new SellEntry { src = src, index = i, count = 1, name = baseNm, baseName = baseNm, desc = kindTag + (data?.description ?? ""), icon = data != null ? data.id : id, price = ShopManager.SellPriceLabel(id), rarity = data != null ? data.rarity : (ItemRarity?)null };
+            string simpleDesc = data != null && !string.IsNullOrEmpty(data.simpleDescription) ? kindTag + data.ResolveDescription(true) : null;
+            return new SellEntry { src = src, index = i, count = 1, name = baseNm, baseName = baseNm, desc = kindTag + (data?.description ?? ""), simpleDesc = simpleDesc, icon = data != null ? data.id : id, price = ShopManager.SellPriceLabel(id), rarity = data != null ? data.rarity : (ItemRarity?)null };
         }
 
         private ScreenDef Shop(GameManager gm)
@@ -1072,15 +1076,25 @@ namespace UI.Game2D
                         var rarity = itemData?.rarity;
                         string axis = s.kind == ShopSlotKind.Passive && !string.IsNullOrEmpty(itemData?.axis) ? itemData.axis : null;
                         string desc = s.kind == ShopSlotKind.Dice ? ItemCards.Die(s.itemId).description : (SlotDesc(s) ?? "");
-                        if (tallyApplied && price < s.price) desc += "\n※ 〈合札〉適用中 (" + s.price + "G → " + price + "G)";
+                        string simpleBase = null;
+                        if (itemData != null && !string.IsNullOrEmpty(itemData.simpleDescription))
+                        {
+                            simpleBase = s.kind == ShopSlotKind.Dice
+                                ? (ItemCards.Die(s.itemId).simpleDescription ?? itemData.simpleDescription) + (!string.IsNullOrEmpty(itemData.simpleCaution) ? "\n" + itemData.simpleCaution : "")
+                                : itemData.ResolveDescription(true);
+                        }
+                        string suffix = "";
+                        if (tallyApplied && price < s.price) suffix += "\n※ 〈合札〉適用中 (" + s.price + "G → " + price + "G)";
                         if (tradeIn > 0 && s.kind == ShopSlotKind.Weapon)
-                            desc += "\n※ 武器は 1 本だけ。 装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を " + tradeIn + "G で下取りし差額で乗り換え";
+                            suffix += "\n※ 武器は 1 本だけ。 装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を " + tradeIn + "G で下取りし差額で乗り換え";
                         if (s.kind == ShopSlotKind.Dice && !sold)
-                            desc += tradeIn > 0
+                            suffix += tradeIn > 0
                                 ? "\n※ 今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」を下取り (" + tradeIn + "G) して入れ替え（元に戻せない）"
                                 : "\n※ 今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」と入れ替わる（元に戻せない）";
                         if (!sold && !canBuy && s.kind == ShopSlotKind.Consumable && !canAddCons)
-                            desc += "\n※ 消耗品の所持上限に達しているため買えない";
+                            suffix += "\n※ 消耗品の所持上限に達しているため買えない";
+                        desc += suffix;
+                        string simpleDesc = simpleBase != null ? simpleBase + suffix : null;
 
                         string tagPriceLbl = sold ? "売切"
                             : s.kind == ShopSlotKind.Dice ? (tradeIn > 0 ? "入替" + price + "G" : price + "G")
@@ -1100,6 +1114,7 @@ namespace UI.Game2D
                             priceText = tagPriceLbl,
                             detailPriceText = detailPriceLbl,
                             desc = desc,
+                            simpleDesc = simpleDesc,
                             iconId = SlotIcon(s),
                             rarity = rarity,
                             soldOut = sold,
@@ -1198,6 +1213,7 @@ namespace UI.Game2D
                         kindLabel = kindLbl,
                         priceText = e.price,
                         desc = e.desc,
+                        simpleDesc = e.simpleDesc,
                         iconId = e.icon,
                         rarity = e.rarity,
                     });

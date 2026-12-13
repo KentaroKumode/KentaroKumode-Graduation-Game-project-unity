@@ -718,9 +718,14 @@ namespace UI.Game2D
             _invReadOnly = readOnly;
             _invOnClose = onClose;
             _invTab = 0; _invPage = 0;
-            if (_grid == null) _grid = new InventoryGridView { onClose = CloseInventory, onFocusChanged = () => { if (InventoryShown) modal.Replace(Inventory(GameManager.Instance)); } };
-            else _grid.onClose = CloseInventory;
-            _grid.ResetView();
+            if (_grid == null)
+                _grid = new InventoryGridView { onClose = CloseInventory, onButtonAction = a => HandleInventoryAction(GameManager.Instance, a) };
+            else
+            {
+                _grid.onClose = CloseInventory;
+                _grid.onButtonAction = a => HandleInventoryAction(GameManager.Instance, a);
+            }
+            _grid.ResetView(playAnim: true);
             if (readOnly && modal.IsOpen) modal.Replace(Inventory(gm));
             else modal.Open(Inventory(gm));
             return true;
@@ -791,46 +796,43 @@ namespace UI.Game2D
             }
             _grid.SetItems(cards);
             int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
-            var d = new ScreenDef { id = "inventory_grid", jp = true, plate = true, w = InventoryLayout.W, h = InventoryLayout.H, canvas = _grid,
-                title = "持ち物",
-                sub = InventorySubLine(run) };
-            var f = _grid.Focused;
-            if (!_invReadOnly && f != null && f.usable) d.buttons.Add(new ModalBtn { label = "使う", action = "use", primary = true });
-            d.buttons.Add(new ModalBtn { label = "山札 " + deckN + "枚", action = "deck" });
-            d.buttons.Add(new ModalBtn { label = "ステータス", action = "tab" });
-            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.footer = "矢印 選ぶ  Space 詳細切替  Esc 閉じる";
-            d.onAction = (a, _) =>
+            _grid.SetHudStatus(run.playerHP, run.playerMaxHP, run.provision, run.provisionCap, run.coins, run.weaponMaterials, deckN, _invReadOnly);
+            var d = new ScreenDef { id = "inventory_grid", jp = true, bare = true, w = Game2DLayout.Width, h = Game2DLayout.Height, canvas = _grid };
+            d.onAction = (a, _) => HandleInventoryAction(gm, a);
+            return d;
+        }
+
+        private void HandleInventoryAction(GameManager gm, string a)
+        {
+            if (gm == null || gm.Run == null) return;
+            var run = gm.Run;
+            switch (a)
             {
-                switch (a)
+                case "close": CloseInventory(); return;
+                case "deck": _invTab = 1; _invPage = 0; break;
+                case "tab": _invTab = 2; _invPage = 0; break;
+                case "use":
                 {
-                    case "close": CloseInventory(); return;
-                    case "deck": _invTab = 1; _invPage = 0; break;
-                    case "tab": _invTab = 2; _invPage = 0; break;
-                    case "use":
+                    var c = _grid.Focused;
+                    if (_invReadOnly || c == null || !c.usable) return;
+                    if (_invBattle)
                     {
-                        var c = _grid.Focused;
-                        if (c == null || !c.usable) return;
-                        if (_invBattle)
-                        {
-                            var bw = Game2DBattleLcd.Instance?.Windows;
-                            string toast = null; bool replaced = false;
-                            string err = bw == null ? "今は使えない" : bw.UseFromBag(c.key, out toast, out replaced);
-                            if (err != null) { modal.ShowError(err); return; }
-                            if (replaced) return;      // 写す札を選ぶ窓に替わった
-                            Game2DSfx.Play("ui_confirm"); modal.ShowToast(toast);
-                            break;
-                        }
-                        string why = Consumables.BlockReason(run, c.key);
-                        if (why != null) { modal.ShowError(why); return; }
-                        if (Consumables.Use(run, c.key)) { Game2DSfx.Play("ui_confirm"); modal.ShowToast("使った"); }
-                        else { modal.ShowError("今は使えない"); return; }
+                        var bw = Game2DBattleLcd.Instance?.Windows;
+                        string toast = null; bool replaced = false;
+                        string err = bw == null ? "今は使えない" : bw.UseFromBag(c.key, out toast, out replaced);
+                        if (err != null) { modal.ShowError(err); return; }
+                        if (replaced) return;      // 写す札を選ぶ窓に替わった
+                        Game2DSfx.Play("ui_confirm"); modal.ShowToast(toast);
                         break;
                     }
+                    string why = Consumables.BlockReason(run, c.key);
+                    if (why != null) { modal.ShowError(why); return; }
+                    if (Consumables.Use(run, c.key)) { Game2DSfx.Play("ui_confirm"); modal.ShowToast("使った"); }
+                    else { modal.ShowError("今は使えない"); return; }
+                    break;
                 }
-                modal.Replace(Inventory(gm));
-            };
-            return d;
+            }
+            modal.Replace(Inventory(gm));
         }
 
         // ── 山札の頁 (持ち物窓からいつでも確認できる読み取り専用カード一覧) ──

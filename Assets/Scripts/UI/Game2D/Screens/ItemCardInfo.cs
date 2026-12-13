@@ -100,6 +100,10 @@ namespace UI.Game2D
 
     public sealed class ItemCardInfo
     {
+        /// <summary>全画面共通の説明文モード (既定 true = 簡易 / false = 詳細)。Tab または [簡易|詳細] トグルで切替。</summary>
+        public static bool SimpleDescMode = true;
+        public static void ToggleSimpleDescMode() => SimpleDescMode = !SimpleDescMode;
+
         /// <summary>種類 (持ち物の画面の区切りの順)。</summary>
         public enum Kind { Consumable = 0, Relic = 1, Weapon = 2, Dice = 3, Keepsake = 4 }
         /// <summary>区切りの見出し (<see cref="Kind"/> の順)。 ランの中の持ち物は「秘宝」(CLAUDE.md の用語)。
@@ -112,7 +116,12 @@ namespace UI.Game2D
         public string iconId;
         /// <summary>同じ品を見分ける鍵 (使った後にフォーカスを同じ品へ戻す)。</summary>
         public string key;
-        public string name, description, flavor;
+        public string name, description, simpleDescription, simpleCaution, flavor;
+
+        /// <summary>現在モード (SimpleDescMode) で使う説明本文。</summary>
+        public string ActiveDescription => (SimpleDescMode && !string.IsNullOrEmpty(simpleDescription)) ? simpleDescription : description;
+        /// <summary>現在モードで表示すべき ※ 制約・注意行 (詳細モードや簡易文未定義品は null)。</summary>
+        public string ActiveCaution => (SimpleDescMode && !string.IsNullOrEmpty(simpleDescription) && !string.IsNullOrEmpty(simpleCaution)) ? simpleCaution : null;
         /// <summary>種類の字 (「秘宝」「武器」「強化素材」など)。 区切りの見出しと違う時がある (強化素材は武器の区切りに入る)。</summary>
         public string kindLabel;
         /// <summary>レア度 (ItemSystem.ItemRarity の値)。 -1 は無し。 升目の枠の色はこれで決まる。</summary>
@@ -167,12 +176,16 @@ namespace UI.Game2D
         /// <summary>items.json の品から作る (画面は <see cref="ItemCards.Of"/>・検算は items.json を読んで同じ関数を呼ぶ)。
         /// category = items.json の category (Passive / Weapon / Consumable)。</summary>
         public static ItemCardInfo ForItem(string id, string name, string category, int rarity, string description, string flavor,
-                                           string axis, string family, int tier, string sell, string mark, int count, Func<char, int> advance)
+                                           string axis, string family, int tier, string sell, string mark, int count, Func<char, int> advance,
+                                           string simpleDescription = null, string simpleCaution = null)
         {
             var c = new ItemCardInfo
             {
                 key = id, iconId = id, name = string.IsNullOrEmpty(name) ? id : name, rarity = rarity,
-                description = description, flavor = flavor, axis = string.IsNullOrEmpty(axis) ? null : axis,
+                description = description,
+                simpleDescription = string.IsNullOrEmpty(simpleDescription) ? null : simpleDescription,
+                simpleCaution = string.IsNullOrEmpty(simpleCaution) ? null : simpleCaution,
+                flavor = flavor, axis = string.IsNullOrEmpty(axis) ? null : axis,
                 family = FamilyName(family), tier = tier, sell = sell, mark = mark, count = Math.Max(1, count),
             };
             switch (category)
@@ -228,8 +241,11 @@ namespace UI.Game2D
             if (cur.Length > 0) l.Add(new DetailLine { text = cur, role = 1 });
             if (mark != null) Add(mark, 4);
             if (block != null) Add("今は使えない: " + block, 4);
-            if (!string.IsNullOrEmpty(description)) { Blank(); Add(description, 2); }
-            var kw = KeywordGlossary.In(description);
+            string activeDesc = ActiveDescription;
+            string activeCaut = ActiveCaution;
+            if (!string.IsNullOrEmpty(activeDesc)) { Blank(); Add(activeDesc, 2); }
+            if (!string.IsNullOrEmpty(activeCaut)) { Add(activeCaut, 5); }
+            var kw = KeywordGlossary.In(activeDesc);
             foreach (var k in kw) { Blank(); Add(k, 1); }   // 言葉ごとに空行で区切る (頁は空行で割る・1 塊が頁を超えないように)
             if (!string.IsNullOrEmpty(flavor)) { Blank(); Add(flavor, 3); }
             return l;
@@ -242,8 +258,12 @@ namespace UI.Game2D
         {
             var l = new List<DetailLine>();
             foreach (var x in JpTextLayout.Lines(count >= 2 ? name + " ×" + count : name, width, advance)) l.Add(new DetailLine { text = x, role = 0 });
-            if (!string.IsNullOrEmpty(description))
-                foreach (var x in JpTextLayout.Lines(description, width, advance)) l.Add(new DetailLine { text = x, role = 2 });
+            string activeDesc = ActiveDescription;
+            string activeCaut = ActiveCaution;
+            if (!string.IsNullOrEmpty(activeDesc))
+                foreach (var x in JpTextLayout.Lines(activeDesc, width, advance)) l.Add(new DetailLine { text = x, role = 2 });
+            if (!string.IsNullOrEmpty(activeCaut))
+                foreach (var x in JpTextLayout.Lines(activeCaut, width, advance)) l.Add(new DetailLine { text = x, role = 5 });
             return l;
         }
     }

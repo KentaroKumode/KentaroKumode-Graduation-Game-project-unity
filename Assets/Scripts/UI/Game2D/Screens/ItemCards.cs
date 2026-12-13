@@ -23,7 +23,7 @@ namespace UI.Game2D
             string mark = ItemIds.IsEntrusted(id) ? "預かり物 (手放せない)" : !ItemIds.CanSell(id) && data != null ? "手放せない" : null;
             var c = ItemCardInfo.ForItem(data != null ? data.id : id, ItemDatabase.DisplayNameOf(data, id), cat,
                 data != null ? (int)data.rarity : -1, data?.description, data?.flavorText, data?.axis, data?.family, data != null ? data.tier : 0,
-                sell, mark, count, Adv);
+                sell, mark, count, Adv, data?.simpleDescription, data?.simpleCaution);
             c.key = id;      // 持っているリストの綴りのまま (使う・フォーカスを戻す時に、 リストの中の品をそのまま指す)
             if (c.usable && run != null) c.block = Consumables.BlockReason(run, id);
             return c;
@@ -43,10 +43,15 @@ namespace UI.Game2D
         {
             var data = string.IsNullOrEmpty(id) ? null : ItemDatabase.Instance?.GetItem(id);
             string faces = string.Join("・", EquippedDie.FacesOf(id));
+            string simple = (data != null && !string.IsNullOrEmpty(data.simpleDescription))
+                ? data.simpleDescription + "\n面: " + faces
+                : null;
             return new ItemCardInfo
             {
                 kind = ItemCardInfo.Kind.Dice, kindLabel = "賽", key = id, name = EquippedDie.Label(id), iconId = id,
                 description = (data != null && !string.IsNullOrEmpty(data.description) ? data.description + "\n" : "") + "面: " + faces,
+                simpleDescription = simple,
+                simpleCaution = data != null && !string.IsNullOrEmpty(data.simpleCaution) ? data.simpleCaution : null,
                 flavor = data?.flavorText, rarity = data != null ? (int)data.rarity : -1, glyph = "賽",
             };
         }

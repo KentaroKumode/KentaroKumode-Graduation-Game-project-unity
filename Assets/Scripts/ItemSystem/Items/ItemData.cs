@@ -87,6 +87,8 @@ namespace ItemSystem
         public string id;
         public string name;          // JSONキー "name" に対応
         public string description;
+        public string simpleDescription;
+        public string simpleCaution;
         public string flavorText;
         public string category;
         public string rarity;
