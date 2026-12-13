@@ -66,7 +66,7 @@ namespace CombatSystem
                 case 4: return "攻め";
                 case 5: return "守り";
                 case 6: return "時間";
-                case 7: return "充電";
+                case 7: return "破砕";
                 case 8: return "癒し";
                 case 9: return "富";
                 default: return "?";
@@ -76,6 +76,48 @@ namespace CombatSystem
         /// <summary>表示名。 ログと BOT レポートで使う。 例: 3 の 2 個そろい → 「追撃・対」。</summary>
         public static string NameOf(RoleKind k)
             => k == RoleKind.Straight ? "連なり" : ThemeOf(FaceOf(k)) + (IsTriple(k) ? "・揃" : "・対");
+
+        /// <summary>待機帯に表示する実数値準拠の効果テキスト (YachtRoleEffects の定数と 1:1)。</summary>
+        public static string DescribeEffect(RoleKind k, int healBonus = 0)
+        {
+            if (k == RoleKind.Straight) return "挿した全カード効果 ×2";
+            int f = FaceOf(k);
+            bool tri = IsTriple(k);
+            switch (f)
+            {
+                case 1: return tri ? "敵最大HPを面数×30%削る（ボス×15%）" : "振り直し +1 ＋ 小〈極〉(面数×5%)";
+                case 2: return tri ? "敵の次ターン行動不能 ＋ 特性停止" : "敵の次攻撃 −40% ＋ 特性停止";
+                case 3: return tri ? "与ダメージの 150% を確定追撃" : "与ダメージの 50% を追加追撃";
+                case 4: return tri ? "与ダメージ +100% ＋ 会心確定" : "このターン与ダメージ +40%";
+                case 5: return tri ? "このターン被ダメージ −100%" : "このターン被ダメージ −40%";
+                case 6: return tri ? "敵の激化を −1段階巻き戻し" : "敵の激化を +2ターン遅延";
+                case 7: return tri ? "今ターン防御全無視 ＋ ボス混乱 +3" : "今ターン防御貫通 +8 ＋ ボス混乱 +1";
+                case 8: return $"HP +{(tri ? 6 : 2) + healBonus} 回復";
+                case 9: return tri ? "戦闘後ゴールド +30%" : "戦闘後ゴールド +5%";
+                default: return "";
+            }
+        }
+
+        /// <summary>床のダイス横に常駐表示する短い役バッジ文言。</summary>
+        public static string ShortBadge(RoleKind k, int healBonus = 0)
+        {
+            if (k == RoleKind.Straight) return "連なり 全札×2";
+            int f = FaceOf(k);
+            bool tri = IsTriple(k);
+            switch (f)
+            {
+                case 1: return tri ? "極・揃 断罪" : "特別・対 振直+1";
+                case 2: return tri ? "封じ・揃 行動不能" : "封じ・対 敵攻-40%";
+                case 3: return tri ? "追撃・揃 確定150%" : "追撃・対 +50%追撃";
+                case 4: return tri ? "攻め・揃 +100%+会心" : "攻め・対 与ダ+40%";
+                case 5: return tri ? "守り・揃 被ダ-100%" : "守り・対 被ダ-40%";
+                case 6: return tri ? "時間・揃 -1段戻" : "時間・対 +2T延";
+                case 7: return tri ? "破砕・揃 全無視/混3" : "破砕・対 貫+8/混1";
+                case 8: return $"癒し・{(tri ? "揃" : "対")} HP+{(tri ? 6 : 2) + healBonus}";
+                case 9: return tri ? "富・揃 G+30%" : "富・対 G+5%";
+                default: return NameOf(k);
+            }
+        }
 
         /// <summary>連なり (3 つの連番) が役になるか: 連なりの賽を持っている時だけ。</summary>
         public static bool StraightsEnabled()

@@ -838,6 +838,8 @@ namespace CombatSystem
                     supplyFireBlock = CardRules.SupportFireBlock,
                 };
             }
+            if (combatCtx != null)
+                combatCtx.rerollsRemaining = CalcInitialRerolls(GameLoop.GameManager.Instance?.Run);
 
             // 魔王の威圧 等の戦闘開始時スキル処理 (他 7 軸の発火順は完全維持)
             psm.FireTrigger(PassiveSkillTrigger.OnBattleStart);

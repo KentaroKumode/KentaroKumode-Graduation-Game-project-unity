@@ -3,7 +3,7 @@ using UnityEngine;
 namespace UI
 {
     /// <summary>
-    /// シーンに <see cref="TitleMenuRouter"/> が手配線されていない場合、 PlayButton / SkillTreeButton を名前で探して
+    /// シーンに <see cref="TitleMenuRouter"/> が手配線されていない場合、 PlayButton / SkillTreeButton / GalleryButton を名前で探して
     /// 自動配線する (手配置のルーターでも、 未配線の欄は名前で補う)。 LcdScreen が存在するシーンでのみ起動する(タイトル前は無視)。
     ///
     /// 2026-07-07: 職業選択 (ClassSelectView) は ClassSelectRigBuilder で実行時自動構築する。
@@ -49,6 +49,15 @@ namespace UI
                         Debug.Log("[TitleMenuBootstrap] 既存 TitleMenuRouter に SKILL TREE (整備パネル) ボタンを補完");
                     }
                 }
+                if (existing.galleryButton == null)
+                {
+                    existing.galleryButton = FindButton("GalleryButton");
+                    if (existing.galleryButton != null)
+                    {
+                        changed = true;
+                        Debug.Log("[TitleMenuBootstrap] 既存 TitleMenuRouter に GALLERY ボタンを補完");
+                    }
+                }
                 if (changed) existing.Rewire(); // OnEnable 後の代入なので購読を張り直す
                 _spawned = true;
                 return;
@@ -61,11 +70,12 @@ namespace UI
             var router = go.AddComponent<TitleMenuRouter>();
             router.playButton = playButton;
             router.metaPanelButton = FindButton("SkillTreeButton");
+            router.galleryButton = FindButton("GalleryButton");
             router.classSelect = classSelect;
             router.Rewire(); // AddComponent 時点の OnEnable は参照 null で走っているため張り直す
             Object.DontDestroyOnLoad(go);
             _spawned = true;
-            Debug.Log($"[TitleMenuBootstrap] wired PlayButton={playButton.name} SkillTreeButton={(router.metaPanelButton != null)} classSelect={(classSelect != null)}");
+            Debug.Log($"[TitleMenuBootstrap] wired PlayButton={playButton.name} SkillTreeButton={(router.metaPanelButton != null)} GalleryButton={(router.galleryButton != null)} classSelect={(classSelect != null)}");
         }
 
         /// <summary>シーン内の SpriteButton を名前で探す (非アクティブも含む)。 無ければ null。</summary>

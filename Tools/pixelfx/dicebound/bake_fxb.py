@@ -45,11 +45,9 @@ def _first_reach(vals, top_n):
     return best
 
 
-def _frame(px, rect, src, W):
-    """コマ 1 枚 → (画素の位置[], 画素の色[], 帯の始まり[], 帯の長さ[], 帯の色 or None)。 位置は y * W + x (コマの中)。"""
-    x0, y0, w, h = rect["x"], rect["y"], rect["w"], rect["h"]
-    ox, oy = (src["x"], src["y"]) if src else (0, 0)
-    sub = px[y0:y0 + h, x0:x0 + w]
+def _frame_arr(sub, ox, oy, W):
+    """配列 (h, w, 4) → (画素の位置[], 画素の色[], 帯の始まり[], 帯の長さ[], 帯の色 or None)。 位置は y * W + x (グリッド空間)。"""
+    h, w = sub.shape[:2]
     opaque = sub[:, :, 3] > 0
     val = (np.uint32(255) << 24) | (sub[:, :, 2].astype(np.uint32) << 16) | (sub[:, :, 1].astype(np.uint32) << 8) | sub[:, :, 0].astype(np.uint32)
     ys, xs = np.nonzero(opaque)                      # 行の順 (C# の走査と同じ並び)
@@ -81,6 +79,52 @@ def _frame(px, rect, src, W):
     return lin, vals, None, None, None
 
 
+def _frame(px, rect, src, W):
+    """コマ 1 枚 → (画素の位置[], 画素の色[], 帯の始まり[], 帯の長さ[], 帯の色 or None)。 位置は y * W + x (コマの中)。"""
+    x0, y0, w, h = rect["x"], rect["y"], rect["w"], rect["h"]
+    ox, oy = (src["x"], src["y"]) if src else (0, 0)
+    return _frame_arr(px[y0:y0 + h, x0:x0 + w], ox, oy, W)
+
+
+def _detect_scale2(px, js, W, H):
+    """全コマが厳密な 2x2 ドットブロック格子になっているか判定する。"""
+    if (W & 1) or (H & 1):
+        return False
+    for f in js["frames"]:
+        r = f["frame"]
+        s = f.get("spriteSourceSize") or {"x": 0, "y": 0}
+        x0, y0, w, h = r["x"], r["y"], r["w"], r["h"]
+        ox, oy = s["x"], s["y"]
+        if w == 0 or h == 0:
+            continue
+        if (ox & 1) == 0 and (oy & 1) == 0 and (w & 1) == 0 and (h & 1) == 0:
+            sub = px[y0:y0 + h, x0:x0 + w]
+            a = sub[0::2, 0::2]
+            if not (np.array_equal(a, sub[0::2, 1::2]) and np.array_equal(a, sub[1::2, 0::2]) and np.array_equal(a, sub[1::2, 1::2])):
+                return False
+        else:
+            full = np.zeros((H, W, 4), dtype=np.uint8)
+            full[oy:oy + h, ox:ox + w] = px[y0:y0 + h, x0:x0 + w]
+            a = full[0::2, 0::2]
+            if not (np.array_equal(a, full[0::2, 1::2]) and np.array_equal(a, full[1::2, 0::2]) and np.array_equal(a, full[1::2, 1::2])):
+                return False
+    return True
+
+
+def _frame_half(px, rect, src, W, H):
+    """2x2 ブロック確定済みコマを 1/2 グリッド (W//2 x H//2) としてエンコード。"""
+    x0, y0, w, h = rect["x"], rect["y"], rect["w"], rect["h"]
+    ox, oy = (src["x"], src["y"]) if src else (0, 0)
+    gw = W // 2
+    if w == 0 or h == 0:
+        return _frame_arr(np.zeros((0, 0, 4), dtype=np.uint8), 0, 0, gw)
+    if (ox & 1) == 0 and (oy & 1) == 0 and (w & 1) == 0 and (h & 1) == 0:
+        return _frame_arr(px[y0:y0 + h:2, x0:x0 + w:2], ox // 2, oy // 2, gw)
+    full = np.zeros((H, W, 4), dtype=np.uint8)
+    full[oy:oy + h, ox:ox + w] = px[y0:y0 + h, x0:x0 + w]
+    return _frame_arr(full[0::2, 0::2], 0, 0, gw)
+
+
 def _deltas(lin):
     d = np.diff(np.concatenate([[0], lin])).astype(np.int64)
     if len(d) and d.min() < 0: raise ValueError("位置が昇順でない")
@@ -94,7 +138,11 @@ def bake(name, src=SRC, dest=DEST):
     W, H = p["frameSize"]; PX, PY = p["pivot"]
     fps = max(1, int(p["fps"])); loop = bool(p.get("loop", False))
     px = np.array(Image.open(os.path.join(src, name + ".png.bytes")).convert("RGBA"))
-    frames = [_frame(px, f["frame"], f.get("spriteSourceSize"), W) for f in js["frames"]]
+    scale = 2 if _detect_scale2(px, js, W, H) else 1
+    if scale == 2:
+        frames = [_frame_half(px, f["frame"], f.get("spriteSourceSize"), W, H) for f in js["frames"]]
+    else:
+        frames = [_frame(px, f["frame"], f.get("spriteSourceSize"), W) for f in js["frames"]]
     # 色の一覧: コマの順に、 画素の色 → 帯の色 の初出順 (FxSheet.cs と同じ番号の振り方)
     pal = {}
     for lin, vals, rl, rn, top in frames:
@@ -104,7 +152,10 @@ def bake(name, src=SRC, dest=DEST):
         if rl is not None: pal.setdefault(int(top), len(pal))
     use_pal = len(pal) <= 256
     out = io.BytesIO()
-    out.write(struct.pack("<5iBii", W, H, PX, PY, fps, 1 if loop else 0, len(frames), len(pal) if use_pal else 0))
+    if scale == 2:
+        out.write(struct.pack("<5iBBii", W, H, PX, PY, fps, 1 if loop else 0, scale, len(frames), len(pal) if use_pal else 0))
+    else:
+        out.write(struct.pack("<5iBii", W, H, PX, PY, fps, 1 if loop else 0, len(frames), len(pal) if use_pal else 0))
     if use_pal:
         inv = np.zeros(len(pal), dtype="<u4")
         for v, i in pal.items(): inv[i] = v
@@ -125,7 +176,8 @@ def bake(name, src=SRC, dest=DEST):
     raw = out.getvalue()
     co = zlib.compressobj(9, zlib.DEFLATED, -15)
     body = co.compress(raw) + co.flush()
-    data = b"FXB1" + struct.pack("<I", len(raw)) + body
+    magic = b"FXB2" if scale == 2 else b"FXB1"
+    data = magic + struct.pack("<I", len(raw)) + body
     check(name, data, px, js)
     io.open(os.path.join(dest, name + ".fxb.bytes"), "wb").write(data)
     return len(data), len(raw)
@@ -133,9 +185,16 @@ def bake(name, src=SRC, dest=DEST):
 
 def check(name, data, px, js):
     """書いた .fxb を FxSheet.FromFxb と同じ手順で読み戻し、 コマごとの不透明な画素 (位置と色) が PNG と同じかを確かめる。 違えば止まる。"""
+    magic = data[:4]
+    if magic not in (b"FXB1", b"FXB2"): raise SystemExit("%s: 未知のマジック %r" % (name, magic))
     raw = zlib.decompress(data[8:], -15)
     if len(raw) != struct.unpack_from("<I", data, 4)[0]: raise SystemExit("%s: 解凍後の長さが違う" % name)
-    W, H, PX, PY, fps, loop, nf, npal = struct.unpack_from("<5iBii", raw, 0); o = struct.calcsize("<5iBii")
+    if magic == b"FXB2":
+        W, H, PX, PY, fps, loop, scale, nf, npal = struct.unpack_from("<5iBBii", raw, 0); o = struct.calcsize("<5iBBii")
+    else:
+        W, H, PX, PY, fps, loop, nf, npal = struct.unpack_from("<5iBii", raw, 0); o = struct.calcsize("<5iBii")
+        scale = 1
+    gw, gh = W // scale, H // scale
     pal = np.frombuffer(raw, "<u4", npal, o) if npal else None; o += 4 * npal
     if nf != len(js["frames"]): raise SystemExit("%s: コマ数が違う" % name)
     def pos(o, n):
@@ -151,21 +210,24 @@ def check(name, data, px, js):
         lin, o = pos(o, n)
         if npal: col = pal[np.frombuffer(raw, np.uint8, n, o)]; o += n
         else: col = np.frombuffer(raw, "<u4", n, o); o += 4 * n
-        got = np.zeros(W * H, np.uint64)                     # 0 = 透明 (色は必ず 255 << 24 を含む)
+        got = np.zeros(gw * gh, np.uint64)                   # 0 = 透明 (色は必ず 255 << 24 を含む)
         got[lin] = col
         if m:
             rl, o = pos(o, m); ln = np.frombuffer(raw, "<u2", m, o); o += 2 * m
-            cnt = np.zeros(W * H + 1, np.int64); np.add.at(cnt, rl, 1); np.add.at(cnt, rl + ln, -1)
-            inrun = np.cumsum(cnt)[:W * H] > 0
+            cnt = np.zeros(gw * gh + 1, np.int64); np.add.at(cnt, rl, 1); np.add.at(cnt, rl + ln, -1)
+            inrun = np.cumsum(cnt)[:gw * gh] > 0
             if (got[inrun] != 0).any(): raise SystemExit("%s: コマ %d の帯と画素が重なる" % (name, k))
             got[inrun] = runcol
+        got2d = got.reshape((gh, gw))
+        if scale > 1:
+            got2d = np.repeat(np.repeat(got2d, scale, axis=0), scale, axis=1)
         r, s = f["frame"], f.get("spriteSourceSize") or {"x": 0, "y": 0}
         exp = np.zeros((H, W), np.uint64)
         sub = px[r["y"]:r["y"] + r["h"], r["x"]:r["x"] + r["w"]]
         v = (np.uint64(255) << np.uint64(24)) | (sub[:, :, 2].astype(np.uint64) << np.uint64(16)) | (sub[:, :, 1].astype(np.uint64) << np.uint64(8)) | sub[:, :, 0].astype(np.uint64)
         v[sub[:, :, 3] == 0] = 0
         exp[s["y"]:s["y"] + r["h"], s["x"]:s["x"] + r["w"]] = v
-        if not np.array_equal(exp.reshape(-1), got): raise SystemExit("%s: コマ %d の画素が PNG と違う" % (name, k))
+        if not np.array_equal(exp, got2d): raise SystemExit("%s: コマ %d の画素が PNG と違う" % (name, k))
     if o != len(raw): raise SystemExit("%s: 長さが合わない" % name)
 
 

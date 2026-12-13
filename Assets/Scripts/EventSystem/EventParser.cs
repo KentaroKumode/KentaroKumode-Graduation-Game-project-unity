@@ -318,18 +318,23 @@ namespace EventSystem
                 return list;
             }
 
-            // 賽ロール[N]:成功|失敗 (2026-11-20): 前は全部に共通の効果、 後ろは '|' で成功・失敗に分ける (分岐の中は ',' 区切り)
+            // 賽ロール[条件]:成功|失敗 (2026-11-20 拡張 2026-12-12: 計>=N / 計<=N / 目=N / 対 / 全偶 / 全奇 / 旧 N)
             int roll = s.IndexOf(RollLead, StringComparison.Ordinal);
             if (roll >= 0)
             {
                 var m = dieRoll.Match(s.Substring(roll));
-                if (!m.Success) { Debug.LogWarning($"[EventParser] 賽ロールの書式不正: '{s}'"); return list; }
+                if (!m.Success || !TryParseDieRollCond(m.Groups[1].Value.Trim(), out var rKind, out int rTarget))
+                {
+                    Debug.LogWarning($"[EventParser] 賽ロールの書式不正: '{s}'");
+                    return list;
+                }
                 string common = s.Substring(0, roll).TrimEnd('、', ',', ' ', '　');
                 if (common.Length > 0) list.AddRange(ParseEffects(common));
                 list.Add(new EventEffect
                 {
                     type = EventEffectType.DieRoll,
-                    amount = int.Parse(m.Groups[1].Value),
+                    dieRollKind = rKind,
+                    amount = rTarget,
                     branches = new List<List<EventEffect>> { ParseEffects(m.Groups[2].Value.Trim()), ParseEffects(m.Groups[3].Value.Trim()) },
                 });
                 return list;
@@ -365,10 +370,27 @@ namespace EventSystem
 
         private const string ReqLead = "条件[";
         private const string RollLead = "賽ロール[";
-        private static readonly Regex dieRoll   = new Regex(@"^賽ロール\[(\d+)\]:([^|]*)\|([^|]*)$");
-        private static readonly Regex reqAxis   = new Regex(@"^偏重\[(.+?),(\d+)\]$");
-        private static readonly Regex reqWeapon = new Regex(@"^武器\[(.+?)\]$");
-        private static readonly Regex reqProv   = new Regex(@"^物資>=(\d+)$");
+        private static readonly Regex dieRoll      = new Regex(@"^賽ロール\[([^\]]+)\]:([^|]*)\|([^|]*)$");
+        private static readonly Regex dieSumGe     = new Regex(@"^計>=(\d+)$");
+        private static readonly Regex dieSumLe     = new Regex(@"^計<=(\d+)$");
+        private static readonly Regex dieFaceEq    = new Regex(@"^目=(\d+)$");
+        private static readonly Regex dieLegacyNum = new Regex(@"^(\d+)$");
+        private static readonly Regex reqAxis      = new Regex(@"^偏重\[(.+?),(\d+)\]$");
+        private static readonly Regex reqWeapon    = new Regex(@"^武器\[(.+?)\]$");
+        private static readonly Regex reqProv      = new Regex(@"^物資>=(\d+)$");
+
+        private static bool TryParseDieRollCond(string cond, out EventDieRollKind kind, out int target)
+        {
+            kind = EventDieRollKind.SingleAtLeast; target = 0;
+            if (cond == "対")   { kind = EventDieRollKind.Doubles; return true; }
+            if (cond == "全偶") { kind = EventDieRollKind.AllEven; return true; }
+            if (cond == "全奇") { kind = EventDieRollKind.AllOdd;  return true; }
+            var m = dieSumGe.Match(cond);     if (m.Success) { kind = EventDieRollKind.SumAtLeast; target = int.Parse(m.Groups[1].Value); return true; }
+            m = dieSumLe.Match(cond);         if (m.Success) { kind = EventDieRollKind.SumAtMost;  target = int.Parse(m.Groups[1].Value); return true; }
+            m = dieFaceEq.Match(cond);        if (m.Success) { kind = EventDieRollKind.FaceEquals; target = int.Parse(m.Groups[1].Value); return true; }
+            m = dieLegacyNum.Match(cond);     if (m.Success) { kind = EventDieRollKind.SingleAtLeast; target = int.Parse(m.Groups[1].Value); return true; }
+            return false;
+        }
 
         /// <summary>s[open] の '[' に対になる ']' の位置。 無ければ -1。</summary>
         private static int MatchingBracket(string s, int open)

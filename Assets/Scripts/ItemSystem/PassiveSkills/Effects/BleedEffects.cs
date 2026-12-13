@@ -18,7 +18,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ThornGlove : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "棘付きの籠手";
-        public const int Bleed = 3, Atk = 4;
+        public const int Bleed = 5, Atk = 6;   // Phase 3 R2: 3/4 → 5/6
         /// <summary>[persistent] 受けきったターンの番号 (次のターンに読む)。</summary>
         private const string Key = "bld.thornGlove";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnTurnStart };
@@ -37,7 +37,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class DrippingEdge : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "血の滴る刃先";
-        public const int Need = 6, Heal = 1, MaxPerTurn = 4;
+        public const int Need = 4, Heal = 1, MaxPerTurn = 4;   // Phase 3 R2: 6 → 4
         private const string Key = "bld.dripping";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks >= Need);
         public PassiveSkillTrigger[] Triggers => Rw.PostDeal;
@@ -95,7 +95,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodFate : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.BleedFirstBlood;
-        public const int Opening = 4;
+        public const int Opening = 6;   // Phase 3 R2: 4 → 6
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.AddEnemyBleed(Opening);
     }
@@ -131,7 +131,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Wringing : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "逆締めの止血帯";
-        public const int Mul = 1, MulMulti = 2, MinHits = 2, MultiHits = 3;
+        public const int Mul = 2, MulMulti = 3, MinHits = 2, MultiHits = 3;   // Phase 3 R2: 1/2 → 2/3
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks > 0 && ctx.hitCount >= MinHits);
         public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
@@ -156,7 +156,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodWheel : IPassiveSkillEffect
     {
         public string SkillId => "血車";
-        public const int Mul = 2, Draw = 1;
+        public const int Mul = 4, Draw = 1;   // Phase 3 R2: 2 → 4
         public PassiveSkillTrigger[] Triggers => Rw.BleedConsume;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -211,7 +211,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodlineRing : IPassiveSkillEffect
     {
         public string SkillId => "血脈の災環";
-        public const int Mul = 3, HealPct = 20, HealMax = 10;
+        public const int Mul = 5, HealPct = 20, HealMax = 10;   // Phase 3 R2: 3 → 5
         private const string Key = "bld.bloodline";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume };
         public PassiveSkillTrigger[] Triggers => _triggers;
@@ -242,9 +242,10 @@ namespace ItemSystem.PassiveSkills.Effects
             if (!Psn.Hit(ctx) || b < BleedCore.PressNeed || !Rw.OncePerTurn(ctx, TurnKey)) return;
             int used = Kw.ConsumeBleed(ctx, BleedCore.PressSpend(b));
             if (used <= 0) return;
-            Kw.DamageEnemy(ctx, used * BleedCore.PressMul);
+            int dmg = BleedCore.PressDamage(b, used);
+            Kw.DamageEnemy(ctx, dmg);
             CombatManager.Instance?.AddBossGauge(BleedCore.PressGauge);   // 2026-11-26: 目盛り → 混乱 +3
-            Rw.Log($"[紅の搾り具] 出血 {b} → {ctx.enemyBleedStacks} (使う {used}) → {used * BleedCore.PressMul} の軽減不可");
+            Rw.Log($"[紅の搾り具] 出血 {b} → {ctx.enemyBleedStacks} (使う {used}) → {dmg} の軽減不可");
         }
     }
 
@@ -262,7 +263,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ReturningBloodSickle : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "戻り血の頭骨";
-        public const int ReturnPct = 60;
+        public const int ReturnPct = 100;   // Phase 3 R2: 60 → 100 (血桜 1 消費の切り捨て 0 化を解消)
         /// <summary>[persistent] 次のターンの頭に戻す量 / このターンに使った分の 60% / その「このターン」の番号。</summary>
         private const string ReadyKey = "bld.sickle.ready", CurKey = "bld.sickle.cur", TurnKey = "bld.sickle.turn";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedConsume, PassiveSkillTrigger.OnTurnStart };

@@ -162,9 +162,9 @@ namespace UI.Game2D.Battle
 
         // ── 捨てる基準 (1 か所) ──
 
-        /// <summary>戦闘も層もまたいで残す絵 (小さくて毎戦闘使う物): 武器・会心・毒・出血。</summary>
+        /// <summary>戦闘も層もまたいで残す絵 (小さくて毎戦闘使う物): 武器・会心・毒・出血・戦闘ダイス役 19 種。</summary>
         public static bool KeepAcrossBattles(string name)
-            => name.StartsWith("weapon-") || name == "crit-hit" || name == "poison-tick" || name == "bleed-tick";
+            => name.StartsWith("weapon-") || name.StartsWith("role-") || name == "crit-hit" || name == "poison-tick" || name == "bleed-tick";
 
         /// <summary>層に入った時: この層で使い得る絵を names にし、 読み始める。 前の層の絵のうち、 names に無く <see cref="KeepAcrossBattles"/> でも無い物を捨てる
         /// (読みかけの物も捨てる)。 空の一覧 = 層を出た (ランの終わり)。</summary>

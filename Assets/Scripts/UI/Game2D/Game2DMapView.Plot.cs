@@ -181,9 +181,13 @@ namespace UI.Game2D
                 ty += dty;
             }
 
-            // 古地図の二重外罫 (ビューポート枠として固定)
+            // 古地図の二重外罫 (ビューポート枠として固定・四隅に 4×4 角飾り)
             BoxOutlineBuf(_bg, 5, 5, W - 10, H - 10, _lc.border);
             BoxOutlineBuf(_bg, 8, 8, W - 16, H - 16, _lc.grid);
+            BoxOutlineBuf(_bg, 5, 5, 4, 4, _lc.border);
+            BoxOutlineBuf(_bg, W - 9, 5, 4, 4, _lc.border);
+            BoxOutlineBuf(_bg, 5, H - 9, 4, 4, _lc.border);
+            BoxOutlineBuf(_bg, W - 9, H - 9, 4, 4, _lc.border);
             System.Array.Copy(_bg, _buf, _buf.Length);
         }
 
@@ -240,6 +244,10 @@ namespace UI.Game2D
             // 古地図の二重外罫
             BoxOutlineBuf(dst, 5, 5, W - 10, H - 10, lc.border);
             BoxOutlineBuf(dst, 8, 8, W - 16, H - 16, lc.grid);
+            BoxOutlineBuf(dst, 5, 5, 4, 4, lc.border);
+            BoxOutlineBuf(dst, W - 9, 5, 4, 4, lc.border);
+            BoxOutlineBuf(dst, 5, H - 9, 4, 4, lc.border);
+            BoxOutlineBuf(dst, W - 9, H - 9, 4, 4, lc.border);
         }
 
         private static void TraceRiverBuf(Color32[] dst, Lc lc, float x, float y, float dxBias, float dyBias, int length, int seed)
@@ -629,23 +637,7 @@ namespace UI.Game2D
                 if (fm != null) Glyph(fm, q.x, q.y, ColBossHi); else Rect(Mathf.FloorToInt(q.x) - (Pxs - 1), Mathf.FloorToInt(q.y) - (Pxs - 1), 2 * Pxs - 1, 2 * Pxs - 1, ColBossHi);
             }
 
-            // 8. 戦闘名ツールチップ (ホバー時)
-            if (_hover >= 0 && _hover < lay.Count && !sim.IsSunk(_hover))
-            {
-                string title = EncounterTitleAt(sim, _hover);
-                if (!string.IsNullOrEmpty(title))
-                {
-                    var q = Sp(lay.pos[_hover]);
-                    int tw = Game2DJpFont.Width(title), th = Game2DJpFont.Cell;
-                    int bx = Mathf.Clamp(Mathf.RoundToInt(q.x - tw / 2f) - 2, 10, W - tw - 14);
-                    int by = Mathf.RoundToInt(q.y) - 10 - th - 3;
-                    if (by < 10) by = Mathf.RoundToInt(q.y) + 10;
-                    Rect(bx, by, tw + 4, th + 3, _lc.bg);
-                    JpText(title, bx + 2, by + 1, _lc.hi);
-                }
-            }
-
-            // 9. Ultra の次の手 (デバッグ・Ctrl+Shift+U)。 踏む点に輪と札、 測量・囮罠は自分の点に札
+            // 8. Ultra の次の手 (デバッグ・Ctrl+Shift+U)。 踏む点に輪と札、 測量・囮罠は自分の点に札
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if ((Application.isEditor || Debug.isDebugBuild) && GameLoop.GameHooks.AdviceOn && GameLoop.GameHooks.AdviseChoice != null)
             {
@@ -665,6 +657,31 @@ namespace UI.Game2D
                 }
             }
 #endif
+        }
+
+        /// <summary>天候・測量・旅人コマのさらに手前に描く古地図オーバーレイ (ホバー戦闘名ラベル・コンパスローズ・出口/縮尺・宝の知らせ)。</summary>
+        private void DrawChartOverlay(FreeMapSim sim)
+        {
+            var lay = sim.Layout;
+            // 戦闘名ツールチップ (ホバー時・1px 古地図縁 + 1px 落影)
+            if (_hover >= 0 && _hover < lay.Count && !sim.IsSunk(_hover))
+            {
+                string title = EncounterTitleAt(sim, _hover);
+                if (!string.IsNullOrEmpty(title))
+                {
+                    var q = Sp(lay.pos[_hover]);
+                    int tw = Game2DJpFont.Width(title), th = Game2DJpFont.Cell;
+                    int bw = tw + 8, bh = th + 5;
+                    int bx = Mathf.Clamp(Mathf.RoundToInt(q.x - bw / 2f), 10, W - bw - 10);
+                    int by = Mathf.RoundToInt(q.y) - 12 - bh;
+                    if (by < 10) by = Mathf.RoundToInt(q.y) + 12;
+                    Rect(bx + 1, by + bh, bw, 1, _lc.inkDark);
+                    Rect(bx + bw, by + 1, 1, bh, _lc.inkDark);
+                    Rect(bx, by, bw, bh, _lc.bg);
+                    BoxOutline(bx, by, bw, bh, Mix(_lc.border, _lc.hi, 0.35f));
+                    JpText(title, bx + 4, by + 2, _lc.hi);
+                }
+            }
 
             Readout(sim);
         }
@@ -706,6 +723,8 @@ namespace UI.Game2D
         private const int TreasureNoteX = 64, TreasureNoteTop = 50;
         private const int ReadoutX = 212;
 
+        private static readonly string[] NorthGlyph = { "1001", "1101", "1011", "1001" };
+
         private void DrawCompassRose(int cx, int cy, float exitAngleRad, bool showExit)
         {
             // 外周リング
@@ -728,13 +747,27 @@ namespace UI.Game2D
                 PutA(cx + s, cy, _lc.mid, 0.85f);
                 PutA(cx, cy + s, _lc.mid, 0.85f);
             }
-            // 中央の菱形
+            // 中央の菱形 (左上明・右下暗の古地図星飾り)
             for (int dy = -2; dy <= 2; dy++)
                 for (int dx = -2 + Mathf.Abs(dy); dx <= 2 - Mathf.Abs(dy); dx++)
                     Put(cx + dx, cy + dy, _lc.mid);
+            Put(cx, cy - 1, _lc.hi);
+            Put(cx - 1, cy, _lc.hi);
+            Put(cx, cy + 1, _lc.inkDark);
+            Put(cx + 1, cy, _lc.inkDark);
 
-            // 北の「N」極小マーク
-            Rect(cx, cy - 14, 1, 2, _lc.hi);
+            // 北の「N」4×4 極小グリフ (1px 暗影付き)
+            int nx0 = cx - 2, ny0 = cy - 17;
+            for (int r = 0; r < NorthGlyph.Length; r++)
+            {
+                string row = NorthGlyph[r];
+                for (int c = 0; c < row.Length; c++)
+                {
+                    if (row[c] != '1') continue;
+                    Put(nx0 + c + 1, ny0 + r + 1, _lc.inkDark);
+                    Put(nx0 + c, ny0 + r, _lc.hi);
+                }
+            }
 
             // 出口の方角針 (嵐の層で未発見の間は描かない)
             if (showExit)
@@ -754,10 +787,10 @@ namespace UI.Game2D
             int sec = Mathf.RoundToInt(b / (Mathf.PI * 2f / 16f)) % 16;
             float ang = sec * Mathf.PI * 2f / 16f - Mathf.PI / 2f;
 
-            DrawCompassRose(ReadoutX + 122, H - 22, ang, !exitHidden);
+            DrawCompassRose(ReadoutX + 122, H - 23, ang, !exitHidden);
 
-            Text("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 32, _lc.hi, Align.Left);
-            Text("縮尺 " + _zoom + "倍", ReadoutX, H - 19, _lc.dim, Align.Left);
+            TextShadow("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 32, _lc.hi, _lc.inkDark, Align.Left);
+            TextShadow("縮尺 " + _zoom + "倍", ReadoutX, H - 19, _lc.dim, _lc.inkDark, Align.Left);
 
             if (sim.TreasureTaken)
             {
@@ -765,8 +798,12 @@ namespace UI.Game2D
                 if (!string.IsNullOrEmpty(note))
                 {
                     int tw = Game2DJpFont.Width(note), th = Game2DJpFont.Cell;
-                    Rect(TreasureNoteX - 2, TreasureNoteTop - 1, tw + 4, th + 2, _lc.bg);
-                    Text(note, TreasureNoteX, TreasureNoteTop + th / 2f, ColWarn, Align.Left);
+                    int bx = TreasureNoteX - 3, by = TreasureNoteTop - 2, bw = tw + 8, bh = th + 5;
+                    Rect(bx + 1, by + bh, bw, 1, _lc.inkDark);
+                    Rect(bx + bw, by + 1, 1, bh, _lc.inkDark);
+                    Rect(bx, by, bw, bh, _lc.bg);
+                    BoxOutline(bx, by, bw, bh, Mix(_lc.border, ColWarn, 0.45f));
+                    Text(note, bx + 4, by + 2 + th / 2f, ColWarn, Align.Left);
                 }
             }
         }

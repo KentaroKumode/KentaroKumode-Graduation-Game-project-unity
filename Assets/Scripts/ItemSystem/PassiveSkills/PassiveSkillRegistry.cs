@@ -188,7 +188,7 @@ namespace ItemSystem.PassiveSkills
         {
             Register(new ArsenalCrate()); Register(new DryTinderbox()); Register(new HearthCloak()); Register(new PatchedBoots()); Register(new RoughWhetstone());
             Register(new IgnitionSpanner()); Register(new HeatWall()); Register(new SecondStrike()); Register(new OverflowMold()); Register(new QuickKettle());
-            Register(new TenkouKaibutsu()); Register(new HopeShard()); Register(new UnyieldingHeat()); Register(new FierceBlade()); Register(new HarmlessLamp());
+            Register(new TenkouKaibutsu()); Register(new HopeShard()); Register(new UnyieldingHeat()); Register(new FierceBlade()); Register(new HarmlessLamp()); Register(new FlintRing());
         }
 
         /// <summary>会心の軸 27 品のうち効果クラスを持つ 26 品 (2026-11-21・2026-11-23 に 6 品足した・CritEffects.cs)。 〈必殺の照準器〉は本体の撃の輪の旗 (CombatManager.Turn)。 超過会心率の変換・【練気】・【集中】は CritCore。</summary>
@@ -244,7 +244,7 @@ namespace ItemSystem.PassiveSkills
             Register(new WeightingGauntlet()); Register(new BeltPouch()); Register(new BottomlessVial()); Register(new GapSpear());
             Register(new BreakingMove()); Register(new HeavyBreakerWedge()); Register(new AdversityHourglass()); Register(new MacroBarometer());
             Register(new SaberWaltz()); Register(new EspadaPasodoble()); Register(new FleuretBallet()); Register(new FalconTango()); Register(new BladeDance());
-            Register(new LosingStreakDie());
+            Register(new LosingStreakDie()); Register(new HunterOathBlade()); Register(new VanguardBanner());
         }
 
         /// <summary>武器 13 品のスキル (2026-11-21・WeaponFamilyEffects.cs・full-item-rework-ledger §⑫)。 段の割り当ては WeaponProgression.Families、 竜閃は items.json の skills。</summary>

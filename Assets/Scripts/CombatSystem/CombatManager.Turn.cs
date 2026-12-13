@@ -31,6 +31,11 @@ namespace CombatSystem
 
         // (ADR-0011: 役は成立すれば自動で効く。 発動方策の注入点 RolePolicy は廃止した。)
 
+        /// <summary>直前ターンの敵攻撃・ジャスト防御・シールド反撃ダメージ (2D 戦闘演出用・戦闘ロジック非干渉)。</summary>
+        public bool LastTurnEnemyAttacked { get; private set; }
+        public bool LastTurnJustGuard { get; private set; }
+        public int LastTurnShieldCounterDamage { get; private set; }
+
         /// <summary>現在の配線 (ダイス index → 端子)。「配線は残る」= 戦闘中は自動適用。
         /// TODO(W7): ラン跨ぎの既定値保存は RunState へ (ADR-0008 残タスク #5)。</summary>
         private DiceTerminal[] mutualWiring;
@@ -1071,6 +1076,14 @@ namespace CombatSystem
                 if (roleOutcome.healOverflowToShield && over > 0)
                     GainPlayerShield(ctx, over, "役〈癒し〉");
             }
+            if (roleOutcome.shieldAmount > 0)
+                GainPlayerShield(ctx, roleOutcome.shieldAmount, "役〈外殻〉");
+            if (roleOutcome.ignoreEnemyDefense)
+                ctx.playerArmorPen += DefenseFormula.IgnoreAll;
+            else if (roleOutcome.armorPenBonus > 0)
+                ctx.playerArmorPen += roleOutcome.armorPenBonus;
+            if (roleOutcome.bossGaugeAdd > 0)
+                AddBossGauge(roleOutcome.bossGaugeAdd);
 
             // 配線結果をパッシブから参照可能に (武器家系の効果などが攻撃端子の本数を読む)
             ctx.accumulatedValues["mutualAttackDiceCount"] = attackDiceCount;
@@ -1098,6 +1111,7 @@ namespace CombatSystem
             // 盾〈黎明〉が読む。 敵の攻撃の解決後に上書きする (行動しなかったら 0 のまま)。
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.EnemyAtkPreDefense] = 0f;
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.HpLossFromEnemy] = 0f;
+            ctx.prevTurnEnemyHpLoss = 0;
             psm.FireTrigger(PassiveSkillTrigger.OnWired);
 
             var result = new TurnResult
@@ -1305,7 +1319,7 @@ namespace CombatSystem
                 dealtDmg += d; dealtFixed += f; isCrit |= c;
                 if (refire) { refire = false; CritRefireFired++; Debug.Log($"[必殺の照準器] 会心の撃をもう 1 回発火 → {d}"); }
                 else if (echoing) { echoing = false; GuardEchoFired++; Debug.Log($"[無銘の剣舞譜] {h + 1} 撃目をもう 1 回発火 → {d}"); }
-                else if (sniper && c && h == 0 && ctx.hitIsFocused) { refire = true; sniperSpent = ctx.hitFocusSpentRenki; h--; }
+                else if (sniper && c && h == 0 && ctx.hitIsFocused && ctx.hitFocusSpentRenki >= CritCore.SniperMinSpent) { refire = true; sniperSpent = ctx.hitFocusSpentRenki; h--; }
                 else if (echoAll && h < hitBases.Count) { echoing = true; h--; }
             }
             if (ComboAttribution.Recording) ComboAttribution.EndPlayerAttackPhase();
@@ -1810,6 +1824,7 @@ namespace CombatSystem
                             int reflect = takenDmg * DaggerReflectMultiplier;
                             if (Debug.unityLogger.logEnabled) Debug.Log($"[{GameLoop.ClassStarter.DaggerId}] 被ダメ {takenDmg} を無効化 + 軽減不可 {reflect} (×{DaggerReflectMultiplier}) で反撃");
                             takenDmg = 0;
+                            ctx.shieldCounterDamageThisTurn += reflect;
                             EnemyDamage.Apply(ref enemyHP, reflect, DamageChannel.ReflectDagger);
                         }
                         ctx.daggerArmed = false;
@@ -1862,6 +1877,7 @@ namespace CombatSystem
                         Debug.Log("[痛覚遮断剤] post-clamp: HP=1 復帰");
                         playerHP = 1;
                         ctx.playerCurrentHP = 1;
+                        GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
                     }
 
                     // [計測] 7層でこのターンにプレイヤーが落ちたなら、 出ていた遺物を致死側へ計上する。
@@ -1873,7 +1889,10 @@ namespace CombatSystem
 
                     // 反撃固定ダメ (Counter/Riposte 等)
                     if (counterFixed > 0)
+                    {
+                        ctx.shieldCounterDamageThisTurn += counterFixed;
                         EnemyDamage.Apply(ref enemyHP, counterFixed, DamageChannel.CounterFixed);
+                    }
 
                     SyncHPToContext(ctx);
                     ctx.finalDamage = takenDmg;
@@ -1979,13 +1998,18 @@ namespace CombatSystem
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.EnemyAtkPreDefense] =
                 (primaryAttacked ? enemyAtkBeforeDefense : 0) + (secondaryAttacked ? secondaryAtkBeforeDefense : 0);
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.HpLossFromEnemy] = takenApplied;
+            ctx.prevTurnEnemyHpLoss = takenApplied;
+            LastTurnEnemyAttacked = primaryAttacked || secondaryAttacked;
+            LastTurnJustGuard = false;
             // 【ジャスト防御】(2026-11-21・ShieldCore): 1 体目の攻撃 E > 0・敵の攻撃で HP を 1 も失っていない・E ≤ ブロック + シールド ≤ E + 許容幅
             if (!LethalParry.InvincibleThisTurn && takenApplied <= 0 && _deck != null && ShieldCore.IsJustGuard(jgAttack, jgGuard, ShieldCore.Width(_deck.state.shieldItems)))
             {
+                LastTurnJustGuard = true;
                 ItemSystem.PassiveSkills.Effects.Shd.NoteJustGuard(ctx, jgAttack, jgGuard);
                 // 挑戦カード〈見切り〉: ジャスト防御の時、 敵へ防御無視の反撃 N (固定ダメージ・最終与ダメ倍率とダウンの倍率は HP を減らす口が掛ける)
                 if (CardRules.JustCounter > 0 && enemyHP > 0)
                 {
+                    ctx.shieldCounterDamageThisTurn += CardRules.JustCounter;
                     EnemyDamage.Apply(ref enemyHP, CardRules.JustCounter, DamageChannel.JustCounter);
                     ctx.enemyCurrentHP = enemyHP;
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[見切り] ジャスト防御 → 反撃 {CardRules.JustCounter} (敵 HP {enemyHP})");
@@ -2072,6 +2096,7 @@ namespace CombatSystem
 
             // --- 7. ターン終了処理 (共通終端) ---
             var turnResult = FinishTurnCommon(result, ctx);
+            LastTurnShieldCounterDamage = LastTurnEnemyAttacked ? Math.Max(0, ctx.shieldCounterDamageThisTurn) : 0;
 
             // 逃げる: 生き残っていればここで戦闘を抜ける (敵を倒してしまった・倒れた場合は通常の決着)。
             if (_fleeRequested)

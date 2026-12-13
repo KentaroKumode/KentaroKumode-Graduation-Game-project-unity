@@ -42,10 +42,11 @@ namespace UI.Game2D
 
         public bool IsShown => modal != null && _def != null && modal.IsOpen && modal.Current == _def;
 
-        /// <summary>中断セーブがあれば窓を出して true (呼んだ側はラン開始を止める)。 無い・読めない時は false (いつもどおり始める)。
-        /// <paramref name="startNew"/> は「新しく始める」を確かめた後に呼ぶ (職業選択へ進む口)。</summary>
+        /// <summary>中断セーブがあれば再潜航届＋黒半券の再開確認画面を出して true (呼んだ側はラン開始を止める)。 無い・読めない時は false (いつもどおり始める)。
+        /// <paramref name="startNew"/> は「新しく始める」を確かめた後に呼ぶ (初期装備選択へ進む口)。</summary>
         public static bool TryOffer(System.Action startNew)
         {
+            if (Game2DResumeScreen.TryOffer(startNew)) return true;
             if (_inst == null || _inst.modal == null || _inst.modal.IsOpen) return false;
             if (!RunSave.Exists) return false;
             if (!RunSave.TryRead(out var data, out var why))

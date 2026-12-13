@@ -31,7 +31,7 @@ namespace GameLoop
         public const string SaberWaltz      = "サーベル・ワルツ";       // LEGENDARY: 攻撃+1 (孤剣ペナルティは 2026-09-14 に撤去)
         public const string FalconTango     = "ファコン・タンゴ";       // LEGENDARY: 攻撃+2 (孤剣ペナルティは 2026-09-14 に撤去)
         public const string EspadaPasodoble = "エスパーダ・パソドブレ"; // LEGENDARY: 自他 攻撃+5 / 与ダメ+20% / 被ダメ+20%
-        public const string FleuretBallet   = "フルーレ・バレエ";       // LEGENDARY: 攻撃+3 / 敗北時 自壊+最大HP1で生還
+        public const string FleuretBallet   = "フルーレ・バレエ";       // LEGENDARY: 攻撃+3 / 敗北時 自壊+HP1で生還(最大HP維持)
 
         public static readonly string[] All = { SaberWaltz, FalconTango, EspadaPasodoble, FleuretBallet };
 

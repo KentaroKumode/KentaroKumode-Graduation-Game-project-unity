@@ -126,7 +126,7 @@ namespace UI.ClassSelect
 
         [Header("デバッグ")]
         [Tooltip("クリック判定領域を半透明カラーで可視化 (最前面描画)。 開発中は true、 リリース時 false")]
-        public bool showHitboxes = true;
+        public bool showHitboxes = false;
 
         [Header("イベント")]
         public UnityEvent onDecided = new UnityEvent();

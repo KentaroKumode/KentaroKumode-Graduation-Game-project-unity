@@ -10,7 +10,7 @@ namespace UI.Game2D.Battle
 {
     /// <summary>
     /// 完全版コンボ演出 Layer 2（v8 最終モック準拠）:
-    /// 480×270 整数ドット・回転拡縮なしで、右下バッグからの展開 → 指数加速ホップ＆無遮蔽の直接粒子転送 →
+    /// 480×270 整数ドット・回転拡縮なしで、左上単一バッグからの展開 → 指数加速ホップ＆無遮蔽の直接粒子転送 →
     /// 最初から <c>= [R]</c> まで表示する完全固定 3 スロット計算式 (<c>[剣 N] × [M%] [-防K/-減K] = [R]</c>・0px 移動) →
     /// スロット直上のコンパクト増分ポップ → 確定溜め（金枠フラッシュ＋角グレア）→ 武器 FX 着弾同期＆余韻 → 一斉回収までを
     /// 単一状態機械で管理・描画する。
@@ -51,20 +51,17 @@ namespace UI.Game2D.Battle
         private static readonly Color32 CGold      = new Color32(244, 200, 92, 255);
         private static readonly Color32 CGold2     = new Color32(255, 232, 160, 255);
         private static readonly Color32 CAmber     = new Color32(224, 160, 48, 255);
-        private static readonly Color32 CAmberLo   = new Color32(138, 90, 20, 255);
         private static readonly Color32 CHeavy     = new Color32(255, 179, 71, 255);
         private static readonly Color32 CWhite     = new Color32(255, 255, 255, 255);
         private static readonly Color32 CCream     = new Color32(255, 246, 216, 255);
         private static readonly Color32 CPlateBg   = new Color32(42, 34, 24, 255);
         private static readonly Color32 CPlateHi   = new Color32(139, 122, 96, 255);
-        private static readonly Color32 CPlateLo   = new Color32(26, 21, 15, 255);
         private static readonly Color32 CBagHot    = new Color32(66, 48, 26, 255);
 
         private static readonly Color32 CBandBg    = new Color32(16, 28, 48, 255);
         private static readonly Color32 CBandMid   = new Color32(24, 44, 74, 255);
         private static readonly Color32 CBandHi    = new Color32(98, 166, 238, 255);
         private static readonly Color32 CBandHolo  = new Color32(116, 232, 255, 255);
-        private static readonly Color32 CBandLo    = new Color32(12, 20, 36, 255);
         private static readonly Color32 CBandLine  = new Color32(44, 78, 124, 255);
         private static readonly Color32 CSlotBg    = new Color32(10, 18, 32, 255);
         private static readonly Color32 CSlotRim   = new Color32(48, 86, 134, 255);
@@ -72,7 +69,6 @@ namespace UI.Game2D.Battle
 
         private static readonly Color32 CFormBg    = new Color32(18, 16, 24, 255);
         private static readonly Color32 CFormHi    = new Color32(112, 104, 118, 255);
-        private static readonly Color32 CFormLo    = new Color32(12, 10, 14, 255);
         private static readonly Color32 CMitDim    = new Color32(156, 110, 108, 255);
         private static readonly Color32 CMitRed    = new Color32(236, 140, 124, 255);
         private static readonly Color32 CMitFlash  = new Color32(255, 198, 184, 255);
@@ -1126,10 +1122,10 @@ namespace UI.Game2D.Battle
             float hitDt = _t - _tImpact;
             bool hitLanded = _impactFired || _t >= _tImpact - 1e-6f;
 
-            // 1. 右下バッグ（解決フェーズ中のコンボ発動で実アイテムがある時のみ表示）
+            // 1. 左上単一バッグ（解決フェーズ中のコンボ発動で実アイテムがある時のみパルス描画）
             if (hasItems)
             {
-                DrawBottomRightBag();
+                DrawComboBag();
             }
 
             // 2. 青帯展開（多段継続時は幅を滑らかに切替）
@@ -1243,7 +1239,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void DrawBottomRightBag()
+        private void DrawComboBag()
         {
             float pulse = 0f;
             int bounceY = 0;
@@ -1251,13 +1247,14 @@ namespace UI.Game2D.Battle
             {
                 float u = Clamp01(_t / _deployDur);
                 pulse = 1f - 0.4f * u;
-                bounceY = u < 0.45f ? -2 : (u < 0.75f ? -1 : 0);
+                // 左上端 (SafeY0=9) から上にはみ出さないよう下方向へ反動させる
+                bounceY = u < 0.45f ? 2 : (u < 0.75f ? 1 : 0);
             }
             else if (_state == DockState.Return && _retDur > 0f)
             {
                 float u = Clamp01((_t - _tReturnStart) / _retDur);
                 pulse = 0.45f + 0.55f * u;
-                bounceY = u > 0.78f ? -2 : (u > 0.60f ? -1 : 0);
+                bounceY = u > 0.78f ? 2 : (u > 0.60f ? 1 : 0);
             }
 
             int ix = BattleLcdLayout.ComboBagX;
@@ -1273,34 +1270,47 @@ namespace UI.Game2D.Battle
 
             Color32 hi = pulse > 0.45f ? CGold2 : (pulse > 0.1f ? CAmber : CPlateHi);
             Color32 body = pulse > 0.35f ? CBagHot : CPlateBg;
-            Plate(ix, iy, sz, sz, body, hi, CPlateLo, 2);
+            Plate(ix, iy, sz, sz, body, hi);
 
             Color32 icCol = pulse > 0.45f ? CGold2 : CBone;
-            var bag = Game2DKit.MonoIcon("bag");
-            if (bag != null)
+            var uiBag = Game2DKit.UiIcon("bag");
+            if (uiBag != null)
             {
-                int ox = ix + (sz - bag.w) / 2;
-                int oy = iy + (sz - bag.h) / 2;
-                StampMono(bag, ox, oy, icCol);
+                int ox = ix + (sz - uiBag.w) / 2;
+                int oy = iy + (sz - uiBag.h) / 2;
+                StampKitSrc(uiBag, ox, oy, uiBag.w, uiBag.h, pulse > 0.35f ? 1.15f : 1f, pulse > 0.45f ? 0.35f : 0f);
             }
             else
             {
-                int tw = SafeTextWidth("袋");
-                Txt("袋", ix + (sz - tw) / 2, iy + 5, icCol, false);
+                var bag = Game2DKit.MonoIcon("bag");
+                if (bag != null)
+                {
+                    int ox = ix + (sz - bag.w) / 2;
+                    int oy = iy + (sz - bag.h) / 2;
+                    StampMono(bag, ox, oy, icCol);
+                }
+                else
+                {
+                    int tw = SafeTextWidth("袋");
+                    Txt("袋", ix + (sz - tw) / 2, iy + 5, icCol, false);
+                }
             }
 
             if (pulse > 0.35f)
             {
                 int phase = (int)(pulse * 10f);
-                DrawBagSpark(ix - 4, iy + 3, (0 + phase) & 1);
-                DrawBagSpark(ix - 6, iy + 11, (1 + phase) & 1);
-                DrawBagSpark(ix + 3, iy - 4, (2 + phase) & 1);
-                DrawBagSpark(ix + 14, iy - 4, (3 + phase) & 1);
+                // 左上バッグの開けた内側 (右辺・下辺の射出/回収口) へ火花を配置
+                DrawBagSpark(ix + sz + 3, iy + 4, (0 + phase) & 1);
+                DrawBagSpark(ix + sz + 5, iy + 13, (1 + phase) & 1);
+                DrawBagSpark(ix + 4, iy + sz + 3, (2 + phase) & 1);
+                DrawBagSpark(ix + 15, iy + sz + 3, (3 + phase) & 1);
             }
         }
 
         private void DrawBagSpark(int x, int y, int parity)
         {
+            x = Mathf.Clamp(x, 2, BattleCanvas.W - 4);
+            y = Mathf.Clamp(y, 2, BattleCanvas.H - 4);
             if (parity == 0) Rect(x, y, 2, 2, CGold2);
             else Px(x, y, CWhite);
         }
@@ -1314,17 +1324,21 @@ namespace UI.Game2D.Battle
 
             Color32 baseHi = _isHologram ? CBandHolo : CBandHi;
             Color32 bandHi = lockFlash > 0.55f ? CGold2 : (lockFlash > 0.15f ? CGold : baseHi);
-            Plate(x0, y0, w, h, CBandBg, bandHi, CBandLo, 2);
+            PlateTint(x0, y0, w, h, CBandBg, bandHi);
 
-            // Bayer 4×4 放射網点グラデーション
+            // Bayer 4×4 放射網点グラデーション (K5b 5×5 四隅スタッド＋影を回避)
             int innerX0 = x0 + 3, innerX1 = x0 + w - 3;
+            int cornerL = x0 + 5, cornerR = x0 + w - 5;
+            int cornerT = y0 + 5, cornerB = y0 + h - 5;
             float invHalf = 1f / Mathf.Max(1f, fullW * 0.5f);
             Col midCol = ToCol(CBandMid);
             for (int py = y0 + 3; py < y0 + h - 3; py++)
             {
+                bool cornerRow = py < cornerT || py >= cornerB;
                 int by = (py & 3) * 4;
                 for (int px = innerX0; px < innerX1; px++)
                 {
+                    if (cornerRow && (px < cornerL || px >= cornerR)) continue;
                     float dist = Mathf.Abs(px - BattleLcdLayout.ComboBandCx) * invHalf;
                     float lvl = (1f - dist * 0.85f) * 9f;
                     if (lvl > BattleCanvas.Bayer[by + (px & 3)])
@@ -1332,15 +1346,15 @@ namespace UI.Game2D.Battle
                 }
             }
 
-            if (w > 10) Rect(x0 + 3, y0 + h - 3, w - 6, 1, CBandLine);
+            if (w > 12) Rect(x0 + 5, y0 + h - 4, w - 10, 1, CBandLine);
 
-            // スロットくぼみ（展開幅内に収まるスロットのみ描画）
+            // スロットくぼみ（展開幅内の K5b 5×5 角スタッド外に収まるスロットのみ描画）
             for (int i = 0; i < _slots.Count; i++)
             {
                 var sl = _slots[i];
                 int sx = sl.x - 1;
                 int sy = sl.y - 1;
-                if (sx >= x0 + 2 && sx + 22 <= x0 + w - 2 && sy >= y0 + 1 && sy + 22 <= y0 + h - 1)
+                if (sx >= x0 + 5 && sx + 22 <= x0 + w - 5 && sy >= y0 + 1 && sy + 22 <= y0 + h - 1)
                 {
                     Rect(sx, sy, 22, 22, CSlotBg);
                     Frame1(sx, sy, 22, 22, CSlotRim);
@@ -1396,7 +1410,7 @@ namespace UI.Game2D.Battle
                     if (lockDt < 0.075f)
                         Frame1(x0 - 2, y0 - 2, pw + 4, ph + 4, lockDt >= 0.04f ? CAmber : CGold, 0.60f, true);
                     Frame1(x0 - 1, y0 - 1, pw + 2, ph + 2, CGold2, outerAlpha);
-                    Plate(x0, y0, pw, ph, plateBg, plateHi, CAmberLo, 2);
+                    PlateTint(x0, y0, pw, ph, plateBg, plateHi);
                 }
                 else
                 {
@@ -1421,7 +1435,7 @@ namespace UI.Game2D.Battle
                         plateHi = CGold; plateBg = new Color32(28, 20, 12, 255);
                     }
                     Frame1(x0 - 1, y0 - 1, pw + 2, ph + 2, outerHalo, outerAlpha);
-                    Plate(x0, y0, pw, ph, plateBg, plateHi, CAmberLo, 2);
+                    PlateTint(x0, y0, pw, ph, plateBg, plateHi);
                 }
             }
             else
@@ -1433,7 +1447,7 @@ namespace UI.Game2D.Battle
                     outerHi = dtLeft < 0.024f ? new Color32(160, 240, 255, 255) : new Color32(112, 210, 244, 255);
                 else
                     outerHi = LerpCol(CFormHi, new Color32(190, 168, 120, 255), heatR * 0.75f);
-                Plate(x0, y0, pw, ph, CFormBg, outerHi, CFormLo, 2);
+                PlateTint(x0, y0, pw, ph, CFormBg, outerHi);
             }
 
             // ── スロット 1: [剣 N]（Kenney (34,6) 10×10 タイト剣＋1px暗影＋右詰め基礎整数） ──
@@ -1978,8 +1992,8 @@ namespace UI.Game2D.Battle
             var sl = _slots[slotIdx];
             int destX = sl.x;
             int destY = sl.y;
-            float distFrac = Clamp01((srcX - destX) / 310f);
-            float rowLift = (_rows == 2 && sl.row == 0) ? 22f : 0f;
+            float distFrac = Clamp01((destX - srcX) / 340f);
+            float rowDrop = (_rows == 2 && sl.row == 0) ? 6f : 0f;
 
             if (_state == DockState.Deploy && _deployDur > 0f)
             {
@@ -1988,8 +2002,9 @@ namespace UI.Game2D.Battle
                 float stagger = (1f - distFrac) * (maxStag - rowStag) + rowStag;
                 float u = Clamp01((_t - stagger) / Mathf.Max(0.035f, _deployDur - stagger));
                 float eu = EaseOutQuad(u);
-                float ctrlX = destX + (srcX - destX) * (0.48f + 0.10f * (1f - distFrac));
-                float ctrlY = Mathf.Min(srcY, destY) - (18f + distFrac * 32f + rowLift);
+                // 左上バッグ (17,10) → 左辺沿いに急降下して敵中央と HP 板を避け、青帯へ滑り込む 2 次ベジェ弧
+                float ctrlX = Mathf.Lerp(srcX + 6f, destX - 40f, 0.20f);
+                float ctrlY = Mathf.Max(destY + 8f + rowDrop, 185f);
                 QuadBezier(srcX, srcY, ctrlX, ctrlY, destX, destY, eu, out float fx, out float fy);
                 DrawArcTrail(srcX + 10, srcY + 10, ctrlX + 10, ctrlY + 10, destX + 10, destY + 10, eu, CGold2, trailSteps);
                 if (u > 0.04f)
@@ -2008,8 +2023,9 @@ namespace UI.Game2D.Battle
                 float stagger = distFrac * (maxStag - rowStag) + rowStag;
                 float u = Clamp01((_t - _tReturnStart - stagger) / Mathf.Max(0.040f, _retDur - stagger));
                 float eu = Smoothstep(u);
-                float ctrlX = destX + (srcX - destX) * (0.58f + 0.08f * distFrac);
-                float ctrlY = Mathf.Min(srcY, destY) - (16f + distFrac * 28f + rowLift);
+                // 青帯 → 左辺沿いの滑らかな弧で敵中央・HP 板を回避して左上バッグ (17,10) へ回収
+                float ctrlX = Mathf.Lerp(srcX + 4f, destX - 44f, 0.18f);
+                float ctrlY = Mathf.Max(destY + 8f + rowDrop, 185f);
                 QuadBezier(destX, destY - 1, ctrlX, ctrlY, srcX, srcY, eu, out float fx, out float fy);
                 DrawArcTrail(destX + 10, destY + 9, ctrlX + 10, ctrlY + 10, srcX + 10, srcY + 10, eu, sl.defaultGlowCol, trailSteps);
                 if (u < 0.96f)
@@ -2219,25 +2235,48 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void Plate(int x, int y, int w, int h, Color32 body, Color32 hi, Color32 lo, int cut)
+        /// <summary>板: K5b 1×1 dot 枠 (Kenney #009) + 1px 黒影縁 + 面 (hi からアンティーク真鍮/金ティント変換)。</summary>
+        private void Plate(int x, int y, int w, int h, Color32 body, Color32 hi)
+            => PlateTint(x, y, w, h, body, Game2DKit.K5bTintFromHi(hi));
+
+        /// <summary>板: K5b 1×1 dot 枠を任意の直接色 tint (青帯・シアン/金/白フラッシュ等) でゼロ確保描画する。</summary>
+        private void PlateTint(int x, int y, int w, int h, Color32 body, Color32 tint)
         {
-            Col cEdge = ToCol(CEdge), cHi = ToCol(hi), cLo = ToCol(lo), cBody = ToCol(body);
+            if (w <= 2 || h <= 2) return;
+            var mask = Game2DKit.K5bMask1x;
+            Col cEdge = ToCol(CEdge), cBody = ToCol(body), cTint = ToCol(tint);
+            if (mask == null || w < 16 || h < 16)
+            {
+                _c.Rect(x, y, w, h, cEdge);
+                _c.Rect(x + 1, y + 1, w - 2, h - 2, cBody);
+                if (w >= 4 && h >= 4)
+                {
+                    _c.Rect(x + 1, y + 1, w - 2, 1, cTint);
+                    _c.Rect(x + 1, y + h - 2, w - 2, 1, cTint);
+                    _c.Rect(x + 1, y + 1, 1, h - 2, cTint);
+                    _c.Rect(x + w - 2, y + 1, 1, h - 2, cTint);
+                }
+                return;
+            }
+            _c.Rect(x + 1, y + 1, w - 2, h - 2, cBody);
             for (int j = 0; j < h; j++)
             {
-                int py = y + j;
-                if (py < 0 || py >= BattleCanvas.H) continue;
                 for (int i = 0; i < w; i++)
                 {
-                    int px = x + i;
-                    if (px < 0 || px >= BattleCanvas.W) continue;
-                    int d = Mathf.Min(Mathf.Min(i + j, (w - 1 - i) + j), Mathf.Min(i + (h - 1 - j), (w - 1 - i) + (h - 1 - j)));
-                    if (d < cut) continue;
-                    bool isEdge = i == 0 || j == 0 || i == w - 1 || j == h - 1 || d == cut;
-                    Col cc = isEdge ? cEdge
-                           : (i == 1 || j == 1 || (d == cut + 1 && i + j == cut + 1)) ? cHi
-                           : (i == w - 2 || j == h - 2) ? cLo
-                           : cBody;
-                    _c.Put(px, py, cc);
+                    if (!Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j)) continue;
+                    _c.Put(x + i + 1, y + j, cEdge);
+                    _c.Put(x + i, y + j + 1, cEdge);
+                    _c.Put(x + i + 1, y + j + 1, cEdge);
+                    _c.Put(x + i - 1, y + j, cEdge);
+                    _c.Put(x + i, y + j - 1, cEdge);
+                }
+            }
+            for (int j = 0; j < h; j++)
+            {
+                for (int i = 0; i < w; i++)
+                {
+                    if (Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j))
+                        _c.Put(x + i, y + j, cTint);
                 }
             }
         }
@@ -2273,17 +2312,18 @@ namespace UI.Game2D.Battle
                 for (int i = 0; i < tw; i++)
                 {
                     var p = s.px[sy * s.w + (i * s.w) / tw];
-                    if (p.a < 128) continue;
+                    if (p.a < 8) continue;
+                    float a = p.a >= 250 ? 1f : p.a / 255f;
                     float r = p.r * k; if (r > 255f) r = 255f;
                     float g = p.g * k; if (g > 255f) g = 255f;
                     float b = p.b * k; if (b > 255f) b = 255f;
-                    if (hasFlash)
+                    if (hasFlash && p.a >= 250)
                     {
                         r += (255f - r) * flashWhite;
                         g += (248f - g) * flashWhite;
                         b += (226f - b) * flashWhite;
                     }
-                    _c.PutRgb(x + i, y + j, r * _dark, g * _dark, b * _dark, 1f, false);
+                    _c.PutRgb(x + i, y + j, r * _dark, g * _dark, b * _dark, a, false);
                 }
             }
         }

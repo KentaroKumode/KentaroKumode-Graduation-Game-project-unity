@@ -742,6 +742,12 @@ namespace ItemSystem.PassiveSkills
         /// <b>ターンでは戻らない</b> ── 同じ戦闘で振り直すほど高くつく（続けるとジリ貧）。 ctx は戦闘ごとに作り直すので、
         /// 戦闘の頭で 0。 〈中階〉の無料リロールは数えない。</summary>
         public int rerollsThisCombat;
+        /// <summary>[persistent] この戦闘で残っている振り直し回数 (充電から分離・基本 1 回 + 各追加源最大 +1 回)。</summary>
+        public int rerollsRemaining;
+        /// <summary>[persistent] 役〈特別・対〉/〈負け越しの賽〉がこの戦闘で既にリロール +1 を付与したか (各最大 1 回)。</summary>
+        public bool roleSpecialRerollGranted, losingDieRerollGranted;
+        /// <summary>[persistent] 前のターンに敵の攻撃で失った HP (基本カード〈応急処置〉用・自傷は含まない)。</summary>
+        public int prevTurnEnemyHpLoss;
         /// <summary>[perTurn] このターンに振り直した回数（無料を含む）。 BOT の 1 ターンあたりの上限判定に使う。
         /// BeginNewTurn の Phase B で 0。</summary>
         public int rerollsThisTurn;
@@ -781,6 +787,8 @@ namespace ItemSystem.PassiveSkills
         /// 軽減無視 (〈業火〉の烈炎の分・審判の炎・〈蝕み〉など EnemyDealUnmitigable) の肩代わりは数えない。
         /// 灰燼の王の〈烈炎〉がターン終了時に読む (<see cref="CombatSystem.HeavyCycle.BlazeGain"/>・N ごとに +1)。 戦闘の通算は <see cref="dbgShieldToNormal"/>。</summary>
         public int shieldAbsorbedAttackThisTurn;
+        /// <summary>このターンに防御・シールド反射・ジャスト防御反撃で敵へ与えたダメージ累計 (演出の条件付きパーティクル爆発判定用)。</summary>
+        public int shieldCounterDamageThisTurn;
         /// <summary>[decay] (減算は CombatManager.Turn.cs (BeginNewTurn の外)) この番号を超えるターンで失効。-1=無制限/0=無</summary>
         public int consShieldExpireTurn;
         /// <summary>[decay] (残ターンが尽きると CombatManager.Turn.cs が 0 (BeginNewTurn の外)) 与ダメ +X%</summary>
@@ -1080,6 +1088,7 @@ namespace ItemSystem.PassiveSkills
 
             // ダメージ処理の単ターンフラグ
             shieldAbsorbedAttackThisTurn = 0;   // 〈烈炎〉が読む: このターンに主攻撃をシールドが肩代わりした量 (2026-11-14)
+            shieldCounterDamageThisTurn = 0;
             nullifyPursuitDamage = false;
             fixedDamageToEnemy = 0;
             CombatSystem.EnemyHpLedger.BeginTurn();   // [計装 2026-11-10] 固定ダメ枠と一緒に予約を捨てる

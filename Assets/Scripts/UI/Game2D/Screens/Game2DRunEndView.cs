@@ -13,6 +13,16 @@ namespace UI.Game2D
         public bool clear; public string title, sub;
         /// <summary>踏破 (<see cref="clear"/> == true) 時に背面に暗調化して敷く結びの絵の名前 (<see cref="Game2DEndingScreen.ArtDir"/> 下)。 未指定・読込不可時は "cross" → "day" へフォールバック。</summary>
         public string backdropArt;
+        /// <summary>敗北時に血痕死亡演出から直接引き継ぐ 480×270 背景 (bottom-up KitPix 形式)。 0.18s で乾いた血潮 (42%) へ沈めつつリザルトを直接重畳する。</summary>
+        public Color32[] customBackdropPx;
+
+        private static Color32[] _pendingDefeatBackdrop;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { _pendingDefeatBackdrop = null; }
+
+        public static void SetPendingDefeatBackdrop(Color32[] px) { _pendingDefeatBackdrop = px; }
+        public static Color32[] TakePendingDefeatBackdrop() { var r = _pendingDefeatBackdrop; _pendingDefeatBackdrop = null; return r; }
         /// <summary>記録の行 (見出し・値の前後の字・値)。 値は 0 から数え上がる。</summary>
         public readonly List<(string label, string pre, int value, string post)> rows = new List<(string, string, int, string)>();
         /// <summary>この回の戦記ハイライト (最大 2 行・空でも破綻しないミニマル受け口)。</summary>
@@ -25,7 +35,8 @@ namespace UI.Game2D
         private const int TitleAt = 6, RowAt = 18, RowStep = 7, CountLen = 5, ChronStep = 6, MaxChronLines = 2, IconStep = 2, IconPitch = 22, PerRow = 16, MaxIcons = PerRow * 2;
         private const int BtnY = 236, BtnW = 96, BtnH = 21, BtnGap = 10;
         private static readonly string[] BtnLabels = { "もう一度潜る", "整備盤へ", "タイトルへ" };
-        private float _t0 = -1f; private int _seen = -1, _lastTickSfx = -99, _sel, _hover = -1;
+        private float _t0 = -1f; private int _seen = -1, _lastTickSfx = -99, _sel, _hover = -1, _hoverRelic = -1;
+        private readonly List<(RectInt r, string id)> _relicHits = new List<(RectInt, string)>(MaxIcons);
         private Color32[] _bgPx; private bool _bgTried;
         private int ChronCount
         {
@@ -69,7 +80,15 @@ namespace UI.Game2D
 
         private bool EnsureBackdrop(int w, int h)
         {
-            if (!clear) return false;
+            if (!clear)
+            {
+                if (customBackdropPx != null && customBackdropPx.Length == w * h)
+                {
+                    _bgPx = customBackdropPx;
+                    return true;
+                }
+                return false;
+            }
             if (!_bgTried)
             {
                 _bgTried = true;
@@ -154,7 +173,26 @@ namespace UI.Game2D
         {
             if (_t0 < 0f) _t0 = Time.unscaledTime;
             bool hasBg = EnsureBackdrop(p.w, p.h);
-            if (hasBg) System.Array.Copy(_bgPx, p.px, _bgPx.Length);
+            if (hasBg)
+            {
+                if (!clear && customBackdropPx != null)
+                {
+                    // 血痕死亡ホールド (1.00s) から無切替で 0.18s かけて乾いた血潮 (42%) へ沈める
+                    float dimU = Mathf.Clamp01((Time.unscaledTime - _t0) / 0.18f);
+                    float mul = 1f - 0.58f * dimU;
+                    for (int i = 0; i < _bgPx.Length; i++)
+                    {
+                        var sp = _bgPx[i];
+                        p.px[i] = sp.r > 20
+                            ? new Color32((byte)(5 + (sp.r - 5) * mul), (byte)(4 + (sp.g - 4) * mul), (byte)(14 + (sp.b - 14) * mul), 255)
+                            : sp;
+                    }
+                }
+                else
+                {
+                    System.Array.Copy(_bgPx, p.px, _bgPx.Length);
+                }
+            }
 
             int t = Now, cx = p.w / 2;
             int chronCount = ChronCount;
@@ -218,17 +256,40 @@ namespace UI.Game2D
                     DrawText(p, clipped, cx - Game2DJpFont.Width(clipped) / 2, textY0 + i * linePitch, n == 0 ? Flash : Game2DKit.Ivory, hasBg);
                 }
             }
+            bool hasLegendaryGlint = false;
+            _relicHits.Clear();
             if (Shown > 0 && t >= IconAt - 4)      // その回の秘宝: 1 つずつ並ぶ (置いた瞬間だけ白い)
             {
                 const string cap = "この回の秘宝";
                 DrawText(p, cap, cx - Game2DJpFont.Width(cap) / 2, relicCapY, Game2DKit.Dim, hasBg);
+                var db = ItemSystem.ItemDatabase.Instance;
                 for (int i = 0; i < Shown; i++)
                 {
                     int n = t - (IconAt + i * IconStep); if (n < 0) break;
                     int inRow = Mathf.Min(PerRow, Shown - i / PerRow * PerRow), x = cx - (inRow * IconPitch - 4) / 2 + i % PerRow * IconPitch, y = relicY0 + i / PerRow * IconPitch - (n == 0 ? 2 : 0);
-                    p.Rect(x - 1, y - 1, 20, 20, Game2DKit.Dark); p.Rect(x, y, 18, 18, n < 2 ? Flash : Game2DKit.Off);
-                    var ic = n >= 1 ? Game2DKit.ItemIcon(relics[i]) : null;      // 絵の無い品 (賽など) は板だけ
+                    string relicId = relics[i];
+                    if (n >= 2) _relicHits.Add((new RectInt(x - 1, y - 1, 20, 20), relicId));
+                    bool relHv = n >= 2 && i == _hoverRelic;
+                    p.Rect(x - 1, y - 1, 20, 20, relHv ? Game2DKit.Amber : Game2DKit.Dark); p.Rect(x, y, 18, 18, n < 2 ? Flash : Game2DKit.Off);
+                    var ic = n >= 1 ? Game2DKit.ItemIcon(relicId) : null;      // 絵の無い品 (賽など) は板だけ
                     if (ic != null && ic.px != null && ic.w > 0 && ic.h > 0) p.Sprite(ic, x + 1, y + 1, 16, 16);
+                    if (n >= 2 && db != null && !string.IsNullOrEmpty(relicId))
+                    {
+                        var data = db.GetItem(relicId);
+                        if (data != null)
+                        {
+                            var fr = Game2DKit.RarityFrame(data.rarity);
+                            if (fr != null)
+                            {
+                                p.Sprite(fr, x, y, 18, 18);
+                                if (data.rarity == ItemSystem.ItemRarity.LEGENDARY)
+                                {
+                                    Game2DKit.FrameGlint(p, fr, x, y, glintTick);
+                                    hasLegendaryGlint = true;
+                                }
+                            }
+                        }
+                    }
                 }
                 if (relics.Count > MaxIcons && t >= BtnAt - 8) { string more = "+" + (relics.Count - MaxIcons); DrawText(p, more, cx + (PerRow * IconPitch - 4) / 2 + 4, relicY0 + 24, Game2DKit.Dim, hasBg); }
             }
@@ -243,10 +304,38 @@ namespace UI.Game2D
                     p.Text(lab, b.x + (b.width - Game2DJpFont.Width(lab)) / 2, b.y + (b.height - Game2DJpFont.Cell + 1) / 2, sel || hv ? Game2DKit.Ink : Game2DKit.Dim);
                 }
             }
-            return false;
+            return hasLegendaryGlint;
         }
 
-        public void DrawOverlay(KitPix p) { }
+        public void DrawOverlay(KitPix p)
+        {
+            if (_hoverRelic < 0 || _hoverRelic >= _relicHits.Count) return;
+            var hit = _relicHits[_hoverRelic];
+            var db = ItemSystem.ItemDatabase.Instance;
+            var data = db != null && !string.IsNullOrEmpty(hit.id) ? db.GetItem(hit.id) : null;
+            string name = ItemSystem.ItemDatabase.DisplayNameOf(data, hit.id);
+            string desc = data != null ? data.description : null;
+            if (string.IsNullOrEmpty(name) && string.IsNullOrEmpty(desc)) return;
+            const int Pad = 5, MaxW = 240, Margin = 6;
+            int LH = Game2DJpFont.LineH;
+            var descLines = string.IsNullOrEmpty(desc) ? new List<string>() : Game2DJpFont.Lines(desc, MaxW - Pad * 2);
+            int maxDesc = Mathf.Min(descLines.Count, 4);
+            int tw = Game2DJpFont.Width(name);
+            for (int i = 0; i < maxDesc; i++) tw = Mathf.Max(tw, Game2DJpFont.Width(descLines[i]));
+            int w = Mathf.Min(MaxW, tw + Pad * 2);
+            int h = Pad * 2 + LH + (maxDesc > 0 ? 3 + maxDesc * LH : 0);
+            int x = Mathf.Clamp(hit.r.x + hit.r.width / 2 - w / 2, Margin, p.w - Margin - w);
+            int y = hit.r.y - h - 4;
+            if (y < Margin) y = Mathf.Min(p.h - Margin - h, hit.r.yMax + 4);
+            p.TipBox(x, y, w, h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
+            Game2DJpFont.Draw(p, Game2DJpFont.Clip(name, w - Pad * 2), x + Pad, y + Pad, Game2DKit.Amber);
+            if (maxDesc > 0)
+            {
+                p.Rect(x + Pad, y + Pad + LH, w - Pad * 2, 1, Game2DKit.K5bGoldDim);
+                for (int i = 0; i < maxDesc; i++)
+                    TermText.Draw(p, descLines[i], x + Pad, y + Pad + LH + 3 + i * LH, Game2DKit.Ink, null);
+            }
+        }
 
         /// <summary>演出の途中なら全部を一度に出す。</summary>
         private void SkipReveal()
@@ -272,20 +361,36 @@ namespace UI.Game2D
 
         public bool Pointer(Vector2 local, bool inside, bool click)
         {
-            int hv = -1;
-            if (inside && Now >= BtnAt)
+            int hv = -1, hvRelic = -1;
+            if (inside)
             {
-                for (int i = 0; i < BtnLabels.Length; i++)
+                if (Now >= BtnAt)
                 {
-                    var b = BtnRect(Game2DLayout.Width, i);
-                    if (local.x >= b.x && local.x < b.xMax && local.y >= b.y && local.y < b.yMax) { hv = i; break; }
+                    for (int i = 0; i < BtnLabels.Length; i++)
+                    {
+                        var b = BtnRect(Game2DLayout.Width, i);
+                        if (local.x >= b.x && local.x < b.xMax && local.y >= b.y && local.y < b.yMax) { hv = i; break; }
+                    }
+                }
+                if (hv < 0)
+                {
+                    for (int i = 0; i < _relicHits.Count; i++)
+                    {
+                        var r = _relicHits[i].r;
+                        if (local.x >= r.x && local.x < r.xMax && local.y >= r.y && local.y < r.yMax) { hvRelic = i; break; }
+                    }
                 }
             }
-            bool dirty = hv != _hover;
-            if (dirty)
+            bool dirty = hv != _hover || hvRelic != _hoverRelic;
+            if (hv != _hover)
             {
                 _hover = hv;
                 if (hv >= 0) { _sel = hv; Game2DSfx.Play("ui_hover", 0.7f); }
+            }
+            if (hvRelic != _hoverRelic)
+            {
+                _hoverRelic = hvRelic;
+                if (hvRelic >= 0) Game2DSfx.Play("ui_hover", 0.55f);
             }
             if (click)
             {

@@ -23,105 +23,127 @@ namespace UI.Game2D
         /// 離れた 2 段に見えないよう、 1 コマで大きく飛ばさない (2026-11-16・実機確認で手札が 2 段に見えた)。</summary>
         public const int MaxStepPerFrame = 6;
 
-        // ── カード (仮の枠: 見本と同じ単純な枠をコードで描く) ──
-        /// <summary>カードの大きさ。</summary>
-        public const int CardW = 64, CardH = 52;
-        /// <summary>名前の帯の高さ (上から)。</summary>
-        public const int BandH = 14;
-        /// <summary>絵の窓 (カードの左上から): 位置と大きさ。</summary>
-        public const int ArtX = 1, ArtY = 14, ArtW = 62, ArtH = 36;
-        /// <summary>出目の差し口 (カードの左上から・左下に置く)。 中に 18×18 の出目 (<see cref="Game2DDiceRoll.Face"/>) が入る。 2 個挿せる札は右へ <see cref="SockStep"/> ずらして 2 つ目を置く (仮)。</summary>
-        public const int SockX = 1, SockY = 31, SockSize = 20, SockStep = 21;
-        /// <summary>挿したカードを持ち上げる量 (dot)。 2026-11-16: 5 → 3 (札の底を安全な範囲に入れるために行を上げ、 敵の棒との間を詰めた)。</summary>
+        // ── カード (72×68 案1 コンパクト充実メタル枠 + 中央下クランプ差し口 + 5枚〜軽重ね扇カーブ) ──
+        /// <summary>カードの大きさ (下側拡張で 62×36 の絵を 81% 非遮蔽に保ちつつ、ソケット横の空洞を排した充実メタル底板)。</summary>
+        public const int CardW = 72, CardH = 68;
+        /// <summary>名前の帯の高さ (上端から)。</summary>
+        public const int BandH = 16;
+        /// <summary>絵の窓 (カードの左上から): 位置と大きさ (既存 62×36 CardArt 無拡縮 1:1)。</summary>
+        public const int ArtX = 5, ArtY = 18, ArtW = 62, ArtH = 36;
+        /// <summary>出目の差し口 (カード中央下・20×20)。 2 個挿せる札は中央対称に 2 つ並べる (<see cref="SockXOf"/>)。</summary>
+        public const int SockX = 26, SockY = 46, SockSize = 20, SockGap = 4, SockStep = SockSize + SockGap;
+        /// <summary>挿したカードを持ち上げる量 (dot・半顔出し時も挿し済み札は展開位置より Lift だけ上で常時露出)。</summary>
         public const int Lift = 3;
-        /// <summary>手札の並び: 左端・右端 (この間に並べる)・基準の送り・行の上端 (弧の分を足す)。</summary>
-        public const int HandX0 = 96, HandX1 = 426, HandStep = 66, HandY = 207;      // 2026-11-16: 216 → 207 (真ん中の札の底 y 258・端の札は弧で y 260)
-        /// <summary>弧 (端ほど下げる) の最大。 5 枚の時に見本の [2, 1, 0, 1, 2]。</summary>
-        public const int Arc = 2;
-        /// <summary>手札に触っていない間に下げる量 (2026-12-08 B-1: 名前帯 14px + 絵の上部 12px が常時見え、 敵の足もと y 232 に被らない半顔出し位置 y 233)。 マウスを手札に乗せる・出目や札を押す、 で上がる。</summary>
-        public const int HandPeek = 26;
+        /// <summary>ホバー／ドラッグ対象カードの最前面リフト量 (dot) と、両隣カードを左右へ逃がす幅 (dot)。</summary>
+        public const int HoverLift = 6, HoverSpread = 6;
+        /// <summary>手札の並び: 左端・右端 (この間に並べる)・基準の送り (72幅で64送り=8px軽重ね)・展開時の上端 (挿し済み下端が SafeY1=259 内に収まる高さ)。</summary>
+        public const int HandX0 = 96, HandX1 = 426, HandStep = 64, HandY = 192;
+        /// <summary>弧 (中央が高く端ほど下がる二次カーブ) の最大下げ量。</summary>
+        public const int Arc = 4;
+        /// <summary>手札に触っていない間に下げる量 (展開 HandY=192 + HandPeek=40 = y 232。敵足もと y 232 に被らず、レア金冠・名前帯・絵上部 20px が常時見える)。</summary>
+        public const int HandPeek = 40;
+        /// <summary>解決の間に手札を引っ込める距離 (下へ・レア金冠 3px ごと画面外へ収納)。</summary>
+        public const int HandHide = 78;
+        /// <summary>札の印 (「残す」「停止」「不発」など) の左端と上端 (左寄せ配置により右隣カードと重なっても隠れない)。</summary>
+        public const int LabelLeft = ArtX + 2, LabelRight = ArtX + ArtW - 1, LabelY = ArtY + 1;
+
+        /// <summary>差し口 k (cap 個中) のカード左上からの x。</summary>
+        public static int SockXOf(int k, int cap)
+        {
+            if (cap <= 1) return (CardW - SockSize) / 2;
+            int total = cap * SockSize + (cap - 1) * SockGap;
+            return (CardW - total) / 2 + k * SockStep;
+        }
+
         /// <summary>敵の立ち位置を、 演出の元の床 (BattleMotion.FloorY) から下げる量 (2026-12-06 作者・手札を隠す代わり)。 武器の絵と当たりの演出も同じだけ下げる (Game2DBattleFx)。</summary>
         public const int EnemyDrop = 28;
-        /// <summary>解決の間に手札を引っ込める距離 (下へ・画面の外まで)。</summary>
-        public const int HandHide = 66;
-        /// <summary>札の印 (「残す」「停止」「不発」など) の字の右端と上端 (カードの左上から・絵の窓の右上の角)。
-        /// 2026-11-16: 札の上 (上端 − 13) に置いていたが、 敵の HP の棒を足もとの上 (y 197〜) へ上げたので、 持ち上げた札の上の字が棒と棒の右の数と同じ行に並んで重なった。
-        /// 窓の右上は端子のマーク (窓の中央 17×17) の右で空いている (字 2 つ = 16 dot まで)。</summary>
-        public const int LabelRight = ArtX + ArtW - 1, LabelY = ArtY + 1;
 
         // ── 床の出目 ──
         /// <summary>1 個目の出目の左上と送り。 3 個で 1 段・4 個目からは上の段へ (仮)。 右端は敵の左下の「構え」の字 (x 170〜・Game2DBattleFx.DrawMarks) にかからない所まで。</summary>
         public const int FloorX = 96, FloorY = 162, FloorStepX = 24, FloorZig = 6, FloorRowStep = 26, FloorPerRow = 3;
 
-        // ── 敵の棒 (頭上・2026-12-06 作者: HP の棒は頭上・その下に混乱の黄色いゲージ) ──
-        /// <summary>棒 (枠 1 dot + 中身 5 dot) の左端と上端 (敵の体の中心・足もとからのずれ) と幅。</summary>
-        /// 上端は頭上の基準の足もとから (頭の上 11 dot)。 そのすぐ下に混乱のゲージ (枠 1 dot + 中身 2 dot・ボスだけ)。 体の上の端 (−120) までに収める。
-        public const int EBarDx = -50, EBarDy = -131, EBarW = 102, EBarH = 7, EGaugeH = 4;
-        /// <summary>数字の左端 (棒の右端から) と上端 (棒の上端から)。</summary>
-        public const int ENumGap = 5, ENumDy = -4;
+        // ── 敵の棒 (頭上・v3 確定: 液体ガラス管×真鍮枠・真鍮留め具 / 直下に 5px ニキシー管混乱ゲージ) ──
+        /// <summary>棒 (真鍮枠上下 1px + 中身 6px 液体ガラス管 = 8px) の左端と上端 (敵の体の中心・足もとからのずれ) と幅。
+        /// 直下に混乱のニキシー管ゲージ (全高 5px = 上下 1px スモークガラス壁 + 中身 3px 真空管・ボスだけ)。</summary>
+        public const int EBarDx = -50, EBarDy = -131, EBarW = 102, EBarH = 8, EGaugeH = 5;
+        /// <summary>右端 K5b 数値タグ (高さ 16px) の左端 (棒の右端から・真鍮留め具 4px + 余白) と上端 (棒の上端から)。</summary>
+        public const int ENumGap = 7, ENumDy = -3, ENumH = 16;
 
-        // ── 左下: 自分 ──
+        // ── 左下: 自分 (K5b 1×1 dot 方針 B-1) ──
         /// <summary>自分の HP の棒 (左端・右端・中身の上端)。</summary>
-        public const int MBarX0 = 16, MBarX1 = 92, MBarY = 252;
+        public const int MBarX0 = 16, MBarX1 = 92, MBarY = 250;
         /// <summary>HP の数字の行の上端。</summary>
-        public const int MNumY = 238;
-        /// <summary>左下の板 (振り直す・充電・HP) の左端と幅。 板は 黒い縁 1 + 帯 1 + 面・四隅を斜めに落とす (<see cref="Game2DBattleLcd"/> の Plate)。</summary>
+        public const int MNumY = 236;
+        /// <summary>左下の板 (振り直す・充電・HP) の左端と幅 (K5b 1×1 dot 枠)。</summary>
         public const int LeftX = 16, LeftW = 78;
-        /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> のまま (航行の下の帯と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
-        public const int HpPlateY = 235, HpPlateH = 25, HpBarX = 20, HpBarW = 70;
+        /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> (航行の下の帯と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
+        public const int HpPlateY = 232, HpPlateH = 28, HpBarX = 20, HpBarW = 70;
         /// <summary>充電の板 (数の窓 + ランプ 10 個 + 巡った回数の点 3 つ) と、 その上の「振り直す」の板の上端と高さ。</summary>
-        public const int ChgY = 215, ChgH = 18, RerollY = 197, RerollH = 16;
+        public const int ChgY = 208, ChgH = 21, RerollY = 186, RerollH = 19;
         /// <summary>シールドの行・与ダメの補正の行の送り (左下の板の上に積む・どちらも出す物がある時だけ)。</summary>
-        public const int LeftRowStep = 13;
+        public const int LeftRowStep = 16;
 
-        // ── 右 ──
+        // ── 右 (K5b 1×1 dot 方針 B-1) ──
         /// <summary>「決める」の板 (主のボタン・押せる時は琥珀の面)。 手札の右 (<see cref="HandX1"/>) から安全な範囲の右端まで。</summary>
-        public const int GoX = 428, GoY = 212, GoW = 36, GoH = 46;
-        /// <summary>右の列の操作 (おまかせ・逃げる) の板: 左端・幅・1 個目の上端・送り・高さ。 消耗品は持ち物の画面から使う。</summary>
-        public const int SideX = 408, SideW = 56, SideY = 171, SideStep = 17, SideH = 16;
-        /// <summary>操作の上に積む見込みの行 (再起動・ジャスト防御など・出ている物だけを下から詰める): 右端・1 行目の上端・送り・高さ。</summary>
-        public const int SideRight = 464, ReadY = 155, ReadStep = 15, ReadH = 14;
+        public const int GoX = 428, GoY = 211, GoW = 36, GoH = 48;
+        /// <summary>右の列の主補助操作 (おまかせ) の板: 左端・幅・上端・送り・高さ (展開右端カード y=196 より上に収め完全非干渉)。</summary>
+        public const int SideX = 402, SideW = 62, SideY = 174, SideStep = 21, SideH = 19;
+        /// <summary>右上の「逃げる」ボタン (「決める」「おまかせ」から物理分離し誤爆を防止)。</summary>
+        public const int FleeX = 414, FleeY = 34, FleeW = 50, FleeH = 17;
+        /// <summary>操作の上に積む見込みの行 (再起動・ジャスト防御・出血など・出ている物だけを下から詰める): 右端・1 行目の上端・送り・高さ。</summary>
+        public const int SideRight = 464, ReadY = 153, ReadStep = 18, ReadH = 16;
         /// <summary>山と捨て札の枚数の板 (右上・右端と上端と高さ)。</summary>
-        public const int DeckRight = 464, DeckY = 9, DeckH = 15;
+        public const int DeckRight = 464, DeckY = 9, DeckH = 19;
 
         // ── 左上 ──
-        /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 秘宝の列の左端・上端・送り・右の止め。</summary>
-        public const int InvX = 16, InvY = 9, InvSize = 20, RelicX = 52, RelicY = 9, RelicPitch = 18, RelicRight = 380;
+        /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 発動中秘宝の列の左端・上端・送り (18×18 RarityFrame + 2px 間隔 = 20px)・右の止め。</summary>
+        public const int InvX = 16, InvY = 9, InvSize = 22, RelicX = 46, RelicY = 10, RelicPitch = 20, RelicRight = 380;
 
         // ── 敵の頭上 ──
-        /// <summary>予告の行 (Game2DBattleFx.DrawMarks と同じ行・足もとから) と、 その上の前触れの行。 予告の行の下に HP の棒 (EBarDy)。</summary>
-        public const int HeadIntentDy = -147, HeadNextDy = -161;
-        /// <summary>激化の段の印 (小さな四角) の大きさ・送り・最大の段。</summary>
-        public const int PipSize = 4, PipStep = 6, PipMax = 5;
+        /// <summary>予告の行 (Game2DBattleFx.DrawMarks と同じ行・足もとから) と、 その上の前触れの行 (16px アイコン非干渉)。 予告の行の下に HP の棒 (EBarDy)。</summary>
+        public const int HeadIntentDy = -147, HeadNextDy = -163;
+        /// <summary>激化の段の印 (5×5 ダイヤ灯火) の大きさ・送り・最大の段。</summary>
+        public const int PipSize = 5, PipStep = 6, PipMax = 5;
 
         // ── 説明の帯 ──
         public const int TipMaxW = 220, TipLinesMax = 7;
 
-        // ── 完全版コンボ演出 (v8 最終モック準拠・480×270 整数 dot・HP 板/右下バッグ非干渉) ──
-        /// <summary>コンボ青帯の中央 x と下端 y (左下 HP 板 x=16..94 と右下バッグ x=436..458 の間に収める)。</summary>
+        // ── 完全版コンボ演出 (v8 最終モック準拠・480×270 整数 dot・左上単一バッグ統一 / HP 板非干渉) ──
+        /// <summary>コンボ青帯の中央 x と下端 y (左下 HP 板 x=16..94 から右へ離し、左辺の飛行路と右安全端を確保する)。</summary>
         public const int ComboBandCx = 260, ComboBandBottom = 261;
-        /// <summary>解決フェーズ中のコンボ発動時のみ表示する右下バッグ (左上持ち物ボタンは変えない)。</summary>
-        public const int ComboBagX = 436, ComboBagY = 236, ComboBagSize = 22;
-        public const int ComboBagCx = ComboBagX + ComboBagSize / 2, ComboBagCy = ComboBagY + ComboBagSize / 2;
+        /// <summary>コンボ展開・回収先となる左上単一バッグ (持ち物ボタン <see cref="InvX"/>・<see cref="InvY"/>・<see cref="InvSize"/> と完全統一)。</summary>
+        public const int ComboBagX = InvX, ComboBagY = InvY, ComboBagSize = InvSize;
+        public const int ComboBagCx = InvX + InvSize / 2, ComboBagCy = InvY + InvSize / 2;
         /// <summary>1 段/2 段時の青帯上端・アイコン行 y・計算式 y (名前バー廃止により青帯との間に 32px の完全無遮蔽飛行空間を確保)。</summary>
         public const int ComboBandY0Row1 = 233, ComboBandY0Row2 = 213;
         public const int ComboIconYRow1 = 237, ComboIconYRow2 = 216, ComboPitchYRow2 = 22;
         public const int ComboFormulaY0Row1 = 182, ComboFormulaY0Row2 = 162, ComboFormulaH = 22;
-        /// <summary>固定幅 3 スロット計算式の既定最小寸法 ([剣 N] 42 + × 15 + [M%] 38 + = 13 + [R] 34 + 左右余白 4×2 = 150px)。</summary>
-        public const int ComboFormSlotH = 16, ComboFormPadX = 4, ComboFormWLeft = 42, ComboFormWOp = 15, ComboFormWRight = 38, ComboFormWEq = 13, ComboFormWRes = 34;
+        /// <summary>固定幅 3 スロット計算式の既定最小寸法 ([剣 N] 42 + × 15 + [M%] 38 + = 13 + [R] 34 + 左右余白 6×2 = 154px・K5b 5×5 角スタッド非干渉)。</summary>
+        public const int ComboFormSlotH = 16, ComboFormPadX = 6, ComboFormWLeft = 42, ComboFormWOp = 15, ComboFormWRight = 38, ComboFormWEq = 13, ComboFormWRes = 34;
         /// <summary>青帯の最大表示枠数 (20 枠 = 10×2。21 個以上は先頭 19 個 + 20 枠目に +N 集約バッジ)。</summary>
         public const int ComboMaxSlots = 20, ComboCols2Row = 10;
 
-        /// <summary>カード i (m 枚中) の左上 x と、 弧の分の下げ。 5 枚の時に見本の cpos (96 + 66i) と同じ。 枚数が多い時は送りを詰める (重ねる・仮)。</summary>
-        public static void CardPos(int i, int m, out int x, out int arcDy)
+        /// <summary>カード i (m 枚中) の左上 x と、 弧の分の下げ。 5 枚時から 8px 軽重ね＋二次カーブで扇状に並べる。</summary>
+        public static void CardPos(int i, int m, out int x, out int arcDy) => CardPos(i, m, -1, 0, out x, out arcDy);
+
+        /// <summary>カード i (m 枚中) の左上 x と弧の下げ。 focusIdx &gt;= 0 のとき両隣を spread だけ左右へ逃がし、手札安全領域 [HandX0..HandX1-CardW] にクランプする。</summary>
+        public static void CardPos(int i, int m, int focusIdx, int spread, out int x, out int arcDy)
         {
             if (m <= 0) { x = HandX0; arcDy = 0; return; }
             int avail = HandX1 - HandX0;
             int step = m > 1 ? System.Math.Min(HandStep, (avail - CardW) / (m - 1)) : HandStep;
             int total = CardW + (m - 1) * step, x0 = HandX0 + (avail - total) / 2;
-            x = x0 + i * step;
+            int dx = 0;
+            if (focusIdx >= 0 && spread > 0 && i != focusIdx)
+            {
+                int dir = i < focusIdx ? -1 : 1;
+                dx = dir * (System.Math.Abs(i - focusIdx) == 1 ? spread : spread / 2);
+            }
+            int rawX = x0 + i * step + dx;
+            x = System.Math.Max(HandX0, System.Math.Min(HandX1 - CardW, rawX));
             float half = (m - 1) / 2f;
-            arcDy = half <= 0f ? 0 : (int)System.Math.Round(Arc * System.Math.Abs(i - half) / half);
+            float u = half <= 0f ? 0f : System.Math.Abs(i - half) / half;
+            arcDy = (int)System.Math.Round(Arc * u * u);
         }
 
         /// <summary>振っている間の出目 i (n 個中) の左上 (2026-12-06 作者: 画面の中央に並べる)。 2 倍で回る立方体 (幅 60 dot ほど) が重なりすぎない送り。 多い時は詰める。</summary>

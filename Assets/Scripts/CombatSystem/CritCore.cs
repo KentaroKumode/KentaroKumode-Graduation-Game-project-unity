@@ -17,9 +17,9 @@ namespace CombatSystem
     {
         /// <summary>超過会心率 1 (= 100%) あたりの会心倍率 (1% につき +0.015・全ビルド共通フラット)。</summary>
         public const float ExcessPerRate = 1.5f, SuntetsuExcessMul = 1f;
-        /// <summary>【練気】1 つあたりの、 会心した撃の会心倍率 (全ビルド共通 +0.06) と基本上限 (12・〈寸鉄〉で +6)。</summary>
-        public const float RenkiMulPer = 0.06f;
-        public const int RenkiCap = 12;
+        /// <summary>【練気】1 つあたりの、 会心した撃の会心倍率 (Phase 3 R3: 0.10 → 0.12) と基本上限 (Phase 3 R3: 12 → 15・〈寸鉄〉で +6)。</summary>
+        public const float RenkiMulPer = 0.12f;
+        public const int RenkiCap = 15;
 
         /// <summary>超過会心率で足す会心倍率 (<paramref name="critAdd"/> = 合算した会心率・通常は 1 = 100%、 【集中】は上限 0.80 を超えた分もすべて同じレートで変換)。</summary>
         public static float ExcessMul(float critAdd, bool suntetsu, bool focused = false)
@@ -56,15 +56,15 @@ namespace CombatSystem
 
         // ---- 【集中】(2026-11-23) ----
 
-        /// <summary>集中の品の数の入口 / 集中の会心率の下限・上限 (2026-11-27: 最大 85%) / 基礎の賭け金 (20%)・最低賭け金下限 (15%)。</summary>
+        /// <summary>集中の品の数の入口 / 集中の会心率の下限・上限 (Phase 3 R1: 上限 92%・基礎賭け金 10%・最低賭け金 5%)。</summary>
         public const int FocusNeedCount = 2;
-        public const float FocusMinRate = 0.01f, FocusMaxRate = 0.85f, FocusBaseCost = 0.20f, FocusMinWager = 0.15f;
-        /// <summary>【集中】が外れた時のペナルティ: その撃の与ダメ 70% (−30%)。 被ダメージ増加は 2026-11-27 に撤廃 (0f)。</summary>
-        public const int FocusMissKeepPct = 70;
+        public const float FocusMinRate = 0.01f, FocusMaxRate = 0.92f, FocusBaseCost = 0.10f, FocusMinWager = 0.05f;
+        /// <summary>【集中】が外れた時のペナルティ: その撃の与ダメ 90% (−10%・Phase 3 R3: 85 → 90)。</summary>
+        public const int FocusMissKeepPct = 90;
         public const float FocusMissTakenBonus = 0f;
         public const string FocusMissVulnTurnKey = "crit.focusMissTurn";
-        /// <summary>集中の品の賭け金 (レア度ごと: BRONZE 0・SILVER 0・GOLD 18%・LEGENDARY 24%・answer10)。</summary>
-        public const float FocusCostB = 0f, FocusCostS = 0f, FocusCostG = 0.18f, FocusCostL = 0.24f;
+        /// <summary>集中の品の賭け金 (レア度ごと: BRONZE 0・SILVER 0・GOLD 10%・LEGENDARY 6%・Phase 3 R1)。</summary>
+        public const float FocusCostB = 0f, FocusCostS = 0f, FocusCostG = 0.10f, FocusCostL = 0.06f;
         /// <summary>集中の品の相殺 (会心の秘宝 1 つにつき賭け金から引く・GOLD 2%・LEGENDARY 3%・answer10)。</summary>
         public const float FocusOffsetB = 0f, FocusOffsetS = 0f, FocusOffsetG = 0.02f, FocusOffsetL = 0.03f;
 
@@ -134,8 +134,10 @@ namespace CombatSystem
         /// <summary>集中会心で使う【練気】(+1 した後の値の半分・切り上げ)。</summary>
         public static int RenkiSpend(int renkiAfterGain) => renkiAfterGain <= 0 ? 0 : (renkiAfterGain + 1) / 2;
 
-        /// <summary>〈必殺の照準器〉(2026-11-26 パチンコ強化): もう 1 回発火した撃の会心倍率の上乗せ = 1.20 ＋ 元の集中会心で使った【練気】× 0.40。</summary>
-        public const float SniperMulBase = 1.20f, SniperMulPerRenki = 0.40f;
+        /// <summary>〈白濁の義眼〉〈必殺の照準器〉の他軸つまみ食い防止ゲート: 発動に要る消費【練気】。</summary>
+        public const int HeavenMinSpent = 1, SniperMinSpent = 2;
+        /// <summary>〈必殺の照準器〉(2026-12-11 練気依存化): もう 1 回発火した撃の会心倍率の上乗せ = 0.40 ＋ 元の集中会心で使った【練気】× 0.50。</summary>
+        public const float SniperMulBase = 0.40f, SniperMulPerRenki = 0.50f;
         public static float SniperMulAdd(int spent) => SniperMulBase + SniperMulPerRenki * spent;
     }
 }

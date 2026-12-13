@@ -566,7 +566,8 @@
     110,
     200
    ],
-   "loop": false
+   "loop": false,
+   "scale": 2
   }
  }
 }

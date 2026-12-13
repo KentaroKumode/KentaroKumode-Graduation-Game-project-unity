@@ -89,7 +89,7 @@ namespace ItemSystem.PassiveSkills.Effects
         private readonly int[] _perMax;       // 0 = 上限なし
 
         /// <summary>段 3 の単位数の出どころ。 式は旧クラスのものをそのまま写している。</summary>
-        private enum Per { None, Axis, EnemyBleed, TurnsElapsed, Coins, SwordShopSpent }
+        private enum Per { None, Axis, EnemyBleed, TurnsElapsed, Coins, SwordShopSpent, CoinsSpent }
 
         public StatModifierEffect(string skillId, StatJson[] stats, IPassiveSkillEffect inner = null)
         {
@@ -184,10 +184,11 @@ namespace ItemSystem.PassiveSkills.Effects
             }
             switch (name)
             {
-                case "coins":        return Per.Coins;               // 今の所持ゴールド (溶金の領主剣)
-                case "swordShopSpent": return Per.SwordShopSpent;    // 溶金の領主剣 (RunState.swordShopSpent)
-                case "enemyBleed":   return Per.EnemyBleed;
-                case "turnsElapsed": return Per.TurnsElapsed;
+                case "coins":          return Per.Coins;               // 今の所持ゴールド
+                case "swordShopSpent": return Per.SwordShopSpent;      // 旧・店消費 (RunState.swordShopSpent)
+                case "coinsSpent":     return Per.CoinsSpent;          // ラン中の累計消費ゴールド (溶金の領主剣・遡及無限スケール)
+                case "enemyBleed":     return Per.EnemyBleed;
+                case "turnsElapsed":   return Per.TurnsElapsed;
             }
             UnityEngine.Debug.LogError($"[StatModifierEffect] {skillId}: 未知の単位 per='{name}'");
             return Per.None;
@@ -216,9 +217,10 @@ namespace ItemSystem.PassiveSkills.Effects
             int q;
             switch (_per[i])
             {
-                case Per.Coins:        q = GameLoop.GameManager.Instance?.Run?.coins ?? 0; break;
+                case Per.Coins:          q = GameLoop.GameManager.Instance?.Run?.coins ?? 0; break;
                 case Per.SwordShopSpent: q = GameLoop.GameManager.Instance?.Run?.swordShopSpent ?? 0; break;
-                case Per.Axis:         q = ctx.AxisDepth(_perAxis[i]); break;
+                case Per.CoinsSpent:     q = GameLoop.GameManager.Instance?.Run?.coinsSpent ?? 0; break;
+                case Per.Axis:           q = ctx.AxisDepth(_perAxis[i]); break;
                 case Per.EnemyBleed:   q = ctx.enemyBleedStacks; break;
                 case Per.TurnsElapsed: q = System.Math.Max(0, ctx.currentTurn - 1); break;
                 default:               return 0;

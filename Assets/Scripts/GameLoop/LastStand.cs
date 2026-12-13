@@ -38,6 +38,27 @@ namespace GameLoop
         //  灯火とフルーレはボス戦では発動しないので、 持ったまま最終ボスへ行くと死に札。
         //  刻限が道中でそれを現金化している、 という仮説。
 
+        /// <summary>直近に発動した救済の種類（演出コントローラが暗転上 HP バー演出を出し分けるために読む）。</summary>
+        public enum RevivalKind { None = 0, Torch = 1, LastStand = 2, Fleuret = 3, Gravestone = 4, Painkiller = 5 }
+        public static RevivalKind LastTriggeredKind { get; private set; }
+        public static int LastTriggeredBeforeMaxHp { get; private set; }
+        public static int LastTriggeredAfterHp { get; private set; }
+        public static int LastTriggeredAfterMaxHp { get; private set; }
+        public static void ClearLastTriggered()
+        {
+            LastTriggeredKind = RevivalKind.None;
+            LastTriggeredBeforeMaxHp = 0;
+            LastTriggeredAfterHp = 0;
+            LastTriggeredAfterMaxHp = 0;
+        }
+        public static void RecordExternalRevival(RevivalKind kind, int beforeMaxHp, int afterHp, int afterMaxHp)
+        {
+            LastTriggeredKind = kind;
+            LastTriggeredBeforeMaxHp = beforeMaxHp;
+            LastTriggeredAfterHp = afterHp;
+            LastTriggeredAfterMaxHp = afterMaxHp;
+        }
+
         /// <summary>0=灯火 / 1=ラストスタンド / 2=フルーレ の発動回数。</summary>
         public static readonly long[] RevivalCount = new long[3];
         /// <summary>救済で戻した HP の合計 (灯火・ラストスタンドのみ)。</summary>
@@ -46,6 +67,7 @@ namespace GameLoop
         {
             RevivalCount[0] = RevivalCount[1] = RevivalCount[2] = 0;
             RevivalHpRestored = 0;
+            ClearLastTriggered();
         }
 
         /// <summary>生還時の HP。 <b>半減した後の</b>最大HP に対する割合 (切り上げ・最低 1)。</summary>
@@ -78,21 +100,23 @@ namespace GameLoop
             {
                 RevivalCount[0]++;
                 RevivalHpRestored += run.playerHP;
+                RecordExternalRevival(RevivalKind.Torch, run.playerMaxHP, run.playerHP, run.playerMaxHP);
                 return true;
             }
 
             // 2. フルーレ・バレエ（[剣の舞]）: 敗北時の最終救済。
-            //    このアイテムを廃棄し、最大HP=1 で生還する（灯火・ラストスタンドが尽きた後の捨て身）。
+            //    このアイテムを廃棄し、最大 HP は維持したまま HP 1 で生還する（2026-12-10 緩和: 旧 最大HP=1）。
             //    ※昇華済み（グリッド外・永続）の場合は廃棄不能のため発動しない。
             if (!isBossFight && run.ownedPassiveItems != null
                 && run.ownedPassiveItems.Contains(SwordDanceSet.FleuretBallet))
             {
                 int idx = run.ownedPassiveItems.IndexOf(SwordDanceSet.FleuretBallet);
                 ItemSystem.Helpers.PassiveAddHelper.RemoveAt(run, idx);
-                run.playerMaxHP = 1;
+                int beforeMax = run.playerMaxHP;
                 run.playerHP = 1;
                 RevivalCount[2]++;
-                Debug.Log("[フルーレ・バレエ] 敗北の救済: 自壊し最大HP1で生還");
+                RecordExternalRevival(RevivalKind.Fleuret, beforeMax, run.playerHP, run.playerMaxHP);
+                Debug.Log($"[フルーレ・バレエ] 敗北の救済: 自壊し HP 1 で生還（最大 HP {run.playerMaxHP} 維持）");
                 return true;
             }
 
@@ -114,7 +138,7 @@ namespace GameLoop
         public static bool TryConsumeLastStandInCombat(RunState run, bool isBossFight)
         {
             if (run == null || run.lastStandActive) return false;
-            if (!MetaProgression.MetaBuffApplicator.IsLastStandUnlocked()) return false;
+            if (!MetaProgression.MetaBuffApplicator.IsLastStandUnlocked(run)) return false;
             // 灯火が先。 ボス戦では灯火が発動しないので、 そのときは譲らない。
             if (!isBossFight && run.ownedPassiveItems != null
                 && run.ownedPassiveItems.Contains(
@@ -138,6 +162,7 @@ namespace GameLoop
             run.playerHP = Mathf.Max(1, Mathf.CeilToInt(run.playerMaxHP * RevivalHpPct));
             RevivalCount[1]++;
             RevivalHpRestored += run.playerHP;
+            RecordExternalRevival(RevivalKind.LastStand, before, run.playerHP, run.playerMaxHP);
             if (Debug.unityLogger.logEnabled) Debug.Log($"[ラストスタンド] その場で蘇生(外殻r10): 最大HP {before} → {run.playerMaxHP} へ半減、 "
                     + $"HP {run.playerHP} ({RevivalHpPct:P0}) で戦闘続行" + (isBossFight ? " (ボス戦)" : ""));
             return true;

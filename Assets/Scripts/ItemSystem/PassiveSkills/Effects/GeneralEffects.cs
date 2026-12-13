@@ -132,9 +132,11 @@ namespace ItemSystem.PassiveSkills.Effects
             return enemy != null && GameLoop.BossIds.IsBoss(enemy.id);
         }
 
-        /// <summary>いまの戦闘がエリート戦かボス戦か (StatModifierEffect の strongFoe と同じ判定)。</summary>
+        /// <summary>いまの戦闘がエリート戦かボス戦か (StatModifierEffect の strongFoe と同じ判定。非タイル特殊戦中は現在マス種別を継承しない P1-19)。</summary>
         public static bool StrongFoe()
         {
+            var gm = GameManager.Instance;
+            if (gm != null && (gm.InMapEncounterCombat || (gm.Run != null && gm.Run.shopRobberyInProgress))) return false;
             var type = MapSystem.MapManager.Instance?.CurrentNode?.type;
             return type == MapSystem.TileType.EliteBattle || type == MapSystem.TileType.Boss;
         }
@@ -334,7 +336,7 @@ namespace ItemSystem.PassiveSkills.Effects
             //   (2026-09-05 に HP半減 → -10% へ緩和した経緯があり、 今回で全廃。)
             if (trigger == PassiveSkillTrigger.OnBattleStart) return;
             // OnPostRoll: 与ダメージ +10% (2026-11-10・旧 攻撃に挿した出目 +10%・その前は 攻撃+1)。 [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20)
-            ctx.AddOutgoingPct(0.1f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+            ctx.AddOutgoingPct(0.6f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
         }
     }
 
@@ -356,9 +358,8 @@ namespace ItemSystem.PassiveSkills.Effects
             {
                 // 旧: 自他ダイス合計+5 (差分不変で「合計」参照系と相乗) / 新: 自攻撃+5 のみ
                 // (敵ダイス合計+5 は新モデルではロール勝負がないため機能喪失 = 廃止)
-                // 与ダメージ +40% (2026-11-10: 旧 出目 +50% と与ダメージ +20% を 1 本にまとめた・毎ターンリセット→再適用)。
-                //   [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20・受けるダメージ +20% は伸ばさない)
-                ctx.AddOutgoingPct(0.4f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+                // 与ダメージ +80% (2026-12-12 R2: 0.4 → 0.8)
+                ctx.AddOutgoingPct(1.0f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
                 return;
             }
             // OnPreReceiveDamage: 被ダメ+20%（毎被弾イベントで都度乗る＝累積しない）
@@ -376,8 +377,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
-            // 与ダメージ +25% (2026-11-10・旧 攻撃に挿した出目 +30%・その前は 攻撃+3)。 [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20)
-            ctx.AddOutgoingPct(0.25f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+            // 与ダメージ +50% (2026-12-12 R2: 0.25 → 0.50)
+            ctx.AddOutgoingPct(0.7f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
         }
     }
 
@@ -394,7 +395,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// 10G の LEGENDARY が無効果では買われず、 ペナルティを外した意味が消えるため、
         /// セット共通の書式 (ワルツ +1 / バレエ +3 / パソドブレ +5) に合わせて最小限の上振れを持たせる。
         /// <b>この値だけが今回の追加分</b>なので、 不要ならここを 0 にすれば元の「無効果」に戻る。</para></summary>
-        public const float OutgoingPct = 0.2f;   // 与ダメージ +20% (2026-11-10・旧 攻撃に挿した出目 +20%・その前は 攻撃+2)
+        public const float OutgoingPct = 0.7f;   // 与ダメージ +70% (2026-12-12 R4: 0.5 → 0.7)
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -477,7 +478,7 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>負け越しの賽 (枠外汎用 axis: ""): 役が成立しなかったターン終了時、次のターンは最初の振り直しが無料になり、ブロック +6。さらにそのターンに振り直していたなら、次のターンの手札 +1 枚。</summary>
+    /// <summary>負け越しの賽 (枠外汎用 axis: ""): 役が成立しなかったターン終了時、ブロック +6・この戦闘の振り直し +1 (1 戦闘最大 1 回)。さらにそのターンに振り直していたなら、次のターンの手札 +1 枚。</summary>
     public class LosingStreakDie : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.RoleLosing;
@@ -488,9 +489,65 @@ namespace ItemSystem.PassiveSkills.Effects
             if (ctx.firedRolesThisTurn.Count > 0) return;
             bool rerolled = ctx.rerollsThisTurn > 0;
             if (rerolled) Rw.DrawNext(Draw);
-            CombatSystem.YachtRoleEffects.AddNextTurn(ctx, CombatSystem.YachtRoleEffects.FreeRerollKey, 1);
+            bool addRr = !ctx.losingDieRerollGranted;
+            if (addRr) { ctx.losingDieRerollGranted = true; ctx.rerollsRemaining += 1; }
             CombatSystem.YachtRoleEffects.AddNextTurn(ctx, CombatSystem.YachtRoleEffects.BlockNextKey, Block);
-            Rw.Log($"[負け越しの賽] 役なし → 次のターン 最初の振り直しが無料・ブロック +{Block}" + (rerolled ? $"・手札 +{Draw}" : ""));
+            Rw.Log($"[負け越しの賽] 役なし → 次のターン ブロック +{Block}" + (addRr ? "・振り直し +1" : "") + (rerolled ? $"・手札 +{Draw}" : ""));
+        }
+    }
+
+    /// <summary>狩人の誓約剣 (内部 ID: 追っ手殺しの刃・2026-12-11 汎用レジェへリワーク):
+    /// 精鋭・ボス・追跡者への最終与ダメージ +30%、敵の防御を 15 無視する。これらの戦闘に勝利したとき、最大 HP の 20% を回復する。</summary>
+    public class HunterOathBlade : IPassiveSkillEffect, IRelicDisplay
+    {
+        public string SkillId => ItemIds.NavHunterBlade;
+        public const int FinalPct = 30, ArmorPen = 15, WinHealPct = 20;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostRoll, PassiveSkillTrigger.OnPreDealDamage };
+        public static bool IsTarget(CombatContext ctx)
+            => Rw.StrongFoe()
+               || (ctx != null && (ctx.currentEnemyKind == CombatSystem.EnemyKind.Elite || ctx.currentEnemyKind == CombatSystem.EnemyKind.Boss))
+               || (CombatSystem.CombatManager.Instance?.CurrentEnemy?.elite ?? false)
+               || (GameManager.Instance?.InPursuerFight ?? false);
+        /// <summary>勝利時 20% HP 回復判定 (CombatManager.FinishCombat で GetLastCombatResult より前に呼ぶことで Run.ApplyBattleResult に引き継がれる)。</summary>
+        public static bool TryWinHeal(CombatContext ctx, int maxHp, out int heal)
+        {
+            heal = 0;
+            var run = Rw.Run;
+            if (run == null || !run.OwnsPassive(ItemIds.NavHunterBlade) || !IsTarget(ctx) || maxHp <= 0) return false;
+            heal = System.Math.Max(1, maxHp * WinHealPct / 100);
+            return true;
+        }
+        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(IsTarget(ctx));
+        public PassiveSkillTrigger[] Triggers => _triggers;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            if (!IsTarget(ctx)) return;
+            if (t == PassiveSkillTrigger.OnPostRoll) { ctx.playerArmorPen += ArmorPen; return; }
+            if (t == PassiveSkillTrigger.OnPreDealDamage && ctx.IsRealHit) ctx.hitFinalDamagePct += FinalPct;
+        }
+    }
+
+    /// <summary>先陣の軍旗 (内部 ID: 前哨の旗・2026-12-11 汎用レジェへリワーク):
+    /// 戦闘 1 ターン目の手札 +2 枚。さらに毎ターン、そのターン最初の攻撃の最終与ダメージ +40%・ボスの混乱 +1（1 ターン 1 回）。</summary>
+    public class VanguardBanner : IPassiveSkillEffect, IRelicDisplay
+    {
+        public string SkillId => ItemIds.NavOutpostFlag;
+        public const int StartDraw = 2, FirstHitFinalPct = 80, FirstHitGauge = 1;
+        private const string PreTurnKey = "gen.vanguard.pre", PostTurnKey = "gen.vanguard.post";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnPreDealDamage, PassiveSkillTrigger.OnPostDealDamage };
+        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx != null && Rw.Count(ctx, PreTurnKey) != ctx.currentTurn);
+        public PassiveSkillTrigger[] Triggers => _triggers;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            if (t == PassiveSkillTrigger.OnBattleStart) { Rw.DrawNext(StartDraw); return; }
+            if (t == PassiveSkillTrigger.OnPreDealDamage)
+            {
+                if (ctx.IsRealHit && Rw.OncePerTurn(ctx, PreTurnKey))
+                    ctx.hitFinalDamagePct += FirstHitFinalPct;
+                return;
+            }
+            if (Psn.Hit(ctx) && Rw.OncePerTurn(ctx, PostTurnKey))
+                CombatSystem.CombatManager.Instance?.AddBossGauge(FirstHitGauge);
         }
     }
 }

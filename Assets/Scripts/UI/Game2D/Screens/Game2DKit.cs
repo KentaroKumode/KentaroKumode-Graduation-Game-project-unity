@@ -21,44 +21,31 @@ namespace UI.Game2D
     public static class Game2DKit
     {
         public static readonly Color32 Ink = new Color32(0xd9, 0xd4, 0xc4, 255), Dim = new Color32(0x8b, 0x7a, 0x60, 255), Faint = new Color32(0x5a, 0x55, 0x48, 255),
-            Dark = new Color32(0x05, 0x03, 0x02, 255), Off = new Color32(0x2a, 0x22, 0x18, 255), Well = new Color32(0x1c, 0x22, 0x1e, 255),
+            Dark = new Color32(0x05, 0x03, 0x02, 255), Off = new Color32(0x2a, 0x22, 0x18, 255), Well = new Color32(0x1f, 0x1a, 0x14, 255),
             Amber = new Color32(0xe0, 0xa0, 0x30, 255), Red = new Color32(0xe0, 0x60, 0x3c, 255), Blue = new Color32(0x4a, 0x86, 0xd8, 255), Gold = new Color32(0xd8, 0xb4, 0x3a, 255),
             Green = new Color32(0x6c, 0xc0, 0x6c, 255), Ivory = new Color32(0xe8, 0xdc, 0xc0, 255);
 
-        private static KitSrc _frame, _btn, _go, _die, _row, _tab, _chip, _banner, _slot, _lampOn, _lampOff, _round, _dial, _gauge, _atlas; private static KitSrc[] _dice = new KitSrc[6];
-        private static string[] _iconNames = new string[0]; private static bool _init;
-        /// <summary>true の間は、 生成した絵を一切使わず、 長方形 + 文字だけで描く (仮置きの見た目の確認用・2026-10-24)。 絵を戻す時は false。</summary>
+        /// <summary>旧 PixelLab 仮絵キットは廃止済み (常時 true)。 呼び出し互換のため定数のみ残置。</summary>
         public const bool Plain = true;
-        public static void Reset() { _init = false; }
-        private static void Init()
-        {
-            if (_init) return; _init = true;
-            if (Plain) return;
-            var a = Game2DKitAssets.Instance; if (a == null) return;
-            _frame = KitSrc.From(a.frameTex); _btn = KitSrc.From(a.btnTex); _go = KitSrc.From(a.goTex); _die = KitSrc.From(a.dieTex);
-            _row = KitSrc.From(a.rowTex); _tab = KitSrc.From(a.tabTex); _chip = KitSrc.From(a.chipTex); _banner = KitSrc.From(a.bannerTex); _slot = KitSrc.From(a.slotTex);
-            _lampOn = KitSrc.From(a.lampOnTex); _lampOff = KitSrc.From(a.lampOffTex); _round = KitSrc.From(a.roundTex); _dial = KitSrc.From(a.dialTex); _gauge = KitSrc.From(a.gaugeTex);
-            _atlas = KitSrc.From(a.iconAtlas); _iconNames = string.IsNullOrEmpty(a.iconNames) ? new string[0] : a.iconNames.Split(',');
-            for (int i = 0; i < 6; i++) _dice[i] = a.diceTex != null && i < a.diceTex.Length ? KitSrc.From(a.diceTex[i]) : null;
-        }
-        public static KitSrc Frame { get { if (Plain) return null; Init(); return _frame; } }
-        public static KitSrc Btn { get { if (Plain) return null; Init(); return _btn; } }
-        public static KitSrc Go { get { if (Plain) return null; Init(); return _go; } }
-        public static KitSrc Die { get { if (Plain) return null; Init(); return _die; } }
-        public static KitSrc Row { get { if (Plain) return null; Init(); return _row; } }
-        public static KitSrc Tab { get { if (Plain) return null; Init(); return _tab; } }
-        public static KitSrc Chip { get { if (Plain) return null; Init(); return _chip; } }
-        public static KitSrc Banner { get { if (Plain) return null; Init(); return _banner; } }
-        public static KitSrc Slot { get { if (Plain) return null; Init(); return _slot; } }
-        public static KitSrc LampOn { get { if (Plain) return null; Init(); return _lampOn; } }
-        public static KitSrc LampOff { get { if (Plain) return null; Init(); return _lampOff; } }
-        public static KitSrc Round { get { if (Plain) return null; Init(); return _round; } }
-        public static KitSrc Dial { get { if (Plain) return null; Init(); return _dial; } }
-        public static KitSrc Gauge { get { if (Plain) return null; Init(); return _gauge; } }
-        public static KitSrc DieFace(int v) { if (Plain) return null; Init(); return v >= 1 && v <= 6 ? _dice[v - 1] : null; }
-        /// <summary>アイコンのアトラスの中の位置 (見つからなければ -1)。</summary>
-        public static int IconIndex(string name) { if (Plain) return -1; Init(); if (_atlas == null || name == null) return -1; return System.Array.IndexOf(_iconNames, name); }
-        public static KitSrc Atlas { get { if (Plain) return null; Init(); return _atlas; } }
+        public static void Reset() { }
+        public static KitSrc Frame => null;
+        public static KitSrc Btn => null;
+        public static KitSrc Go => null;
+        public static KitSrc Die => null;
+        public static KitSrc Row => null;
+        public static KitSrc Tab => null;
+        public static KitSrc Chip => null;
+        public static KitSrc Banner => null;
+        public static KitSrc Slot => null;
+        public static KitSrc LampOn => null;
+        public static KitSrc LampOff => null;
+        public static KitSrc Round => null;
+        public static KitSrc Dial => null;
+        public static KitSrc Gauge => null;
+        public static KitSrc DieFace(int v) => null;
+        /// <summary>アイコンのアトラスの中の位置 (旧アトラス廃止のため常に -1)。</summary>
+        public static int IconIndex(string name) => -1;
+        public static KitSrc Atlas => null;
 
         private static readonly Dictionary<string, KitSrc> _itemIcons = new Dictionary<string, KitSrc>();
         /// <summary>品のアイコン (Resources/Game2D/Icons/Items/&lt;id&gt;.png・16×16)。 無ければ null。 読み出しは 1 品 1 回。</summary>
@@ -67,11 +54,8 @@ namespace UI.Game2D
             if (string.IsNullOrEmpty(id)) return null;
             if (_itemIcons.TryGetValue(id, out var s)) return s;
             s = LoadReadable(Resources.Load<Texture2D>("Game2D/Icons/Items/" + id));
-            if (s == null && GameLoop.EquippedDie.IsDie(id))      // 賽は絵のファイルを持たない: 賽ごとの材質の面 (5 の目・18×18) の真ん中 16×16 をアイコンにする
-            {
-                var img = Game2DDiceSkins.Of(id).Img(5); s = new KitSrc { w = 16, h = 16, px = new Color32[256] };
-                for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) s.px[y * 16 + x] = img[(y + 1) * Game2DDiceRoll.Face + x + 1];
-            }
+            if (s == null && GameLoop.EquippedDie.IsDie(id))      // 賽は全 20 種共通の 2:1 アイソメ 3D 立体アイコン (Game2DDiceIcons・16×16 RGBA)
+                s = Game2DDiceIcons.Icon16(id);
             _itemIcons[id] = s;
             return s;
         }
@@ -88,19 +72,136 @@ namespace UI.Game2D
         }
 
         private static readonly Dictionary<string, KitSrc> _art = new Dictionary<string, KitSrc>();
-        /// <summary>画面の絵 (Resources/Game2D/Gui/screens/&lt;name&gt;.png.bytes・宝箱・休憩の背景とボタンの絵)。 色はそのまま打つ。 無ければ null。</summary>
+        private static readonly Dictionary<string, KitSrc> _uiIcons = new Dictionary<string, KitSrc>();
+        private static bool[] _k5bMask1x, _k5bMask2x;
+        private static bool _k5bInit1x, _k5bInit2x;
+        private static KitSrc _heartRed, _heartGold;
+        private static bool _heartRedInit, _heartGoldInit;
+
+        /// <summary>Tier 2 共通 UI アイコン (Resources/Game2D/Icons/ui_&lt;name&gt;.png.bytes・案4 フチなし暗影＋2色)。 未配置時は null。</summary>
+        public static KitSrc UiIcon(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (_uiIcons.TryGetValue(name, out var s)) return s;
+            s = LoadPngBytes("Game2D/Icons/ui_" + name + ".png");
+            _uiIcons[name] = s;
+            return s;
+        }
+
+        /// <summary>HP 用 Kenney ハート (Resources/Game2D/Icons/heart_red.png.bytes / heart_gold.png.bytes・黒縁込み 12×10)。 未配置・読込不可時は null。</summary>
+        public static KitSrc HeartIcon(bool gold)
+        {
+            if (gold)
+            {
+                if (_heartGoldInit) return _heartGold;
+                _heartGoldInit = true;
+                _heartGold = LoadPngBytes("Game2D/Icons/heart_gold.png");
+                return _heartGold;
+            }
+            if (_heartRedInit) return _heartRed;
+            _heartRedInit = true;
+            _heartRed = LoadPngBytes("Game2D/Icons/heart_red.png");
+            return _heartRed;
+        }
+
+        private static KitSrc LoadPngBytes(string resourcePath)
+        {
+            var a = Resources.Load<TextAsset>(resourcePath);
+            if (a == null || a.bytes == null || a.bytes.Length == 0) return null;
+            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            KitSrc s = null;
+            if (t.LoadImage(a.bytes) && t.width > 0 && t.height > 0) s = KitSrc.From(t);
+            if (Application.isPlaying) Object.Destroy(t);
+            else Object.DestroyImmediate(t);
+            return s;
+        }
+
+        /// <summary>画面の絵 (Resources/Game2D/Gui/screens/&lt;name&gt;.png.bytes または Texture2D)。 色はそのまま打つ。 無ければ null。</summary>
         public static KitSrc Art(string name)
         {
+            if (string.IsNullOrEmpty(name)) return null;
             if (_art.TryGetValue(name, out var s)) return s;
             var a = Resources.Load<TextAsset>("Game2D/Gui/screens/" + name + ".png");
             if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
+            else s = LoadReadable(Resources.Load<Texture2D>("Game2D/Gui/screens/" + name));
             return _art[name] = s;
+        }
+
+        // ── Kenney Fantasy UI Borders #009 (K5b) 統一枠パレット & 9-slice マスク ──
+        public static readonly Color32 K5bGoldHi  = new Color32(224, 186, 108, 255),
+                                       K5bAmberHi = new Color32(246, 206, 118, 255),
+                                       K5bGoldMid = new Color32(158, 134, 92, 255),
+                                       K5bGoldDim = new Color32(94, 82, 64, 255),
+                                       K5bSilver  = new Color32(184, 176, 162, 255);
+
+        /// <summary>K5b 1×1 dot (24×24・1px線・4×4角スタッド) の不透明マスク。 無ければ null。</summary>
+        public static bool[] K5bMask1x
+        {
+            get
+            {
+                if (!_k5bInit1x) { _k5bInit1x = true; _k5bMask1x = BuildMask(Art("k5b_border_1x"), 24); }
+                return _k5bMask1x;
+            }
+        }
+
+        /// <summary>K5b 2×2 dot (48×48・2px線・8×8角スタッド) の不透明マスク。 無ければ null。</summary>
+        public static bool[] K5bMask2x
+        {
+            get
+            {
+                if (!_k5bInit2x) { _k5bInit2x = true; _k5bMask2x = BuildMask(Art("k5b_border_2x"), 48); }
+                return _k5bMask2x;
+            }
+        }
+
+        private static bool[] BuildMask(KitSrc src, int expect)
+        {
+            if (src == null || src.px == null || src.w != expect || src.h != expect) return null;
+            var m = new bool[expect * expect];
+            for (int i = 0; i < m.Length; i++) m[i] = src.px[i].a >= 128;
+            return m;
+        }
+
+        /// <summary>K5b 9-slice マスクの局所座標 (i, j) ∈ [0..rw-1]×[0..rh-1] が枠ドットか判定する。</summary>
+        public static bool SampleK5b(bool[] mask, int size, int corner, int rw, int rh, int i, int j)
+        {
+            int ms = Mathf.Min(corner, Mathf.Min(rw / 2, rh / 2));
+            int sx = i < ms ? i : (i >= rw - ms ? size - (rw - i) : size / 2);
+            int sy = j < ms ? j : (j >= rh - ms ? size - (rh - j) : size / 2);
+            return mask[sy * size + sx];
+        }
+
+        /// <summary>従来の PlateB hi 色から K5b 枠のアンティーク真鍮/金ティントへ変換する。</summary>
+        public static Color32 K5bTintFromHi(Color32 hi)
+        {
+            if (hi.r == Amber.r && hi.g == Amber.g && hi.b == Amber.b) return K5bAmberHi;
+            if (hi.r == Gold.r && hi.g == Gold.g && hi.b == Gold.b) return K5bGoldHi;
+            if (hi.r == OffHi.r && hi.g == OffHi.g && hi.b == OffHi.b) return K5bGoldDim;
+            if (hi.r == Faint.r && hi.g == Faint.g && hi.b == Faint.b) return K5bGoldDim;
+            if (hi.r == Dim.r && hi.g == Dim.g && hi.b == Dim.b) return K5bGoldMid;
+            if (hi.r == Khaki.r && hi.g == Khaki.g && hi.b == Khaki.b) return K5bGoldMid;
+            if (hi.r == Red.r && hi.g == Red.g && hi.b == Red.b) return Red;
+            if (hi.r == Ink.r && hi.g == Ink.g && hi.b == Ink.b) return K5bSilver;
+            // その他 (戦闘HUDのGold2=255,232,160 / DimC / Bone など) は明るさ・色相を保ちつつ antique gold 域に寄せる
+            if (hi.r >= 230 && hi.g >= 190) return K5bAmberHi;
+            if (hi.r >= 200 && hi.g < 120) return hi;
+            if (hi.r >= 170 && hi.g >= 150) return K5bGoldHi;
+            if (hi.r <= 100 && hi.g <= 90) return K5bGoldDim;
+            return K5bGoldMid;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _art.Clear(); _uiIcons.Clear(); _itemIcons.Clear(); _mono.Clear(); _frames.Clear();
+            _k5bMask1x = null; _k5bMask2x = null; _k5bInit1x = false; _k5bInit2x = false; _glintSrc = null;
+            _heartRed = null; _heartGold = null; _heartRedInit = false; _heartGoldInit = false;
         }
 
         // ── 戦闘の HUD と同じ板 (Game2DBattleLcd.Plate) の色: 店・休憩・設定・地図の HUD が使う ──
         public static readonly Color32 PlateEdge = new Color32(10, 8, 10, 255), PlateLo = new Color32(0x1a, 0x15, 0x0f, 255),
             GoBody = new Color32(0x3a, 0x2e, 0x16, 255), OffBody = new Color32(0x1a, 0x16, 0x12, 255), OffHi = new Color32(0x3a, 0x36, 0x2f, 255),
-            Band = new Color32(0x2c, 0x34, 0x30, 255), Khaki = new Color32(0x6a, 0x56, 0x38, 255);
+            Band = new Color32(0x38, 0x2c, 0x1c, 255), Khaki = new Color32(0x6a, 0x56, 0x38, 255);
 
         /// <summary>テクスチャを KitSrc にする。 取り込みで読み出し不可でも、 一度描き写して読む。 null なら null。</summary>
         private static KitSrc LoadReadable(Texture2D t)
@@ -199,33 +300,88 @@ namespace UI.Game2D
         {
             Color32 F(int r, int g, int b) => new Color32((byte)Mathf.Min(255, r * mul), (byte)Mathf.Min(255, g * mul), (byte)Mathf.Min(255, b * mul), 255);
             Rect(x, y, rw, rh, Game2DKit.Dark);
-            Rect(x + 1, y + 1, rw - 2, rh - 2, F(0x2c, 0x34, 0x30));
-            Rect(x + 1, y + 1, rw - 2, 1, F(0x4a, 0x54, 0x4c)); Rect(x + 1, y + rh - 2, rw - 2, 1, F(0x1c, 0x22, 0x1e));
+            Rect(x + 1, y + 1, rw - 2, rh - 2, F(0x30, 0x27, 0x1d));
+            Rect(x + 1, y + 1, rw - 2, 1, F(0x52, 0x45, 0x34)); Rect(x + 1, y + rh - 2, rw - 2, 1, F(0x1f, 0x1a, 0x14));
         }
 
-        /// <summary>戦闘と同じ板: 黒い縁 1 + 帯 1 (上と左が hi・下と右が lo) + 面。 四隅は斜めに落とす (cut)。 式は Game2DBattleLcd.Plate と同じ。</summary>
-        public void PlateB(int x, int y, int rw, int rh, Color32 body, Color32 hi, Color32 lo, int cut = 2)
+        /// <summary>K5b 1×1 dot (Kenney #009) 枠を描く。 fillOpaque=true なら内側を body で不透明塗りし、
+        /// 16×16 未満の極小部品は 4×4 角スタッドが干渉しないよう 1px 枠へ安全フォールバックする。</summary>
+        public void DrawK5bFrame(int x, int y, int rw, int rh, Color32? body, Color32 tint, bool shadow = true)
         {
+            if (rw <= 2 || rh <= 2) return;
+            var mask = Game2DKit.K5bMask1x;
+            if (mask == null || rw < 16 || rh < 16)
+            {
+                if (body.HasValue) Rect(x + 1, y + 1, rw - 2, rh - 2, body.Value);
+                Rect(x, y, rw, 1, Game2DKit.PlateEdge); Rect(x, y + rh - 1, rw, 1, Game2DKit.PlateEdge);
+                Rect(x, y, 1, rh, Game2DKit.PlateEdge); Rect(x + rw - 1, y, 1, rh, Game2DKit.PlateEdge);
+                if (rw >= 4 && rh >= 4)
+                {
+                    Rect(x + 1, y + 1, rw - 2, 1, tint); Rect(x + 1, y + rh - 2, rw - 2, 1, tint);
+                    Rect(x + 1, y + 1, 1, rh - 2, tint); Rect(x + rw - 2, y + 1, 1, rh - 2, tint);
+                }
+                return;
+            }
+            if (body.HasValue) Rect(x + 1, y + 1, rw - 2, rh - 2, body.Value);
+            if (shadow)
+            {
+                for (int j = 0; j < rh; j++)
+                    for (int i = 0; i < rw; i++)
+                    {
+                        if (!Game2DKit.SampleK5b(mask, 24, 5, rw, rh, i, j)) continue;
+                        Set(x + i + 1, y + j, Game2DKit.PlateEdge);
+                        Set(x + i, y + j + 1, Game2DKit.PlateEdge);
+                        Set(x + i + 1, y + j + 1, Game2DKit.PlateEdge);
+                        Set(x + i - 1, y + j, Game2DKit.PlateEdge);
+                        Set(x + i, y + j - 1, Game2DKit.PlateEdge);
+                    }
+            }
             for (int j = 0; j < rh; j++)
                 for (int i = 0; i < rw; i++)
-                {
-                    int d = Mathf.Min(Mathf.Min(i + j, (rw - 1 - i) + j), Mathf.Min(i + (rh - 1 - j), (rw - 1 - i) + (rh - 1 - j)));
-                    if (d < cut) continue;
-                    bool edge = i == 0 || j == 0 || i == rw - 1 || j == rh - 1 || d == cut;
-                    Set(x + i, y + j, edge ? Game2DKit.PlateEdge : i == 1 || j == 1 || (d == cut + 1 && i + j == cut + 1) ? hi : i == rw - 2 || j == rh - 2 ? lo : body);
-                }
+                    if (Game2DKit.SampleK5b(mask, 24, 5, rw, rh, i, j))
+                        Set(x + i, y + j, tint);
         }
-        /// <summary>板の決まった色: go = 主役 (暗い金の面 + 金の帯)・hover = 琥珀の帯・off = 押せない (沈んだ面)。</summary>
+
+        /// <summary>16px 未満の極小ボタン (13×13 等) 向けのアンティーク真鍮ミニキャップを描く (PlateEdge 外枠 + 真鍮ベベル + 4 隅 2×2 小スタッド + ホバー明転)。</summary>
+        public void DrawK5bMiniCap(RectInt r, bool hot, bool disabled = false)
+        {
+            int x = r.x, y = r.y, rw = r.width, rh = r.height;
+            if (rw <= 2 || rh <= 2) return;
+            bool activeHot = hot && !disabled;
+            var body = disabled ? Game2DKit.OffBody : activeHot ? Game2DKit.GoBody : Game2DKit.Off;
+            if (rw < 6 || rh < 6) { Box(x, y, rw, rh, body, Game2DKit.PlateEdge); return; }
+            var topBevel = disabled ? Game2DKit.K5bGoldDim : activeHot ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid;
+            var botBevel = disabled ? Game2DKit.PlateLo : activeHot ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldDim;
+            var stud = disabled ? Game2DKit.K5bGoldDim : activeHot ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldHi;
+
+            // 外枠 1px (PlateEdge) + 内側本体塗り
+            Box(x, y, rw, rh, body, Game2DKit.PlateEdge);
+            // 内側真鍮ベベル (上・左を明、下・右を暗)
+            Rect(x + 1, y + 1, rw - 2, 1, topBevel);
+            Rect(x + 1, y + 1, 1, rh - 2, topBevel);
+            Rect(x + 1, y + rh - 2, rw - 2, 1, botBevel);
+            Rect(x + rw - 2, y + 1, 1, rh - 2, botBevel);
+            // 4 隅 2×2 真鍮小スタッド (PlateEdge 枠の内側 [1..2] / [rw-3..rw-2])
+            Rect(x + 1, y + 1, 2, 2, stud);
+            Rect(x + rw - 3, y + 1, 2, 2, stud);
+            Rect(x + 1, y + rh - 3, 2, 2, stud);
+            Rect(x + rw - 3, y + rh - 3, 2, 2, stud);
+        }
+
+        /// <summary>戦闘・店・休憩・航行・設定で統一した K5b 1×1 dot 枠の板 (旧斜め落とし PlateB の置き換え)。</summary>
+        public void PlateB(int x, int y, int rw, int rh, Color32 body, Color32 hi, Color32 lo, int cut = 2)
+        {
+            DrawK5bFrame(x, y, rw, rh, body, Game2DKit.K5bTintFromHi(hi), shadow: true);
+        }
+        /// <summary>板の決まった色: go = 主役 (暗い金の面 + 明るい金の K5b 枠)・hover = 琥珀の K5b 枠・off = 押せない (沈んだ面 + 暗い真鍮枠)。</summary>
         public void PlateB(RectInt r, bool go = false, bool hover = false, bool off = false)
             => PlateB(r.x, r.y, r.width, r.height, off ? Game2DKit.OffBody : go ? Game2DKit.GoBody : Game2DKit.Off,
                       off ? Game2DKit.OffHi : hover ? Game2DKit.Amber : go ? Game2DKit.Gold : Game2DKit.Dim, Game2DKit.PlateLo);
 
-        /// <summary>窓の盤: 黒い外枠 (角 2 dot 落とし) + カーキの細い線 + 面。</summary>
+        /// <summary>窓の盤: K5b 1×1 dot アンティーク真鍮枠 + 暗い面 (Well)。</summary>
         public void Board(int x, int y, int rw, int rh)
         {
-            Rect(x + 2, y, rw - 4, rh, Game2DKit.PlateEdge); Rect(x, y + 2, rw, rh - 4, Game2DKit.PlateEdge); Rect(x + 1, y + 1, rw - 2, rh - 2, Game2DKit.PlateEdge);
-            Rect(x + 2, y + 1, rw - 4, rh - 2, Game2DKit.Khaki); Rect(x + 1, y + 2, rw - 2, rh - 4, Game2DKit.Khaki);
-            Rect(x + 2, y + 2, rw - 4, rh - 4, Game2DKit.Well);
+            DrawK5bFrame(x, y, rw, rh, Game2DKit.Well, Game2DKit.K5bGoldMid, shadow: true);
         }
 
         /// <summary>四隅の照準 (選んでいる品の印・長さ n)。</summary>
@@ -249,11 +405,28 @@ namespace UI.Game2D
         {
             if (s == null) { Box(x, y, tw, th, Game2DKit.Off, Game2DKit.Dark); return; }
             for (int j = 0; j < th; j++)
+            {
+                int py = y + j; if (py < 0 || py >= h) continue;
+                int row = (h - 1 - py) * w;
+                int srow = (j * s.h / th) * s.w;
                 for (int i = 0; i < tw; i++)
                 {
-                    var c = s.px[(j * s.h / th) * s.w + (i * s.w / tw)]; if (c.a < 128) continue;
-                    Set(x + i, y + j, new Color32(c.r, c.g, c.b, 255));
+                    int px2 = x + i; if (px2 < 0 || px2 >= w) continue;
+                    var c = s.px[srow + (i * s.w / tw)];
+                    if (c.a < 8) continue;
+                    if (c.a >= 250) px[row + px2] = new Color32(c.r, c.g, c.b, 255);
+                    else
+                    {
+                        var d = px[row + px2];
+                        int a = c.a, ia = 255 - a;
+                        px[row + px2] = new Color32(
+                            (byte)((d.r * ia + c.r * a) / 255),
+                            (byte)((d.g * ia + c.g * a) / 255),
+                            (byte)((d.b * ia + c.b * a) / 255),
+                            (byte)Mathf.Max(d.a, a));
+                    }
                 }
+            }
         }
 
         private void Put(int x, int y, Color32 c) { if (c.a >= 128) Set(x, y, new Color32(c.r, c.g, c.b, 255)); }
@@ -262,7 +435,7 @@ namespace UI.Game2D
         public void NineSlice(KitSrc s, int b, Color32 center, int ox = 0, int oy = 0, int fw = -1, int fh = -1)
         {
             if (fw < 0) fw = w; if (fh < 0) fh = h;
-            if (s == null) { Box(ox, oy, fw, fh, center, new Color32(0x6a, 0x56, 0x38, 255)); return; }
+            if (s == null) { DrawK5bFrame(ox, oy, fw, fh, center, Game2DKit.K5bGoldMid, shadow: true); return; }
             Rect(ox, oy, fw, fh, center);
             int mw = s.w - 2 * b, mh = s.h - 2 * b;
             for (int x = b; x < fw - b; x++)
@@ -286,50 +459,151 @@ namespace UI.Game2D
         }
 
         /// <summary>
-        /// アイコン: PixelLab で作った絵 (アトラス) にあればそれを size×size に最近傍で合わせて、 色を変えずに打つ。 無ければ地図のノードの絵 (17×17・1 色) を col で塗る。
+        /// アイコン: Tier 2 共通カラーアイコン (Icons/ui_&lt;name&gt;) があれば優先してそのまま打ち、無ければ 1 色 (Icons/mono) か長方形＋頭文字へフォールバックする。
         /// </summary>
         public void AnyIcon(string name, int x, int y, int size, Color32 col)
         {
-            if (Game2DKit.Plain)          // 1 色の絵 (Kenney・あれば) か、 長方形 + 名前の頭文字
+            var ui = Game2DKit.UiIcon(name);
+            if (ui != null && ui.px != null && ui.w > 0 && ui.h > 0)
             {
-                var m = Game2DKit.MonoIcon(name);
-                if (m != null && m.w <= size && m.h <= size)
-                {
-                    int ox = x + (size - m.w) / 2, oy = y + (size - m.h) / 2;
-                    for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Set(ox + i, oy + j, col);
-                    return;
-                }
-                Box(x, y, size, size, Game2DKit.Off, col);
-                if (!string.IsNullOrEmpty(name)) { string t = name.Substring(0, Mathf.Min(name.Length, size >= 16 ? 3 : 2)); Text(t, x + (size - Game2DKit.TextWidth(t)) / 2, y + (size - 5) / 2, col); }
+                if (ui.w <= size && ui.h <= size)
+                    Sprite(ui, x + (size - ui.w) / 2, y + (size - ui.h) / 2, ui.w, ui.h);
+                else
+                    Sprite(ui, x, y, size, size);
                 return;
             }
-            int k = Game2DKit.IconIndex(name);
-            if (k < 0) { Icon(name, x, y, col, 1); return; }          // 生成した絵が無い名前だけ、 地図のノードの絵を col で塗る
-            var a = Game2DKit.Atlas; int cols = a.w / 48, cx = (k % cols) * 48, cy = (k / cols) * 48;
-            for (int j = 0; j < size; j++)
-                for (int i = 0; i < size; i++)
+            var m = Game2DKit.MonoIcon(name);
+            if (m != null && m.w <= size && m.h <= size)
+            {
+                int ox = x + (size - m.w) / 2, oy = y + (size - m.h) / 2;
+                for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Set(ox + i, oy + j, col);
+                return;
+            }
+            Box(x, y, size, size, Game2DKit.Off, col);
+            if (!string.IsNullOrEmpty(name)) { string t = name.Substring(0, Mathf.Min(name.Length, size >= 16 ? 3 : 2)); Text(t, x + (size - Game2DKit.TextWidth(t)) / 2, y + (size - 5) / 2, col); }
+        }
+
+        /// <summary>K5b 親窓の内部に馴染むアンティーク真鍮凹みサブペイン (詳細枠・台詞帯・2 列比較・手引き枠など・素の 1px Box 置き換え)。</summary>
+        public void SubPane(int x, int y, int rw, int rh, Color32 fill, Color32? rimOverride = null)
+        {
+            if (rw <= 2 || rh <= 2) return;
+            var rim = rimOverride ?? Game2DKit.K5bGoldDim;
+            var rimDark = new Color32((byte)(rim.r * 62 / 100), (byte)(rim.g * 62 / 100), (byte)(rim.b * 62 / 100), 255);
+            var corner = new Color32((byte)Mathf.Min(255, rim.r * 130 / 100), (byte)Mathf.Min(255, rim.g * 126 / 100), (byte)Mathf.Min(255, rim.b * 116 / 100), 255);
+            Box(x, y, rw, rh, fill, Game2DKit.PlateEdge);
+            if (rw < 6 || rh < 6) return;
+            Rect(x + 1, y + 1, rw - 2, 1, rim);
+            Rect(x + 1, y + 1, 1, rh - 2, rim);
+            Rect(x + 1, y + rh - 2, rw - 2, 1, rimDark);
+            Rect(x + rw - 2, y + 1, 1, rh - 2, rimDark);
+            // 四隅の控えめな 2×2 真鍮角飾り
+            Set(x + 1, y + 1, corner); Set(x + 2, y + 1, corner); Set(x + 1, y + 2, corner);
+            Set(x + rw - 2, y + 1, corner); Set(x + rw - 3, y + 1, corner); Set(x + rw - 2, y + 2, corner);
+            Set(x + 1, y + rh - 2, corner); Set(x + 2, y + rh - 2, corner); Set(x + 1, y + rh - 3, corner);
+            Set(x + rw - 2, y + rh - 2, corner); Set(x + rw - 3, y + rh - 2, corner); Set(x + rw - 2, y + rh - 3, corner);
+        }
+
+        /// <summary>浮遊ツールチップ・吹き出し用のアンティーク真鍮縁＋1px 落影枠 (ItemTip / ItemTooltip / TermText.Tip 共通)。</summary>
+        public void TipBox(int x, int y, int rw, int rh, Color32 fill, Color32 rim)
+        {
+            if (rw <= 2 || rh <= 2) return;
+            // 右下 1px 落影
+            Rect(x + 1, y + rh, rw, 1, Game2DKit.PlateEdge);
+            Rect(x + rw, y + 1, 1, rh, Game2DKit.PlateEdge);
+            SubPane(x, y, rw, rh, fill, rim);
+        }
+
+        /// <summary>アンティーク真鍮縦スクロールバー (幅 3〜4px・凹み軌道 + ベベル摘み)。</summary>
+        public void ScrollBar(int x, int y, int rw, int rh, int pos, int visible, int total, bool hot = false)
+        {
+            if (rw < 2 || rh < 6) return;
+            // 凹み軌道
+            Rect(x, y, rw, rh, Game2DKit.PlateEdge);
+            if (rw >= 3) Rect(x + 1, y + 1, rw - 2, rh - 2, Game2DKit.OffBody);
+            if (total <= visible || total <= 0) return;
+            int innerH = Mathf.Max(4, rh - 2);
+            int th = Mathf.Clamp(innerH * visible / total, 8, innerH);
+            int maxPos = Mathf.Max(1, total - visible);
+            int ty = y + 1 + (innerH - th) * Mathf.Clamp(pos, 0, maxPos) / maxPos;
+            var body = hot ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid;
+            var hi = hot ? Game2DKit.Ivory : Game2DKit.K5bGoldHi;
+            var lo = hot ? Game2DKit.Gold : Game2DKit.K5bGoldDim;
+            Rect(x, ty, rw, th, body);
+            Rect(x, ty, rw, 1, hi);
+            Rect(x, ty + th - 1, rw, 1, lo);
+            if (rw >= 3) Rect(x, ty, 1, th, hi);
+        }
+
+        /// <summary>設定・挑戦スライダー用の凹み真鍮トラック (高さ 5px) + 面取り真鍮摘み (5×11px)。</summary>
+        public void SliderTrack(int tx, int cy, int trackW, float ratio, bool hot, bool enabled)
+        {
+            ratio = Mathf.Clamp01(ratio);
+            int ty = cy - 2;
+            Rect(tx - 1, ty - 1, trackW + 2, 7, Game2DKit.PlateEdge);
+            Rect(tx, ty, trackW, 5, Game2DKit.OffBody);
+            Rect(tx, ty, trackW, 1, Game2DKit.PlateLo);
+            int fill = Mathf.RoundToInt(trackW * ratio);
+            if (fill > 0)
+            {
+                var fBody = enabled ? (hot ? Game2DKit.Amber : Game2DKit.Gold) : Game2DKit.K5bGoldDim;
+                var fHi = enabled ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid;
+                var fLo = enabled ? Game2DKit.Khaki : Game2DKit.PlateLo;
+                Rect(tx, ty, fill, 5, fBody);
+                Rect(tx, ty, fill, 1, fHi);
+                Rect(tx, ty + 4, fill, 1, fLo);
+            }
+            // 面取り真鍮キャップ摘み (5×11px)
+            int kx = tx + Mathf.Clamp(fill - 2, 0, Mathf.Max(0, trackW - 5));
+            int ky = cy - 5;
+            Rect(kx - 1, ky - 1, 7, 13, Game2DKit.PlateEdge);
+            var kBody = !enabled ? Game2DKit.OffBody : hot ? Game2DKit.GoBody : Game2DKit.Off;
+            var kHi = !enabled ? Game2DKit.K5bGoldDim : hot ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldHi;
+            var kLo = !enabled ? Game2DKit.PlateLo : hot ? Game2DKit.Gold : Game2DKit.K5bGoldDim;
+            Rect(kx, ky, 5, 11, kBody);
+            Rect(kx, ky, 5, 1, kHi); Rect(kx, ky, 1, 11, kHi);
+            Rect(kx, ky + 10, 5, 1, kLo); Rect(kx + 4, ky, 1, 11, kLo);
+            Rect(kx + 2, ky + 2, 1, 7, kHi);
+        }
+
+        /// <summary>店・山札一覧用の木製＋真鍮装飾棚板 (4px 高・旧 3 本縞棚の置き換え)。</summary>
+        public void ShelfBar(int x, int y, int rw)
+        {
+            if (rw < 6) return;
+            Rect(x, y, rw, 1, Game2DKit.K5bGoldMid);
+            Rect(x, y + 1, rw, 1, Game2DKit.Khaki);
+            Rect(x, y + 2, rw, 1, Game2DKit.PlateLo);
+            Rect(x, y + 3, rw, 1, Game2DKit.PlateEdge);
+            // 左右端の真鍮留め具
+            Rect(x, y, 2, 3, Game2DKit.K5bGoldHi); Set(x + 1, y + 2, Game2DKit.K5bGoldDim);
+            Rect(x + rw - 2, y, 2, 3, Game2DKit.K5bGoldHi); Set(x + rw - 1, y + 2, Game2DKit.K5bGoldDim);
+        }
+
+        /// <summary>アンティーク真鍮チェックボックス (11×11・ui_check_on / ui_check_off)。</summary>
+        public void CheckboxIcon(int x, int y, bool isChecked, bool focused = false)
+        {
+            var ic = Game2DKit.UiIcon(isChecked ? "check_on" : "check_off");
+            if (ic != null)
+            {
+                Sprite(ic, x, y, ic.w, ic.h);
+                if (focused && ic.w >= 4 && ic.h >= 4)
                 {
-                    var c = a.px[(cy + j * 48 / size) * a.w + cx + i * 48 / size]; if (c.a < 128) continue;
-                    Set(x + i, y + j, new Color32(c.r, c.g, c.b, 255));          // 生成した絵の色のまま
+                    Rect(x + 1, y + 1, ic.w - 2, 1, Game2DKit.K5bAmberHi);
+                    Rect(x + 1, y + ic.h - 2, ic.w - 2, 1, Game2DKit.K5bAmberHi);
+                    Rect(x + 1, y + 1, 1, ic.h - 2, Game2DKit.K5bAmberHi);
+                    Rect(x + ic.w - 2, y + 1, 1, ic.h - 2, Game2DKit.K5bAmberHi);
                 }
+                return;
+            }
+            Box(x, y, 11, 11, Game2DKit.OffBody, focused ? Game2DKit.Amber : Game2DKit.Dim);
+            if (isChecked) Rect(x + 3, y + 3, 5, 5, Game2DKit.Gold);
         }
 
-        /// <summary>ゲージ: 生成した帯の絵を、 そのまま台として w×h に敷き、 frac ぶんの塗り (fill の色) を台の内側へ上から描く。 絵の色は変えない。</summary>
-        public void GaugeBar(KitSrc g, int x, int y, int bw, int bh, float frac, Color32 fill)
+        /// <summary>7×7 相当の 2 色金貨アイコン (ui_coin 9×9・影余白 1px を吸収して (x, y) へ配置)。</summary>
+        public void CoinIcon(int x, int y)
         {
-            frac = Mathf.Clamp01(frac);
-            if (g == null) { Box(x, y, bw, bh, Game2DKit.Off, Game2DKit.Dark); Rect(x + 1, y + 1, Mathf.RoundToInt((bw - 2) * frac), bh - 2, fill); return; }
-            int th = Mathf.Max(8, g.h * bw / g.w), oy = y - (th - bh) / 2;      // 縦横の比は絵のまま
-            Sprite(g, x, oy, bw, th);
-            int bandTop = oy + 7 * th / g.h + 1, bandH = Mathf.Max(2, 11 * th / g.h - 2);      // 絵の中の帯の位置 (絵の 7〜18 行目)
-            Rect(x + 3, bandTop, Mathf.RoundToInt((bw - 6) * frac), bandH, fill);
-        }
-
-        /// <summary>ノードのアイコン (17×17・'1' の所を col で塗る)。 scale 倍 (整数)。</summary>
-        public void Icon(string name, int x, int y, Color32 col, int scale = 1)
-        {
-            var rows = Game2DMapView.IconRows(name); if (rows == null) return;
-            for (int j = 0; j < rows.Length; j++) for (int i = 0; i < rows[j].Length; i++) if (rows[j][i] == '1') Rect(x + i * scale, y + j * scale, scale, scale, col);
+            var ic = Game2DKit.UiIcon("coin");
+            if (ic != null) { Sprite(ic, x - 1, y - 1, ic.w, ic.h); return; }
+            Rect(x + 1, y + 1, 5, 5, Game2DKit.Gold);
         }
 
         /// <summary>出現キーワード 4 枠ロック用の 7x8 ピクセル錠前アイコンを描く。</summary>
@@ -345,8 +619,13 @@ namespace UI.Game2D
             "1111111",
         };
 
-        /// <summary>7x8 ピクセル錠前アイコンを描く（鍵穴部は背景色を保つ）。</summary>
-        public void LockIcon(int x, int y, Color32 col) => Glyph(LockGlyphRows, x, y, col, 1);
+        /// <summary>錠前アイコンを描く (案4 カラー ui_lock 優先・未配置時は 7x8 フォールバック)。</summary>
+        public void LockIcon(int x, int y, Color32 col)
+        {
+            var ic = Game2DKit.UiIcon("lock");
+            if (ic != null) { Sprite(ic, x - 1, y - 1, ic.w, ic.h); return; }
+            Glyph(LockGlyphRows, x, y, col, 1);
+        }
 
         /// <summary>小さい絵 (文字列の行) を col で塗る。</summary>
         public void Glyph(string[] rows, int x, int y, Color32 col, int scale = 1)

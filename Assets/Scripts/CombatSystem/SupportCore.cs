@@ -150,39 +150,39 @@ namespace CombatSystem
         public const int SparkOpeningAmmo = 3, SparkFlatBonus = 1;
 
         // ── BRONZE (1..8) ──
-        public const int BeaconOffset = 12, BeaconBase = DefaultWeaponAtk + BeaconOffset, BeaconPenPct = 100, BeaconAmmo = 2;
-        public const int HipQuiverOffset = 3, HipQuiverBase = DefaultWeaponAtk + HipQuiverOffset, HipQuiverPenPct = 50, HipQuiverExtraAmmoAt = 6, HipQuiverShotsLow = 1, HipQuiverShotsHigh = 2;
-        public const int WatchBowBlock = 3, WatchBowOffset = 4, WatchBowBase = DefaultWeaponAtk + WatchBowOffset, WatchBowPenPct = 50;
-        public const int SignalTagShots = 2, SignalTagOffset = 3, SignalTagBase = DefaultWeaponAtk + SignalTagOffset, SignalTagPenPct = 50, SignalTagAmmo = 1;
-        public const int BandolierAttackCardsNeed = 2, BandolierOffset = 5, BandolierBase = DefaultWeaponAtk + BandolierOffset, BandolierPenPct = 50, BandolierAmmo = 2;
-        public const int HammerBuckleCardsNeed = 3, HammerBuckleShots = 2, HammerBuckleOffset = 3, HammerBuckleBase = DefaultWeaponAtk + HammerBuckleOffset, HammerBucklePenPct = 50;
-        public const int PouchFirstBonus = 1, PouchOffset = 5, PouchBase = DefaultWeaponAtk + PouchOffset, PouchPenPct = 50, PouchAmmo = 2;
-        public const int PauldronStartBlock = 6, PauldronStartAmmo = 2, PauldronOffset = 4, PauldronBase = DefaultWeaponAtk + PauldronOffset, PauldronPenPct = 50;
+        public const int BeaconOffset = 6, BeaconBase = DefaultWeaponAtk + BeaconOffset, BeaconPenPct = 100, BeaconAmmo = 2;
+        public const int HipQuiverOffset = 2, HipQuiverBase = DefaultWeaponAtk + HipQuiverOffset, HipQuiverPenPct = 50, HipQuiverExtraAmmoAt = 6, HipQuiverShotsLow = 1, HipQuiverShotsHigh = 2;
+        public const int WatchBowBlock = 3, WatchBowOffset = 2, WatchBowBase = DefaultWeaponAtk + WatchBowOffset, WatchBowPenPct = 50;
+        public const int SignalTagShots = 2, SignalTagOffset = 2, SignalTagBase = DefaultWeaponAtk + SignalTagOffset, SignalTagPenPct = 50, SignalTagAmmo = 1;
+        public const int BandolierAttackCardsNeed = 2, BandolierOffset = 2, BandolierBase = DefaultWeaponAtk + BandolierOffset, BandolierPenPct = 50, BandolierAmmo = 2;
+        public const int HammerBuckleCardsNeed = 3, HammerBuckleShots = 2, HammerBuckleOffset = 2, HammerBuckleBase = DefaultWeaponAtk + HammerBuckleOffset, HammerBucklePenPct = 50;
+        public const int PouchFirstBonus = 1, PouchOffset = 2, PouchBase = DefaultWeaponAtk + PouchOffset, PouchPenPct = 50, PouchAmmo = 2;
+        public const int PauldronStartBlock = 6, PauldronStartAmmo = 2, PauldronOffset = 2, PauldronBase = DefaultWeaponAtk + PauldronOffset, PauldronPenPct = 50;
 
         // ── SILVER (9..14) ──
-        public const int PedometerMaxSteps = 6, PedometerOffset = 3, PedometerBase = DefaultWeaponAtk + PedometerOffset, PedometerPenPct = 50;
-        public const int BugleStartAmmo = 3, BugleEvery = 4, BugleFlatAdd = 1, BugleFlatMax = 8, BugleHeavyMul = 2;
-        public const int MonoclePenAddPct = 25, MonocleEvery = 5, MonoclePctAdd = 4, MonoclePctMax = 32;
+        public const int PedometerMaxSteps = 6, PedometerOffset = 2, PedometerBase = DefaultWeaponAtk + PedometerOffset, PedometerPenPct = 50;
+        public const int BugleStartAmmo = 3, BugleEvery = 4, BugleFlatAdd = 1, BugleFlatMax = 5, BugleHeavyMul = 2;   // Phase 3 R2: Max 6→5
+        public const int MonoclePenAddPct = 25, MonocleEvery = 5, MonoclePctAdd = 4, MonoclePctMax = 20;   // Phase 3 R2: Max 24→20
         public const int ArrowSlitBlock = 2, ArrowSlitHeavyMul = 2, ArrowSlitMaxTurn = 14;
         public const int SpareSheafOffset = 4, SpareSheafBase = DefaultWeaponAtk + SpareSheafOffset, SpareSheafPenPct = 50, SpareSheafDamageNeed = 75, SpareSheafShots = 1, SpareSheafBossGauge = 1, SpareSheafDraw = 1;
         public const int SmokeLandingsNeed = 3, SmokeCutPct = 15, SmokeHeavyCutPct = 25;
 
         // ── GOLD (15..20) ──
-        public const int MetronomeAmmoCost = 1, MetronomeShots = 3, MetronomeOffset = 4, MetronomeBase = DefaultWeaponAtk + MetronomeOffset, MetronomePenPct = 50, MetronomeMaxTurn = 3;
+        public const int MetronomeAmmoCost = 1, MetronomeShots = 3, MetronomeOffset = 2, MetronomeBase = DefaultWeaponAtk + MetronomeOffset, MetronomePenPct = 50, MetronomeMaxTurn = 3;
         public const int TwinMirrorShots = 1, TwinMirrorOffset = 2, TwinMirrorBase = DefaultWeaponAtk + TwinMirrorOffset, TwinMirrorPenPct = 50;
         public const int FletchingLandingsNeed = 5, FletchingShots = 2, FletchingOffset = 3, FletchingBase = DefaultWeaponAtk + FletchingOffset, FletchingPenPct = 50, FletchingFlatAdd = 2, FletchingDraw = 1;
-        public const int IronBallMinAmmo = 4, IronBallFlatBase = 32, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 20, IronBallPenPct = 100, IronBallBlock = 8;
-        public const int AimGearAmmo = 3, AimGearPctAdd = 70, AimGearPctMax = 140;
+        public const int IronBallMinAmmo = 4, IronBallFlatBase = 17, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 11, IronBallPenPct = 100, IronBallBlock = 8;   // Phase 3 R2: 20/13 → 17/11
+        public const int AimGearAmmo = 3, AimGearPctAdd = 55, AimGearPctMax = 110;
         public const int FlashPanSelfAmmoCost = 4, FlashPanShots = 3, FlashPanFlat = 6, FlashPanBase = FlashPanFlat + DefaultWeaponAtk, FlashPanPenPct = 100, FlashPanBossGauge = 2;
 
         // ── LEGENDARY (21..26) ──
-        public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 90, ChaliceEvery = 7, ChaliceAmmoGain = 1;
+        public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 65, ChaliceEvery = 5, ChaliceAmmoGain = 1;   // Phase 3 R2: Max 75→65
         public const int BottomlessTurnStartAmmo = 1, BottomlessAmmoCost = 3, BottomlessShots = 5, BottomlessOffset = 3, BottomlessBase = DefaultWeaponAtk + BottomlessOffset, BottomlessPenPct = 50;
-        public const int SiegeAmmoBonusMinRaw = 2, SiegeAmmoBonusAdd = 2, SiegeHeavyAmmoNeed = 10, SiegeHeavyMulPct = 175, SiegeHeavyBossGauge = 4;
-        public const int TwinMortarSelfMinAmmo = 6, TwinMortarSelfFlatBase = 24, TwinMortarSelfAtkMul = 2, TwinMortarSelfPerAmmo = 18;
-        public const int TwinMortarHeavyFollowShots = 2, TwinMortarPanFollowShots = 1, TwinMortarShellFlat = 16, TwinMortarBase = TwinMortarShellFlat + DefaultWeaponAtk, TwinMortarPenPct = 100;
-        public const int TuningForkDamageNeed = 40, TuningForkStep = 60, TuningForkMaxShots = 5, TuningForkOffset = 6, TuningForkBase = DefaultWeaponAtk + TuningForkOffset, TuningForkPenPct = 100;
-        public const int WarFanEvery = 12, WarFanPctAdd = 8, WarFanPctMax = 40;
+        public const int SiegeAmmoBonusMinRaw = 2, SiegeAmmoBonusAdd = 2, SiegeHeavyAmmoNeed = 7, SiegeHeavyMulPct = 175, SiegeHeavyBossGauge = 4;   // Phase 3 R3: Need 10→7
+        public const int TwinMortarSelfMinAmmo = 6, TwinMortarSelfFlatBase = 15, TwinMortarSelfAtkMul = 2, TwinMortarSelfPerAmmo = 10;   // Phase 3 R2: PerAmmo 12→10
+        public const int TwinMortarHeavyFollowShots = 2, TwinMortarPanFollowShots = 1, TwinMortarShellFlat = 12, TwinMortarBase = TwinMortarShellFlat + DefaultWeaponAtk, TwinMortarPenPct = 100;
+        public const int TuningForkDamageNeed = 30, TuningForkStep = 45, TuningForkMaxShots = 5, TuningForkOffset = 7, TuningForkBase = DefaultWeaponAtk + TuningForkOffset, TuningForkPenPct = 100;
+        public const int WarFanEvery = 15, WarFanPctAdd = 6, WarFanPctMax = 30;
 
         // ── 専用カード 2 枚 (装填台 / 号令の一矢) ──
         public const int ReloadStandMax = 4, ReloadStandUpBonus = 1, ReloadStandMaxUp = 6;

@@ -231,6 +231,14 @@ namespace MetaProgression
         /// <summary>〈ラストスタンド〉が挿さっているか。</summary>
         public static bool IsLastStandUnlocked() => Has(MetaModule.LastStand);
 
+        /// <summary>〈ラストスタンド〉が挿さっているか（明示された RunState の整備盤スナップショットを優先参照し、EditMode/Headless 単体テストでも管理を作らず判定できる）。</summary>
+        public static bool IsLastStandUnlocked(RunState run)
+        {
+            if (RunSpec.NoMeta) return false;
+            if (run != null && run.metaBoardSnapshot != null) return run.metaBoardSnapshot.Has(MetaModule.LastStand);
+            return Has(MetaModule.LastStand);
+        }
+
         /// <summary>会心倍率への加算 (種火・会心)。</summary>
         public static float GetCritDamageBonus() => Has(MetaModule.SparkCrit) ? MetaPanel.CritMulBonus : 0f;
 
@@ -323,9 +331,9 @@ namespace MetaProgression
         /// <summary>種火・充電: 充電上限 +N。 CombatManager.ChargeMax + この値。</summary>
         public static int GetChargeCapBonus() => Has(MetaModule.SparkCharge) ? MetaPanel.ChargeCapBonus : 0;
 
-        /// <summary>種火・充電 + 挑戦カード〈予備電源〉: 戦闘開始時に得る充電。</summary>
+        /// <summary>種火・充電 + 挑戦カード〈予備電源〉: 戦闘開始時に得る充電 (充電軸専用)。</summary>
         public static int GetChargeOpening()
-            => (Has(MetaModule.SparkCharge) ? MetaPanel.ChargeOpening : 0) + B.chargeOpening + (int)ChallengeCards.Value(ChallengeCards.Charge);
+            => (Has(MetaModule.SparkCharge) ? MetaPanel.ChargeOpening : 0) + (int)ChallengeCards.Value(ChallengeCards.Charge);
 
         /// <summary>種火・臨界: 戦闘終了時にメーターの何割を次戦闘へ持ち越すか (0 or 0.5)。</summary>
         public static float GetRinkaiCarryoverRatio() => Has(MetaModule.SparkRinkai) ? MetaPanel.RinkaiCarryoverRatio : 0f;

@@ -24,6 +24,11 @@ namespace UI.Game2D
         private string _eventResult;
         private bool _eventHasLog;
         private Game2DRunEndView _endView; private RunState _endRun;
+        private enum RewardSub { None, Terminal, Choice, Weapon }
+        private Game2DRewardBoardView _rewardBoard;
+        private bool _rewardSessionOpen;
+        private RewardSub _rewardSub;
+        private Game2DRewardBoardView.Row _activeRewardRow;
         private readonly bool[] _gateOffer = new bool[3];
         private bool _gateRelicPick;
         private int _gateRelicIdx = -1, _gateRelicPage, _exchangePage;
@@ -85,8 +90,57 @@ namespace UI.Game2D
                 sb.Append(after);
             }
             _eventResult = sb.ToString().TrimEnd('\n');
+            if (result != null && result.hasDieRoll && !GameHooks.BotDriving && !Application.isBatchMode)
+            {
+                _evView.rollingLines = _evLines != null ? new List<string>(_evLines) : null;
+                var dieId = result.dieRollDieId;
+                var faces = EquippedDie.FacesOf(dieId);
+                var kind = MapDieCheckKind(result.dieRollKind);
+                var spec = new EventDieCheckSpec
+                {
+                    kind = kind,
+                    target = result.dieRollTarget,
+                    dieId = dieId,
+                    dieLabel = EquippedDie.Label(dieId),
+                    faces = faces,
+                    chance = EventEffectRoles.DieRollChance(faces, result.dieRollKind, result.dieRollTarget),
+                };
+                _evView.dieOverlay.Begin(new EventDieCheckResult
+                {
+                    spec = spec,
+                    d1 = result.dieRollD1,
+                    d2 = result.dieRollD2,
+                    success = result.dieRollSuccess,
+                });
+            }
+            else
+            {
+                _evView.dieOverlay.Clear();
+                _evView.rollingLines = null;
+            }
             _evEpoch++;
             _dirty = true;
+        }
+
+        private static EventDieCheckKind MapDieCheckKind(EventDieRollKind k)
+        {
+            switch (k)
+            {
+                case EventDieRollKind.SumAtMost:  return EventDieCheckKind.SumAtMost;
+                case EventDieRollKind.FaceEquals: return EventDieCheckKind.FaceEquals;
+                case EventDieRollKind.Doubles:    return EventDieCheckKind.Doubles;
+                case EventDieRollKind.AllEven:    return EventDieCheckKind.AllEven;
+                case EventDieRollKind.AllOdd:     return EventDieCheckKind.AllOdd;
+                default:                          return EventDieCheckKind.SumAtLeast;
+            }
+        }
+
+        private static EventEffect FindDieRollEffect(List<EventEffect> effs)
+        {
+            if (effs == null) return null;
+            for (int i = 0; i < effs.Count; i++)
+                if (effs[i] != null && effs[i].type == EventEffectType.DieRoll) return effs[i];
+            return null;
         }
 
         private void Update()
@@ -99,12 +153,17 @@ namespace UI.Game2D
             { GameHooks.AdviceOn = !GameHooks.AdviceOn; PlayerPrefs.SetInt("Debug.UltraAdvice", GameHooks.AdviceOn ? 1 : 0); _dirty = true; }      // デバッグ: Ultra の選択表示
 #endif
             Subscribe();
+            if (_invOverlay)
+            {
+                if (!Game2DNavExtras.IsInventoryShown) { _invOverlay = false; _dirty = true; }
+                else { GameManager.EventKeysByScreen = false; return; }
+            }
             var ph = gm.CurrentPhase;
-            // イベントの画面が出ている間は、 キーも画面が受ける (頁送り・2026-11-13)
-            bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evPlan != null && Game2DEventScreen.Showing && !modal.IsOpen;
+            // イベントの画面が出ている間は、 キーも画面が受ける (スクロール・選択肢移動・確定)
+            bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evLines != null && Game2DEventScreen.Showing && !modal.IsOpen;
             GameManager.EventKeysByScreen = evKeys;
             if (evKeys && !Game2DLoadingScreen.Blocking) EventKeys(gm);
-            if (ph != _shown) { _shown = ph; _dirty = true; _shopSell = false; _shopSupply = false; _robArmed = false; _sellPage = 0; _exchangePage = 0; _shopTerm = false; _shopAxis = false; _termPick = TermPick.None; _termDeckPage = 0; modal.ResetDoubleClick(); if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) { _eventResult = null; _eventHasLog = false; } if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
+            if (ph != _shown) { _shown = ph; _dirty = true; _shopTab = Game2DShopView.TabShelf; _robArmed = false; _weaponArmed = -1; _sellPage = 0; _exchangePage = 0; _shopAxis = false; _termDeckView = false; _termPick = TermPick.None; _termDeckPage = 0; modal.ResetDoubleClick(); if (ph != GameManager.GamePhase.Reward) { _rewardSessionOpen = false; _rewardSub = RewardSub.None; _activeRewardRow = null; } if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopInitVisit = true; _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) { _eventResult = null; _eventHasLog = false; _evView.dieOverlay.Clear(); _evView.rollingLines = null; } if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
             if (coins != _lastCoins || hp != _lastHp) { _lastCoins = coins; _lastHp = hp; if (_open || Game2DEventScreen.Showing) _dirty = true; }
@@ -117,12 +176,12 @@ namespace UI.Game2D
                 gm.Run != null ? gm.Run.pendingWeaponIds.Count : 0,
                 gm.Run != null ? gm.Run.pendingTerminalOffer.Count : 0
             );
-            if (pend != _lastPending) { _lastPending = pend; _dirty = true; }
+            if (pend != _lastPending) { _lastPending = pend; _termDeckView = false; _dirty = true; }
             // イベントが替わった (同じフェーズのまま・QA の口 QaBattle.ShowEvent で続けて出した時など) も描き直す
             var evNow = ph == GameManager.GamePhase.EventEncounter && EventEncounter.Instance != null ? EventEncounter.Instance.Current : null;
             if (evNow != _evSeen || (evNow != null && gm.EventChoiceResolved != _evSeenResolved)) { _evSeen = evNow; _evSeenResolved = gm.EventChoiceResolved; _dirty = true; }
             // 作り直しの依頼 (RequestRebuild・QA の口が同じイベント・同じフェーズのまま層や所持金を替えて出し直した時): 最初の頁から作り直す
-            if (_rebuildSeen != _rebuildSerial) { _rebuildSeen = _rebuildSerial; _evKey = null; _evSelFor = null; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; _dirty = true; }
+            if (_rebuildSeen != _rebuildSerial) { _rebuildSeen = _rebuildSerial; _evKey = null; _evSelFor = null; if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) _shopInitVisit = true; _dirty = true; }
             // エンディングの画面 (#328) の間は窓を出さない。 同じフレームで先に開いていたら閉じて、 読み終わってから作り直す
             if (Game2DEndingScreen.Blocking && !Game2DEndingScreen.FadingOut) { if (_open || Game2DEventScreen.Showing) { CloseIfOpen(); _dirty = true; } return; }
             if (_endingSerial != Game2DEndingScreen.ClosedSerial) { _endingSerial = Game2DEndingScreen.ClosedSerial; _dirty = true; }      // 読み終わった: 今のフェーズの窓 (踏破) を必ず作り直す
@@ -147,7 +206,33 @@ namespace UI.Game2D
             _open = true;
         }
 
-        private void CloseIfOpen() { if (_open) { modal.Close(); _open = false; } Game2DEventScreen.Hide(); }
+        private void CloseIfOpen() { _invOverlay = false; if (_open) { modal.Close(); _open = false; } Game2DEventScreen.Hide(); }
+        private bool _invOverlay;
+
+        /// <summary>判断画面の左上バッグアイコンから閲覧専用の持ち物（秘宝・武器・賽・消耗品＋山札）を開き、閉じたら元画面へ戻す。</summary>
+        private void OpenBag(GameManager gm)
+        {
+            if (gm == null || gm.Run == null) return;
+            bool overEvent = _evBuilt && Game2DEventScreen.Showing && !_open;
+            if (!Game2DNavExtras.OpenInventoryReadOnly(gm, () =>
+            {
+                _invOverlay = false;
+                if (overEvent) { modal?.Close(); Game2DEventScreen.MarkDirty(); }
+                else { _dirty = true; }
+            })) return;
+            _invOverlay = true;
+        }
+
+        private ScreenDef AttachBag(ScreenDef d, GameManager gm, int bagY = 9)
+        {
+            if (d != null && gm != null && gm.Run != null)
+            {
+                d.showBag = true;
+                d.bagY = bagY;
+                d.onBag = () => OpenBag(gm);
+            }
+            return d;
+        }
 
         /// <summary>今の場面の画面を、 最初の頁から作り直させる (同じフェーズ・同じイベントのまま中身を替えた時・QA の口 QaBattle.ShowEvent が呼ぶ)。</summary>
         public static void RequestRebuild() => _rebuildSerial++;
@@ -204,10 +289,10 @@ namespace UI.Game2D
         private ScreenDef Build(GameManager gm, GameManager.GamePhase ph)
         {
             var run = gm.Run;
-            if (run != null && run.pendingWeaponIds.Count > 0 && ph != GameManager.GamePhase.Combat && ph != GameManager.GamePhase.BattleResult) return WeaponSwap(gm);
-            if (run != null && run.pendingTerminalOffer.Count > 0 && ph != GameManager.GamePhase.Combat && ph != GameManager.GamePhase.BattleResult)
+            if (ph == GameManager.GamePhase.Reward) return RewardHub(gm);
+            if (run != null && run.pendingWeaponIds.Count > 0 && ph != GameManager.GamePhase.Combat && ph != GameManager.GamePhase.BattleResult && ph != GameManager.GamePhase.EventEncounter) return WeaponSwap(gm);
+            if (run != null && run.pendingTerminalOffer.Count > 0 && ph != GameManager.GamePhase.Combat && ph != GameManager.GamePhase.BattleResult && ph != GameManager.GamePhase.EventEncounter)
                 return TerminalReward(gm);      // 山札 (ADR-0014) の報酬
-            _termDeckView = false;
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingStartingPassiveChoices.Count > 0) return StartingPick(gm);
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventPassiveOffers.Count > 0) return EventPassivePick(gm);
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventDiceOffers.Count > 0) return EventDicePick(gm);
@@ -343,6 +428,7 @@ namespace UI.Game2D
                             clear = clear,
                             title = clear ? "踏破" : "力尽きた",
                             backdropArt = clear ? (run != null ? Game2DEndingScreen.ArtNameFor(resolvedEnd.id) ?? "cross" : "cross") : null,
+                            customBackdropPx = clear ? null : Game2DRunEndView.TakePendingDefeatBackdrop(),
                             onRetry = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); gm.StartNewRun(); Refresh(); },
                             onBoard = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DMetaPanel.Open(); Refresh(); },
                             onDone  = () => { modal.CloseNow(); _open = false; gm.ReturnToTitle(); Game2DBoot.Replay(); Refresh(); },
@@ -406,7 +492,7 @@ namespace UI.Game2D
         }
 
         private static string RunSubInfo(RunState run)
-            => run == null ? "" : "HP " + run.playerHP + "/" + run.playerMaxHP + "  " + run.coins + "G";
+            => run == null ? "" : "HP " + run.playerHP + "/" + run.playerMaxHP + "  所持金 " + run.coins + "G";
 
         /// <summary>品の提示の行 (報酬・品を選ぶ・開幕の秘宝)。 呪物の賽の呪いの付いた品 (2026-11-25) は名前を赤にし、 右に「呪い」、 説明の頭に代価を出す。</summary>
         private static ModalItem OfferRow(string id)
@@ -438,7 +524,11 @@ namespace UI.Game2D
             foreach (var id in cands) d.Items.Add(OfferRow(id));
             d.buttons.Add(B("選ぶ", "pick", true));
             d.buttons.Add(SkipButton(cands));
-            d.onAction = (a, sel) => { if (a == "pick" || a == "skip") gm.ResolveStartingPassive(a == "skip" ? -1 : Mathf.Clamp(sel, 0, cands.Count - 1)); Refresh(); };
+            d.onAction = (a, sel) =>
+            {
+                if (a == "pick" || a == "skip") gm.ResolveStartingPassive(a == "skip" ? -1 : Mathf.Clamp(sel, 0, cands.Count - 1));
+                Refresh();
+            };
             return d;
         }
 
@@ -450,14 +540,18 @@ namespace UI.Game2D
             string rem = gm.PendingEventPassiveOffers.Count > 1 ? "残り " + gm.PendingEventPassiveOffers.Count : null;
             string info = RunSubInfo(gm.Run);
             string sub = string.IsNullOrEmpty(rem) ? (string.IsNullOrEmpty(info) ? null : info) : (string.IsNullOrEmpty(info) ? rem : rem + "  " + info);
-            var d = New("品を選ぶ", sub, 460); d.cards = true;
+            var d = New("秘宝を選ぶ", sub, 460); d.cards = true;
             d.body = cands.Count > 1 ? "差し出された品から 1 つ選ぶ。 見送ればゴールドになる。" : "受け取るか、 見送ってゴールドにする。";
             foreach (var id in cands) d.Items.Add(OfferRow(id));
             d.buttons.Add(B(cands.Count > 1 ? "選ぶ" : "受け取る", "pick", true));
             d.buttons.Add(SkipButton(cands));
             Advise(d, GameHooks.AdviceOffer, cands, "skip");
-            d.onAction = (a, sel) => { if (a == "pick" || a == "skip") gm.ResolveEventPassiveOffer(a == "skip" ? -1 : Mathf.Clamp(sel, 0, cands.Count - 1)); Refresh(); };
-            return d;
+            d.onAction = (a, sel) =>
+            {
+                if (a == "pick" || a == "skip") gm.ResolveEventPassiveOffer(a == "skip" ? -1 : Mathf.Clamp(sel, 0, cands.Count - 1));
+                Refresh();
+            };
+            return AttachBag(d, gm, 9);
         }
 
         /// <summary>秘宝の提示の「見送る（+NG）」(見送り換金・full-item-rework-spec §1-3)。 額は提示の中で一番高いレア度の額 (ItemSystem.AxisPool.SkipGoldFor)。</summary>
@@ -471,42 +565,59 @@ namespace UI.Game2D
             string curDie = EquippedDie.IdOf(gm.Run);
             var d = New("賽を替える", "今の賽: " + EquippedDie.Label(curDie) + "（面 " + string.Join(" ", EquippedDie.FacesOf(curDie)) + "）", 460);
             d.cards = true;
-            d.note = "賽を替える ― 入れ替えると前の賽は手元に残らない";
+            d.note = "入れ替えると前の賽は手元に残らない";
             d.body = "差し出された賽と、 今の賽を入れ替えられる。 前の賽は手元に残らない。";
             foreach (var id in cands)
             {
                 var data = ItemDatabase.Instance?.GetItem(id);
-                d.Items.Add(new ModalItem { name = EquippedDie.Label(id), art18 = Game2DDiceSkins.Of(id).Img(5), desc = "面 " + string.Join(" ", EquippedDie.FacesOf(id)) + (string.IsNullOrEmpty(data?.description) ? "" : "。 " + data.description) });
+                string facesTxt = "面 " + string.Join(" ", EquippedDie.FacesOf(id));
+                d.Items.Add(new ModalItem
+                {
+                    name = EquippedDie.Label(id),
+                    icon = id,
+                    rarity = data != null ? data.rarity : (ItemRarity?)null,
+                    value = facesTxt,
+                    desc = string.IsNullOrEmpty(data?.description) ? facesTxt : data.description,
+                });
             }
             d.buttons.Add(B("替える", "pick", true));
             d.buttons.Add(B("やめる", "keep"));
-            d.onAction = (a, sel) => { gm.ResolveEventDiceOffer(a == "pick" ? Mathf.Clamp(sel, 0, cands.Count - 1) : -1); Refresh(); };
-            return d;
+            d.onAction = (a, sel) =>
+            {
+                gm.ResolveEventDiceOffer(a == "pick" ? Mathf.Clamp(sel, 0, cands.Count - 1) : -1);
+                Refresh();
+            };
+            return AttachBag(d, gm, 9);
         }
 
-        // ── 挑戦カード (docs/GAME.md §23-25): 層の入口で 2 枚から 1 枚。 選んだカードのデバフとバフを両方受ける ──
+        private readonly Game2DChallengePickView _challengePickView = new Game2DChallengePickView();
+
+        // ── 挑戦カード (docs/GAME.md §23-25): 層の入口で 2 枚から 1 枚。 専用全画面カード UI (方式 2) で提示 ──
 
         private ScreenDef ChallengePick(GameManager gm)
         {
             var offer = gm.ChallengeOffer; int tier = gm.PendingChallengeTiers[0];
             bool sin = tier >= MetaProgression.ChallengeCards.SinTier;
-            string sub = (sin ? "七つの大罪" : "Tier " + Game2DModal.ChallengeRomanOf(tier))
-                       + (gm.PendingChallengeTiers.Count > 1 ? "  残り " + gm.PendingChallengeTiers.Count : "")
-                       + (gm.Run != null ? "  " + RunSubInfo(gm.Run) : "");
-            var d = New(sin ? "大罪をひとつ背負う" : "試練をひとつ選ぶ", sub, 460);
-            d.body = sin ? "裏の恩恵は無い。 5 層の間、 背負った罪が効き続ける。" : "選んだ札のデバフとバフを、 両方受ける。";
-            d.bodyLines = 1;
-            d.rowH = Game2DModal.ChallengeRowH;
-            if (offer != null)
-                foreach (var card in offer)
-                {
-                    MetaProgression.ChallengeCards.Split(card, out var deb, out var buf);
-                    d.Items.Add(SinOrCardItem(tier, deb, buf));
-                }
-            d.buttons.Add(B("受ける", "pick", true));
-            Advise(d, GameHooks.AdviceChallenge, offer);
-            d.onAction = (a, sel) => { if (a == "pick") gm.ResolveChallengePick(Mathf.Clamp(sel, 0, d.Items.Count - 1)); Refresh(); };
-            return d;
+            int adv = Ask(GameHooks.AdviceChallenge);
+            int advIdx = (adv != GameHooks.NoAdvice && offer != null && adv >= 0 && adv < offer.Count) ? adv : -1;
+            var v = _challengePickView;
+            v.SyncOffer(offer, tier, gm.PendingChallengeTiers.Count, gm.Run != null ? RunSubInfo(gm.Run) : null, advIdx);
+            v.onPick = sel =>
+            {
+                gm.ResolveChallengePick(Mathf.Clamp(sel, 0, Mathf.Max(0, (offer != null ? offer.Count : 1) - 1)));
+                Refresh();
+            };
+            return new ScreenDef
+            {
+                id = "phase",
+                jp = true,
+                title = sin ? "大罪をひとつ背負う" : "試練をひとつ選ぶ",
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                plate = true,
+                bare = true,
+                canvas = v,
+            };
         }
 
         /// <summary>挑戦カードの行 (大罪は裏なし・2 段目はフレーバーの一節)。 持ち物のステータスの頁も使う。</summary>
@@ -550,7 +661,7 @@ namespace UI.Game2D
             int healAmt = gm.RestHealPreview;
             var v = _restView;
             if (_restInitSel) { _restInitSel = false; v.ResetForVisit(DefaultRestSel(run, canUp, canTerm)); }
-            v.hp = run.playerHP; v.maxHp = run.playerMaxHP; v.provision = run.provision; v.materials = run.weaponMaterials;
+            v.hp = run.playerHP; v.maxHp = run.playerMaxHP; v.provision = run.provision; v.coins = run.coins; v.materials = run.weaponMaterials;
             v.opts = new List<Game2DRestView.Opt>
             {
                 new Game2DRestView.Opt { name = "休む", icon = "rest_heal", hpGain = Mathf.Max(1, healAmt), desc = "ターンも物資も使わない",
@@ -587,7 +698,7 @@ namespace UI.Game2D
                 }
                 Refresh();
             };
-            return new ScreenDef { id = "phase", jp = true, title = "休憩", w = Game2DLayout.Width, h = Game2DLayout.Height, plate = true, bare = true, canvas = v };
+            return AttachBag(new ScreenDef { id = "phase", jp = true, title = "休憩", w = Game2DLayout.Width, h = Game2DLayout.Height, plate = true, bare = true, canvas = v }, gm, 32);
         }
 
         private readonly Game2DRestView _restView = new Game2DRestView();
@@ -605,13 +716,18 @@ namespace UI.Game2D
             return 0;
         }
 
-        // ── ショップ ──
-        //   買う画面: 棚の品 + どの店にもある売り物 (物資の包・囮罠)。 売る画面: 所持品 (パッシブ・消耗品・強化素材) を頁で送る。
+        // ── ショップ (枠なし全画面・一人称木製露店 480×270・Game2DShopView) ──
+        //   3 タブ構成: 棚 (秘宝 5 + 消耗品 3 + 賽 1 + 強化素材 1 + 補給 2)・カード (3 枚)・売る (2 列×5 行)。
         //   強盗は 2 度押しで確定 (商人との戦闘になり、 以降の店の値段が上がる・1 ラン 1 回・整備パネルで解禁)。
 
-        private bool _shopSell, _shopSupply, _robArmed;
-        private int _sellPage;
+        private readonly Game2DShopView _shopView = new Game2DShopView();
+        private bool _shopInitVisit, _robArmed, _shopAxis;
+        private int _shopTab, _sellPage;
+        private int _weaponArmed = -1;      // 入れ替えの警告を出した武器の行 (もう一度「買う」で買う)
         private const int SellPerPage = 10;
+
+        /// <summary>現在アクティブな枠なしショップ画面 (検証・デバッグ用)。</summary>
+        internal Game2DShopView ShopView => _shopView;
 
         private struct SellEntry { public ShopManager.SellSource src; public int index, count; public string name, baseName, desc, icon, price; public ItemRarity? rarity; }
 
@@ -660,14 +776,10 @@ namespace UI.Game2D
         {
             Game2DTutorial.Request(TutorialTopics.Shop);      // 手引き「ショップ」: 初めてショップに入った
             if (_termPick != TermPick.None) return TerminalDeckList(gm);
-            if (_shopTerm && !_shopSell) return ShopTerminals(gm);
-            if (_shopAxis && !_shopSell) return ShopAxisReroll(gm);
-            return _shopSell ? ShopSell(gm) : ShopBuy(gm);
+            if (_shopAxis && _shopTab == Game2DShopView.TabShelf) return ShopAxisReroll(gm);
+            return ShopFrameless(gm);
         }
 
-        // ── 店の窓の上の帯 (2026-12-07): 行き先は上の札 (棚・補給・カード・売る)、 右に手持ち。 下に行商人の顔と 1 行台詞。 どの頁でも同じ ──
-        private static readonly string[] ShopTabs = { "棚", "補給", "カード", "売る" }, ShopTabActs = { "tab_shelf", "tab_supply", "tab_term", "tab_sell" };
-        private static readonly RectInt MerchantFaceCrop = new RectInt(23, 0, 22, 22);
         private static readonly string[] MerchantEnterLines =
         {
             "「……品物は揃っている」",
@@ -687,58 +799,24 @@ namespace UI.Game2D
 
         private string MerchantBuyLine() => (++_shopBuyCount % 2 == 1) ? "「いい目利きだ」" : "「毎度あり。大事に使え」";
 
-        private ScreenDef ShopDef(GameManager gm, int tab, string extraLabel = null, string extraValue = null)
+        private void SetShopDialogue(string line, bool warn = false)
         {
-            var run = gm.Run;
-            var d = new ScreenDef
-            {
-                id = "phase", jp = true, w = 460, plate = true,
-                topTabs = ShopTabs, topTabActs = ShopTabActs, topTab = tab,
-                portrait = "shady_merchant", portraitCrop = MerchantFaceCrop, portraitSpeaker = "行商人",
-                portraitLine = string.IsNullOrEmpty(_shopLine) ? MerchantWelcome(run) : _shopLine,
-            };
-            if (extraLabel != null)
-            {
-                d.head.Add(new HeadSeg { label = extraLabel, value = extraValue });
-                d.head.Add(new HeadSeg { label = "物資", value = run.provision + "/" + run.provisionCap });
-            }
-            else if (tab == 0)
-            {
-                // 4-A 確定仕様 (P-27): 棚頁限定で「出現キーワード」＋4 枠ロック時は錠前アイコン＋Amber 色＋ホバー 1 行説明 (幅 460 収まりのため棚頁は物資を省き、 補給/カード/売る頁へ配置)
-                bool kwLocked = ItemSystem.AxisPool.IsLocked(run);
-                d.head.Add(new HeadSeg
-                {
-                    label = "出現キーワード",
-                    value = ItemSystem.AxisPool.SlotsLabel(run),
-                    locked = kwLocked,
-                    tip = kwLocked
-                        ? "出現キーワード（ロック済）: この 4 種と枠外（金・なし）の秘宝・カードのみ出現する"
-                        : "出現キーワード: 秘宝を拾うと枠が埋まり、 4 枠そろうと出現がその 4 種に絞られる",
-                });
-            }
-            else
-            {
-                d.head.Add(new HeadSeg { label = "物資", value = run.provision + "/" + run.provisionCap });
-            }
-            d.head.Add(new HeadSeg { value = run.coins + "G", tone = Game2DKit.Gold, coin = true });
-            return d;
+            _shopLine = line;
+            _shopView.ShowDialogue(line, warn);
         }
 
-        /// <summary>店の頁に Ultra の次の手を出す (デバッグ)。 その頁に相手があれば囲み (棚の品・振り直し・補給の行・店を出る)、 無ければ上の帯に言葉で。</summary>
-        private static void ShopAdvise(ScreenDef d, RunState run, int tab)
+        private void SwitchShopTab(GameManager gm, int nextTab)
         {
-            int a = Ask(GameHooks.AdviceShop); if (a == GameHooks.NoAdvice) return;
-            d.adviceLabel = "ULTRA";
-            if (a == -2) d.adviceBtn = "leave";
-            else if (tab == 0 && a == -1) d.adviceBtn = "reroll";
-            else if (tab == 0 && a >= 0 && a < 100) d.advice = a;
-            else if (tab == 1 && (a == -3 || a == -4)) d.advice = a == -3 ? 0 : 1;
-            else      // 相手が別の頁にある手: 上の帯の左の欄 (出現) を、 行き先の頁の名前つきの言葉に差し替える
-            {
-                d.adviceLabel = null;
-                string where = a == -3 || a == -4 ? "補給" : a >= 200 ? "カード" : a >= 100 ? "売る" : "棚";
-                d.head[0] = new HeadSeg { label = "ULTRA", value = where + "で " + ShopAdviceText(run, a), tone = AdviceInk };
-            }
+            nextTab = Mathf.Clamp(nextTab, Game2DShopView.TabShelf, Game2DShopView.TabSell);
+            _robArmed = false;
+            _weaponArmed = -1;
+            _shopAxis = false;
+            _shopTab = nextTab;
+            if (_shopTab == Game2DShopView.TabSell) _sellPage = 0;
+            bool wantSell = _shopTab == Game2DShopView.TabSell;
+            if (gm.ShopSellMode != wantSell) gm.ToggleShopSellMode();
+            modal?.ResetDoubleClick();
+            _shopView.ResetForTab(_shopTab);
         }
 
         /// <summary>店の手の番号 (GameHooks.AdviceShop) を画面の言葉へ。</summary>
@@ -756,27 +834,112 @@ namespace UI.Game2D
             return "買う " + (inv?.slots != null && a >= 0 && a < inv.slots.Count && inv.slots[a] != null ? Item(inv.slots[a].itemId) : "");
         }
 
-        /// <summary>上の札を押した: 行き先の頁へ。 扱ったら true。</summary>
-        private bool ShopTab(GameManager gm, string a)
+        private static void ApplyShopAdvice(Game2DShopView v, RunState run, List<SellEntry> sellAll, int sellFirst, int sellCnt)
         {
-            int k = System.Array.IndexOf(ShopTabActs, a); if (k < 0) return false;
-            _robArmed = false; _weaponArmed = -1; _shopAxis = false;
-            _shopSupply = k == 1; _shopTerm = k == 2; _shopSell = k == 3;
-            if (_shopSell) _sellPage = 0;
-            if (gm.ShopSellMode != _shopSell) gm.ToggleShopSellMode();
-            modal?.ResetDoubleClick();
-            return true;
+            v.adviceBanner = null;
+            int a = Ask(GameHooks.AdviceShop);
+            if (a == GameHooks.NoAdvice) return;
+
+            if (a == -2)
+            {
+                MarkBtnAdvice(v, "leave");
+                return;
+            }
+            if (a == -1)
+            {
+                if (v.tab == Game2DShopView.TabShelf) MarkBtnAdvice(v, "reroll");
+                else v.adviceBanner = "棚で 振り直す";
+                return;
+            }
+            if (a == -3 || a == -4 || (a >= 0 && a < 100))
+            {
+                if (v.tab == Game2DShopView.TabShelf)
+                {
+                    for (int i = 0; i < v.shelfItems.Count; i++)
+                        if (v.shelfItems[i].actionId == a) { v.shelfItems[i].advised = true; return; }
+                }
+                v.adviceBanner = "棚で " + ShopAdviceText(run, a);
+                return;
+            }
+            if (a >= 200 && a < 300)
+            {
+                int ci = a - 200;
+                if (v.tab == Game2DShopView.TabCards && ci >= 0 && ci < v.cardItems.Count) { v.cardItems[ci].advised = true; return; }
+                v.adviceBanner = "カードで " + ShopAdviceText(run, a);
+                return;
+            }
+            if (a >= 300)
+            {
+                if (v.tab == Game2DShopView.TabCards) { MarkBtnAdvice(v, "remove"); return; }
+                v.adviceBanner = "カードで " + ShopAdviceText(run, a);
+                return;
+            }
+            if (a >= 100 && a < 200)
+            {
+                int ownedIdx = a - 100;
+                if (v.tab == Game2DShopView.TabSell && sellAll != null)
+                {
+                    for (int i = 0; i < sellCnt; i++)
+                    {
+                        var e = sellAll[sellFirst + i];
+                        if (e.src == ShopManager.SellSource.Passive && e.index == ownedIdx)
+                        {
+                            v.sellItems[i].advised = true;
+                            return;
+                        }
+                    }
+                    if (v.sellPages > 1) { MarkBtnAdvice(v, "page"); return; }
+                }
+                v.adviceBanner = "売るで " + ShopAdviceText(run, a);
+            }
         }
 
-        private static ModalBtn LeaveBtn() => new ModalBtn { label = "店を出る", action = "leave", left = true };
+        private static void MarkBtnAdvice(Game2DShopView v, string action)
+        {
+            for (int i = 0; i < v.buttons.Count; i++)
+                if (v.buttons[i].action == action) { v.buttons[i].advised = true; return; }
+        }
 
         private static string SlotGroup(ShopSlotKind k)
             => k == ShopSlotKind.Passive ? "秘宝" : k == ShopSlotKind.Consumable ? "消耗品" : k == ShopSlotKind.Weapon ? "武器" : k == ShopSlotKind.Dice ? "賽" : "強化素材";
 
-        // ── 軸指定リロール (2026-11-20・item-overhaul-spec §2-3) ──
-        //   軸を 1 つ選んで振り直す。 値段は通常のリロール + ShopManager.AxisRerollSurcharge (回数は通常と共有)。 横の数は今の偏重 (軸の秘宝の数)。
-        private bool _shopAxis;
+        private static string RarityShortJp(ItemRarity r)
+            => r == ItemRarity.BRONZE ? "銅" : r == ItemRarity.SILVER ? "銀" : r == ItemRarity.GOLD ? "金" : r == ItemRarity.LEGENDARY ? "伝説" : "";
 
+        private static string SlotKindBadge(ShopSlot s, ItemRarity? rarity)
+        {
+            string grp = SlotGroup(s.kind);
+            if (!rarity.HasValue) return grp;
+            string rs = RarityShortJp(rarity.Value);
+            return string.IsNullOrEmpty(rs) ? grp : grp + "・" + rs;
+        }
+
+        private static string CompactCardMarks(CombatSystem.TerminalDef t)
+        {
+            if (t == null) return "";
+            if (!string.IsNullOrEmpty(t.condLabel)) return t.rare ? t.condLabel + "・レア" : t.condLabel;
+            if (t.rare) return "レア";
+            if (t.disposable) return "使い捨て";
+            if (t.permanent) return "常設";
+            if (!string.IsNullOrEmpty(t.axis)) return "軸・" + t.axis;
+            if (t.capacity > 1) return t.capacity + "個";
+            return "";
+        }
+
+        private static string CompactCardSummary(CombatSystem.TerminalDef t)
+        {
+            if (t == null || string.IsNullOrEmpty(t.description)) return "";
+            string s = t.description.Replace("\r", "").Replace("\n", " ").Trim();
+            string[] prefixes = { "出目を攻撃に。", "出目を防御に。", "出目をシールドに。" };
+            foreach (var pre in prefixes)
+                if (s.StartsWith(pre, System.StringComparison.Ordinal) && s.Length > pre.Length + 1)
+                { s = s.Substring(pre.Length).Trim(); break; }
+            int dot = s.IndexOf('。');
+            if (dot > 0) s = s.Substring(0, dot);
+            return s;
+        }
+
+        // ── 軸指定リロール (2026-11-20・item-overhaul-spec §2-3) ──
         private ScreenDef ShopAxisReroll(GameManager gm)
         {
             var run = gm.Run; var sm = ShopManager.Instance; var inv = sm != null ? sm.Current : null;
@@ -803,99 +966,13 @@ namespace UI.Game2D
                 {
                     case "axisroll":
                         if (sel < 0 || sel >= axes.Length) modal.ShowError("軸を選ぶ");
-                        else if (gm.ShopReroll(axes[sel])) { _shopAxis = false; _shopLine = "「棚を入れ替えた。よく見ろ」"; }
-                        else { modal.ShowError("振り直せない (所持金が足りない)"); _shopLine = "「……金が足りないな」"; }
+                        else if (gm.ShopReroll(axes[sel])) { _shopAxis = false; SetShopDialogue("「棚を入れ替えた。よく見ろ」"); }
+                        else { modal.ShowError("振り直せない (所持金が足りない)"); SetShopDialogue("「……金が足りないな」"); }
                         break;
                     case "back": _shopAxis = false; break;
                 }
                 Refresh();
             };
-            return d;
-        }
-
-        // ── 店の端子 (ADR-0014): 端子の棚 (山札に加える) と、 山札から 1 枚抜くサービス (店で抜くたびに値段が上がる) ──
-
-        private bool _shopTerm;
-
-        private ScreenDef ShopTerminals(GameManager gm)
-        {
-            var run = gm.Run; int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
-            var d = ShopDef(gm, 2, "山札", deckN + " 枚");
-            d.tiles = true; d.cols = Mathf.Max(1, GameManager.TerminalShopSlots);      // 大きなアイコン + 名前の升目 (2026-12-06)。 説明はアイコンを指すと出る
-            d.doubleClickAction = "dbl_buy";
-            var shelf = gm.TerminalShop;
-            int affordable = ProvisionPayment.Affordable(run);
-            foreach (var s in shelf)
-            {
-                var t = CombatSystem.TerminalCards.Get(s.id);
-                d.Items.Add(new ModalItem
-                {
-                    name = CombatSystem.TerminalCards.DisplayNameOf(s.id), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
-                    value = s.sold ? "売切" : s.price + "G",
-                    desc = t != null ? TermTipDesc(t, run) : null,
-                    art18 = TerminalArt(s.id, t != null ? Game2DTerminalLook.KindColor(t.kind) : Game2DKit.Dim, s.sold),
-                    disabled = s.sold || s.price > affordable, soldOut = s.sold,
-                });
-            }
-            // 「山札から 1 枚抜く」は升目にせずボタンにする (4 つ目の升目にすると棚の 3 枚が狭くなる・2026-12-06)
-            int price = gm.TerminalRemovePrice; bool canRemove = gm.CanRemoveTerminal;
-            d.buttons.Add(LeaveBtn());
-            d.buttons.Add(B("山札を見る", "deck"));
-            d.buttons.Add(new ModalBtn { label = canRemove ? "1 枚抜く" : "抜けない", action = "remove", value = canRemove ? price + "G" : null,
-                tip = canRemove ? "1 枚抜く: 山札からカードを 1 枚、 この先ずっと抜く。 抜くたびに値段が上がる" : "抜けない: 山札は下限 (" + CombatSystem.TerminalCards.MinDeckSize + " 枚)" });
-            d.buttons.Add(new ModalBtn { label = "買う", action = "do", primary = true, selValue = true });
-            bool ExecBuyTerminal(int idx)
-            {
-                if (idx < 0 || idx >= shelf.Count) return false;
-                int before = run.coins;
-                bool ok = gm.ShopBuyTerminal(idx);
-                if (ok) { _shopLine = MerchantBuyLine(); modal.BuyFx(idx, before, before - run.coins, deckN + " 枚"); }
-                else { modal.ShowError("買えない (所持金が足りない・売り切れ)"); _shopLine = shelf[idx].sold ? "「それはもう無い」" : "「……金が足りないな」"; }
-                modal.ResetDoubleClick();
-                return ok;
-            }
-            d.onAction = (a, sel) =>
-            {
-                if (ShopTab(gm, a)) { Refresh(); return; }
-                switch (a)
-                {
-                    case "do":
-                        ExecBuyTerminal(sel);
-                        break;
-                    case "dbl_buy":
-                    {
-                        if (sel < 0 || sel >= shelf.Count) return;
-                        var slot = shelf[sel];
-                        if (slot.sold || slot.price > ProvisionPayment.Affordable(run)) return;
-                        if (run.shopDoubleClickSkipConfirm)
-                        {
-                            Game2DSfx.Play("ui_confirm");
-                            ExecBuyTerminal(sel);
-                            Refresh();
-                            return;
-                        }
-                        string nm = CombatSystem.TerminalCards.DisplayNameOf(slot.id);
-                        int pr = slot.price;
-                        modal.OpenConfirm(
-                            "購入確認",
-                            "「" + nm + "」を " + pr + "G で買いますか？",
-                            "このラン中は確認しない",
-                            "買う", pr + "G", "やめる",
-                            skip => { bool ok = ExecBuyTerminal(sel); if (skip && ok) run.shopDoubleClickSkipConfirm = true; Refresh(); },
-                            () => modal.ResetDoubleClick());
-                        return;
-                    }
-                    case "remove":
-                        if (canRemove && price <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
-                        else { modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない"); _shopLine = canRemove ? "「……金が足りないな」" : "「それはもう無い」"; }
-                        break;
-                    case "deck": _termPick = TermPick.View; _termDeckPage = 0; break;
-                    case "back": _shopTerm = false; break;
-                    case "leave": _shopTerm = false; gm.ExitShop(); break;
-                }
-                Refresh();
-            };
-            ShopAdvise(d, run, 2);
             return d;
         }
 
@@ -926,189 +1003,489 @@ namespace UI.Game2D
             return a;
         }
 
-        private ScreenDef ShopBuy(GameManager gm)
+        private ScreenDef ShopFrameless(GameManager gm)
         {
-            var run = gm.Run; var sm = ShopManager.Instance; var inv = sm != null ? sm.Current : null;
-            var d = ShopDef(gm, _shopSupply ? 1 : 0);
-            // 棚はアイコン + 値段の升目 (2026-12-06・作者・名前と説明は指した時の吹き出し)。 5 列 × 2 段 (上 = 秘宝 5・下 = 消耗品 3 + 賽 1 + 強化素材)。
-            //   武器の枠は棚から外し、 賽は 2 → 1 枠 (2026-12-06・ShopManager.Generate)。 並びは棚の順 (選んだ升目の番号 = 棚の枠の番号) のまま。 補給の頁は行のまま
-            if (_shopSupply) d.cols = 2; else { d.tiles = true; d.cols = 5; }
-            d.doubleClickAction = "dbl_buy";
-            if (inv != null && !_shopSupply)
+            var run = gm.Run;
+            var sm = ShopManager.Instance;
+            var inv = sm != null ? sm.Current : null;
+            var v = _shopView;
+
+            if (_shopInitVisit)
             {
-                for (int i = 0; i < inv.slots.Count; i++)
+                _shopInitVisit = false;
+                _shopTab = Game2DShopView.TabShelf;
+                _robArmed = false;
+                _weaponArmed = -1;
+                string welcome = string.IsNullOrEmpty(_shopLine) ? MerchantWelcome(run) : _shopLine;
+                v.ResetForVisit(welcome);
+            }
+
+            v.tab = _shopTab;
+            v.coins = run.coins;
+            v.provision = run.provision;
+            v.provisionCap = run.provisionCap;
+            int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
+            v.deckCount = deckN;
+            v.kwLocked = ItemSystem.AxisPool.IsLocked(run);
+            v.kwLabel = ItemSystem.AxisPool.SlotsLabel(run);
+            v.kwTip = v.kwLocked
+                ? "出現（ロック済）: この 4 軸と枠外（金・なし）の秘宝・カードのみ出現する"
+                : "出現: 秘宝を拾うと枠が埋まり、 4 枠そろうと出現がその 4 軸に絞られる";
+
+            v.shelfItems.Clear();
+            v.cardItems.Clear();
+            v.sellItems.Clear();
+            v.buttons.Clear();
+
+            int packs = sm != null ? sm.ProvisionPacksLeft : 0;
+            int packPrice = ShopManager.ProvisionPackPrice;
+            int lurePrice = MapSystem.FreeMove.FreeMapParams.ShopLurePrice;
+            bool canAddCons = ShopManager.CanAddConsumable(run);
+
+            List<SellEntry> sellAll = null;
+            int sellFirst = 0, sellCnt = 0, sellPages = 1;
+            var cardShelf = gm.TerminalShop;
+
+            if (_shopTab == Game2DShopView.TabShelf)
+            {
+                if (inv != null && sm != null)
                 {
-                    var s = inv.slots[i];
-                    int price = sm.EffectiveSlotPrice(i, run, out bool tallyApplied, out int tradeIn);
-                    bool sold = s.kind != ShopSlotKind.WeaponMaterial && s.sold;
-                    bool canBuy = sm.CanBuySlot(i, run, out string blockReason);
-                    string desc = SlotDesc(s);
-                    if (tallyApplied && price < s.price) desc += "\n※ 〈合札〉適用中 (" + s.price + "G → " + price + "G)";
-                    if (tradeIn > 0) desc += "\n※ 武器は 1 本だけ。 装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を " + tradeIn + "G で下取りに出し、 差額で乗り換える";
-                    if (s.kind == ShopSlotKind.Dice && !sold) desc += "\n※ 賽は 1 個だけ。 買うと今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」と入れ替わる（元に戻せない）";
-                    if (!sold && !canBuy && s.kind == ShopSlotKind.Consumable && !ShopManager.CanAddConsumable(run))
-                        desc += "\n※ 消耗品の所持上限に達しているため買えない";
-                    d.Items.Add(new ModalItem
+                    int slotMax = Mathf.Min(inv.slots.Count, 10);
+                    for (int i = 0; i < slotMax; i++)
                     {
-                        name = SlotName(s), desc = desc,
-                        icon = SlotIcon(s), rarity = SlotRarity(s),
-                        art18 = s.kind == ShopSlotKind.Dice && !string.IsNullOrEmpty(s.itemId) ? Game2DDiceSkins.Of(s.itemId).Img(5) : null,      // 賽はアイコンが無いので、 賽を替える画面と同じ面の絵
-                        value = sold ? "売切" : tradeIn > 0 ? "差額 " + price + "G" : price + "G", soldOut = sold,
-                        disabled = sold || !canBuy, group = SlotGroup(s.kind),
+                        var s = inv.slots[i];
+                        int price = sm.EffectiveSlotPrice(i, run, out bool tallyApplied, out int tradeIn);
+                        bool sold = s.kind != ShopSlotKind.WeaponMaterial && s.sold;
+                        bool canBuy = sm.CanBuySlot(i, run, out _);
+                        var rarity = SlotRarity(s);
+                        string desc = s.kind == ShopSlotKind.Dice ? ItemCards.Die(s.itemId).description : (SlotDesc(s) ?? "");
+                        if (tallyApplied && price < s.price) desc += "\n※ 〈合札〉適用中 (" + s.price + "G → " + price + "G)";
+                        if (tradeIn > 0 && s.kind == ShopSlotKind.Weapon)
+                            desc += "\n※ 武器は 1 本だけ。 装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を " + tradeIn + "G で下取りし差額で乗り換え";
+                        if (s.kind == ShopSlotKind.Dice && !sold)
+                            desc += tradeIn > 0
+                                ? "\n※ 今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」を下取り (" + tradeIn + "G) して入れ替え（元に戻せない）"
+                                : "\n※ 今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」と入れ替わる（元に戻せない）";
+                        if (!sold && !canBuy && s.kind == ShopSlotKind.Consumable && !canAddCons)
+                            desc += "\n※ 消耗品の所持上限に達しているため買えない";
+
+                        string tagPriceLbl = sold ? "売切" : tradeIn > 0 ? "差" + price + "G" : price + "G";
+                        string detailPriceLbl = sold ? "売切" : tradeIn > 0 ? "差額 " + price + "G" : price + "G";
+                        v.shelfItems.Add(new Game2DShopView.ShelfEntry
+                        {
+                            col = i % 5,
+                            row = i / 5,
+                            actionId = i,
+                            name = SlotName(s),
+                            kindLabel = SlotKindBadge(s, rarity),
+                            groupLabel = s.kind == ShopSlotKind.WeaponMaterial ? "素材" : SlotGroup(s.kind),
+                            priceText = tagPriceLbl,
+                            detailPriceText = detailPriceLbl,
+                            desc = desc,
+                            iconId = SlotIcon(s),
+                            rarity = rarity,
+                            soldOut = sold,
+                            disabled = sold || !canBuy,
+                        });
+                    }
+                }
+
+                // 補給 (縦仕切りなしで右端 col 5 に統合): 上段 = 物資の包、 下段 = 囮罠
+                bool packSold = packs <= 0;
+                bool packDis = packSold || run.coins < packPrice || run.provision >= run.provisionCap;
+                v.shelfItems.Add(new Game2DShopView.ShelfEntry
+                {
+                    col = 5, row = 0, actionId = Game2DShopView.ActionPack,
+                    name = "物資の包",
+                    kindLabel = "補給",
+                    groupLabel = "補給",
+                    badgeText = packSold ? null : "残" + packs + "包",
+                    priceText = packSold ? "売切" : packPrice + "G",
+                    detailPriceText = packSold ? "売切" : packPrice + "G",
+                    desc = "物資 +" + ShopManager.ProvisionPackAmount + "。 物資を補える売り物はこれだけ。 残り " + packs + " 包（1 店で " + ShopManager.ProvisionPackStock + " 包まで）。"
+                         + (run.provision >= run.provisionCap ? "\n※ 物資は満タンのため買えない" : ""),
+                    iconId = ItemIds.IconProvisionPack,
+                    soldOut = packSold,
+                    disabled = packDis,
+                    isSupply = true,
+                });
+
+                bool lureDis = run.coins < lurePrice || !canAddCons;
+                v.shelfItems.Add(new Game2DShopView.ShelfEntry
+                {
+                    col = 5, row = 1, actionId = Game2DShopView.ActionLure,
+                    name = ItemDatabase.DisplayNameOf(ItemIds.Lure),
+                    kindLabel = "補給・消耗品",
+                    groupLabel = "補給",
+                    priceText = lurePrice + "G",
+                    detailPriceText = lurePrice + "G",
+                    desc = "航行で置くと、 追跡者を罠の方へ引きつける。 在庫に限りは無い。"
+                         + (!canAddCons ? "\n※ 消耗品の所持上限に達しているため買えない" : ""),
+                    iconId = ItemIds.Lure,
+                    disabled = lureDis,
+                    isSupply = true,
+                });
+
+                bool robOk = sm != null && !run.shopRobberyDone && MetaProgression.MetaBuffApplicator.IsShopRobberyUnlocked();
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
+                if (robOk) v.buttons.Add(new Game2DShopView.ActionBtn { label = _robArmed ? "本当に強盗" : "強盗", action = "rob", left = true, danger = _robArmed });
+                if (inv != null && sm != null)
+                {
+                    v.buttons.Add(new Game2DShopView.ActionBtn { label = "棚", value = sm.RerollPrice + "G", action = "reroll", rerollMark = true, tip = "振り直す: 売れていない品を並べ替える" });
+                    v.buttons.Add(new Game2DShopView.ActionBtn { label = "軸", value = sm.AxisRerollPrice + "G", action = "axis", rerollMark = true, tip = "軸で振り直す: 軸を 1 つ選んで、 その軸の品が出やすいように並べ替える" });
+                }
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "買う", action = "buy", primary = true, selValue = true });
+            }
+            else if (_shopTab == Game2DShopView.TabCards)
+            {
+                int affordable = ProvisionPayment.Affordable(run);
+                for (int i = 0; i < cardShelf.Count; i++)
+                {
+                    var s = cardShelf[i];
+                    var t = CombatSystem.TerminalCards.Get(s.id);
+                    v.cardItems.Add(new Game2DShopView.CardEntry
+                    {
+                        slotIndex = i,
+                        id = s.id,
+                        name = CombatSystem.TerminalCards.DisplayNameOf(s.id),
+                        kindColor = t != null ? Game2DTerminalLook.KindColor(t.kind) : Game2DKit.Dim,
+                        kindLabel = t != null ? Game2DTerminalLook.KindLabel(t.kind) : "",
+                        marksText = CompactCardMarks(t),
+                        shortEffect = CompactCardSummary(t),
+                        priceText = s.sold ? "売切" : s.price + "G",
+                        desc = t != null ? TermTipDesc(t, run) : "",
+                        rare = t != null && t.rare,
+                        soldOut = s.sold,
+                        disabled = s.sold || s.price > affordable,
                     });
                 }
-            }
-            // どの店にもある売り物 (棚とは別の頁。 棚は 12 品で窓が埋まる)
-            int packs = sm != null ? sm.ProvisionPacksLeft : 0, packPrice = ShopManager.ProvisionPackPrice, lurePrice = MapSystem.FreeMove.FreeMapParams.ShopLurePrice;
-            bool canAddCons = ShopManager.CanAddConsumable(run);
-            if (_shopSupply) d.Items.Add(new ModalItem
-            {
-                name = "物資の包 (残り " + packs + ")", value = packPrice + "G", icon = ItemIds.IconProvisionPack,
-                desc = "物資 +" + ShopManager.ProvisionPackAmount + "。 物資を補える売り物はこれだけ。 1 つの店で " + ShopManager.ProvisionPackStock + " 包まで。",
-                disabled = packs <= 0 || run.coins < packPrice || run.provision >= run.provisionCap,
-            });
-            if (_shopSupply) d.Items.Add(new ModalItem
-            {
-                name = ItemDatabase.DisplayNameOf(ItemIds.Lure), value = lurePrice + "G", icon = ItemIds.Lure,
-                desc = "航行で置くと、 追跡者を罠の方へ引きつける。 在庫に限りは無い。" + (!canAddCons ? "\n※ 消耗品の所持上限に達しているため買えない" : ""),
-                disabled = run.coins < lurePrice || !canAddCons,
-            });
-            int packRow = _shopSupply ? 0 : -1, lureRow = _shopSupply ? 1 : -1;
 
-            bool robOk = sm != null && !run.shopRobberyDone && MetaProgression.MetaBuffApplicator.IsShopRobberyUnlocked();
-            // 下の帯 (2026-12-07): 出るは左に離す・主役は右に 1 つ (買う + 選んだ品の値段)。 振り直しは印のボタン (2026-12-06・作者)
-            d.buttons.Add(LeaveBtn());
-            if (robOk) d.buttons.Add(new ModalBtn { label = _robArmed ? "本当に強盗" : "強盗", action = "rob", left = true });
-            if (inv != null && !_shopSupply) d.buttons.Add(new ModalBtn { mark = Game2DModal.MarkReroll, label = "棚", value = sm.RerollPrice + "G", action = "reroll", tip = "振り直す: 売れていない品を並べ替える" });
-            if (inv != null && !_shopSupply) d.buttons.Add(new ModalBtn { mark = Game2DModal.MarkReroll, label = "軸", value = sm.AxisRerollPrice + "G", action = "axis", tip = "軸で振り直す: 軸を 1 つ選んで、 その軸の品が出やすいように並べ替える" });
-            d.buttons.Add(new ModalBtn { label = "買う", action = "buy", primary = true, selValue = true });
-            d.footer = _robArmed ? "強盗: 商人と戦う。 勝てば棚の品を奪う。 以降の店は値段 ×" + ShopManager.RobberySurcharge.ToString("0.#") + "。 もう一度押すと実行"
-                     : _weaponArmed >= 0 ? "武器の乗り換え: 「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出す。 もう一度「買う」で買う" : null;
-            bool ExecBuy(int selIdx, int prevArmed)
-            {
-                if (selIdx == packRow)
+                int rmPrice = gm.TerminalRemovePrice;
+                bool canRemove = gm.CanRemoveTerminal;
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "山札を見る", action = "deck" });
+                v.buttons.Add(new Game2DShopView.ActionBtn
                 {
+                    label = canRemove ? "1 枚抜く" : "抜けない",
+                    value = canRemove ? rmPrice + "G" : null,
+                    action = "remove",
+                    disabled = !canRemove,
+                    tip = canRemove
+                        ? "1 枚抜く: 山札からカードを 1 枚、 この先ずっと抜く。 抜くたびに値段が上がる"
+                        : "抜けない: 山札は下限 (" + CombatSystem.TerminalCards.MinDeckSize + " 枚)",
+                });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "買う", action = "buy_card", primary = true, selValue = true });
+            }
+            else
+            {
+                sellAll = SellList(run);
+                sellPages = SlicePage(sellAll.Count, SellPerPage, ref _sellPage, out sellFirst, out sellCnt);
+                v.sellPage = _sellPage;
+                v.sellPages = sellPages;
+                v.sellTotalCount = sellAll.Count;
+                for (int i = 0; i < sellCnt; i++)
+                {
+                    var e = sellAll[sellFirst + i];
+                    string kindLbl = e.src == ShopManager.SellSource.Passive ? "秘宝・売却"
+                                   : e.src == ShopManager.SellSource.Consumable ? "消耗品・売却" : "素材・売却";
+                    v.sellItems.Add(new Game2DShopView.SellRowEntry
+                    {
+                        pageLocalIndex = i,
+                        name = e.name,
+                        baseName = e.baseName,
+                        kindLabel = kindLbl,
+                        priceText = e.price,
+                        desc = e.desc,
+                        iconId = e.icon,
+                        rarity = e.rarity,
+                    });
+                }
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
+                if (sellPages > 1) v.buttons.Add(new Game2DShopView.ActionBtn { label = "次の頁 " + (_sellPage + 1) + "/" + sellPages, action = "page" });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "売る", action = "sell", primary = true, selValue = true });
+            }
+
+            v.ClampSelection();
+            ApplyShopAdvice(v, run, sellAll, sellFirst, sellCnt);
+
+            bool ExecBuyShelf(int viewIdx, int prevArmed)
+            {
+                if (viewIdx < 0 || viewIdx >= v.shelfItems.Count) return false;
+                var entry = v.shelfItems[viewIdx];
+                if (entry.actionId == Game2DShopView.ActionPack)
+                {
+                    int before = run.coins;
                     bool okPack = sm != null && sm.TryBuyProvisionPack(run);
-                    if (okPack) _shopLine = MerchantBuyLine();
-                    else { modal.ShowError(run.provision >= run.provisionCap ? "物資は満タン" : "買えない (所持金が足りない・品切れ)"); _shopLine = run.provision >= run.provisionCap ? "「それ以上は持てまい」" : packs <= 0 ? "「それはもう無い」" : "「……金が足りないな」"; }
-                    modal.ResetDoubleClick();
+                    if (okPack)
+                    {
+                        SetShopDialogue(MerchantBuyLine());
+                        v.PlayBuyFx(viewIdx, before, before - run.coins);
+                    }
+                    else
+                    {
+                        modal.ShowError(run.provision >= run.provisionCap ? "物資は満タン" : "買えない (所持金が足りない・品切れ)");
+                        SetShopDialogue(run.provision >= run.provisionCap ? "「それ以上は持てまい」" : packs <= 0 ? "「それはもう無い」" : "「……金が足りないな」");
+                    }
+                    v.ResetDoubleClick();
                     return okPack;
                 }
-                if (selIdx == lureRow)
+                if (entry.actionId == Game2DShopView.ActionLure)
                 {
+                    int before = run.coins;
                     bool okLure = sm != null && sm.TryBuyLure(run);
-                    if (okLure) _shopLine = MerchantBuyLine();
-                    else if (!ShopManager.CanAddConsumable(run)) { modal.ShowError("消耗品の所持上限に達している"); _shopLine = "「それ以上は持てまい」"; }
-                    else { modal.ShowError("買えない (所持金が足りない)"); _shopLine = "「……金が足りないな」"; }
-                    modal.ResetDoubleClick();
+                    if (okLure)
+                    {
+                        SetShopDialogue(MerchantBuyLine());
+                        v.PlayBuyFx(viewIdx, before, before - run.coins);
+                    }
+                    else if (!ShopManager.CanAddConsumable(run))
+                    {
+                        modal.ShowError("消耗品の所持上限に達している");
+                        SetShopDialogue("「それ以上は持てまい」");
+                    }
+                    else
+                    {
+                        modal.ShowError("買えない (所持金が足りない)");
+                        SetShopDialogue("「……金が足りないな」");
+                    }
+                    v.ResetDoubleClick();
                     return okLure;
                 }
-                if (_shopSupply) return false;
-                // 武器は 1 本だけ: 別の武器を持っている時は、 1 度目の「買う」で入れ替えの警告を出し、 2 度目で買う
-                if (inv != null && selIdx >= 0 && selIdx < inv.slots.Count && inv.slots[selIdx].kind == ShopSlotKind.Weapon && !inv.slots[selIdx].sold
-                    && HoldsOtherWeapon(run, inv.slots[selIdx].itemId) && prevArmed != selIdx)
-                { _weaponArmed = selIdx; modal.ShowToast("「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出して乗り換える"); modal.ResetDoubleClick(); return false; }
+
+                int slotIdx = entry.actionId;
+                if (inv != null && slotIdx >= 0 && slotIdx < inv.slots.Count && inv.slots[slotIdx].kind == ShopSlotKind.Weapon && !inv.slots[slotIdx].sold
+                    && HoldsOtherWeapon(run, inv.slots[slotIdx].itemId) && prevArmed != slotIdx)
+                {
+                    _weaponArmed = slotIdx;
+                    SetShopDialogue("「武器は 1 本だけだ。乗り換えるならもう一度『買う』を押せ」\n装備中「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出す", true);
+                    v.ResetDoubleClick();
+                    return false;
+                }
                 _weaponArmed = -1;
-                bool validSlot = inv != null && selIdx >= 0 && selIdx < inv.slots.Count;
-                var slot = validSlot ? inv.slots[selIdx] : null;
+                bool validSlot = inv != null && slotIdx >= 0 && slotIdx < inv.slots.Count;
+                var slot = validSlot ? inv.slots[slotIdx] : null;
                 bool wasSold = slot != null && slot.kind != ShopSlotKind.WeaponMaterial && slot.sold;
                 bool consFull = slot != null && slot.kind == ShopSlotKind.Consumable && !ShopManager.CanAddConsumable(run);
                 string preBlock = null;
-                if (validSlot && sm != null) sm.CanBuySlot(selIdx, run, out preBlock);
-                int before = run.coins, matBefore = run.weaponMaterials, provBefore = run.provision;
-                gm.ShopBuy(selIdx);
-                bool bought = run.coins < before || run.provision < provBefore || run.weaponMaterials > matBefore || (validSlot && !wasSold && inv.slots[selIdx].sold);
-                if (wasSold) { modal.ShowError("売り切れ"); _shopLine = "「それはもう無い」"; }
-                else if (!bought && consFull) { modal.ShowError("消耗品の所持上限に達している"); _shopLine = "「それ以上は持てまい」"; }
+                if (validSlot && sm != null) sm.CanBuySlot(slotIdx, run, out preBlock);
+                int coinBefore = run.coins, matBefore = run.weaponMaterials, provBefore = run.provision;
+                gm.ShopBuy(slotIdx);
+                bool bought = run.coins < coinBefore || run.provision < provBefore || run.weaponMaterials > matBefore || (validSlot && !wasSold && inv.slots[slotIdx].sold);
+                if (wasSold) { modal.ShowError("売り切れ"); SetShopDialogue("「それはもう無い」"); }
+                else if (!bought && consFull) { modal.ShowError("消耗品の所持上限に達している"); SetShopDialogue("「それ以上は持てまい」"); }
                 else if (!bought && validSlot)
                 {
-                    if (preBlock == "所持済み") { modal.ShowError("すでに所持している"); _shopLine = "「それはもう持っているだろう」"; }
-                    else { modal.ShowError("買えない (" + (string.IsNullOrEmpty(preBlock) ? "所持金が足りない・売り切れ" : preBlock) + ")"); _shopLine = "「……金が足りないな」"; }
+                    if (preBlock == "所持済み") { modal.ShowError("すでに所持している"); SetShopDialogue("「それはもう持っているだろう」"); }
+                    else { modal.ShowError("買えない (" + (string.IsNullOrEmpty(preBlock) ? "所持金が足りない・売り切れ" : preBlock) + ")"); SetShopDialogue("「……金が足りないな」"); }
                 }
-                else if (bought) { _shopLine = MerchantBuyLine(); if (run.coins < before) modal.BuyFx(selIdx, before, before - run.coins); }
-                modal.ResetDoubleClick();
+                else if (bought)
+                {
+                    SetShopDialogue(MerchantBuyLine());
+                    v.PlayBuyFx(viewIdx, coinBefore, coinBefore - run.coins);
+                }
+                v.ResetDoubleClick();
                 return bought;
             }
-            d.onAction = (a, sel) =>
+
+            bool ExecBuyCard(int idx)
             {
-                if (ShopTab(gm, a)) { Refresh(); return; }
+                if (idx < 0 || idx >= cardShelf.Count) return false;
+                int before = run.coins;
+                string boughtId = cardShelf[idx].id;
+                bool ok = gm.ShopBuyTerminal(idx);
+                if (ok)
+                {
+                    SetShopDialogue(MerchantBuyLine());
+                    v.PlayBuyFx(idx, before, before - run.coins, flyToDeck: true, deckBefore: deckN, cardId: boughtId);
+                }
+                else
+                {
+                    modal.ShowError("買えない (所持金が足りない・売り切れ)");
+                    SetShopDialogue(cardShelf[idx].sold ? "「それはもう無い」" : "「……金が足りないな」");
+                }
+                v.ResetDoubleClick();
+                return ok;
+            }
+
+            v.onTab = nextTab =>
+            {
+                SwitchShopTab(gm, nextTab);
+                Refresh();
+            };
+
+            v.onDoubleClick = idx =>
+            {
+                if (_shopTab == Game2DShopView.TabShelf)
+                {
+                    if (idx < 0 || idx >= v.shelfItems.Count) return;
+                    var entry = v.shelfItems[idx];
+                    if (entry.disabled || entry.soldOut) return;
+                    string buyName;
+                    int buyPrice;
+                    bool isDiceOverwrite = false, isWeaponOverwrite = false;
+                    if (entry.actionId == Game2DShopView.ActionPack) { buyName = "物資の包"; buyPrice = packPrice; }
+                    else if (entry.actionId == Game2DShopView.ActionLure)
+                    {
+                        if (!ShopManager.CanAddConsumable(run)) return;
+                        buyName = ItemDatabase.DisplayNameOf(ItemIds.Lure);
+                        buyPrice = lurePrice;
+                    }
+                    else if (inv != null && sm != null && entry.actionId >= 0 && entry.actionId < inv.slots.Count)
+                    {
+                        if (!sm.CanBuySlot(entry.actionId, run, out _)) return;
+                        var s = inv.slots[entry.actionId];
+                        buyName = SlotName(s);
+                        buyPrice = sm.EffectiveSlotPrice(entry.actionId, run);
+                        isDiceOverwrite = s.kind == ShopSlotKind.Dice;
+                        isWeaponOverwrite = s.kind == ShopSlotKind.Weapon && HoldsOtherWeapon(run, s.itemId);
+                    }
+                    else return;
+
+                    bool irreversible = isDiceOverwrite || isWeaponOverwrite;
+                    int armed = _weaponArmed;
+                    if (!irreversible && run.shopDoubleClickSkipConfirm)
+                    {
+                        Game2DSfx.Play("ui_confirm");
+                        ExecBuyShelf(idx, armed);
+                        Refresh();
+                        return;
+                    }
+                    if (irreversible)
+                    {
+                        string warnBody = isDiceOverwrite
+                            ? "「" + buyName + "」を " + buyPrice + "G で買いますか？\n今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」と入れ替わります（元に戻せません）。"
+                            : "「" + buyName + "」を " + buyPrice + "G で買いますか？\n装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出します。";
+                        modal.OpenConfirm(
+                            isDiceOverwrite ? "賽の入れ替え確認" : "武器の乗り換え確認",
+                            warnBody,
+                            null,
+                            "買う", buyPrice + "G", "やめる",
+                            _ => { ExecBuyShelf(idx, entry.actionId); Refresh(); },
+                            () => v.ResetDoubleClick());
+                        return;
+                    }
+                    modal.OpenConfirm(
+                        "購入確認",
+                        "「" + buyName + "」を " + buyPrice + "G で買いますか？",
+                        "このラン中は確認しない",
+                        "買う", buyPrice + "G", "やめる",
+                        skip => { bool ok = ExecBuyShelf(idx, armed); if (skip && ok) run.shopDoubleClickSkipConfirm = true; Refresh(); },
+                        () => v.ResetDoubleClick());
+                }
+                else if (_shopTab == Game2DShopView.TabCards)
+                {
+                    if (idx < 0 || idx >= cardShelf.Count) return;
+                    var slot = cardShelf[idx];
+                    if (slot.sold || slot.price > ProvisionPayment.Affordable(run)) return;
+                    if (run.shopDoubleClickSkipConfirm)
+                    {
+                        Game2DSfx.Play("ui_confirm");
+                        ExecBuyCard(idx);
+                        Refresh();
+                        return;
+                    }
+                    string nm = CombatSystem.TerminalCards.DisplayNameOf(slot.id);
+                    int pr = slot.price;
+                    modal.OpenConfirm(
+                        "購入確認",
+                        "「" + nm + "」を " + pr + "G で買いますか？",
+                        "このラン中は確認しない",
+                        "買う", pr + "G", "やめる",
+                        skip => { bool ok = ExecBuyCard(idx); if (skip && ok) run.shopDoubleClickSkipConfirm = true; Refresh(); },
+                        () => v.ResetDoubleClick());
+                }
+            };
+
+            v.onAction = (a, sel) =>
+            {
                 if (a != "rob") _robArmed = false;
-                int armed = _weaponArmed; if (a != "buy" && a != "dbl_buy") _weaponArmed = -1;
+                int armed = _weaponArmed;
+                if (a != "buy") _weaponArmed = -1;
                 switch (a)
                 {
                     case "buy":
-                        ExecBuy(sel, armed);
+                        ExecBuyShelf(sel, armed);
                         break;
-                    case "dbl_buy":
+                    case "buy_card":
+                        ExecBuyCard(sel);
+                        break;
+                    case "reroll":
+                        if (gm.ShopReroll()) SetShopDialogue("「棚を入れ替えた。よく見ろ」");
+                        else { modal.ShowError("振り直せない (所持金が足りない)"); SetShopDialogue("「……金が足りないな」"); }
+                        break;
+                    case "axis":
+                        _shopAxis = true;
+                        break;
+                    case "rob":
+                        if (!_robArmed)
+                        {
+                            _robArmed = true;
+                            SetShopDialogue("「……本気か？ ただでは済まんぞ」\n強盗: 商人と戦う。勝てば棚の品を奪う（以降の店 ×" + ShopManager.RobberySurcharge.ToString("0.#") + "・再押下で実行）", true);
+                        }
+                        else
+                        {
+                            _robArmed = false;
+                            gm.ShopRobbery();
+                        }
+                        break;
+                    case "deck":
+                        _termPick = TermPick.View;
+                        _termDeckPage = 0;
+                        break;
+                    case "remove":
                     {
-                        if (sel < 0 || sel >= d.Items.Count) return;
-                        var it = d.Items[sel];
-                        if (it.disabled || it.soldOut) return;
-                        string buyName; int buyPrice;
-                        bool isDiceOverwrite = false, isWeaponOverwrite = false;
-                        if (sel == packRow) { buyName = "物資の包"; buyPrice = packPrice; }
-                        else if (sel == lureRow)
-                        {
-                            if (!ShopManager.CanAddConsumable(run)) return;
-                            buyName = ItemDatabase.DisplayNameOf(ItemIds.Lure); buyPrice = lurePrice;
-                        }
-                        else if (!_shopSupply && inv != null && sm != null && sel < inv.slots.Count)
-                        {
-                            if (!sm.CanBuySlot(sel, run, out _)) return;
-                            var s = inv.slots[sel];
-                            buyName = SlotName(s);
-                            buyPrice = sm.EffectiveSlotPrice(sel, run);
-                            isDiceOverwrite = s.kind == ShopSlotKind.Dice;
-                            isWeaponOverwrite = s.kind == ShopSlotKind.Weapon && HoldsOtherWeapon(run, s.itemId);
-                        }
-                        else return;
-
-                        bool irreversible = isDiceOverwrite || isWeaponOverwrite;
-                        if (!irreversible && run.shopDoubleClickSkipConfirm)
-                        {
-                            Game2DSfx.Play("ui_confirm");
-                            ExecBuy(sel, armed);
-                            Refresh();
-                            return;
-                        }
-                        if (irreversible)
-                        {
-                            string warnBody = isDiceOverwrite
-                                ? "「" + buyName + "」を " + buyPrice + "G で買いますか？\n今の賽「" + EquippedDie.Label(EquippedDie.IdOf(run)) + "」と入れ替わります（元に戻せません）。"
-                                : "「" + buyName + "」を " + buyPrice + "G で買いますか？\n装備中の「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出します。";
-                            modal.OpenConfirm(
-                                isDiceOverwrite ? "賽の入れ替え確認" : "武器の乗り換え確認",
-                                warnBody,
-                                null,
-                                "買う", buyPrice + "G", "やめる",
-                                _ => { ExecBuy(sel, sel); Refresh(); },
-                                () => modal.ResetDoubleClick());
-                            return;
-                        }
-                        modal.OpenConfirm(
-                            "購入確認",
-                            "「" + buyName + "」を " + buyPrice + "G で買いますか？",
-                            "このラン中は確認しない",
-                            "買う", buyPrice + "G", "やめる",
-                            skip => { bool ok = ExecBuy(sel, armed); if (skip && ok) run.shopDoubleClickSkipConfirm = true; Refresh(); },
-                            () => modal.ResetDoubleClick());
-                        return;
+                        int rmPrice = gm.TerminalRemovePrice;
+                        bool canRemove = gm.CanRemoveTerminal;
+                        if (canRemove && rmPrice <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
+                        else { modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない"); SetShopDialogue(canRemove ? "「……金が足りないな」" : "「それはもう無い」"); }
+                        break;
                     }
-                    case "supply": _shopSupply = !_shopSupply; break;
-                    case "term": _shopTerm = true; _shopSupply = false; break;
-                    case "reroll": if (gm.ShopReroll()) _shopLine = "「棚を入れ替えた。よく見ろ」"; else { modal.ShowError("振り直せない (所持金が足りない)"); _shopLine = "「……金が足りないな」"; } break;
-                    case "axis": _shopAxis = true; break;
-                    case "sellmode": _shopSell = true; _sellPage = 0; if (!gm.ShopSellMode) gm.ToggleShopSellMode(); break;
-                    case "rob": if (!_robArmed) { _robArmed = true; _shopLine = "「……本気か？ ただでは済まんぞ」"; } else { _robArmed = false; gm.ShopRobbery(); } break;
-                    case "leave": gm.ExitShop(); break;
+                    case "sell":
+                    {
+                        if (sellAll == null || sel < 0 || sel >= sellCnt) break;
+                        var e = sellAll[sellFirst + sel];
+                        int before = run.coins;
+                        int held = HeldSellableTotal(run);
+                        if (!gm.ShopSellMode) gm.ToggleShopSellMode();
+                        for (int k = 0; k < 3 && gm.ShopSellSource != e.src; k++) gm.CycleSellSource();
+                        if (gm.ShopSellSource != e.src) { modal.ShowError("売れない"); break; }
+                        gm.ShopSell(e.index);
+                        if (HeldSellableTotal(run) < held)
+                        {
+                            int gain = run.coins - before;
+                            SetShopDialogue("「確かに受け取った」（" + e.baseName + " を売却 +" + gain + "G）");
+                            v.PlaySellFx(sel, before, gain);
+                        }
+                        else modal.ShowError("売れない");
+                        break;
+                    }
+                    case "page":
+                        _sellPage = (_sellPage + 1) % Mathf.Max(1, sellPages);
+                        v.sel = 0;
+                        break;
+                    case "leave":
+                        _robArmed = false;
+                        _weaponArmed = -1;
+                        _shopAxis = false;
+                        if (gm.ShopSellMode) gm.ToggleShopSellMode();
+                        gm.ExitShop();
+                        break;
                 }
                 Refresh();
             };
-            ShopAdvise(d, run, _shopSupply ? 1 : 0);
-            return d;
-        }
 
-        private int _weaponArmed = -1;      // 入れ替えの警告を出した武器の行 (もう一度「買う」で買う)
+            return AttachBag(new ScreenDef
+            {
+                id = "phase",
+                jp = true,
+                title = "ショップ",
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                plate = true,
+                bare = true,
+                canvas = v,
+            }, gm, 30);
+        }
 
         private static bool HoldsOtherWeapon(RunState run, string id) => run != null && !string.IsNullOrEmpty(run.equippedWeaponId) && run.equippedWeaponId != id;
 
@@ -1125,6 +1502,29 @@ namespace UI.Game2D
         private bool _termDeckView;
         private int _termDeckPage;
         private const int TermDeckPerPage = 10;      // 升目 5 列 × 2 段
+
+        private static (string label, Color32 col)[] BuildTerminalCardTags(CombatSystem.TerminalDef t)
+        {
+            if (t == null) return null;
+            var list = new List<(string, Color32)>(4);
+            Color32 kindCol = t.kind == CombatSystem.TerminalKind.Attack
+                ? new Color32(228, 108, 92, 255)
+                : t.kind == CombatSystem.TerminalKind.Block
+                    ? new Color32(118, 176, 232, 255)
+                    : new Color32(122, 206, 136, 255);
+            list.Add((Game2DTerminalLook.KindLabel(t.kind), kindCol));
+            if (!string.IsNullOrEmpty(t.condLabel))
+                list.Add((t.condLabel, new Color32(236, 198, 110, 255)));
+            if (t.chargeCost > 0)
+                list.Add(("充電" + t.chargeCost, new Color32(108, 172, 240, 255)));
+            if (t.capacity > 1 && (string.IsNullOrEmpty(t.condLabel) || t.condLabel.IndexOf(t.capacity.ToString(), System.StringComparison.Ordinal) < 0))
+                list.Add((t.capacity + "個", new Color32(236, 198, 110, 255)));
+            if (t.disposable)
+                list.Add(("使い捨て", new Color32(196, 168, 134, 255)));
+            if (t.permanent)
+                list.Add(("常設", new Color32(162, 208, 232, 255)));
+            return list.ToArray();
+        }
 
         private ScreenDef TerminalReward(GameManager gm)
         {
@@ -1154,6 +1554,9 @@ namespace UI.Game2D
                     desc = t != null ? t.description : null,
                     sub = axisFoot,
                     artWide = Game2DBattleLcd.CardArt(id),
+                    cardKind = t != null ? t.kind : (CombatSystem.TerminalKind?)null,
+                    cardRare = t != null && t.rare,
+                    cardTags = asCards ? BuildTerminalCardTags(t) : null,
                 });
             }
             d.buttons.Add(B("山札に加える", "pick", true));
@@ -1174,13 +1577,13 @@ namespace UI.Game2D
             {
                 switch (a)
                 {
-                    case "pick": gm.ResolveTerminalReward(Mathf.Clamp(sel, 0, offer.Count - 1)); break;
-                    case "skip": gm.ResolveTerminalReward(-1); break;
+                    case "pick": gm.ResolveTerminalReward(Mathf.Clamp(sel, 0, offer.Count - 1)); CompleteRewardSub(); break;
+                    case "skip": gm.ResolveTerminalReward(-1); CompleteRewardSub(); break;
                     case "deck": _termDeckView = true; _termDeckPage = 0; break;
                 }
                 Refresh();
             };
-            return d;
+            return AttachBag(d, gm, 9);
         }
 
         /// <summary>今の山札の中身 (名前ごとの枚数)。 並びは定義の順 (基本 → コモン → レア → 軸 → 使い捨て)。</summary>
@@ -1244,8 +1647,13 @@ namespace UI.Game2D
                 else if (a == "remove" && pick && sel >= 0 && sel < cnt)
                 {
                     int at = deck.IndexOf(names[first + sel]);
-                    bool ok = _termPick == TermPick.Shop ? gm.ShopRemoveTerminal(at) : evRemove ? gm.ResolveEventTerminalRemoval(at) : gm.RestRemoveTerminal(at);
-                    if (ok) _termPick = TermPick.None;
+                    bool isShopRemove = _termPick == TermPick.Shop;
+                    bool ok = isShopRemove ? gm.ShopRemoveTerminal(at) : evRemove ? gm.ResolveEventTerminalRemoval(at) : gm.RestRemoveTerminal(at);
+                    if (ok)
+                    {
+                        _termPick = TermPick.None;
+                        if (isShopRemove) SetShopDialogue("「……1 枚、引き取った」");
+                    }
                     else modal.ShowError("抜けない (所持金が足りない・山札が手札の枚数を下回る・最後の攻撃のカード)");
                 }
                 Refresh();
@@ -1264,7 +1672,7 @@ namespace UI.Game2D
             d.buttons.Add(B("入れ替える", "swap", true));
             d.buttons.Add(B("今のままにする", "keep"));
             d.footer = "入れ替えると今の武器は手放す／ホイール・↑↓で長文スクロール";
-            d.onAction = (a, _) => { Loadout.ResolvePendingWeapon(run, a == "swap"); Refresh(); };
+            d.onAction = (a, _) => { Loadout.ResolvePendingWeapon(run, a == "swap"); CompleteRewardSub(); Refresh(); };
             return d;
         }
 
@@ -1373,7 +1781,7 @@ namespace UI.Game2D
             {
                 bool glint = false;
                 upR = dnR = default;
-                p.Box(r.x, r.y, r.width, r.height, isNew ? Game2DKit.Off : Game2DKit.OffBody, isNew ? Game2DKit.Gold : Game2DKit.Khaki);
+                p.SubPane(r.x, r.y, r.width, r.height, isNew ? Game2DKit.Off : Game2DKit.OffBody, isNew ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
                 int pad = 5, x0 = r.x + pad, y = r.y + 3, iw = r.width - pad * 2, LH = Game2DJpFont.LineH;
                 // 見出し行 (装備中 / 新武器 ＋ 家系・段)
                 Game2DJpFont.Draw(p, badge, x0, y, isNew ? Game2DKit.Gold : Game2DKit.Dim);
@@ -1396,13 +1804,13 @@ namespace UI.Game2D
                 }
                 else
                 {
-                    p.Box(ix, iy, 18, 18, Game2DKit.OffBody, Game2DKit.Dim);
+                    p.SubPane(ix, iy, 18, 18, Game2DKit.Off, Game2DKit.K5bGoldDim);
                     var ic = Game2DKit.ItemIcon(id); if (ic != null) p.Sprite(ic, ix + 1, iy + 1, 16, 16);
                 }
                 string name = WeaponLabel(id) + (plus > 0 ? "+" : "");
                 Game2DJpFont.Draw(p, Game2DJpFont.Clip(name, iw - 23), ix + 22, iy + (18 - Game2DJpFont.Cell) / 2, isNew ? Game2DKit.Ivory : Game2DKit.Ink);
                 y += 20;
-                p.Rect(x0, y, iw, 1, Game2DKit.Faint); y += 3;
+                p.Rect(x0, y, iw, 1, Game2DKit.K5bGoldDim); y += 3;
 
                 // 実仕様 4 ステータス比較 (2×2 コンパクト配列: 左列 攻撃/防御 86 dot・右列 会心/貫通 107 dot で CharGap=2 でも差分まで収まる)
                 int leftW = Mathf.Min(86, (iw - 4) / 2);
@@ -1414,7 +1822,7 @@ namespace UI.Game2D
                 DrawStatCell(p, x0, x0R, y, "防御", w != null ? def.ToString() : "―", isNew && w != null ? dDef : 0, "");
                 DrawStatCell(p, x1, x1R, y, "貫通", w != null ? pen.ToString() : "―", isNew && w != null ? dPen : 0, "");
                 y += LH + 2;
-                p.Rect(x0, y, iw, 1, Game2DKit.Faint); y += 3;
+                p.Rect(x0, y, iw, 1, Game2DKit.K5bGoldDim); y += 3;
 
                 // 解禁スキル一覧 + スクロール可能な詳細説明欄
                 string desc = BuildWeaponDesc(id, w, plus, out var activeSkills);
@@ -1447,10 +1855,7 @@ namespace UI.Game2D
                     int dy = y + sh - 5;
                     p.Rect(sx + 1, dy, 5, 1, dnC); p.Rect(sx + 2, dy + 1, 3, 1, dnC); p.Set(sx + 3, dy + 2, dnC);
                     int trackY = y + 9, trackH = Mathf.Max(8, sh - 18);
-                    p.Rect(sx + 3, trackY, 1, trackH, Game2DKit.Faint);
-                    int thumbH = Mathf.Max(6, trackH * maxLines / Mathf.Max(1, lines.Count));
-                    int thumbY = trackY + (trackH - thumbH) * scroll / Mathf.Max(1, maxScroll);
-                    p.Rect(sx + 2, thumbY, 3, thumbH, Game2DKit.Gold);
+                    p.ScrollBar(sx + 1, trackY, 4, trackH, scroll, maxLines, lines.Count, false);
                 }
                 return glint;
             }
@@ -1529,46 +1934,6 @@ namespace UI.Game2D
         private static int HeldSellableTotal(RunState run)
             => (run.ownedPassiveItems?.Count ?? 0) + (run.ownedConsumables?.Count ?? 0) + run.weaponMaterials;
 
-        private ScreenDef ShopSell(GameManager gm)
-        {
-            var run = gm.Run; var list = SellList(run);
-            int pages = SlicePage(list.Count, SellPerPage, ref _sellPage, out int first, out int cnt);
-            var d = ShopDef(gm, 3); d.cols = 2;
-            for (int i = 0; i < cnt; i++) { var e = list[first + i]; d.Items.Add(new ModalItem { name = e.name, desc = e.desc, icon = e.icon, rarity = e.rarity, value = e.price }); }
-            if (list.Count == 0) d.body = "売れる物を持っていない。";
-            else d.footer = "売値に幅がある品は、範囲内で決まる（同品は 1 つずつ売却）";
-            d.buttons.Add(LeaveBtn());
-            AddNextPageButton(d, _sellPage, pages);
-            d.buttons.Add(new ModalBtn { label = "売る", action = "sell", primary = true, selValue = true });
-            d.onAction = (a, sel) =>
-            {
-                if (ShopTab(gm, a)) { Refresh(); return; }
-                switch (a)
-                {
-                    case "sell":
-                    {
-                        if (sel < 0 || sel >= cnt) break;
-                        var e = list[first + sel]; int before = run.coins;
-                        // 売れたかは持ち物の数で見る (売値 0G の品は売っても所持金が増えない)
-                        int held = HeldSellableTotal(run);
-                        // GameManager の売却は「売る対象の種類」を切り替えてから番号で売る (キー操作と同じ口)
-                        if (!gm.ShopSellMode) gm.ToggleShopSellMode();
-                        for (int k = 0; k < 3 && gm.ShopSellSource != e.src; k++) gm.CycleSellSource();      // 種類は 3 つ (パッシブ・消耗品・素材) を回る
-                        if (gm.ShopSellSource != e.src) { modal.ShowError("売れない"); break; }
-                        gm.ShopSell(e.index);
-                        if (HeldSellableTotal(run) < held) { _shopLine = "「確かに受け取った」"; modal.ShowToast(e.baseName + " を売った +" + (run.coins - before) + "G"); modal.SellFx(sel, before, run.coins - before); }
-                        else modal.ShowError("売れない");
-                        break;
-                    }
-                    case "page": _sellPage = (_sellPage + 1) % pages; break;
-                    case "leave": ShopTab(gm, ShopTabActs[0]); gm.ExitShop(); break;
-                }
-                Refresh();
-            };
-            ShopAdvise(d, run, 3);
-            return d;
-        }
-
         private static string SlotName(ShopSlot s)
         {
             switch (s.kind)
@@ -1603,15 +1968,8 @@ namespace UI.Game2D
             return SlotItemData(s)?.description;
         }
 
-        // ── イベント ──
-
-        // 頁送り (2026-11-13・EventPaging): 導入は「／」の段落ごとに 1 頁、 長い段落と結果の文は行数で割る。 選択肢は最後の頁だけ。
-        //   頁の位置は画面だけが持つ (進行・セーブには入れない)。 導入 / 結果 / 別のイベントに替わったら最初の頁へ戻る。
-        //   _evEpoch は選んだ回数 (OnEventResolved) ── ランダムイベントの振り直しで同じイベントに戻っても最初の頁から出す。
-        // 2026-11-16: 窓 1 枚から全画面の配置 (背景の絵・左下に本文の板・右に選択肢の列) へ (EventScreenView・EventLayout・作者が見本で承認)。
-        //   絵は窓 (GUI の層) でなく液晶の中身として写す (Game2DEventScreen・液晶の効果を戦闘・結末とそろえる)。 Event() は窓の中身を返さず (null)、 _evBuilt を立てる。
-        //   選択肢の箱を押すと選ぶだけ・確定は操作の行の [選ぶ] か数字のキー (今までの「行を選んでから [選ぶ]」と同じ・誤って即決しない)。
-        private int _evPage, _evEpoch; private string _evKey; private EventPaging.Plan _evPlan; private bool _evResolved; private bool _evBuilt;
+        // ── イベント (v3: 下部 30% 全幅縦スクロール本文帯 + 右上の選択肢列) ──
+        private int _evEpoch; private string _evKey; private List<string> _evLines; private bool _evResolved; private bool _evBuilt;
         private readonly EventScreenView _evView = new EventScreenView(); private string _evSelFor; private EventDefinition _evSeen; private bool _evSeenResolved;
 
         private ScreenDef Event(GameManager gm)
@@ -1620,25 +1978,31 @@ namespace UI.Game2D
             var run = gm.Run;
             bool resolved = gm.EventChoiceResolved;
             string text = resolved ? (string.IsNullOrEmpty(_eventResult) ? "……" : _eventResult) : ev?.flavor;
-            var plan = resolved ? EventPaging.Result(text, Game2DJpFont.Advance, Game2DJpFont.LineH) : EventPaging.Intro(text, Game2DJpFont.Advance, Game2DJpFont.LineH);      // 行間・字間の設定は実行時に読む
+            var allLines = EventPaging.BuildScrollLines(text, Game2DJpFont.Advance);
             string key = (resolved ? "r:" : "i:") + Game2DJpFont.LineH + ":" + Game2DJpFont.CharGap + ":" + _evEpoch + ":" + (ev != null ? ev.name : "") + ":" + text;
             bool fresh = key != _evKey;
-            if (fresh) { _evKey = key; _evPage = 0; }
-            _evPage = plan.Clamp(_evPage); _evPlan = plan; _evResolved = resolved; _evBuilt = true;
-            bool last = plan.IsLast(_evPage);
+            if (fresh)
+            {
+                _evKey = key; _evView.scrollLine = 0;
+                if (!resolved) { _evView.dieOverlay.Clear(); _evView.rollingLines = null; }
+            }
+            _evLines = allLines; _evResolved = resolved; _evBuilt = true;
 
             var v = _evView;
             v.backdrop = EventScreenView.BackdropName(ev);
             v.title = ev != null ? ev.name : "イベント";
-            v.bar = EventBar(gm); v.pageMark = plan.Mark(_evPage); v.lines = plan.Lines(_evPage);
-            v.lineColors = resolved && _eventHasLog ? BuildEventResultLineColors(plan, _evPage) : null;
+            v.bar = EventBar(gm); v.pageMark = null; v.lines = allLines;
+            v.lineColors = resolved && _eventHasLog ? BuildEventResultLineColors(allLines) : null;
             v.buttons.Clear(); v.choices = null;
-            if (_evPage > 0) v.buttons.Add(new EventScreenView.Btn { label = "前へ", action = "prev" });
-            if (!last) { v.buttons.Add(new EventScreenView.Btn { label = "次へ", action = "page", primary = true }); v.hint = "Space 次へ"; }
-            else if (resolved || ev == null || ev.choices.Count == 0) { v.buttons.Add(new EventScreenView.Btn { label = "次へ", action = "next", primary = true }); v.hint = "Space 次へ"; }
+            bool canScroll = allLines.Count > EventPaging.LinesPerPage(Game2DJpFont.LineH);
+            if (resolved || ev == null || ev.choices.Count == 0)
+            {
+                v.buttons.Add(new EventScreenView.Btn { label = "続ける", action = "next", primary = true });
+                v.hint = canScroll ? "Enter 続ける / ホイールで本文送り" : "Enter 続ける";
+            }
             else
             {
-                // 選択肢 (最後の頁だけ): 名前・見せる代償の札・選べないか・捕捉中の見込み・箱の下の説明
+                // 導入直後から全選択肢を右上列へ表示する (頁送り不要)
                 v.choices = new List<EventScreenView.Choice>();
                 int first = -1;
                 for (int i = 0; i < ev.choices.Count; i++)
@@ -1648,27 +2012,44 @@ namespace UI.Game2D
                     if (ok && first < 0) first = i;
                     int stormDmg = EventEncounter.StormWaitDamageNow(c.TurnCost);
                     bool stormLethal = stormDmg > 0 && run != null && c.EstimateWorstHpAfter(run.playerHP, run.playerMaxHP) <= stormDmg;
+                    var dr = FindDieRollEffect(c.effects);
+                    EventDieCheckSpec? dieSpec = null;
+                    if (dr != null)
+                    {
+                        string dieId = EquippedDie.IdOf(run);
+                        var faces = EquippedDie.FacesOf(dieId);
+                        dieSpec = new EventDieCheckSpec
+                        {
+                            kind = MapDieCheckKind(dr.dieRollKind),
+                            target = dr.amount,
+                            dieId = dieId,
+                            dieLabel = EquippedDie.Label(dieId),
+                            faces = faces,
+                            chance = EventEffectRoles.DieRollChance(faces, dr.dieRollKind, dr.amount),
+                        };
+                    }
                     v.choices.Add(new EventScreenView.Choice
                     {
                         name = c.text, chips = c.CostChips(stormDmg, stormLethal), disabled = !ok,
                         warnTurns = EventEncounter.WouldBeCaught(c.TurnCost) || stormDmg > 0,
                         dangerNote = stormLethal,
                         note = EventEncounter.DescribeNote(ev, i, run),
+                        dieCheck = dieSpec,
                     });
                 }
                 int evAdv = Ask(GameHooks.AdviceEvent);
                 if (evAdv >= 0 && evAdv < v.choices.Count) v.choices[evAdv].name = "[ULTRA] " + v.choices[evAdv].name;
-                if (_evSelFor != key) { _evSelFor = key; v.ResetSelection(Mathf.Max(0, first)); }      // 選択肢が初めて出た時に、 最初の選べる箱を選んでおく
+                if (_evSelFor != key) { _evSelFor = key; v.ResetSelection(Mathf.Max(0, first)); }
                 v.buttons.Add(new EventScreenView.Btn { label = "選ぶ", action = "pick", primary = true });
-                v.hint = ev.choices.Count > 1 ? KeyGlyph.D1 + "〜" + KeyGlyph.Digit(Mathf.Min(9, ev.choices.Count)) + " で選ぶ" : KeyGlyph.D1 + " で選ぶ";
+                string numHint = ev.choices.Count > 1 ? "1〜" + Mathf.Min(9, ev.choices.Count) : "1";
+                v.hint = canScroll ? numHint + " 選択 / Enter 決定 / ホイールで本文送り" : numHint + " 選択 / Enter 決定";
             }
             if (fresh && v.choices == null) v.ResetSelection(0);
+            v.onBag = () => OpenBag(gm);
             v.onAction = (a, sel) =>
             {
                 switch (a)
                 {
-                    case "prev": EventPageStep(-1, false); return;      // 押した音は画面 (EventScreenView) が鳴らす
-                    case "page": EventPageStep(+1, false); return;
                     case "next": gm.ConfirmEventEncounter(); break;
                     case "pick": if (ev != null && sel >= 0 && sel < ev.choices.Count) gm.ResolveEventChoice(sel); break;
                 }
@@ -1677,47 +2058,40 @@ namespace UI.Game2D
             return null;      // 窓は使わない (Update が _evBuilt を見て液晶の板に出す)
         }
 
-        /// <summary>イベント結果頁の行色一覧 (1 頁目先頭の効果ブロックは得失で色分けし、 空行以降の本文は既定の本文色)。</summary>
-        private static List<Color32> BuildEventResultLineColors(EventPaging.Plan plan, int page)
+        /// <summary>イベント結果全行の行色一覧 (先頭の効果ブロックは得失で色分けし、 空行以降の本文は既定の本文色)。</summary>
+        private static List<Color32> BuildEventResultLineColors(List<string> allLines)
         {
-            if (plan?.pages == null || page < 0 || page >= plan.pages.Count) return null;
+            if (allLines == null || allLines.Count == 0) return null;
+            var cols = new List<Color32>(allLines.Count);
             bool inEffects = true;
             var curCol = EventScreenView.NarrativeColor;
-            for (int pi = 0; pi <= page; pi++)
+            for (int i = 0; i < allLines.Count; i++)
             {
-                var plines = plan.pages[pi];
-                var cols = pi == page ? new List<Color32>(plines.Count) : null;
-                for (int li = 0; li < plines.Count; li++)
+                string ln = allLines[i];
+                if (inEffects)
                 {
-                    string ln = plines[li];
-                    if (inEffects)
-                    {
-                        if (string.IsNullOrEmpty(ln)) { inEffects = false; curCol = EventScreenView.NarrativeColor; }
-                        else if (ln.StartsWith("・")) curCol = EventScreenView.ResultColorForKind(EventScreenView.ClassifyResultLog(ln));
-                    }
-                    cols?.Add(inEffects ? curCol : EventScreenView.NarrativeColor);
+                    if (string.IsNullOrEmpty(ln)) { inEffects = false; curCol = EventScreenView.NarrativeColor; }
+                    else if (ln.StartsWith("・")) curCol = EventScreenView.ResultColorForKind(EventScreenView.ClassifyResultLog(ln));
                 }
-                if (pi == page) return cols;
+                cols.Add(inEffects ? curCol : EventScreenView.NarrativeColor);
             }
-            return null;
+            return cols;
         }
 
-        /// <summary>イベントの画面の上の帯の値 (2026-11-16): HP・物資・ゴールド・素材・ターン・捕捉中 (地図の帯 Game2DNavExtras と同じ所から読む)。
-        /// 航行マップの無い層では、 ターンと捕捉中を出さない (詰めて並べる)。 結果の頁では選んだ効果の後の値: HP・物資・ゴールド・素材は選んだ時に適用済み、
-        /// ターンは地図へ戻る時に進むので、 まだ進めていない分 (EventEncounter.PendingTurns) を足して見せる。 捕捉中の見込みは今の値 (ターンが進む前)。</summary>
+        /// <summary>イベントの画面の上の帯の値: アイコン付き HP・物資・ゴールド・素材・ターン・捕捉中。</summary>
         private static List<EventLayout.BarItem> EventBar(GameManager gm)
         {
             var run = gm.Run; var list = new List<EventLayout.BarItem>();
             if (run == null) return list;
-            list.Add(new EventLayout.BarItem { label = "HP", value = run.playerHP + "/" + run.playerMaxHP });
+            list.Add(new EventLayout.BarItem { icon = "heart", value = run.playerHP + "/" + run.playerMaxHP });
             list.Add(new EventLayout.BarItem { label = "物資", value = run.provision.ToString() });
-            list.Add(new EventLayout.BarItem { value = run.coins + "G" });
+            list.Add(new EventLayout.BarItem { icon = "coin", value = run.coins + "G" });
             list.Add(new EventLayout.BarItem { label = "素材", value = run.weaponMaterials.ToString() });
             var sim = gm.FreeMap;
             if (sim != null)
             {
                 int pending = EventEncounter.Instance != null ? EventEncounter.Instance.PendingTurns : 0;
-                list.Add(new EventLayout.BarItem { label = "ターン", value = (sim.Turn + pending).ToString() });
+                list.Add(new EventLayout.BarItem { icon = "hourglass", label = "ターン", value = (sim.Turn + pending).ToString() });
             }
             var eta = EventEncounter.CatchEtaNow();
             if (eta.Valid) list.Add(new EventLayout.BarItem { label = "捕捉中", value = "あと" + eta.turns, warn = true });
@@ -1725,38 +2099,61 @@ namespace UI.Game2D
             return list;
         }
 
-        /// <summary>頁を 1 つ送る・戻す (画面の中だけ)。</summary>
-        private void EventPageStep(int dir, bool sound)
-        {
-            if (_evPlan == null) return;
-            int p = _evPlan.Clamp(_evPage + dir);
-            if (p == _evPage) return;
-            _evPage = p; if (sound) Game2DSfx.Play("ui_click"); Refresh();
-        }
-
-        /// <summary>イベントの画面のキー (手引きの板と同じ操作): Space / Enter / → で次の頁 (結果の最後の頁では地図へ戻る)・← / Backspace で前の頁・
-        /// 1〜9 は最後の頁 (選択肢が出ている頁) でだけ選ぶ。 この間 GameManager のイベントのキー (<see cref="GameManager.EventKeysByScreen"/>) は止める
-        /// ── 止めないと Space が結果の頁を飛ばして地図へ戻し、 数字が見えていない選択肢を選んでいた。</summary>
+        /// <summary>イベントの画面のキー (v3 縦スクロール対応):
+        /// PageUp/PageDown (±画面行数)・←/→ (±1 行) で本文スクロール。 結果表示中 (選択肢なし) は ↑/↓ でもスクロール、 Enter/Space で続ける。
+        /// 選択肢表示中は ↑/↓・1〜9 で選択移動、 Enter/Space で確定。</summary>
         private void EventKeys(GameManager gm)
         {
-            if (_evPlan == null || Game2DTutorial.Blocking) return;
+            if (_evLines == null || Game2DTutorial.Blocking) return;
+            var v = _evView;
+            int vis = EventPaging.LinesPerPage(Game2DJpFont.LineH);
             bool space = Input.GetKeyDown(KeyCode.Space);
-            bool next = space || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.RightArrow);
-            bool prev = Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.Backspace);
             if (space) GameManager.ScreenUsedSpaceFrame = Time.frameCount;     // 同じ Space が地図 (待つ) へ流れないように
-            if (prev) { EventPageStep(-1, true); return; }
-            bool last = _evPlan.IsLast(_evPage);
-            if (next)
+            bool confirm = space || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            if (v.dieOverlay.IsRolling)
             {
-                if (!last) EventPageStep(+1, true);
-                else if (_evResolved) { Game2DSfx.Play("ui_confirm"); gm.ConfirmEventEncounter(); Refresh(); }
-                return;          // 選択肢の頁の Space は何もしない (読み飛ばしの連打で選ばないように)
+                if (confirm || Input.GetKeyDown(KeyCode.Escape))
+                {
+                    if (v.dieOverlay.SkipToVerdict()) Game2DEventScreen.MarkDirty();
+                }
+                return;
             }
-            if (!last || _evResolved) return;
+            if (Input.GetKeyDown(KeyCode.I)) { Game2DSfx.Play("ui_click"); OpenBag(gm); return; }
+            bool pu = Input.GetKeyDown(KeyCode.PageUp), pd = Input.GetKeyDown(KeyCode.PageDown);
+            bool lf = Input.GetKeyDown(KeyCode.LeftArrow), rt = Input.GetKeyDown(KeyCode.RightArrow);
+            bool up = Input.GetKeyDown(KeyCode.UpArrow), dn = Input.GetKeyDown(KeyCode.DownArrow);
+
+            if (pu || pd) { if (v.ScrollBy(pu ? -vis : vis)) { Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); } return; }
+            if (lf || rt) { if (v.ScrollBy(lf ? -1 : 1)) { Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); } return; }
+
+            if (_evResolved || v.choices == null || v.choices.Count == 0)
+            {
+                if (up || dn) { if (v.ScrollBy(up ? -1 : 1)) { Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); } return; }
+                if (confirm) { Game2DSfx.Play("ui_confirm"); gm.ConfirmEventEncounter(); Refresh(); }
+                return;
+            }
+
             var ev = EventEncounter.Instance != null ? EventEncounter.Instance.Current : null;
             if (ev == null) return;
-            for (int i = 0; i < Mathf.Min(ev.choices.Count, 9); i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) { Game2DSfx.Play("ui_confirm"); gm.ResolveEventChoice(i); Refresh(); return; }      // ボタン「選ぶ」(窓が ui_confirm を鳴らす) と同じ音 (#321)
+            if (up || dn)
+            {
+                int next = Mathf.Clamp(v.sel + (up ? -1 : 1), 0, v.choices.Count - 1);
+                if (next != v.sel) { v.sel = next; Game2DSfx.Play("ui_hover", 0.7f); Game2DEventScreen.MarkDirty(); }
+                return;
+            }
+            for (int i = 0; i < Mathf.Min(v.choices.Count, 9); i++)
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i) || Input.GetKeyDown(KeyCode.Keypad1 + i))
+                {
+                    if (v.sel != i) { v.sel = i; Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); }
+                    return;
+                }
+            }
+            if (confirm && v.sel >= 0 && v.sel < v.choices.Count)
+            {
+                if (v.choices[v.sel].disabled) { Game2DSfx.Error(); return; }
+                Game2DSfx.Play("ui_confirm"); gm.ResolveEventChoice(v.sel); Refresh();
+            }
         }
 
         /// <summary>報酬の窓に「不安定 +N（累計 M）」(この戦闘で溜まった分・<see cref="GameManager.BattleInstabilityLine"/>) を足す。 溜まっていなければ何もしない。
@@ -1775,41 +2172,178 @@ namespace UI.Game2D
             else d.sub = string.IsNullOrEmpty(d.sub) ? inst : d.sub + "・" + inst;
         }
 
-        // ── 報酬 ──
+        // ── 報酬 (吊り下げ看板ハブ + 各報酬サブ選択画面) ──
 
-        private ScreenDef Reward(GameManager gm)
+        private void CompleteRewardSub()
         {
-            var d = New("報酬", _lastCoinsGained > 0 ? "+" + _lastCoinsGained + "G" : null);
-            if (gm.HasPendingRewardChoice)
+            if (_rewardSub == RewardSub.None) return;
+            int idx = -1;
+            if (_rewardBoard != null && _activeRewardRow != null)
             {
-                var offer = gm.CurrentRewardChoice;
-                bool relicPair = ItemSystem.AxisPool.SkipGoldFor(offer) > 0;
-                string pickLine = offer.Count >= 3 ? "3 つから 1 つを受け取る。" : offer.Count == 2 ? "どちらか 1 つを受け取る。" : "受け取るか選ぶ。";
-                d.body = relicPair ? pickLine + " 見送ればゴールドになる。" : pickLine;
-                foreach (var id in offer) d.Items.Add(OfferRow(id));
-                string runSub = RunSubInfo(gm.Run);
-                d.w = 460; d.cards = true; d.sub = string.IsNullOrEmpty(runSub) ? null : runSub;      // 計器収納時の判断材料 (HP・所持金) を下端に併記 (P-34)
-                d.buttons.Add(B("受け取る", "pick", true));
-                if (relicPair) { d.buttons.Add(SkipButton(offer)); Advise(d, GameHooks.AdviceOffer, offer, "skip"); }      // BOT が選ぶのは秘宝の択だけ
-                int n = offer.Count;
-                d.onAction = (act, sel) => { if (act == "pick") gm.ResolveRewardChoice(Mathf.Clamp(sel, 0, n - 1)); else if (act == "skip") gm.ResolveRewardChoice(-1); Refresh(); };
-                return d;
+                _activeRewardRow.claimed = true;
+                for (int i = 0; i < _rewardBoard.Rows.Count; i++)
+                    if (ReferenceEquals(_rewardBoard.Rows[i], _activeRewardRow)) { idx = i; break; }
             }
-            d.body = _lastCoinsGained > 0 ? _lastCoinsGained + "G を手に入れた。" : "戦利品を手に入れた。";
-            // 時限デバフ〈徒労〉/ 時限バフ〈開眼〉が掛かった戦闘 (2026-11-13): 何も得られなかったのが〈徒労〉のせいだと分かる 1 行 / 2 倍になった 1 行
-            string boon = gm.BattleBoonLine;
-            //   〈徒労〉の別の形 (LayerLong・2026-11-14) はゴールドが出るので、 〈開眼〉と同じく後ろに足す。 既定の形 (UntilKing) と旧い形 (Stacks) は何も得られないので置き換える
-            bool toilNothing = gm.LastBattleBoon == EventSystem.TimedEffects.BattleBoon.Toil && GameHooks.ToilMode != EventSystem.TimedEffects.ToilMode.LayerLong;
-            if (boon != null) d.body = toilNothing ? boon + "。" : d.body + "\n" + boon + "。";
-            AddInstabilityLine(gm, d, 0);      // 不安定化 (2026-11-13): この戦闘で溜まった分 (エスカレーション・勝ち・報酬の秘宝)
-            d.buttons.Add(B("次へ", "ok", true));
-            d.onAction = (act, _) => { _lastCoinsGained = 0; gm.ConfirmReward(); Refresh(); };
-            return d;
+            _rewardSub = RewardSub.None;
+            _activeRewardRow = null;
+            _termDeckView = false;
+            _rewardBoard?.NotifyRowsUpdated(idx);
         }
+
+        private ScreenDef RewardHub(GameManager gm)
+        {
+            var run = gm.Run;
+            if (_rewardSub == RewardSub.Weapon && run != null && run.pendingWeaponIds.Count > 0) return WeaponSwap(gm);
+            if (_rewardSub == RewardSub.Terminal && run != null && run.pendingTerminalOffer.Count > 0) return TerminalReward(gm);
+            if (_rewardSub == RewardSub.Choice && gm.HasPendingRewardChoice) return RewardChoiceModal(gm);
+            if (_rewardSub != RewardSub.None) CompleteRewardSub();
+            _termDeckView = false;
+
+            if (_rewardBoard == null) _rewardBoard = new Game2DRewardBoardView();
+            if (!_rewardSessionOpen)
+            {
+                _rewardSessionOpen = true;
+                var rows = new List<Game2DRewardBoardView.Row>(4);
+                string boon = gm.BattleBoonLine;
+                bool toilNothing = gm.LastBattleBoon == EventSystem.TimedEffects.BattleBoon.Toil && GameHooks.ToilMode != EventSystem.TimedEffects.ToilMode.LayerLong;
+                if (_lastCoinsGained > 0 || (run != null && run.pendingTerminalOffer.Count == 0 && !gm.HasPendingRewardChoice && run.pendingWeaponIds.Count == 0))
+                {
+                    rows.Add(new Game2DRewardBoardView.Row
+                    {
+                        kind = Game2DRewardBoardView.RowKind.Gold,
+                        title = _lastCoinsGained > 0 ? "+" + _lastCoinsGained + "G" : "戦利品",
+                        sub = toilNothing && boon != null ? boon : "戦利品の硬貨",
+                        accent = Game2DKit.Gold,
+                    });
+                }
+                if (run != null && run.pendingTerminalOffer.Count > 0 && !gm.TerminalOfferFromEvent)
+                {
+                    rows.Add(new Game2DRewardBoardView.Row
+                    {
+                        kind = Game2DRewardBoardView.RowKind.Card,
+                        title = "カードの報酬",
+                        sub = run.pendingTerminalOffer.Count + " 択から 1 枚",
+                        accent = Game2DKit.Blue,
+                    });
+                }
+                int choices = gm.PendingRewardChoiceCount;
+                for (int c = 0; c < choices; c++)
+                {
+                    int optCnt = gm.CurrentRewardChoice != null && gm.CurrentRewardChoice.Count > 0 ? gm.CurrentRewardChoice.Count : 3;
+                    rows.Add(new Game2DRewardBoardView.Row
+                    {
+                        kind = Game2DRewardBoardView.RowKind.Relic,
+                        title = choices > 1 ? "秘宝の報酬 (" + (c + 1) + "/" + choices + ")" : "秘宝の報酬",
+                        sub = optCnt + " 択から 1 品",
+                        accent = Game2DKit.Amber,
+                    });
+                }
+                if (run != null && run.pendingWeaponIds.Count > 0)
+                {
+                    string wid = run.pendingWeaponIds[0];
+                    var wItem = ItemDatabase.Instance != null ? ItemDatabase.Instance.GetItem(wid) : null;
+                    string wName = ItemDatabase.DisplayNameOf(wid) ?? "新武器";
+                    rows.Add(new Game2DRewardBoardView.Row
+                    {
+                        kind = Game2DRewardBoardView.RowKind.Weapon,
+                        title = "新武器を比較",
+                        sub = wName,
+                        iconId = wid,
+                        rarity = wItem != null ? wItem.rarity : ItemRarity.SILVER,
+                        accent = Game2DKit.K5bSilver,
+                    });
+                }
+                string inst = gm.BattleInstabilityLine();
+                string note = !string.IsNullOrEmpty(boon) && !string.IsNullOrEmpty(inst) ? boon + "・" + inst : (!string.IsNullOrEmpty(boon) ? boon : inst);
+                string bg = Battle.BattleBackdrops.NameForCurrent(gm.CurrentEnemy?.id);
+                _rewardBoard.BeginSession(rows, bg, note, run != null ? run.playerHP : 0, run != null ? run.playerMaxHP : 1, LastStand.IsActive(run));
+            }
+            else if (run != null)
+            {
+                _rewardBoard.playerHp = run.playerHP;
+                _rewardBoard.playerMaxHp = Mathf.Max(1, run.playerMaxHP);
+                _rewardBoard.lastStandActive = LastStand.IsActive(run);
+            }
+
+            _rewardBoard.onClickRow = row =>
+            {
+                if (row == null || row.claimed) return;
+                if (row.kind == Game2DRewardBoardView.RowKind.Gold)
+                {
+                    row.claimed = true;
+                    Game2DSfx.DiceCoin(Mathf.Max(1, _lastCoinsGained));
+                    int idx = -1;
+                    for (int i = 0; i < _rewardBoard.Rows.Count; i++) if (ReferenceEquals(_rewardBoard.Rows[i], row)) { idx = i; break; }
+                    _rewardBoard.NotifyRowsUpdated(idx, Game2DKit.Gold);
+                    return;
+                }
+                Game2DSfx.Play("ui_confirm");
+                _activeRewardRow = row;
+                _rewardSub = row.kind == Game2DRewardBoardView.RowKind.Card ? RewardSub.Terminal
+                           : row.kind == Game2DRewardBoardView.RowKind.Relic ? RewardSub.Choice
+                           : RewardSub.Weapon;
+                Refresh();
+            };
+            _rewardBoard.onSkipAll = () =>
+            {
+                if (run != null && run.pendingTerminalOffer.Count > 0 && !gm.TerminalOfferFromEvent) gm.ResolveTerminalReward(-1);
+                gm.SkipPendingRewardChoices();
+                if (run != null) while (run.pendingWeaponIds.Count > 0) Loadout.ResolvePendingWeapon(run, false);
+                foreach (var r in _rewardBoard.Rows) r.claimed = true;
+                _rewardBoard.StartRetract();
+            };
+            _rewardBoard.onFinish = () =>
+            {
+                _lastCoinsGained = 0;
+                _rewardSessionOpen = false;
+                _rewardSub = RewardSub.None;
+                _activeRewardRow = null;
+                gm.ConfirmReward();
+                Refresh();
+            };
+
+            return new ScreenDef
+            {
+                id = "phase",
+                jp = true,
+                title = "戦利品",
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                plate = true,
+                bare = true,
+                canvas = _rewardBoard,
+            };
+        }
+
+        private ScreenDef RewardChoiceModal(GameManager gm)
+        {
+            var offer = gm.CurrentRewardChoice;
+            bool relicPair = ItemSystem.AxisPool.SkipGoldFor(offer) > 0;
+            var d = New(relicPair ? "秘宝を選ぶ" : "報酬", _lastCoinsGained > 0 ? "+" + _lastCoinsGained + "G" : null);
+            string pickLine = offer.Count >= 3 ? "3 つから 1 つを受け取る。" : offer.Count == 2 ? "どちらか 1 つを受け取る。" : "受け取るか選ぶ。";
+            d.body = relicPair ? pickLine + " 見送ればゴールドになる。" : pickLine;
+            foreach (var id in offer) d.Items.Add(OfferRow(id));
+            string runSub = RunSubInfo(gm.Run);
+            d.w = 460; d.cards = true; d.sub = string.IsNullOrEmpty(runSub) ? null : runSub;
+            d.buttons.Add(B("受け取る", "pick", true));
+            if (relicPair) { d.buttons.Add(SkipButton(offer)); Advise(d, GameHooks.AdviceOffer, offer, "skip"); }
+            int n = offer.Count;
+            d.onAction = (act, sel) =>
+            {
+                if (act == "pick") gm.ResolveRewardChoice(Mathf.Clamp(sel, 0, n - 1));
+                else if (act == "skip") gm.ResolveRewardChoice(-1);
+                CompleteRewardSub();
+                Refresh();
+            };
+            return AttachBag(d, gm, 9);
+        }
+
+        private ScreenDef Reward(GameManager gm) => RewardHub(gm);
 
         // ── 〈門〉 ──
 
         private const int GateRelicPerPage = 10;
+        private readonly Game2DGateView _gateView = new Game2DGateView();
 
         private ScreenDef Gate(GameManager gm)
         {
@@ -1827,101 +2361,144 @@ namespace UI.Game2D
             if (!canBlood) _gateOffer[0] = false;
             if (!canGold) _gateOffer[2] = false;
 
-            var d = New("〈門〉", "HP " + run.playerHP + "/" + run.playerMaxHP + "  所持金 " + run.coins + "G", 460);
-            d.rowClickAction = "row_toggle";
-            d.body = ls
-                ? "ラストスタンド中は門へ代償を捧げられない。 追い風なしで決戦へ踏み込む。"
-                : "捧げた代償はヴェスカ 4 連戦の追い風に変わる。 拒んでも欠陥は付かない。";
-            d.bodyLines = 2;
+            var v = _gateView;
+            v.playerHp = run.playerHP;
+            v.playerMaxHp = run.playerMaxHP;
+            v.coins = run.coins;
+            v.lastStandActive = ls;
 
-            // ① 外縁の再構成 (血を捧げる)
-            d.Items.Add(new ModalItem
-            {
-                name = (canBlood && _gateOffer[0] ? "[x] " : "[ ] ") + "① 外縁の再構成 (血を捧げる)",
-                value = canBlood ? (_gateOffer[0] ? "捧げる" : "拒む") : "不可",
-                desc = "捧げる: 最大 HP " + run.playerMaxHP + "→" + Mathf.Max(1, run.playerMaxHP - demand) + " ／ 決戦中 基礎攻撃+" + atkAdd
-                     + "\n拒む: 最大 HP を温存して進む (追い風なし)",
-                disabled = !canBlood,
-            });
+            // ① 外縁の再構成 (血 → 完全な再構成)
+            var a0 = v.altars[0];
+            a0.num = "①";
+            a0.title = "外縁の再構成";
+            a0.subTitle = "血の祭壇";
+            a0.boonHeader = "+ 完全な再構成";
+            a0.canOffer = canBlood;
+            a0.offered = canBlood && _gateOffer[0];
+            a0.statusLabel = !canBlood ? "不可" : (a0.offered ? "捧げる" : "未選択");
+            a0.costText = canBlood
+                ? "最大HP " + run.playerMaxHP + "→" + Mathf.Max(1, run.playerMaxHP - demand) + "\n(-" + demand + " 永久減少)"
+                : (ls ? "ラストスタンド中\n血を捧げられない" : "最大HPが不足\nこれ以上削れない");
+            a0.boonText = "決戦中\n基礎攻撃 +" + atkAdd;
+            a0.actionHint = !canBlood ? "捧げられない" : (a0.offered ? "クリックで切替" : "クリックで捧げる");
+            a0.adviceLabel = null;
+            a0.relicIconId = null;
+            a0.relicRarity = null;
 
-            // ② 起動 (秘宝を 1 個捧げる)
-            string relicVal = !canRelic ? "不可" : _gateRelicIdx >= 0 ? "捧げる" : "拒む";
-            string relicDesc;
-            if (_gateRelicIdx >= 0)
+            // ② 起動 (秘宝 1 個 → 完全な起動)
+            var a1 = v.altars[1];
+            a1.num = "②";
+            a1.title = "起動";
+            a1.subTitle = "秘宝の祭壇";
+            a1.boonHeader = "+ 完全な起動";
+            a1.canOffer = canRelic;
+            a1.offered = canRelic && _gateRelicIdx >= 0;
+            a1.statusLabel = !canRelic ? "不可" : (a1.offered ? "捧げる" : "未選択");
+            if (a1.offered)
             {
                 string rid = run.ownedPassiveItems[_gateRelicIdx];
                 var rdata = ItemDatabase.Instance?.GetItem(rid);
                 GameLoop.GateBoons.ResolveItem(rid, out int rk, out int rt);
-                relicDesc = "捧げる秘宝: 〈" + ItemDatabase.DisplayNameOf(rdata, rid) + "〉 [" + GameLoop.GateBoons.KindLabel(rk) + "・" + GameLoop.GateBoons.TierLabel(rt) + "]"
-                          + "\n効果: " + GameLoop.GateBoons.DescribeRelicBoon(rk, rt) + " (その軸の偏重は 1 減る)";
+                a1.relicIconId = rdata != null ? rdata.id : rid;
+                a1.relicRarity = rdata != null ? rdata.rarity : (ItemRarity?)null;
+                a1.costText = "〈" + ItemDatabase.DisplayNameOf(rdata, rid) + "〉\n" + GameLoop.GateBoons.KindLabel(rk) + "・" + GameLoop.GateBoons.TierLabel(rt) + " を失う";
+                a1.boonText = GameLoop.GateBoons.DescribeRelicBoon(rk, rt);
+                a1.actionHint = "クリックで秘宝変更";
             }
             else
             {
-                relicDesc = "捧げる: 所持秘宝を 1 個選んで捧げ、 軸×レア度に応じた決戦バフを得る (その軸の偏重は 1 減る)"
-                          + "\n拒む: 秘宝を残して進む (追い風なし)";
+                a1.relicIconId = null;
+                a1.relicRarity = null;
+                a1.costText = canRelic
+                    ? "所持秘宝 1 個を捧げる\n(候補 " + relicCands.Count + " 品)"
+                    : (ls ? "ラストスタンド中\n秘宝を捧げられない" : "捧げられる秘宝なし");
+                if (canRelic && relicCands.Count > 0)
+                {
+                    int bestIdx = relicCands[0], bestTier = -1, bestKind = 0;
+                    for (int ci = 0; ci < relicCands.Count; ci++)
+                    {
+                        GameLoop.GateBoons.ResolveItem(run.ownedPassiveItems[relicCands[ci]], out int ck, out int ct);
+                        if (ct > bestTier) { bestTier = ct; bestKind = ck; bestIdx = relicCands[ci]; }
+                    }
+                    a1.boonText = "例:" + GameLoop.GateBoons.DescribeRelicBoon(bestKind, bestTier);
+                }
+                else
+                {
+                    a1.boonText = "軸×レア度に応じた\n決戦の加護を得る";
+                }
+                a1.actionHint = canRelic ? "クリックで秘宝選択" : "捧げられない";
             }
-            d.Items.Add(new ModalItem
-            {
-                name = (canRelic && _gateRelicIdx >= 0 ? "[x] " : "[ ] ") + "② 起動 (秘宝を 1 個捧げる)",
-                value = relicVal,
-                desc = relicDesc,
-                disabled = !canRelic,
-            });
+            a1.adviceLabel = null;
 
-            // ③ 転移 (金貨をすべて捧げる)
+            // ③ 転移 (金貨全額 → 完全な転移)
             int sh = GameLoop.GateBoons.CalcTransferShield(run.coins);
             int ch = GameLoop.GateBoons.CalcTransferCharge(run.coins);
-            d.Items.Add(new ModalItem
-            {
-                name = (canGold && _gateOffer[2] ? "[x] " : "[ ] ") + "③ 転移 (金貨をすべて捧げる)",
-                value = canGold ? (_gateOffer[2] ? "捧げる" : "拒む") : "不足 (" + GameLoop.GateBoons.TransferMinGold + "G〜)",
-                desc = canGold
-                    ? "捧げる: 全額 " + run.coins + "G 消費 → 各段開始 シールド+" + sh + "・充電+" + ch + "\n拒む: 金貨を残して進む (追い風なし)"
-                    : "最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要 (現在 " + run.coins + "G)。\n金貨を残したまま進む (追い風なし)。",
-                disabled = !canGold,
-            });
+            var a2 = v.altars[2];
+            a2.num = "③";
+            a2.title = "転移";
+            a2.subTitle = "金貨の祭壇";
+            a2.boonHeader = "+ 完全な転移";
+            a2.canOffer = canGold;
+            a2.offered = canGold && _gateOffer[2];
+            a2.statusLabel = !canGold ? (ls ? "不可" : "不足") : (a2.offered ? "捧げる" : "未選択");
+            a2.costText = canGold
+                ? "全金貨 " + run.coins + "G 消費\n(最低 " + GameLoop.GateBoons.TransferMinGold + "G〜)"
+                : (ls ? "ラストスタンド中\n金貨を捧げられない" : "最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要\n(現在 " + run.coins + "G)");
+            a2.boonText = canGold
+                ? (ch > 0 ? "各段開始 シールド+" + sh + "\n・充電 +" + ch : "各段開始 シールド+" + sh)
+                : "最低 " + GameLoop.GateBoons.TransferMinGold + "G 以上で\n各段シールド＆充電";
+            a2.actionHint = !canGold ? "捧げられない" : (a2.offered ? "クリックで切替" : "クリックで捧げる");
+            a2.adviceLabel = null;
+            a2.relicIconId = null;
+            a2.relicRarity = null;
 
             if (!ls && AdviceAllowed)
             {
                 int g1 = Ask(GameHooks.AdviceGateBlood), g2 = Ask(GameHooks.AdviceGateRelic), g3 = Ask(GameHooks.AdviceGateTransfer);
-                if (g1 != GameHooks.NoAdvice && canBlood) d.Items[0].name += g1 == 1 ? " [ULTRA: 捧げる]" : " [ULTRA: 拒む]";
-                if (g2 != GameHooks.NoAdvice && canRelic) d.Items[1].name += g2 >= 0 && g2 < run.ownedPassiveItems.Count
-                    ? " [ULTRA: 〈" + ItemDatabase.DisplayNameOf(ItemDatabase.Instance?.GetItem(run.ownedPassiveItems[g2]), run.ownedPassiveItems[g2]) + "〉]" : " [ULTRA: 拒む]";
-                if (g3 != GameHooks.NoAdvice && canGold) d.Items[2].name += g3 == 1 ? " [ULTRA: 捧げる]" : " [ULTRA: 拒む]";
+                if (g1 != GameHooks.NoAdvice && canBlood) a0.adviceLabel = g1 == 1 ? "ULTRA:捧" : "ULTRA:拒";
+                if (g2 != GameHooks.NoAdvice && canRelic) a1.adviceLabel = g2 >= 0 && g2 < run.ownedPassiveItems.Count ? "ULTRA:捧" : "ULTRA:拒";
+                if (g3 != GameHooks.NoAdvice && canGold) a2.adviceLabel = g3 == 1 ? "ULTRA:捧" : "ULTRA:拒";
             }
-            d.buttons.Add(B("切り替える / 選ぶ", "toggle"));
-            d.buttons.Add(B("門をくぐる", "go", true));
-            d.footer = "行を押すと [x]/[ ] を切替（②は捧げる秘宝を選ぶ）";
-            d.onAction = (a, sel) =>
+
+            v.onAltarClick = idx =>
             {
-                if (a == "toggle" || a == "row_toggle")
+                if (idx == 0)
                 {
-                    if (sel == 0)
-                    {
-                        if (canBlood) _gateOffer[0] = !_gateOffer[0];
-                        else modal.ShowError("これ以上血を捧げられない");
-                    }
-                    else if (sel == 1)
-                    {
-                        if (canRelic) { _gateRelicPick = true; _gateRelicPage = 0; }
-                        else modal.ShowError("捧げられる秘宝が無い");
-                    }
-                    else if (sel == 2)
-                    {
-                        if (canGold) _gateOffer[2] = !_gateOffer[2];
-                        else modal.ShowError("最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要");
-                    }
+                    if (canBlood) { _gateOffer[0] = !_gateOffer[0]; Game2DSfx.Play("ui_click"); }
+                    else modal.ShowError("これ以上血を捧げられない");
                 }
-                else if (a == "go")
+                else if (idx == 1)
                 {
-                    gm.OfferGateBlood(_gateOffer[0]);
-                    gm.OfferGateRelicAt(_gateRelicIdx);
-                    gm.OfferGateTransfer(_gateOffer[2]);
-                    gm.CompleteGateRitual();
+                    if (canRelic) { _gateRelicPick = true; _gateRelicPage = 0; Game2DSfx.Play("ui_open"); }
+                    else modal.ShowError("捧げられる秘宝が無い");
+                }
+                else if (idx == 2)
+                {
+                    if (canGold) { _gateOffer[2] = !_gateOffer[2]; Game2DSfx.Play("ui_click"); }
+                    else modal.ShowError("最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要");
                 }
                 Refresh();
             };
-            return d;
+            v.onConfirm = () =>
+            {
+                gm.OfferGateBlood(_gateOffer[0]);
+                gm.OfferGateRelicAt(_gateRelicIdx);
+                gm.OfferGateTransfer(_gateOffer[2]);
+                gm.CompleteGateRitual();
+                Refresh();
+            };
+
+            return AttachBag(new ScreenDef
+            {
+                id = "phase",
+                jp = true,
+                title = "〈門〉",
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                plate = true,
+                bare = true,
+                canvas = v,
+            }, gm, 11);
         }
 
         private ScreenDef GateRelicPicker(GameManager gm)
@@ -1931,7 +2508,7 @@ namespace UI.Game2D
             int pages = SlicePage(cands.Count, GateRelicPerPage, ref _gateRelicPage, out int first, out int cnt);
             var d = New("〈門〉② 捧げる秘宝を選ぶ", "所持秘宝 " + cands.Count + " 品", 460);
             d.cols = 2;
-            d.body = "1 個選んで捧げると、 その軸×レア度に応じた決戦バフを得る (捧げた秘宝は失われ、 偏重も 1 減る)。";
+            d.body = "1 個選んで捧げると、 軸×レア度に応じた〈完全な起動〉を得る (捧げた秘宝は失われる)。";
             d.bodyLines = 1;
 
             for (int i = 0; i < cnt; i++)
@@ -1940,14 +2517,14 @@ namespace UI.Game2D
                 string id = run.ownedPassiveItems[ownedIdx];
                 var data = ItemDatabase.Instance?.GetItem(id);
                 GameLoop.GateBoons.ResolveItem(id, out int rk, out int rt);
-                string mark = ownedIdx == _gateRelicIdx ? "[x] " : "[ ] ";
                 d.Items.Add(new ModalItem
                 {
-                    name = mark + ItemDatabase.DisplayNameOf(data, id),
+                    name = ItemDatabase.DisplayNameOf(data, id),
+                    checkState = ownedIdx == _gateRelicIdx,
                     icon = data != null ? data.id : id,
                     rarity = data != null ? data.rarity : (ItemRarity?)null,
                     value = GameLoop.GateBoons.KindLabel(rk) + "・" + GameLoop.GateBoons.TierLabel(rt),
-                    desc = "【門の効果】" + GameLoop.GateBoons.DescribeRelicBoon(rk, rt)
+                    desc = "【完全な起動】" + GameLoop.GateBoons.DescribeRelicBoon(rk, rt)
                          + "\n【失う効果】" + (data?.description ?? ""),
                 });
             }
@@ -1956,7 +2533,7 @@ namespace UI.Game2D
             d.buttons.Add(B("捧げない (拒む)", "none"));
             AddNextPageButton(d, _gateRelicPage, pages);
             d.buttons.Add(B("戻る", "back"));
-            d.footer = "捧げない場合は秘宝を残したまま進む (追い風なし)";
+            d.footer = "捧げない場合は秘宝を残したまま進む";
             d.onAction = (a, sel) =>
             {
                 if (a == "pick" && sel >= 0 && sel < cnt)

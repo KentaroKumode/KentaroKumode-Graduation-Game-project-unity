@@ -121,7 +121,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "二度目の打金";
         public string SkillId => Id;
-        public const int Atk = 5;
+        public const int Atk = 3;   // Phase 3 R3: 5 → 3 (主攻撃偏重を抑え爆発比率へ再配分)
         public static bool On(CombatContext ctx) { int b = Rw.Count(ctx, Kw.BurstTurnKey); return b > 0 && (b == ctx.currentTurn || b == ctx.currentTurn - 1); }
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(On(ctx));
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
@@ -206,7 +206,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class UnyieldingHeat : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.HeatAshen;
-        public const int Need = 25, Mul = 3;
+        public const int Need = 18, Mul = 4;
         /// <summary>[persistent] この戦闘で使った (1/0)。</summary>
         private const string UsedKey = "heat.ashen.used";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Rw.Count(ctx, UsedKey) > 0, ctx.rinkaiMeter >= Need);
@@ -228,7 +228,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "烈刃";
         public string SkillId => Id;
-        public const int PctPerBurst = 25, MaxPct = 200;
+        public const int PctPerBurst = 15, MaxPct = 90;   // Phase 3 R3: 20/120 → 15/90 (主攻撃偏重を抑え爆発比率を 12–18% 帯へ)
         public static int PctForBursts(int bursts) => System.Math.Min(MaxPct, PctPerBurst * bursts);
         public static int PctNow(CombatContext ctx) => PctForBursts(Rw.Count(ctx, Kw.BurstTotalKey));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Kw.Overheated(ctx));
@@ -245,7 +245,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "無害灯";
         public string SkillId => Id;
-        public const int MinHeat = 15, Pay = 15, BackPct = 30, MaxPerBattle = 1;   // final6: 1 戦闘 2 回 → 1 回
+        public const int MinHeat = 12, Pay = 10, BackPct = 50, MaxPerBattle = 2;   // 2026-12-12 R4: 臨界12/消費10/返還50%/2回
         /// <summary>[persistent] この品を持っている / [1 ターン 1 回] 使ったターンの番号 / [persistent] この戦闘で使った回数。</summary>
         private const string HeldKey = "heat.lamp.held", TurnKey = "heat.lamp.turn", UsesKey = "heat.lamp.uses";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Ready(ctx));
@@ -263,10 +263,26 @@ namespace ItemSystem.PassiveSkills.Effects
            ctx.accumulatedValues[TurnKey] = ctx.currentTurn; ctx.accumulatedValues[UsesKey] = Rw.Count(ctx, UsesKey) + 1;
             ctx.rinkaiMeter -= Pay;
             var s = Kw.HeatState(ctx);
-            int back = HeatCore.VsDefense((HeatCore.BurstBase + s.stack + s.flat) * BackPct / 100, s.enemyDefense, s.items);
+            int back = HeatCore.VsDefense((HeatCore.BaseDamage(in s) + s.stack + s.flat) * BackPct / 100, s.enemyDefense, s.items);
             CombatManager.Instance?.LandBurst(ctx, back);
             Rw.Log($"[無害灯] 臨界 {Pay} を使って被ダメージ {taken} を無効 → 敵へ {back} (臨界 残 {ctx.rinkaiMeter})");
             return 0;
+        }
+    }
+
+    /// <summary>燧石の指輪 (2026-12-11 追加効果): 爆発するたび、 このターンのすべての攻撃の最終与ダメージ +20% (累積)。
+    /// 攻撃 2 撃以上のターンに臨界獲得 ×2・同ターン次爆発 +40% は HeatCore の旗。</summary>
+    public class FlintRing : IPassiveSkillEffect, IRelicDisplay
+    {
+        public string SkillId => GameLoop.ItemIds.HeatFlint;
+        public RelicView View(CombatContext ctx, RelicEnv env)
+            => RelicView.Pct(Psn.TurnN(ctx, HeatCore.TurnBurstsKey) * HeatCore.FlintFinalPctPerBurst / 100f);
+        public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            if (!ctx.IsRealHit) return;
+            int bt = Psn.TurnN(ctx, HeatCore.TurnBurstsKey);
+            if (bt > 0) ctx.hitFinalDamagePct += bt * HeatCore.FlintFinalPctPerBurst;
         }
     }
 }

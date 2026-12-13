@@ -25,8 +25,10 @@ namespace CombatSystem
         public int[] playerFaceIdx;
         /// <summary>予告。 リロール中は敵ダイスの素の合計で組んだ近似 (配線の時に確定値へ組み直される)。</summary>
         public MutualTurnTelegraph tele;
-        /// <summary>リロールの判断のとき: 振り直すと払う充電。</summary>
+        /// <summary>リロールの判断のとき: 振り直すと払う充電 (常に 0・互換用)。</summary>
         public int rerollCost;
+        /// <summary>リロールの判断のとき: この戦闘の残り無料振り直し回数。</summary>
+        public int rerollsLeft;
 
         /// <summary>端子の山札 (ADR-0014): 場の端子 (常設 + 手札) の名前。 振り直しの判断の時も配線の時も入っている
         /// (手札は振り直しでは変わらない・規則 6)。 書き換えないこと。</summary>
@@ -59,7 +61,7 @@ namespace CombatSystem
         internal void Set(TurnPauseKind k, int[] dice, int[] faceIdx, MutualTurnTelegraph t)
         {
             kind = k; playerDice = dice; playerFaceIdx = faceIdx; tele = t;
-            rerollCost = 0; reroll = false; rerollKeep = -1; slots = null; targets = null; keep = null; board = null; terminalEnv = default; terminalState = null;
+            rerollCost = 0; rerollsLeft = 0; reroll = false; rerollKeep = -1; slots = null; targets = null; keep = null; board = null; terminalEnv = default; terminalState = null;
             reboot = ChargeCore.RebootNone; overclock = false; plugRank = null;
             parryWindowFrames = 0; parryWindowSeconds = 0f; parrySuccessCountSoFar = 0; parrySucceeded = false;
         }

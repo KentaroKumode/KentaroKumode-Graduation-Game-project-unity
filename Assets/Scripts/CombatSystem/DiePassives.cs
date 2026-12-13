@@ -24,20 +24,22 @@ namespace CombatSystem
     {
         /// <summary>錆釘: 攻撃に挿した目がこれ以上なら攻撃 +1。</summary>
         public const int RustyNailMin = 5;
-        /// <summary>渡し守: 振り直した後の目を攻撃に挿すと攻撃 +N。</summary>
-        public const int FerryAttack = 3;
-        /// <summary>夜番: 防御に挿した目が敵の出目の最大より大きければシールド +目 × N (2026-11-20: 旧 +3 固定)。</summary>
+        /// <summary>渡し守: 振り直した後の目を攻撃に挿すと攻撃 +N (Phase 3 R1: 5 → 8)。</summary>
+        public const int FerryAttack = 8;
+        /// <summary>夜番: 防御に挿した目が敵の出目の最大より大きければシールド +目 × N (Phase 3 R1: 1 → 2)。</summary>
         public const int NightWatchShieldPerPip = 2;
-        /// <summary>秤: 目がほかの 2 つの目の間の値なら、 挿した先に +N (2026-11-20: 旧 +1)。</summary>
-        public const int ScaleBonus = 3;
-        /// <summary>残り火: 挿さずに捨てた目の何倍を次のターンの攻撃に足すか。</summary>
-        public const int EmberMul = 3;
-        /// <summary>拾い物: ①が出たターンの終わりにゴールド +N (2026-12-03 Rebalance v4: 2 → 4)。</summary>
-        public const int ScavengerGold = 4;
-        /// <summary>鈍色: 偶数を防御に挿すと防御 +N・奇数を攻撃に挿すと攻撃 +N (2026-11-21 台帳 §⑪: 旧 1)。</summary>
-        public const int DullBonus = 2;
-        /// <summary>古銭: ⑧が出るたびゴールド +N (2026-12-03 Rebalance v4: 2 → 4)。</summary>
-        public const int OldCoinGold = 4;
+        /// <summary>秤: 目がほかの 2 つの目の間の値なら、 挿した先に +N (Phase 3 R2: 8 → 5)。</summary>
+        public const int ScaleBonus = 5;
+        /// <summary>残り火: 挿さずに捨てた目の何倍を次のターンの攻撃に足すか (Phase 3 R1: 4 → 5)。</summary>
+        public const int EmberMul = 5;
+        /// <summary>逆目: 攻撃に挿した目に max(0, ReverseBase − 出目) を足す (Phase 3 R3: 13 → 14)。</summary>
+        public const int ReverseBase = 14;
+        /// <summary>拾い物: ①が出たターンの終わりにゴールド +N (Phase 3 R3: 4 → 5)。</summary>
+        public const int ScavengerGold = 5;
+        /// <summary>鈍色: 偶数を防御に挿すと防御 +N・奇数を攻撃に挿すと攻撃 +N (2026-12-11: 2 → 1)。</summary>
+        public const int DullBonus = 1;
+        /// <summary>古銭: ⑧が出るたびゴールド +N (Phase 3 R1: 4 → 3)。</summary>
+        public const int OldCoinGold = 3;
         /// <summary>古銭: そのターンの役〈癒し〉(⑧の役) の回復量 +N (YachtRoleEffects の〈癒し〉が読む・1 回働くごと)。</summary>
         public const int OldCoinHeal = 3;
         public const int OldCoinFace = 8;
@@ -122,7 +124,7 @@ namespace CombatSystem
                         else if (val % 2 != 0 && k == TerminalKind.Attack) o.attackAdd += DullBonus;
                         break;
                     case DieIds.Reverse:
-                        if (k == TerminalKind.Attack) o.attackAdd += System.Math.Max(0, (7 - val) / 2);
+                        if (k == TerminalKind.Attack) o.attackAdd += System.Math.Max(0, ReverseBase - val);
                         break;
                     case DieIds.Scale:
                         if (n == 3 && Between(v, i)) AddByKind(o, k, ScaleBonus);
@@ -134,7 +136,7 @@ namespace CombatSystem
                         if (k == TerminalKind.Block && val > env.enemyMaxDie) o.shield += val * NightWatchShieldPerPip;
                         break;
                     case DieIds.HeavyRead:
-                        if (env.heavyTurn) AddByKind(o, k, val / 2);
+                        if (env.heavyTurn) AddByKind(o, k, val);
                         break;
                 }
             }
@@ -153,7 +155,7 @@ namespace CombatSystem
             return lo < v[i] && v[i] < hi;
         }
 
-        /// <summary>挿した端子の種類の量へ足す (攻撃・防御・充電。 補助の端子には足さない)。</summary>
+        /// <summary>挿した端子の種類の量へ足す (攻撃・防御。 補助の端子には足さない)。</summary>
         private static void AddByKind(TerminalOutcome o, TerminalKind k, int add)
         {
             if (add <= 0) return;
@@ -161,7 +163,6 @@ namespace CombatSystem
             {
                 case TerminalKind.Attack: o.attackAdd += add; break;
                 case TerminalKind.Block: o.blockAdd += add; break;
-                case TerminalKind.Charge: o.chargeAdd += add; break;
             }
         }
 
@@ -215,8 +216,11 @@ namespace CombatSystem
         /// <summary>逆巻きの賽: このターンの最終与ダメージ +% (ctx.accumulatedValues・<see cref="ApplyRewind"/> が毎ターン書く)。</summary>
         public const string RewindFinalPctKey = "die.rewind.finalPct";
 
-        /// <summary>賭場の賽: 振り直しが無料 (費用 0)・代わりに振り直すたびに HP −N。</summary>
+        /// <summary>賭場の賽: 無料回数を使い切った後も HP −N で振り直せる。</summary>
         public const int GambleHpCost = 1;
         public static bool FreeRerollByDie(RunState run) => EquippedDie.IdOf(run) == DieIds.Gamble;
+        /// <summary>目利きの賽 (リワーク): 店の秘宝・消耗品・武器・賽の価格 −15%。</summary>
+        public const float AppraiserShopMul = 0.85f;
+        public static bool HasAppraiserDiscount(RunState run) => EquippedDie.IdOf(run) == DieIds.Appraiser;
     }
 }

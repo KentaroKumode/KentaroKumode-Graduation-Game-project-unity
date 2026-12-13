@@ -117,7 +117,8 @@ namespace UI.Game2D
             Plot(sim);
             WeatherFx(sim, dt);
             ReconFx();
-            DrawSelf();                       // 自分は最前面 (天候・測量の演出より手前)
+            DrawSelf();                       // 自分は天候・測量の演出より手前
+            DrawChartOverlay(sim);            // 戦闘名ツールチップ・コンパス・読み出しは天候・測量の上に鮮明描画
             Upload();
             ApplyShake();
         }

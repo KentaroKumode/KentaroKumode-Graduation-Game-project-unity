@@ -93,6 +93,29 @@ for fam in ("sword", "axe", "dagger", "shield"):
 for fam, ink in (("sword", "durandal"), ("axe", "ketsutei"), ("dagger", "noctaria"), ("shield", "dawnbringer")):
     for k in ("normal", "crit"):
         add("weapon-%s-legend-%s" % (fam, k), "dicebound/weapons", ink, {"weapon": "%s-legend-%s" % (fam, k)})
+# ── 戦闘ダイス役 19 種 (2026-12-12・Sharp SSAA 1:1 / FXB2) ──
+for name, fid, ink, opts in (
+    ("role-special-pair",   "dicebound/role-special",  "holy",      {"triple": False}),
+    ("role-special-triple", "dicebound/role-special",  "holy",      {"triple": True}),
+    ("role-seal-pair",      "dicebound/role-seal",     "null",      {"triple": False}),
+    ("role-seal-triple",    "dicebound/role-seal",     "null",      {"triple": True}),
+    ("role-pursuit-pair",   "dicebound/role-pursuit",  "warm",      {"triple": False}),
+    ("role-pursuit-triple", "dicebound/role-pursuit",  "warm",      {"triple": True}),
+    ("role-attack-pair",    "dicebound/role-attack",   "durandal",  {"triple": False}),
+    ("role-attack-triple",  "dicebound/role-attack",   "durandal",  {"triple": True}),
+    ("role-guard-pair",     "dicebound/role-guard",    "guardaqua", {"triple": False}),
+    ("role-guard-triple",   "dicebound/role-guard",    "guardaqua", {"triple": True}),
+    ("role-time-pair",      "dicebound/role-time",     "timebrass", {"triple": False}),
+    ("role-time-triple",    "dicebound/role-time",     "timebrass", {"triple": True}),
+    ("role-shatter-pair",   "dicebound/role-shatter",  "steel",     {"triple": False}),
+    ("role-shatter-triple", "dicebound/role-shatter",  "steel",     {"triple": True}),
+    ("role-heal-pair",      "dicebound/role-heal",     "emerald",   {"triple": False}),
+    ("role-heal-triple",    "dicebound/role-heal",     "emerald",   {"triple": True}),
+    ("role-wealth-pair",    "dicebound/role-wealth",   "goldcoin",  {"triple": False}),
+    ("role-wealth-triple",  "dicebound/role-wealth",   "goldcoin",  {"triple": True}),
+    ("role-straight",       "dicebound/role-straight", "emerald",   {}),
+):
+    add(name, fid, ink, opts)
 
 PACK_W = 2048
 

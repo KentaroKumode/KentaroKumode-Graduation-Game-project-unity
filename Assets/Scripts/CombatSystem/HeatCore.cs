@@ -37,21 +37,22 @@ namespace CombatSystem
     {
         // 閾値 30 → 36 (2026-11-22 段 3 の較正 4・臨界の腕が寄せなしの約 2 倍 / ターンの終わりの攻撃の合計が毎ターン溜まる)
         // → 32 (2026-11-22 neon 収束: ターンの終わりの臨界を攻撃の合計から「攻撃に挿した出目の合計の半分」へ下げたのと合わせて)
-        /// <summary>爆発でボスの次の目盛りを上げる割合 (爆発の入ったダメージの %・2026-11-25 neon answer_gauge・旧: ひびを入れる)。</summary>
-        public const int Threshold = 30, ThresholdFloor = 12, BurstBase = 25, DefensePenPct = 50;   // 序盤の危うさは維持 (ハイリスク・ハイリターン軸)
-        public const int SuperAtPct = 150, SuperMulPct = 200, KilnSuperMulPct = 300;   // 2026-11-27: 超臨界 ×1.85→×2.0・暴れ窯 ×2.6→×3.0 (終盤ロマン強化)
-        public const int StoneTwo = 8, StoneAll = 16, BreastHeat = 4, BreastBlock = 4, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 2026-12-03: 自然蓄積等倍化に伴い獲得量は据え置き・胸当てブロック 2→4
-        public const int OvenRestart = 10, PrimerAdd = 6, PrimerMax = 80, CoalAdd = 1, CoalMax = 6, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // 2026-12-03: 竈 8→10
-        public const int SparkPctPerBurst = 12, SparkMaxPct = 160,   // 2026-11-27: 火花読みの眼鏡 +10%/上限100% → +12%/上限160%
-                          AshenNeed = 40, AshenMulPct = 175, FlintPctPerBurst = 40, KilnStep = 4, KilnMax = 16, PillarDownMulPct = 300, LedgerChainPct = 40;   // 2026-11-27: 帳簿外 +30% → +40%
-        /// <summary>〈燧石の指輪〉: 攻撃の撃 (攻撃の端子の発動・【再起動】の撃も 1 つ) がこの数以上のターン (2026-11-22 neon 収束: 攻撃の端子 2 枚 → 3 撃)。</summary>
-        public const int FlintAttackHits = 3;
+        /// <summary>爆発でボスの次の目盛りを上げる割合 (旧 2026-11-25・現在は爆発で混乱/目盛りを進めない)。</summary>
+        public const int Threshold = 34, ThresholdFloor = 12, BurstBase = 22, BurstWeaponAtkMul = 4, DefensePenPct = 50;   // Phase 3 R3: 爆発本体へ再配分 (基礎 22+4×武器)
+        public const int SuperAtPct = 150, SuperMulPct = 205, KilnSuperMulPct = 260;   // Phase 3 R2: 超臨界 175→205・暴れ窯 220→260
+        public const int StoneTwo = 6, StoneAll = 12, BreastHeat = 4, BreastBlock = 4, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 2026-12-12 R3: 過熱石 6/12
+        public const int OvenRestart = 10, PrimerAdd = 9, CoalAdd = 2, CoalMax = 8, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // Phase 3 R3: 雷管 7→9
+        public const int SparkPctPerBurst = 16, SparkMaxPct = 200,   // Phase 3 R3: 火花読みの眼鏡 +12%/160% → +16%/200%
+                          AshenMulPct = 200, FlintPctPerBurst = 40, FlintFinalPctPerBurst = 10, KilnStep = 4, KilnMax = 16,
+                          PillarDownMulPct = 250, PillarSuperMulPct = 150, LedgerChainPct = 50, LedgerGainBonusPct = 25;   // Phase 3 R3: 燧石主攻撃 +20%→+10%
+        /// <summary>〈燧石の指輪〉: 攻撃の撃 (攻撃の端子の発動・【再起動】の撃も 1 つ) がこの数以上のターン (2026-12-11: 3撃 → 2撃)。</summary>
+        public const int FlintAttackHits = 2;
         /// <summary>配線のとき (攻撃の前) の臨界 = 攻撃の端子に挿した出目の合計 (<see cref="TerminalOutcome.attackPips"/>) ÷ これ (2026-12-03: 2 → 1、出目合計と等倍)。</summary>
         public const int EndGainDiv = 1;
         /// <summary>配線のとき (攻撃の前) に得る臨界 (本体 CombatManager.Terminals・<see cref="Forecast"/> が同じ式)。 基礎攻撃・端子の倍率・品の攻撃 +N は入らない。</summary>
         public static int EndGain(TerminalOutcome o) => o == null ? 0 : o.attackPips / EndGainDiv;
         /// <summary>赤熱: 現在の臨界 <see cref="RedHeatDiv"/> ごとに基礎攻撃 +1 (【過熱】のターンは最低 +<see cref="RedHeatOverheatedAtk"/>)。</summary>
-        public const int RedHeatDiv = 6, RedHeatOverheatedAtk = 5;
+        public const int RedHeatDiv = 12, RedHeatOverheatedAtk = 2;   // Phase 3 R3: 8/3 → 12/2 (主攻撃偏重を抑え爆発比率を 12–18% 帯へ)
         public static int RedHeatAtk(int meter, bool overheated)
         {
             int a = meter > 0 ? meter / RedHeatDiv : 0;
@@ -66,9 +67,12 @@ namespace CombatSystem
         public struct State
         {
             public HeatItems items;
-            public int meter, threshold, kilnCut, coalUsed, burstsTurn, burstsTotal, stack, flat, enemyDefense;
+            public int meter, threshold, kilnCut, coalUsed, burstsTurn, burstsTotal, stack, flat, enemyDefense, weaponAttack;
             public bool doubled, enemyDown;
         }
+
+        /// <summary>武器攻撃力連動の爆発基礎ダメージ (<see cref="BurstBase"/> + 武器攻撃力 × <see cref="BurstWeaponAtkMul"/>)。</summary>
+        public static int BaseDamage(in State s) => BurstBase + System.Math.Max(0, s.weaponAttack) * BurstWeaponAtkMul;
 
         /// <summary>1 回の爆発。 damage = 敵の防御の前 / landed = 敵の防御の後 (最終与ダメ倍率・ダウンの ×1.5 は HP を減らす口 HpLossDiag が掛ける)。</summary>
         public struct Burst
@@ -98,11 +102,12 @@ namespace CombatSystem
         /// <summary>戦闘の始めの閾値 (〈早沸かし釜〉−5・下限 <see cref="ThresholdFloor"/>)。</summary>
         public static int StartThreshold(HeatItems f) => System.Math.Max(ThresholdFloor, Threshold - (Has(f, HeatItems.Kettle) ? KettleCut : 0));
 
-        /// <summary>臨界を n 得る (〈焚き足しの炭〉+1 → 〈燧石の指輪〉×2 → 遺物 +%)。 戻り値 = 実際に足した量。</summary>
+        /// <summary>臨界を n 得る (〈焚き足しの炭〉+2 → 〈帳簿外の爆薬〉+25% 切上げ → 〈燧石の指輪〉×2)。 戻り値 = 実際に足した量。</summary>
         public static int Gain(ref State s, int n)
         {
             if (n <= 0 || s.threshold <= 0) return 0;
             if (Has(s.items, HeatItems.Coal) && s.coalUsed < CoalMax) { n += CoalAdd; s.coalUsed++; }
+            if (Has(s.items, HeatItems.Ledger)) n = (n * (100 + LedgerGainBonusPct) + 99) / 100;
             if (s.doubled) n *= 2;
             s.meter += n;
             return n;
@@ -127,7 +132,7 @@ namespace CombatSystem
             b.damage = Damage(in s, in b);
             if (gateHeat) b.damage = (int)((long)b.damage * (100 + GameLoop.GateBoons.HeatBurstPct(gateTier)) / 100);
             b.landed = VsDefense(b.damage, s.enemyDefense, s.items);
-            if (Has(s.items, HeatItems.Primer)) s.stack = System.Math.Min(PrimerMax, s.stack + PrimerAdd);
+            if (Has(s.items, HeatItems.Primer)) s.stack += PrimerAdd;
             if (b.super && Has(s.items, HeatItems.Kiln) && s.kilnCut < KilnMax)
             {
                 int c = System.Math.Min(KilnStep, KilnMax - s.kilnCut);
@@ -152,16 +157,20 @@ namespace CombatSystem
         }
 
         /// <summary>爆発 1 回の敵の防御の前のダメージ (<see cref="TryBurst"/> が回数を進めた後に呼ぶ)。
-        /// 基礎 30 + 〈二度詰めの雷管〉+ 〈天工開物〉+ 〈溢れ取りの鋳型〉→ 超臨界 → 〈火花読みの眼鏡〉→ 〈帳簿外の爆薬〉→ 〈燧石の指輪〉→ 〈八日目の灰燼〉→ 〈柱折りの発破筒〉(切り捨て)。</summary>
+        /// 基礎 (15 + 武器攻撃力 × 4) + 〈二度詰めの雷管〉+ 〈天工開物〉+ 〈溢れ取りの鋳型〉→ 超臨界 → 〈火花読みの眼鏡〉→ 〈帳簿外の爆薬〉→ 〈燧石の指輪〉→ 〈八日目の灰燼〉→ 〈柱折りの発破筒〉(切り捨て)。</summary>
         public static int Damage(in State s, in Burst b)
         {
-            long d = BurstBase + CardRules.BurstBaseAdd + s.stack + s.flat + (Has(s.items, HeatItems.Mold) ? MoldPerExcess * b.excess : 0);   // 挑戦カード〈予熱〉III: 基礎 +10
+            long d = BaseDamage(in s) + CardRules.BurstBaseAdd + s.stack + s.flat + (Has(s.items, HeatItems.Mold) ? MoldPerExcess * b.excess : 0);   // 挑戦カード〈予熱〉III: 基礎 +10
             if (b.super) d = d * (Has(s.items, HeatItems.Kiln) ? KilnSuperMulPct : SuperMulPct) / 100;
             if (Has(s.items, HeatItems.Spark)) d = d * (100 + System.Math.Min(SparkMaxPct, SparkPctPerBurst * s.burstsTotal)) / 100;
-            if (Has(s.items, HeatItems.Ledger) && s.burstsTurn > 1) d = d * (100 + LedgerChainPct * (s.burstsTurn - 1)) / 100;   // 〈帳簿外の爆薬〉(answer14)
+            if (Has(s.items, HeatItems.Ledger) && s.burstsTurn > 1) d = d * (100 + LedgerChainPct * (s.burstsTurn - 1)) / 100;   // 〈帳簿外の爆薬〉
             if (Has(s.items, HeatItems.Flint) && s.doubled) d = d * (100 + FlintPctPerBurst * (s.burstsTurn - 1)) / 100;
-            if (Has(s.items, HeatItems.Ashen) && b.meterAt >= AshenNeed) d = d * AshenMulPct / 100;
-            if (Has(s.items, HeatItems.Pillar) && s.enemyDown) d = d * PillarDownMulPct / 100;
+            if (Has(s.items, HeatItems.Ashen) && b.super) d = d * AshenMulPct / 100;
+            if (Has(s.items, HeatItems.Pillar))
+            {
+                if (s.enemyDown) d = d * PillarDownMulPct / 100;
+                else if (b.super) d = d * PillarSuperMulPct / 100;
+            }
             return (int)System.Math.Min(int.MaxValue, d);
         }
 

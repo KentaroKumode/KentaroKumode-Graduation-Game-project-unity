@@ -792,9 +792,11 @@ namespace UI.Game2D
             for (int i = 0; i < labels.Count; i++)
             {
                 var r = rects[i]; _btnR.Add(r); _btnA.Add(acts[i]);
-                p.Sprite(acts[i] == "next" ? Game2DKit.Go : Game2DKit.Btn, r.x, r.y, r.width, r.height);
-                if (i == _hoverBtn) p.Rect(r.x, r.y + r.height - 1, r.width, 1, Game2DKit.Amber);
-                Game2DJpFont.Draw(p, labels[i], r.x + (r.width - Game2DJpFont.Width(labels[i])) / 2, r.y + (BtnH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Ink);
+                bool isPrimary = acts[i] == "next" || acts[i] == "close";
+                bool hovered = i == _hoverBtn;
+                p.PlateB(r, isPrimary, hovered);
+                var textCol = isPrimary || hovered ? Game2DKit.Ivory : Game2DKit.Ink;
+                Game2DJpFont.Draw(p, labels[i], r.x + (r.width - Game2DJpFont.Width(labels[i])) / 2, r.y + (BtnH - Game2DJpFont.Cell + 1) / 2, textCol);
             }
             // 足元の操作の案内 (ボタンの左)
             string hint = _pages.Count > 1

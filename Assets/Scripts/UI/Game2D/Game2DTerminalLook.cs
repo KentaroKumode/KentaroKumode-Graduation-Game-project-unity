@@ -16,14 +16,14 @@ namespace UI.Game2D
         public static readonly Color32 SupportCol = new Color32(0x6c, 0xb0, 0x7a, 255);
 
         public static Color32 KindColor(TerminalKind k)
-            => k == TerminalKind.Attack ? Game2DKit.Red : k == TerminalKind.Block ? Game2DKit.Blue : k == TerminalKind.Charge ? Game2DKit.Gold : SupportCol;
+            => k == TerminalKind.Attack ? Game2DKit.Red : k == TerminalKind.Block ? Game2DKit.Blue : SupportCol;
 
         public static string KindLabel(TerminalKind k)
-            => k == TerminalKind.Attack ? "攻撃" : k == TerminalKind.Block ? "防御" : k == TerminalKind.Charge ? "充電" : "補助";
+            => k == TerminalKind.Attack ? "攻撃" : k == TerminalKind.Block ? "防御" : "補助";
 
         /// <summary>種類の 1 字 (戦闘画面の行の頭)。</summary>
         public static string KindShort(TerminalKind k)
-            => k == TerminalKind.Attack ? "攻" : k == TerminalKind.Block ? "防" : k == TerminalKind.Charge ? "充" : "補";
+            => k == TerminalKind.Attack ? "攻" : k == TerminalKind.Block ? "防" : "補";
 
         /// <summary>印の並び (種類・条件・レア・使い捨て・常設・軸)。 例: 「攻撃・3以下・レア」。 withAxis=false で軸表記を省く (カード報酬の上部軸バッジと重複させない)。</summary>
         public static string Marks(TerminalDef d, RunState run, bool withKind = true, bool withAxis = true)

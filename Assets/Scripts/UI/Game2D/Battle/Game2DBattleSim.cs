@@ -73,6 +73,33 @@ namespace UI.Game2D.Battle
         /// <summary>[2026-11-26] 混乱ゲージ: 今の値 / 満タン (0 = ゲージなし)。 / このボスはダウンを持つ (ゲージか旧い目盛り)。</summary>
         public int downGauge, downGaugeMax;
         public bool HasDown => downGaugeMax > 0 || downNotches != null;
+        /// <summary>敵の残シールド・戦闘中最大シールド・吸収ダメージ反射率 (0 / 1.0 / 2.0)。 予告 MutualTurnTelegraph の写し。</summary>
+        public int enemyShield, enemyShieldMax;
+        public float enemyShieldReflectRate;
+
+        /// <summary>敵への見込み削れ (cut) に対し、シールド吸収分と超過 HP 削れ分を計算する。</summary>
+        public void SplitEnemyCut(int cut, out int shieldCut, out int hpCut)
+        {
+            cut = Mathf.Max(0, cut);
+            int sh = Mathf.Max(0, enemyShield);
+            shieldCut = Mathf.Min(sh, cut);
+            hpCut = Mathf.Max(0, cut - shieldCut);
+        }
+
+        private void SyncEnemyShield(int shield, float reflectRate)
+        {
+            enemyShield = Mathf.Max(0, shield);
+            if (enemyShield <= 0)
+            {
+                enemyShieldMax = 0;
+                enemyShieldReflectRate = 0f;
+            }
+            else
+            {
+                enemyShieldMax = Mathf.Max(enemyShieldMax, enemyShield);
+                enemyShieldReflectRate = Mathf.Max(0f, reflectRate);
+            }
+        }
         /// <summary>このターンのダウンは弱い (ひびで割れた・被ダメ ×1.5 なし) / 次のダウンは弱い / 目盛りごとのひびの入ったターン (−1 = なし) /
         /// 一番上のひびがひとりでに割れるターン (−1 = なし)・予告の写し (2026-11-14)。</summary>
         public bool downWeak, downNextWeak; public int[] downCracks; public int crackBreakTurn = -1;
@@ -86,8 +113,8 @@ namespace UI.Game2D.Battle
         public int tenyo;
         public int version;
         public bool rolled;                  // 今のターンのダイスが出ているか (合計の表示に使う)
-        /// <summary>振り直しの判断で止まっているか / 払う充電。</summary>
-        public bool canReroll; public int rerollCost;
+        /// <summary>振り直しの判断で止まっているか / 残り無料回数 / 賭場の賽所持。</summary>
+        public bool canReroll; public int rerollCost; public int rerollsLeft; public bool gambleDie;
         /// <summary>武器の素の攻撃力 (本物)。</summary>
         public int baseAtk;
 
@@ -152,9 +179,12 @@ namespace UI.Game2D.Battle
             if (GetComponent<Game2DParryOverlay>() == null) gameObject.AddComponent<Game2DParryOverlay>();
         }
 
+        private bool _skipEnemyAnimAfterParry;
+
         /// <summary>[2026-11-26] 致死パリィオーバーレイが AnswerLethalParry を返した後に呼ばれる。</summary>
-        public void OnLethalParryResolved(CombatManager cm)
+        public void OnLethalParryResolved(CombatManager cm, bool skipEnemyAnim = false)
         {
+            _skipEnemyAnimAfterParry = skipEnemyAnim;
             if (Ctx != null) _battleCtx = Ctx;
             if (cm != null && !cm.IsAwaitingDecision) Resolve(cm);
             Touch();
@@ -219,6 +249,8 @@ namespace UI.Game2D.Battle
             if (Ctx != null) _battleCtx = Ctx;
             if (_turnCaptureActive) return;
             _turnCaptureActive = true;
+            _skipEnemyAnimAfterParry = false;
+            LastStand.ClearLastTriggered();
             _atkHitSupFired = false;
             _powderPouchSupFired = false;
             _wiredRelicSupEnd = _supPlayedIdx;
@@ -325,6 +357,9 @@ namespace UI.Game2D.Battle
             GameManager.BattleResultHeldByScreen = want && Active && phase != P.Won && phase != P.Lost;
             if (!want)
             {
+                // 敗北血痕死亡から Game2DRunEndView へのハンドオフ中は、モーダルが画面を覆うまで fx.Show(false) を 1 フレーム待って戦闘/地図のチラ見えを防ぐ
+                if (Active && gm != null && gm.CurrentPhase == GameManager.GamePhase.GameOver && !Game2DModal.Active && fx != null && fx.LethalDeathCompleted)
+                    return;
                 if (Active) { Active = false; _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; ResetSupportTurnState(); _battleCtx = null; _supPlayedIdx = 0; _displayedEnemy = null; fx.ClearComboState(); fx.SimDriven = false; if (Game2DBattleFx.Showing) fx.Show(false); fx.ReleaseSheets(); FxSheet.UnloadAfterBattle(); }      // 戦闘の画面を離れた: 層の一覧に無い絵 (保険・QA の口で読んだ物) を捨てる (層の絵は層を出るまで持つ・FxLayerPreload)
                 return;
             }
@@ -369,12 +404,12 @@ namespace UI.Game2D.Battle
                 }
                 case P.PRoll:
                 {
-                    // 出目は平面で回り、 90 度ごとに目が替わる (Game2DDiceRoll・2026-11-15)。 値は最初から本当の出目を持ち、 回っている間は画面が回る板を重ねて描く
+                    // 鋭角 3D 立方体ロール (BattleDiceCube3D・2026-12-12 統一待機帯＋大役リーチコマ回転タメ)。値は最初から本当の出目を持つ
                     var real = cm.PendingDecision?.playerDice;
                     if (real != null) EnsureDice(real.Length);
                     for (int i = 0; i < pd.Length; i++) pd[i] = real != null && i < real.Length ? real[i] : 0;
-                    SyncRoll();
-                    if (t >= Game2DDiceRoll.DurOf(pd.Length - 1)) { SyncDecision(cm, false); phase = P.Wire; rolled = true; t = 0; TutorialOnWire(); }
+                    SyncRoll(cm);
+                    if (t >= RollTotalDur) { SyncDecision(cm, false); phase = P.Wire; rolled = true; t = 0; TutorialOnWire(); }
                     Touch(); break;
                 }
                 case P.Support:
@@ -440,7 +475,7 @@ namespace UI.Game2D.Battle
                                 {
                                     if (_pendingVescaPostTurnStartFx) { _pendingVescaPostTurnStartFx = false; TurnStartFx(cm, 0); }
                                     Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
-                                    phase = P.PRoll; t = 0; rollSeq = null;
+                                    StartPlayerRoll(cm);
                                 }
                                 Touch();
                                 break;
@@ -455,7 +490,7 @@ namespace UI.Game2D.Battle
                                     TurnStartFx(cm, 0);
                                 }
                                 Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
-                                phase = P.PRoll; t = 0; rollSeq = null;
+                                StartPlayerRoll(cm);
                                 Touch();
                                 break;
                             case SupNext.WeaponOrAfter:
@@ -550,8 +585,21 @@ namespace UI.Game2D.Battle
                     if (t > 0.05f && (fx.IsIdle || fx.IsWon)) AfterPlayerAttack(cm);
                     break;
                 case P.EAttack:
-                    if (!_eHit && fx.EnemyHitLanded) { _eHit = true; playerHp = _tr.playerHPAfter + _flameHp; Touch(); }      // 当たった拍子 (ふつうの攻撃は 0.54 秒・大技は絵の当たるコマ)・炎の分は炎で減らす
-                    if (_flameShown && _flameHp > 0 && t >= Game2DBattleFx.FlameHitSec) { _flameHp = 0; playerHp = _tr.playerHPAfter; Touch(); }
+                    if (!_eHit && fx.EnemyHitLanded)
+                    {
+                        _eHit = true;
+                        // 致死着弾フレーム: パリィ外の蘇生/ラストスタンド、または真の死亡を暗転拡大液体 HP バーで再生
+                        if (TryStartLethalOutcomeAtImpact(cm, fromFlame: false)) break;
+                        playerHp = _tr.playerHPAfter + _flameHp;
+                        Touch();
+                    }
+                    if (_flameShown && _flameHp > 0 && t >= Game2DBattleFx.FlameHitSec)
+                    {
+                        _flameHp = 0;
+                        if (TryStartLethalOutcomeAtImpact(cm, fromFlame: true)) break;
+                        playerHp = _tr.playerHPAfter;
+                        Touch();
+                    }
                     if (t > 0.1f && fx.IsIdle && !_flameShown && cm.IsCombatActive && BossFx.KindOf(cm.CurrentEnemy?.id) == BossFx.Kind.Judge)
                     {
                         // 審判官〈審判の炎〉(毎ターン末・#354): 敵の攻撃の後に流し、 終わるまで次のターンへ進まない。 炎の数字と HP の減りは炎の当たる拍子
@@ -577,13 +625,20 @@ namespace UI.Game2D.Battle
                         FinishTurnEnd(cm);
                     }
                     break;
+                case P.Won:
+                    // 撃破溶融 (1.0s) + 短い勝利余韻 (0.3s) の後、自動で吊り下げ報酬ボードへ移行 (クリック/Spaceで即スキップ可)
+                    if (t >= 1.30f && !GameHooks.BotDriving && gm.CurrentPhase == GameManager.GamePhase.BattleResult)
+                    {
+                        gm.ConfirmBattleResult();
+                    }
+                    break;
             }
         }
 
         private void EnterFight(CombatManager cm)
         {
             phase = P.ERoll; t = 0; rolled = false;
-            _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState();
+            _combo.Clear(); _hitQ.Clear(); _hasPendingNonCombo = false; _idleGapT = 0f; fx.ClearComboState(); fx.ClearRoleFx();
             ResetSupportTurnState();
             _battleCtx = Ctx;
             _supPlayedIdx = 0;
@@ -599,6 +654,7 @@ namespace UI.Game2D.Battle
             fx.WeaponIndex = WeaponIndexOf(GameManager.Instance?.Run?.equippedWeaponId);
             fx.WeaponSheetFamily = FxLayerPreload.WeaponFamilyOf(GameManager.Instance?.Run?.equippedWeaponId);      // 絵は層の頭で読んである (FxLayerPreload・戦闘の入りには読まない)
             _chevPhase = -1; _blazeStacks = 0; _flameShown = false; _vescaStage = BossIds.VescaStageOf(cm.CurrentEnemy?.id);
+            SyncEnemyShield(0, 0f);
             for (int i = 0; i < slot.Length; i++) slot[i] = -1;
             board.Clear(); target = new int[0]; preview = null; lastOutcome = null; focusSlot = -1;
             ClearDragHover();
@@ -619,19 +675,78 @@ namespace UI.Game2D.Battle
         }
 
         /// <summary>出目の個数を n に合わせる (挿し先は持ち越せる分だけ持ち越す)。 個数の上限は置かない。</summary>
-        // ── 出目を振る動き (Game2DDiceRoll) ──
-        /// <summary>振り始めからの秒 (コマに丸めた値)。 振っていなければ -1。</summary>
+        // ── 出目を振る動き (BattleDiceCube3D + 統一待機帯 + 大役リーチコマ回転タメ) ──
+        /// <summary>新規ロールの通し番号 (ターン開始・振り直しごとに増加。Game2DBattleLcd の待機帯リセットに使用)。</summary>
+        public int rollGeneration;
+        /// <summary>大役リーチ (3 個ダイスでゾロ目または連番が成立) か。3 個目に角軸コマ回転タメ演出が入る。</summary>
+        public bool IsBigReachRoll { get; private set; }
+        /// <summary>振り始めからの連続経過秒 (振っていなければ -1)。</summary>
+        public float RollElapsed => phase == P.PRoll ? t : -1f;
+        /// <summary>振り始めからの秒 (24fps コマ丸め・互換用)。 振っていなければ -1。</summary>
         public float RollTime => phase == P.PRoll ? Mathf.Floor(t * Game2DDiceRoll.Fps) / Game2DDiceRoll.Fps : -1f;
-        /// <summary>ダイス i が今回っているか。</summary>
-        public bool Rolling(int i) => phase == P.PRoll && rollSeq != null && i < rollSeq.Length && RollTime < Game2DDiceRoll.DurOf(i);
-        /// <summary>ダイスごとの、 90 度の区切りごとの目の列 (最後が止まる目)。 振り始めに作る。</summary>
-        public int[][] rollSeq;
-        private void SyncRoll()
+        /// <summary>ダイス i の着地時刻 (秒)。 大役リーチ時は (0.30, 0.36, 1.00)、通常・対時は 0.28 + 0.08*i。</summary>
+        public float DieLandTime(int i)
         {
-            if (rollSeq != null && rollSeq.Length == pd.Length) return;
-            var faces = Ctx?.equippedDiceFaces;
+            if (IsBigReachRoll)
+            {
+                if (i <= 0) return 0.30f;
+                if (i == 1) return 0.36f;
+                return 1.00f;
+            }
+            return 0.28f + Mathf.Min(Mathf.Max(0, i), 5) * 0.08f;
+        }
+        /// <summary>このロール全体が着地完了する時刻 (秒)。</summary>
+        public float RollTotalDur => IsBigReachRoll ? 1.00f : (pd.Length > 0 ? DieLandTime(pd.Length - 1) : 0.44f);
+        /// <summary>ダイス i が今転がっているか。</summary>
+        public bool Rolling(int i) => phase == P.PRoll && t < DieLandTime(i);
+        /// <summary>ダイスごとの、 90 度の区切りごとの目の列 (互換用)。</summary>
+        public int[][] rollSeq;
+        /// <summary>ダイスごとの 6 面値 ([0]=最終出目、[1..5]=他 5 面・BattleDiceCube3D 用)。</summary>
+        public int[][] rollCubeFaces;
+
+        private void StartPlayerRoll(CombatManager cm)
+        {
+            rollGeneration++;
+            phase = P.PRoll;
+            t = 0f;
+            rolled = false;
+            rollSeq = null;
+            rollCubeFaces = null;
+            IsBigReachRoll = false;
+            fx?.ClearRoleFx();
+            SyncRoll(cm);
+        }
+
+        private void SyncRoll(CombatManager cm = null)
+        {
+            if (cm == null) cm = CombatManager.Instance;
+            var p = cm != null ? cm.PendingDecision : null;
+            if (p != null && p.playerDice != null)
+            {
+                EnsureDice(p.playerDice.Length);
+                for (int i = 0; i < pd.Length; i++) pd[i] = p.playerDice[i];
+            }
+            if (rollCubeFaces != null && rollCubeFaces.Length == pd.Length && rollSeq != null && rollSeq.Length == pd.Length) return;
+            var ctx = Ctx;
+            TakeRoles(p, ctx);
+            IsBigReachRoll = pd.Length == 3 && roles.Count > 0 && YachtRoles.IsBig(roles[0]);
+            var faces = ctx?.equippedDiceFaces;
             rollSeq = new int[pd.Length][];
-            for (int i = 0; i < pd.Length; i++) rollSeq[i] = Game2DDiceRoll.MakeSeq(faces, pd[i]);
+            rollCubeFaces = new int[pd.Length][];
+            for (int i = 0; i < pd.Length; i++)
+            {
+                rollSeq[i] = Game2DDiceRoll.MakeSeq(faces, pd[i]);
+                var f6 = new int[6];
+                f6[0] = Mathf.Clamp(pd[i], 1, 9);
+                for (int k = 1; k < 6; k++)
+                {
+                    int v = faces != null && faces.Length > 0 ? faces[Random.Range(0, faces.Length)] : Random.Range(1, 7);
+                    if (v == f6[0] && (faces == null || faces.Length > 1))
+                        v = faces != null && faces.Length > 0 ? faces[(k * 2 + i) % faces.Length] : ((f6[0] + k) % 6) + 1;
+                    f6[k] = Mathf.Clamp(v, 1, 9);
+                }
+                rollCubeFaces[i] = f6;
+            }
         }
 
         private void EnsureDice(int n)
@@ -783,7 +898,7 @@ namespace UI.Game2D.Battle
             }
             if (_poisonShown > 0) fx.DotTick(false, _poisonShown);
             Game2DSfx.DiceRoll(4, 0.45f, 0.55f);
-            phase = P.PRoll; t = 0; rollSeq = null; Touch();
+            StartPlayerRoll(cm); Touch();
         }
 
         /// <summary>止まっている判断の中身を表示へ写す。 turnStart = ターンの頭 (挿し方を空から始める。 振り直しでは手元の挿し方を残す)。</summary>
@@ -804,9 +919,14 @@ namespace UI.Game2D.Battle
             for (int i = 0; i < 3; i++) ed[i] = e != null && i < e.Length ? e[i] : 0;
             EnsureDice(p.playerDice != null ? p.playerDice.Length : 0);
             if (phase != P.PRoll) for (int i = 0; i < pd.Length; i++) pd[i] = p.playerDice[i];
-            canReroll = p.kind == TurnPauseKind.Reroll; rerollCost = p.rerollCost;
+            canReroll = p.kind == TurnPauseKind.Reroll; rerollCost = p.rerollCost; rerollsLeft = p.rerollsLeft;
+            gambleDie = DiePassives.FreeRerollByDie(GameManager.Instance?.Run);
             var ctx = Ctx;
             charge = ctx != null ? ctx.GetCharge() : 0;
+            // 振り直し判断の仮予告 (CombatManager.Mechanics) には enemyShield が入らないため、Reroll 中は ctx から補完する
+            int sh = tele.enemyShield > 0 ? tele.enemyShield : (p.kind == TurnPauseKind.Reroll && ctx != null ? ctx.vescaShield : 0);
+            float shRefl = tele.enemyShield > 0 ? tele.enemyShieldReflectRate : (p.kind == TurnPauseKind.Reroll && ctx != null ? ctx.vescaShieldReflectRate : 0f);
+            SyncEnemyShield(sh, shRefl);
             _shownDice = p.playerDice != null ? (int[])p.playerDice.Clone() : null;
             TakeRoles(p, ctx);
             // ターンの頭は挿し方を空から (または おまかせ) / 振り直しの後は、 挿せなくなった出目だけ外す
@@ -836,7 +956,7 @@ namespace UI.Game2D.Battle
         }
 
         public bool CanOperate => phase == P.Wire && !IsLethalParryBlocking;
-        public bool CanRerollNow => CanOperate && canReroll && charge >= rerollCost;
+        public bool CanRerollNow => CanOperate && canReroll && (rerollsLeft > 0 || (gambleDie && playerHp > DiePassives.GambleHpCost));
         public bool ButtonEnabled => (phase == P.Wire && !IsLethalParryBlocking) || phase == P.Won || phase == P.Lost;
         public string ButtonLabel => phase == P.Wire ? "決める" : phase == P.Won ? "次へ" : phase == P.Lost ? "終わる" : "…";
 
@@ -891,21 +1011,17 @@ namespace UI.Game2D.Battle
             Touch();
         }
 
-        /// <summary>充電を払って全ダイスを振り直す。</summary>
+        /// <summary>全ダイスを振り直す (残り回数または〈賭場の賽〉HP −1)。</summary>
         public void Reroll()
         {
             var cm = CombatManager.Instance;
             if (cm == null || !CanRerollNow) return;
             Game2DSfx.Play("decide"); Game2DSfx.DiceRoll();
-            // 目利きの賽 (ADR-0015): 端子に挿してある目のうち左の 1 つを残して振る
-            int keep = -1;
-            if (EquippedDie.IdOf(GameManager.Instance?.Run) == DieIds.Appraiser)
-                for (int i = 0; i < slot.Length; i++) if (slot[i] >= 0) { keep = i; break; }
             BeginTurnCapture();
-            cm.AnswerReroll(true, keep);
+            cm.AnswerReroll(true, -1);
             if (!cm.IsAwaitingDecision) { Resolve(cm); return; }
             if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
-            phase = P.PRoll; t = 0; rolled = false; rollSeq = null; SyncDecision(cm, false); Touch();
+            StartPlayerRoll(cm); SyncDecision(cm, false); Touch();
         }
 
         // ── 役 (ADR-0011) の表示 ──
@@ -929,7 +1045,7 @@ namespace UI.Game2D.Battle
         public bool IsRoleDie(int i)
         {
             if (!rolled || i < 0 || i >= pd.Length) return false;
-            foreach (var k in roles) if (YachtRoles.FaceOf(k) == pd[i]) return true;
+            foreach (var k in roles) if (k == RoleKind.Straight || YachtRoles.FaceOf(k) == pd[i]) return true;
             return false;
         }
 
@@ -1285,10 +1401,21 @@ namespace UI.Game2D.Battle
             label = "臨界 " + s.meter + "/" + (s.threshold > 0 ? s.threshold : HeatCore.StartThreshold(s.items)) + (red > 0 ? " 攻+" + red : "") + (n > 0 ? " 爆発" + n : "");
             return n > 0;
         }
-        /// <summary>臨界が動いている戦闘なら出す。 / 爆発の見込み (金で出す)。 / 右の列の文字 (仮)。</summary>
+        /// <summary>臨界が動いている戦闘なら出す。 / 現在値メーター取得 (予測なし)。</summary>
         public bool HasHeat => HeatState(out var l) || l.Length > 0;
         public bool HeatLive => HeatState(out _);
         public string HeatLabel { get { HeatState(out var l); return l; } }
+        public void GetHeatGauge(out int meter, out int threshold)
+        {
+            meter = 0; threshold = HeatCore.Threshold;
+            var ctx = Ctx;
+            if (ctx == null) return;
+            var s = ItemSystem.PassiveSkills.Keywords.Kw.HeatState(ctx);
+            meter = s.meter;
+            threshold = s.threshold > 0 ? s.threshold : HeatCore.StartThreshold(s.items);
+        }
+        public int CurrentRenki => ItemSystem.PassiveSkills.Effects.Crit.Renki(Ctx);
+        public int CurrentDisposed => DeckSt?.disposedTotal ?? 0;
 
         // ── 会心の超過会心率 (2026-11-21・CritCore・仮置き) ── 会心の品を持つ戦闘で、 配線の前に分かる会心率と会心倍率 (100% を超えた分は倍率に入る・PreviewHudStats) を右の列に出す (表示だけ)。
         //   100% 以上 (超えた分が倍率へ変わる) なら金。 配線で決まる品 (〈鷹匠の革手袋〉〈一の矢〉ほか) と撃ごとの分は入らない。
@@ -1514,16 +1641,6 @@ namespace UI.Game2D.Battle
                 l.AddRange(Game2DJpFont.Lines(relayLine, iw));
             }
 
-            var o = ActivePreview;
-            if (!ShowingResult && o != null && (o.supportForecastShots > 0 || o.supportAmmoDelta != 0))
-            {
-                int hitSpend = ForecastAttackHitAmmoSpend(in s, o, out bool heavy);
-                int postHitAmmo = Mathf.Max(0, o.supportAmmoAfter - hitSpend);
-                string ammoStep = "装填 " + o.supportAmmoBefore + "→" + (hitSpend > 0 ? o.supportAmmoAfter + "→" + postHitAmmo + (heavy ? "(重砲)" : "(散弾)") : o.supportAmmoAfter.ToString());
-                string fcLine = "配線見込み: " + ammoStep
-                              + (o.supportForecastShots > 0 ? " / 援護 " + o.supportForecastShots + "発 +" + o.supportForecastDmg : "");
-                l.AddRange(Game2DJpFont.Lines(fcLine, iw));
-            }
             return l;
         }
 
@@ -2196,13 +2313,16 @@ namespace UI.Game2D.Battle
             if (_mistPending > 0) { fx.DotTick(false, _mistPending); _mistPending = 0; phase = P.Dot; t = 0; Touch(); return; }
             bool swappedNow = _tr.enemyHPAfter > _enemyMaxBefore || (cm.IsCombatActive && cm.EnemyMaxHP != _enemyMaxBefore);
             int maxNow = _turnEndSupCount > 0 && swappedNow ? _enemyMaxBefore : (cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore);
+            int counterHold = cm.LastTurnEnemyAttacked && cm.LastTurnShieldCounterDamage > 0 ? cm.LastTurnShieldCounterDamage : 0;
             int preTurnEndHp = _turnEndSupCount > 0
-                ? (swappedNow ? Mathf.Clamp(_turnEndSupHp, 1, Mathf.Max(1, maxNow)) : Mathf.Clamp(_tr.enemyHPAfter + _turnEndSupHp, 1, Mathf.Max(1, maxNow)))
-                : _tr.enemyHPAfter;
+                ? (swappedNow ? Mathf.Clamp(_turnEndSupHp, 1, Mathf.Max(1, maxNow)) : Mathf.Clamp(_tr.enemyHPAfter + _turnEndSupHp + counterHold, 1, Mathf.Max(1, maxNow)))
+                : (counterHold > 0 ? Mathf.Clamp(_tr.enemyHPAfter + counterHold, 1, Mathf.Max(1, maxNow)) : _tr.enemyHPAfter);
             fx.SetEnemyHp(preTurnEndHp, maxNow);
+            var lctx = LiveCtx;
+            if (lctx != null) SyncEnemyShield(lctx.vescaShield, lctx.vescaShieldReflectRate);
             // ヴェスカの段が移った (〈連続実験〉・2026-11-15): ターン終了援護が無い時はここで形態移行の演出を流す (ターン終了援護で倒した場合は FinishTurnEnd へ送る)
             if (_turnEndSupCount <= 0 && cm.IsCombatActive && VescaStageMoved(cm)) { phase = P.PAttack; t = 0; Touch(); return; }
-            if (!cm.IsCombatActive && (_turnEndSupCount <= 0 || _tr.playerHPAfter <= 0))
+            if (!cm.IsCombatActive && (_turnEndSupCount <= 0 || _tr.playerHPAfter <= 0) && counterHold <= 0)
             {
                 _turnEndSupCount = 0; _turnEndSupHp = 0;
                 EndFight(cm);
@@ -2215,6 +2335,9 @@ namespace UI.Game2D.Battle
             _turnEndSupCount = 0; _turnEndSupHp = 0;
             playerHp = _tr.playerHPAfter;
             fx.SetEnemyHp(_tr.enemyHPAfter, cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore);
+            var lctx = LiveCtx;
+            if (lctx != null) SyncEnemyShield(lctx.vescaShield, lctx.vescaShieldReflectRate);
+            else if (!cm.IsCombatActive) SyncEnemyShield(0, 0f);
             if (cm.IsCombatActive && VescaStageMoved(cm))
             {
                 _supNext = SupNext.AfterEnemy;
@@ -2227,8 +2350,46 @@ namespace UI.Game2D.Battle
             Touch();
         }
 
+        /// <summary>敵攻撃・審判の炎の着弾フレームで致死救済 (蘇生・ラストスタンド・痛覚遮断剤) または真の死亡が起きていれば暗転演出へ入る。</summary>
+        private bool TryStartLethalOutcomeAtImpact(CombatManager cm, bool fromFlame)
+        {
+            if (fx == null || GameHooks.BotDriving || Application.isBatchMode) return false;
+            var revKind = LastStand.LastTriggeredKind;
+            if (revKind != LastStand.RevivalKind.None)
+            {
+                int bMax = LastStand.LastTriggeredBeforeMaxHp > 0 ? LastStand.LastTriggeredBeforeMaxHp : playerMax;
+                int aHp = LastStand.LastTriggeredAfterHp;
+                int aMax = Mathf.Max(1, LastStand.LastTriggeredAfterMaxHp);
+                LastStand.ClearLastTriggered();
+                fx.StartLethalRevive(revKind, Mathf.Max(1, _hpBefore), bMax, aHp, aMax, () =>
+                {
+                    playerHp = _tr.playerHPAfter;
+                    playerMax = Mathf.Max(1, GameManager.Instance?.Run?.playerMaxHP ?? aMax);
+                    FinishTurnEnd(cm);
+                });
+                return true;
+            }
+            if (!cm.IsCombatActive && _tr.playerHPAfter <= 0 && !fx.LethalDeathCompleted && (fromFlame || _flameHp <= 0))
+            {
+                fx.StartLethalDeath(Mathf.Max(1, _hpBefore), playerMax, fromParryFail: false, () =>
+                {
+                    EndFight(cm);
+                });
+                return true;
+            }
+            return false;
+        }
+
         private void StartEnemyAttack(CombatManager cm)
         {
+            if (_skipEnemyAnimAfterParry)
+            {
+                _skipEnemyAnimAfterParry = false;
+                playerHp = _tr.playerHPAfter;
+                playerMax = Mathf.Max(1, GameManager.Instance?.Run?.playerMaxHP ?? playerMax);
+                FinishTurnEnd(cm);
+                return;
+            }
             lastTaken = Mathf.Max(0, _hpBefore - _tr.playerHPAfter);
             _flameShown = false;
             // ボスの演出 (2026-11-14・#350〜#354): チャージのターン = チャージ (攻撃しない) / 大技のターン = 大技 / それ以外 = 通常攻撃 (王・シュヴァリエは技の絵)
@@ -2236,9 +2397,13 @@ namespace UI.Game2D.Battle
             // 審判官: このターンの軽減無視で減った HP (= 〈審判の炎〉) は攻撃の数字から外し、 炎の絵で出す (尽きたターンは炎を流さないので外さない)
             _flameHp = kind == BossFx.Kind.Judge && cm.IsCombatActive ? Mathf.Clamp((LiveCtx?.dbgChipToHp ?? 0) - _chipBefore, 0, lastTaken) : 0;
             lastTaken -= _flameHp;
+            bool enemyAtk = cm.LastTurnEnemyAttacked && !down && !charging;
+            bool isJg = enemyAtk && cm.LastTurnJustGuard && lastTaken <= 0;
+            int counterDmg = enemyAtk ? cm.LastTurnShieldCounterDamage : 0;
+            int hpAfterCounter = Mathf.Max(0, _tr.enemyHPAfter + (_turnEndSupCount > 0 ? _turnEndSupHp : 0));
             if (kind != BossFx.Kind.None && charging) fx.BossCharge(kind, _blazeStacks, lastTaken, tenyo);
-            else if (kind != BossFx.Kind.None && heavyIn == 0 && !down) fx.BossHeavy(kind, _blazeStacks, lastTaken, tenyo);      // ヴェスカ 3・4 段目は天与 (tenyo)
-            else fx.EnemyAttack(lastTaken, down ? null : kind == BossFx.Kind.King ? "move-king-attack" : kind == BossFx.Kind.Chevalier ? "move-chev-thrust" : null);      // ダウンのターンは攻撃しないので技の絵は出さない
+            else if (kind != BossFx.Kind.None && heavyIn == 0 && !down) fx.BossHeavy(kind, _blazeStacks, lastTaken, tenyo, isJg, counterDmg, hpAfterCounter);      // ヴェスカ 3・4 段目は天与 (tenyo)
+            else fx.EnemyAttack(lastTaken, down ? null : kind == BossFx.Kind.King ? "move-king-attack" : kind == BossFx.Kind.Chevalier ? "move-chev-thrust" : null, enemyAtk, isJg, counterDmg, hpAfterCounter);      // ダウンのターンは攻撃しないので技の絵は出さない
             phase = P.EAttack; t = 0; _eHit = false; Touch();
         }
 
@@ -2313,7 +2478,29 @@ namespace UI.Game2D.Battle
             // 戦闘を閉じた後の CombatManager の HP は戦闘の外の値に戻っているので、 最後のターンの結果で見せる
             playerHp = _tr.playerHPAfter;
             bool won = playerHp > 0;
-            phase = won ? P.Won : P.Lost; Game2DSfx.Play(won ? "victory" : "defeat"); Touch();
+            if (!won)
+            {
+                if (fx != null && !fx.LethalDeathCompleted && !GameHooks.BotDriving && !Application.isBatchMode)
+                {
+                    fx.StartLethalDeath(Mathf.Max(1, _hpBefore), Mathf.Max(1, playerMax), fromParryFail: false, () =>
+                    {
+                        CompleteDefeatToRunEnd();
+                    });
+                    phase = P.Lost; t = 0f; Touch();
+                    return;
+                }
+                phase = P.Lost; t = 0f; Touch();
+                CompleteDefeatToRunEnd();
+                return;
+            }
+            phase = P.Won; t = 0f; Game2DSfx.Play("victory"); Touch();
+        }
+
+        private static void CompleteDefeatToRunEnd()
+        {
+            var gm = GameManager.Instance;
+            if (!GameHooks.BotDriving && !Application.isBatchMode && gm != null && gm.CurrentPhase == GameManager.GamePhase.BattleResult)
+                gm.ConfirmBattleResult();
         }
 
         /// <summary>装備中の武器 → 演出の武器の絵。 品名ではなく items.json の family / tier で選ぶ (id から構造を読まない・#130)。

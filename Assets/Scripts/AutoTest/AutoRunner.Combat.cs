@@ -784,7 +784,7 @@ namespace AutoTest
             if (s.critRelics > 0) { mulAdd += CombatSystem.CritCore.RenkiMulPer * nextR; mulPlain += CombatSystem.CritCore.RenkiMulPer * nextR; }
             //   〈白刃の鏡砥〉: 会心した撃は今の【練気】(この会心の +1・集中なら使った後) × 0.04
             if (s.whiteBlade) { mulAdd += ItemSystem.PassiveSkills.Effects.WhiteBladeMirror.MulPerRenki * (nextR - spent); mulPlain += ItemSystem.PassiveSkills.Effects.WhiteBladeMirror.MulPerRenki * nextR; }
-            bool focusNoDef = focus && s.heaven;                                                                   // 〈白濁の義眼〉: 集中会心は防御を全部無視
+            bool focusNoDef = focus && s.heaven && spent >= CombatSystem.CritCore.HeavenMinSpent;                  // 〈白濁の義眼〉: 集中会心は防御を全部無視 (練気消費 >= HeavenMinSpent)
             bool suntetsuNoDef = s.critDouble && nextR >= ItemSystem.PassiveSkills.Effects.Suntetsu.IgnoreRenki;   // 〈寸鉄〉: 練気 4 以上の会心は防御を全部無視
             float critMulEff = CombatSystem.CritCore.EffectiveMul(s.critMulBase + mulAdd, s.critRed, add, s.critDouble, focus);
             float sniperMul = CombatSystem.CritCore.EffectiveMul(s.critMulBase + mulPlain + CombatSystem.CritCore.SniperMulAdd(spent), s.critRed, addPlain, s.critDouble);
@@ -823,7 +823,7 @@ namespace AutoTest
             //   【練気】の将来の価値 (answer9): 会心の秘宝を持つ時、 会心 1 回 (= 練気 +1) を与ダメ RenkiFutureDmg 相当に数える
             if (s.critRelics > 0) v += p * RenkiFutureDmg;
             //   〈必殺の照準器〉(2026-11-23): 集中会心の撃をもう 1 回 (集中にならない・実際の会心率で振る)
-            if (focus && s.sniper && p > 0f)
+            if (focus && s.sniper && spent >= CombatSystem.CritCore.SniperMinSpent && p > 0f)
             {
                 float pr = s.critOff ? 0f : s.critOn ? 1f : ItemSystem.PassiveSkills.CombatContext.ResolveCritRate(addPlain);
                 v += p * (pr * D(true, sniperMul, false) + (1f - pr) * D(false, sniperMul, false));
@@ -2234,6 +2234,11 @@ namespace AutoTest
             if (ctx.rerollsThisTurn >= (heavyNow || keyTurn ? RerollMaxPerTurn + 1 : RerollMaxPerTurn)) return null;
 
             int k = dice.Length;
+            bool hasFree = CombatSystem.CombatManager.FreeRerollsLeft(ctx) > 0;
+            bool gamble = !hasFree && CombatSystem.DiePassives.FreeRerollByDie(runUw);
+            int curHp = cmUw != null ? cmUw.PlayerHP : 1, maxHp = System.Math.Max(1, cmUw?.PlayerMaxHP ?? 1);
+            if (!hasFree && (!gamble || curHp <= CombatSystem.DiePassives.GambleHpCost)) return null;
+
             var faces = ctx.equippedDiceFaces;
             float meanFace = 3.5f;
             if (faces != null && faces.Length > 0)
@@ -2252,49 +2257,36 @@ namespace AutoTest
             int rerollSum = 0;
             for (int i = 0; i < k; i++) { all.Add(i); rerollSum += dice[i]; }
 
-            // E1 (SuperV3 rerollEv): 平均との比較ではなく、 配線の効用の期待値で決める
+            float gamblePen = hasFree ? 0f : 2.0f;
+
+            // E1 (SuperV3 rerollEv): 配線の効用の期待値で決める
             if (v3.rerollEv)
             {
-                int costE = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);   // 無料の回数 (〈擦り切れた賽袋〉ほか) も本体と同じ関数
-                if (ctx.GetCharge() - RerollChargeReserve < costE) return null;
                 var faceVals = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
                 float cur = BestUtilityOf(dice, tele);
                 float ev = ExpectedBestUtilityAfterReroll(k, faceVals, tele);
-                // 充電 1 の効用は、 配線評価の充電項 (wChg 0.6 × 2) と同じ 1.2。 ただし**上限 (ChargeMax) に近いほど安い**:
-                //   上限に張り付いた充電は使わなければ捨てるだけなので、 満タンでは費用 0。 (第 1 版は一律 1.2 で、
-                //   リロールが 3 分の 1 に減り 5 層のボス戦が 36.7% → 65.1% の死亡に悪化した。 長い戦闘では充電が溜まる。)
-                const float ChargeUtilityPerUnit = 1.2f;
-                float scarcity = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
-                return ev - ChargeUtilityPerUnit * scarcity * costE > cur ? RerollPickForDie(dice, all) : null;
+                return ev - gamblePen > cur ? RerollPickForDie(dice, all) : null;
             }
 
-            // [2026-11-26] 大事なターン: 振り直した後の最良の手の期待値で決める (効用に「割れば大技が止まる」「大ダウンで ×2」が入っているので、 振り直して割り切る得も数える)
+            // [2026-11-26] 大事なターン: 振り直した後の最良の手の期待値で決める
             if (keyTurn)
             {
-                int costK = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-                if (ctx.GetCharge() < costK) return null;
                 var faceValsK = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
                 float curK = BestUtilityOf(dice, tele);
                 float evK = ExpectedBestUtilityAfterReroll(k, faceValsK, tele);
-                const float ChargeUtilityK = 1.2f;   // E1 と同じ充電 1 の効用 (上限に近いほど安い)
-                float scarcityK = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
-                return evK - ChargeUtilityK * scarcityK * costK > curK ? RerollPickForDie(dice, all) : null;
+                return evK - gamblePen > curK ? RerollPickForDie(dice, all) : null;
             }
 
-            // S2: 大きい攻撃の予告なら、 止めきれない手は平均近くでも振り直し、 充電の予備も使う
+            // S2: 大きい攻撃の予告なら、 止めきれない手は平均近くでも振り直す
             if (heavyNow && rerollSum < tele.enemyAttackValue && rerollSum < meanFace * all.Count * 1.15f)
-            {
-                int costH = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-                return ctx.GetCharge() >= costH ? RerollPickForDie(dice, all) : null;
-            }
+                return RerollPickForDie(dice, all);
 
-            // ② 平均を下回る手だけ振り直す。 役の品を持つ時は、 振り直して役が立つ見込みの分 (攻撃相当の量) だけ線を上げる (2026-11-21・段 3)
+            // ② 平均を下回る手だけ振り直す
             if (rerollSum >= meanFace * all.Count + RoleRerollPips(ctx, faces, k, tele)) return null;
 
-            int cost = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-            // [2026-11-26] 大事なターンの手前は、 振り直し 1 回分 (次の回目の費用) の充電を残す
-            int reserve = RerollChargeReserve + (saveTurn ? CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt + 1) : 0);
-            if (ctx.GetCharge() - reserve < cost) return null;
+            // 大事なターンの手前は最後の無料 1 回を温存する / 賭場の賽の HP 払いは HP 半分超の時だけ通常ターンで振る
+            if (saveTurn && hasFree && CombatSystem.CombatManager.FreeRerollsLeft(ctx) <= 1) return null;
+            if (!hasFree && curHp * 2 <= maxHp) return null;
             return RerollPickForDie(dice, all);
         }
 
@@ -2303,18 +2295,12 @@ namespace AutoTest
         {
             int turnAttempt = ctx.rerollsThisTurn + 1;
             if (turnAttempt > 2) return null;
-            if (CombatSystem.DiePassives.FreeRerollByDie(run) && cm.PlayerHP <= CombatSystem.DiePassives.GambleHpCost) return null;
+            if (!CombatSystem.CombatManager.CanRerollNow(ctx, run, cm.PlayerHP)) return null;
 
             int k = dice.Length;
             int keepI = -1;
-            if (GameLoop.EquippedDie.IdOf(run) == GameLoop.DieIds.Appraiser && k >= 2)
-            {
-                keepI = 0;
-                for (int i = 1; i < k; i++) if (dice[i] > dice[keepI]) keepI = i;
-            }
-            int cost = CombatSystem.CombatManager.RerollCostNow(ctx, keepI >= 0 ? k - 1 : k, attempt);
+            int cost = 0;
             int charge = ctx.GetCharge();
-            if (charge < cost) return null;
 
             var all = new List<int>(k);
             int diceSum = 0;
@@ -2382,42 +2368,39 @@ namespace AutoTest
                 for (int i = 0; i < faces.Length; i++) sum += faces[i];
                 meanFace = sum / (float)faces.Length;
             }
+            var runE = GameLoop.GameManager.Instance?.Run;
+            bool hasFree = CombatSystem.CombatManager.FreeRerollsLeft(ctx) > 0;
+            bool gamble = !hasFree && CombatSystem.DiePassives.FreeRerollByDie(runE);
+            int curHp = cm != null ? cm.PlayerHP : 1, maxHp = System.Math.Max(1, cm?.PlayerMaxHP ?? 1);
+            if (!hasFree && (!gamble || curHp <= CombatSystem.DiePassives.GambleHpCost)) return false;
+
             var formed = new List<CombatSystem.RoleKind>(2);
             CombatSystem.YachtRoles.Evaluate(cm != null ? cm.RoleDice(dice) : dice, ctx.playerDiceFaceIdx, ctx.equippedFaceTiers, formed);
             if (!decNow && formed.Count > 0) return false;
 
+            float gamblePen = hasFree ? 0f : 2.0f;
             if (v3.rerollEv)
             {
-                int costE = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-                if (ctx.GetCharge() - RerollChargeReserve < costE) return false;
                 var faceVals = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
                 curOut = BestUtilityOf(dice, tele);
                 evOut = ExpectedBestUtilityAfterReroll(k, faceVals, tele);
                 hasEv = true;
-                float scarcity = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
-                return evOut - (1.2f * scarcity) * costE > curOut;
+                return evOut - gamblePen > curOut;
             }
             if (keyTurn)
             {
-                int costK = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-                if (ctx.GetCharge() < costK) return false;
                 var faceValsK = (faces != null && faces.Length > 0) ? faces : new[] { 1, 2, 3, 4, 5, 6 };
                 curOut = BestUtilityOf(dice, tele);
                 evOut = ExpectedBestUtilityAfterReroll(k, faceValsK, tele);
                 hasEv = true;
-                float scarcityK = 1f - UnityEngine.Mathf.Clamp01(ctx.GetCharge() / (float)CombatSystem.CombatManager.ChargeMax);
-                return evOut - (1.2f * scarcityK) * costK > curOut;
+                return evOut - gamblePen > curOut;
             }
             if (heavyNow && rerollSum < tele.enemyAttackValue && rerollSum < meanFace * all.Count * 1.15f)
-            {
-                int costH = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-                return ctx.GetCharge() >= costH;
-            }
+                return true;
             if (rerollSum >= meanFace * all.Count + RoleRerollPips(ctx, faces, k, tele)) return false;
-
-            int cost = CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt);
-            int reserve = RerollChargeReserve + (saveTurn ? CombatSystem.CombatManager.RerollCostNow(ctx, all.Count, attempt + 1) : 0);
-            return ctx.GetCharge() - reserve >= cost;
+            if (saveTurn && hasFree && CombatSystem.CombatManager.FreeRerollsLeft(ctx) <= 1) return false;
+            if (!hasFree && curHp * 2 <= maxHp) return false;
+            return true;
         }
 
         /// <summary>援護の振り直し期待値: 〈火薬の革袋〉が今ターン未起動かつまだ振り直していなければ、振り直しで矢1発＋装填+2が即座に発火する得を上乗せする。</summary>
@@ -2425,14 +2408,8 @@ namespace AutoTest
             => ctx != null && (ctx.supportState.items & CombatSystem.SupportItems.PowderPouch) != 0
                && !ctx.supportState.pouchActionUsedTurn && ctx.rerollsThisTurn == 0 ? 2.5f : 0f;
 
-        /// <summary>振り直す目の添字。 目利きの賽 (ADR-0015) を持つ時は、 いちばん大きい目を残して残りを振る。</summary>
-        private static int[] RerollPickForDie(int[] dice, List<int> all)
-        {
-            if (GameLoop.EquippedDie.IdOf(GameLoop.GameManager.Instance?.Run) != GameLoop.DieIds.Appraiser || dice.Length < 2) return all.ToArray();
-            int best = 0;
-            for (int i = 1; i < dice.Length; i++) if (dice[i] > dice[best]) best = i;
-            return CombatSystem.CombatManager.AllDiceIndexExcept(dice.Length, best);
-        }
+        /// <summary>振り直す目の添字 (常に全ダイス)。</summary>
+        private static int[] RerollPickForDie(int[] dice, List<int> all) => all.ToArray();
 
         /// <summary>1 ターンあたりのリロール上限。 全部振り直しは賭けなので、 同じターンに何度も重ねない。
         /// (ゲーム規則は 1 ターン 2 回まで・GAME.md §6-3。 方策は 1 回に留める。)</summary>

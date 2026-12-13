@@ -125,7 +125,7 @@ namespace UI.Game2D
             _prompt.fontSize = fontSizeDots * dotWorld * 10f;            // TMP のワールド fontSize ≒ 文字高 (ワールド単位) × 10
             _prompt.alignment = TextAlignmentOptions.Center;
             _prompt.enableWordWrapping = false;
-            _prompt.text = "TOUCH DISPLAY";
+            _prompt.text = "PRESS ANY KEY";
             _prompt.color = promptColor;
             _prompt.GetComponent<Renderer>().sortingOrder = 30001;
         }
@@ -159,8 +159,8 @@ namespace UI.Game2D
                         float a = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2f * Mathf.PI / Mathf.Max(0.5f, blinkSec));
                         var c = promptColor; c.a = Mathf.Lerp(0.35f, 1f, a); _prompt.color = c;
                     }
-                    // 起動直後の誤入力 (ウィンドウを選んだクリックなど) を拾わないよう、 少しの間は受けない。 クリックか Space / Enter で点く
-                    bool pressed = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
+                    // 起動直後の誤入力 (ウィンドウを選んだクリックなど) を拾わないよう、 少しの間は受けない。 任意のキーまたはクリックで点く
+                    bool pressed = Input.anyKeyDown || Input.GetMouseButtonDown(0);
                     if (pressed && Time.unscaledTime - _enabledAt > IgnoreSec)
                     {
                         _state = State.Booting; _t = 0f;

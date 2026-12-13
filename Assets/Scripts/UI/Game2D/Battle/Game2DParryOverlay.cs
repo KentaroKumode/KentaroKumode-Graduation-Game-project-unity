@@ -5,17 +5,18 @@ using UnityEngine;
 namespace UI.Game2D.Battle
 {
     /// <summary>
-    /// [2026-11-26] 致死パリィのタイミング判定オーバーレイ。
-    /// CombatManager が TurnPauseKind.LethalParry で停止している間だけ表示し、
-    /// 約 0.60 秒の予兆タメで外円が目標円へ縮む演出を出す。
-    /// 入力は最初の 1 回のみ有効（早押し即失敗＝連打無効）。左クリック / Space / Enter 対応。
+    /// 致死パリィの入力・進行コントローラ (描画はすべて <see cref="Game2DBattleFx"/> 液晶 480×270 の 2×2 dot 演出へ委譲・旧 OnGUI 撤去)。
+    /// <list type="bullet">
+    /// <item>敵の攻撃予備動作〜突進 (0.48s) をライブ舞台で再生し、着弾フレームで初めて純黒暗転 + 2×2 dot Bayer 閃光パリィへ移行する。</item>
+    /// <item>成功時は 2×2 曲線弾き斬撃 → 戦闘復帰。失敗時は即座に本体を解決し、救済発動なら拡大 K5b 液体バー蘇生 / ラストスタンド裂断、救済無しなら血痕死亡 → 敗北リザルト重畳へ直結する。</item>
+    /// </list>
     /// </summary>
     public class Game2DParryOverlay : MonoBehaviour
     {
         private static Game2DParryOverlay _inst;
 
-        /// <summary>致死パリィオーバーレイが表示・入力受付中（結果フィードバック中を含む）の間 true。</summary>
-        public static bool Active => _inst != null && _inst._active;
+        /// <summary>致死パリィ〜後続の暗転演出 (成功復帰・蘇生・血痕死亡) が進行中の間 true。</summary>
+        public static bool Active => _inst != null && (_inst._active || (_inst._sim != null && _inst._sim.fx != null && _inst._sim.fx.IsLethalSceneActive));
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -30,19 +31,15 @@ namespace UI.Game2D.Battle
 
         private Game2DBattleSim _sim;
         private bool _active;
+        private bool _cueStarted;
+        private bool _resolved;
         private float _elapsed;
         private float _windowSec;
         private int _windowFrames;
         private int _succSoFar;
-        private bool _resolved;
-        private bool _resultOk;
-        private float _feedbackLeft;
-        private Texture2D _whiteTex;
-        private GUIStyle _labelStyle;
-        private string _promptText;
-        private string _resultText;
+        private int _hpBeforeParry;
+        private int _maxHpBeforeParry;
 
-        private const float FeedbackSeconds = 0.35f;
         private const float MaxDeltaSec = 0.05f;
 
         private void Awake()
@@ -51,10 +48,7 @@ namespace UI.Game2D.Battle
             _sim = GetComponent<Game2DBattleSim>();
         }
 
-        private void OnEnable()
-        {
-            _inst = this;
-        }
+        private void OnEnable() { _inst = this; }
 
         private void OnDisable()
         {
@@ -66,16 +60,14 @@ namespace UI.Game2D.Battle
         {
             ClearState();
             if (_inst == this) _inst = null;
-            if (_whiteTex != null) { Destroy(_whiteTex); _whiteTex = null; }
         }
 
         private void ClearState()
         {
             _active = false;
+            _cueStarted = false;
             _resolved = false;
-            _resultOk = false;
             _elapsed = 0f;
-            _feedbackLeft = 0f;
             Game2DModal.UnlockScreenInput(this);
         }
 
@@ -88,24 +80,16 @@ namespace UI.Game2D.Battle
             }
             var cm = CombatManager.Instance;
             var p = cm != null ? cm.PendingDecision : null;
+            var fx = _sim != null ? _sim.fx : null;
             float dt = Mathf.Min(Time.unscaledDeltaTime, MaxDeltaSec);
 
             if (_active && Input.GetKeyDown(KeyCode.Space))
                 GameManager.ScreenUsedSpaceFrame = Time.frameCount;
 
-            if (_feedbackLeft > 0f)
+            // 決着済み (成功斬撃 / 蘇生 / 血痕死亡の演出中) は Game2DBattleFx 側の完了コールバックを待つ
+            if (_resolved)
             {
-                _feedbackLeft -= dt;
-                if (_feedbackLeft <= 0f)
-                {
-                    bool ok = _resultOk;
-                    ClearState();
-                    if (cm != null && cm.PendingDecision?.kind == TurnPauseKind.LethalParry)
-                    {
-                        cm.AnswerLethalParry(ok);
-                        _sim?.OnLethalParryResolved(cm);
-                    }
-                }
+                if (fx == null || !fx.IsLethalSceneActive) ClearState();
                 return;
             }
 
@@ -114,32 +98,46 @@ namespace UI.Game2D.Battle
                 if (!_active)
                 {
                     _active = true;
+                    _cueStarted = false;
                     _resolved = false;
-                    _resultOk = false;
                     _elapsed = 0f;
                     _windowFrames = Mathf.Max(1, p.parryWindowFrames);
                     _windowSec = Mathf.Max(1f / 60f, p.parryWindowSeconds);
                     _succSoFar = p.parrySuccessCountSoFar;
-                    _promptText = $"PARRY! ({_windowFrames}f)";
+                    _hpBeforeParry = cm != null ? Mathf.Max(1, cm.PlayerHP) : 1;
+                    _maxHpBeforeParry = cm != null ? Mathf.Max(1, cm.PlayerMaxHP) : 1;
                     Game2DModal.LockScreenInput(this);
-                    // 配線確定のクリック / Space と同一フレームで誤爆して即 MISS にならないよう、開始フレームは入力を読まない
+                    if (fx != null)
+                        fx.StartLethalParry(_windowFrames, _windowSec, LethalParry.CueDurationSeconds, LethalParry.DesperateBonusPct(_succSoFar + 1));
+                    return;
+                }
+
+                // 敵の突進アニメーション (0.48s) が着弾フレームに達するまで入力時計を動かさない (暗転タイミング厳守)
+                if (fx != null && !fx.ParryImpactReached)
+                    return;
+
+                if (!_cueStarted)
+                {
+                    _cueStarted = true;
+                    _elapsed = 0f;
+                    fx?.SyncParryCueProgress(0f);
                     return;
                 }
 
                 _elapsed += dt;
+                fx?.SyncParryCueProgress(_elapsed);
                 float target = LethalParry.CueDurationSeconds;
                 float halfWin = _windowSec * 0.5f;
 
-                bool pressed = _elapsed >= 0.08f && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter));
-                if (pressed && !_resolved)
+                bool pressed = _elapsed >= 0.04f && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter));
+                if (pressed)
                 {
-                    // 最初の 1 回のみ有効（早押し即失敗＝連打無効）
                     float diff = Mathf.Abs(_elapsed - target);
-                    Finish(diff <= halfWin);
+                    ResolveParry(cm, fx, diff <= halfWin);
                 }
-                else if (!_resolved && _elapsed > target + halfWin)
+                else if (_elapsed > target + halfWin)
                 {
-                    Finish(false);
+                    ResolveParry(cm, fx, false);
                 }
             }
             else if (_active)
@@ -148,81 +146,71 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void Finish(bool ok)
+        private void ResolveParry(CombatManager cm, Game2DBattleFx fx, bool ok)
         {
             _resolved = true;
-            _resultOk = ok;
-            _resultText = ok ? $"PARRY!!  〈決死〉+{LethalParry.DesperateBonusPct(_succSoFar + 1)}%" : "MISS...";
-            _feedbackLeft = FeedbackSeconds;
-            Game2DSfx.Play(ok ? "decide" : "ui_cancel");
-        }
-
-        private void EnsureTex()
-        {
-            if (_whiteTex != null) return;
-            _whiteTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-            _whiteTex.SetPixel(0, 0, Color.white);
-            _whiteTex.Apply();
-        }
-
-        private void OnGUI()
-        {
-            if (!_active) return;
-            EnsureTex();
-
-            float sw = Screen.width, sh = Screen.height;
-            float cx = sw * 0.5f, cy = sh * 0.48f;
-            float targetR = Mathf.Min(sw, sh) * 0.11f;
-            float startR = targetR * 2.8f;
-
-            // 暗幕
-            GUI.color = new Color(0f, 0f, 0f, 0.52f);
-            GUI.DrawTexture(new Rect(0, 0, sw, sh), _whiteTex);
-
-            if (_labelStyle == null)
+            if (ok)
             {
-                _labelStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+                int bonusPct = LethalParry.DesperateBonusPct(_succSoFar + 1);
+                if (fx != null)
+                {
+                    fx.PlayLethalParrySuccess(bonusPct, () =>
+                    {
+                        ClearState();
+                        if (cm != null && cm.PendingDecision?.kind == TurnPauseKind.LethalParry)
+                        {
+                            cm.AnswerLethalParry(true);
+                            _sim?.OnLethalParryResolved(cm, skipEnemyAnim: true);
+                        }
+                    });
+                }
+                else
+                {
+                    ClearState();
+                    if (cm != null && cm.PendingDecision?.kind == TurnPauseKind.LethalParry)
+                    {
+                        cm.AnswerLethalParry(true);
+                        _sim?.OnLethalParryResolved(cm, skipEnemyAnim: true);
+                    }
+                }
+                return;
             }
 
-            if (!_resolved)
-            {
-                float tNorm = Mathf.Clamp01(_elapsed / LethalParry.CueDurationSeconds);
-                float curR = Mathf.Lerp(startR, targetR, tNorm);
-                float halfWin = _windowSec * 0.5f;
-                bool inZone = Mathf.Abs(_elapsed - LethalParry.CueDurationSeconds) <= halfWin;
+            // パリィ失敗: 暗転を維持したまま本体を解決し、救済 (蘇生・ラストスタンド・痛覚遮断剤) か真の死亡 (血痕破断) へ直結する
+            LastStand.ClearLastTriggered();
+            if (cm != null && cm.PendingDecision?.kind == TurnPauseKind.LethalParry)
+                cm.AnswerLethalParry(false);
 
-                // 目標円（ターゲット）
-                DrawRing(cx, cy, targetR, 4f, inZone ? new Color(1f, 0.92f, 0.35f, 1f) : new Color(0.95f, 0.35f, 0.30f, 0.9f));
-                // 縮むリング
-                DrawRing(cx, cy, curR, 5f, inZone ? new Color(1f, 1f, 0.65f, 1f) : new Color(1f, 0.85f, 0.55f, 0.95f));
+            var revKind = LastStand.LastTriggeredKind;
+            int afterHp = LastStand.LastTriggeredAfterHp;
+            int afterMax = LastStand.LastTriggeredAfterMaxHp;
+            int beforeMax = LastStand.LastTriggeredBeforeMaxHp > 0 ? LastStand.LastTriggeredBeforeMaxHp : _maxHpBeforeParry;
+            LastStand.ClearLastTriggered();
 
-                _labelStyle.fontSize = Mathf.Max(18, (int)(sh * 0.032f));
-                GUI.color = Color.white;
-                GUI.Label(new Rect(cx - 220, cy - targetR - 56, 440, 40), _promptText, _labelStyle);
-                _labelStyle.fontSize = Mathf.Max(13, (int)(sh * 0.020f));
-                GUI.color = new Color(0.9f, 0.9f, 0.9f, 0.85f);
-                GUI.Label(new Rect(cx - 220, cy + targetR + 18, 440, 32), "クリック / Space / Enter（1回のみ）", _labelStyle);
-            }
-            else
+            if (fx != null && revKind != LastStand.RevivalKind.None)
             {
-                _labelStyle.fontSize = Mathf.Max(26, (int)(sh * 0.052f));
-                GUI.color = _resultOk ? new Color(1f, 0.92f, 0.35f, 1f) : new Color(0.95f, 0.30f, 0.30f, 1f);
-                GUI.Label(new Rect(cx - 280, cy - 30, 560, 60), _resultText, _labelStyle);
+                fx.StartLethalRevive(revKind, _hpBeforeParry, beforeMax, afterHp, Mathf.Max(1, afterMax), () =>
+                {
+                    ClearState();
+                    _sim?.OnLethalParryResolved(cm, skipEnemyAnim: true);
+                });
+                return;
             }
-            GUI.color = Color.white;
-        }
 
-        private void DrawRing(float cx, float cy, float radius, float thickness, Color col)
-        {
-            GUI.color = col;
-            const int segs = 48;
-            for (int i = 0; i < segs; i++)
+            var tr = cm?.LastInteractiveResult;
+            bool dead = cm != null && !cm.IsCombatActive && ((tr.HasValue ? tr.Value.playerHPAfter : cm.PlayerHP) <= 0);
+            if (fx != null && dead)
             {
-                float a = (i / (float)segs) * Mathf.PI * 2f;
-                float x = cx + Mathf.Cos(a) * radius;
-                float y = cy + Mathf.Sin(a) * radius;
-                GUI.DrawTexture(new Rect(x - thickness * 0.5f, y - thickness * 0.5f, thickness, thickness), _whiteTex);
+                fx.StartLethalDeath(_hpBeforeParry, _maxHpBeforeParry, fromParryFail: true, () =>
+                {
+                    ClearState();
+                    _sim?.OnLethalParryResolved(cm, skipEnemyAnim: true);
+                });
+                return;
             }
+
+            ClearState();
+            _sim?.OnLethalParryResolved(cm, skipEnemyAnim: true);
         }
     }
 }

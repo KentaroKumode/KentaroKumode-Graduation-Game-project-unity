@@ -268,7 +268,7 @@ namespace AutoTest
                     if ((sg.bleedItems & BleedItems.Press) != 0 && !pressed && b >= BleedCore.PressNeed)
                     {
                         int u = BleedCore.PressSpend(b);
-                        ws.extraDmg += u * BleedCore.PressMul; b -= u; pressed = true;
+                        ws.extraDmg += BleedCore.PressDamage(b, u); b -= u; pressed = true;
                     }
                 }
             }
@@ -305,6 +305,9 @@ namespace AutoTest
             }
             // 〈打ち直し〉が発動した: この戦闘中の出目 +1 (個数 × 残りターン・攻撃に挿す割合を 7 割と見る)
             flat += (after.foundryBonus - before.foundryBonus) * k * turns * DeckFutureAttackShare * dw;
+            // 〈激昂〉が発動した: この戦闘中の永続与ダメ +% (残りターンぶんの将来価値)
+            if (after.battleOutgoingPct > before.battleOutgoingPct)
+                flat += (after.battleOutgoingPct - before.battleOutgoingPct) * Math.Max(1, turns) * 18f * dw;
             // エスカレーションの段階を戻す (〈氷結瓶〉・溜まり切った〈鎮静香〉)
             flat += o.retreatStage * DeckRetreatTurns * escDelayWorth;
             // 次のターンの補助
@@ -2059,7 +2062,7 @@ namespace AutoTest
         {
             switch (p)
             {
-                case BuildPersona.Charge:   return new[] { TerminalIds.Leak, TerminalIds.BigDischarge, TerminalIds.Battery, TerminalIds.Rectifier, TerminalIds.DischargeTube, TerminalIds.Breaker, TerminalIds.FullCharge };
+                case BuildPersona.Charge:   return new[] { TerminalIds.Leak, TerminalIds.BigDischarge };
                 case BuildPersona.Shield:   return new[] { TerminalIds.Patch, TerminalIds.ShieldPush, TerminalIds.Insulator, TerminalIds.Parry, TerminalIds.Fork, TerminalIds.Preheater };
                 case BuildPersona.Berserk:  return new[] { TerminalIds.Deathwish, TerminalIds.Detonator, TerminalIds.Relay, TerminalIds.Heal };
                 case BuildPersona.Bludgeon: return new[] { TerminalIds.Transformer, TerminalIds.Amplifier, TerminalIds.TwinShot, TerminalIds.Twin, TerminalIds.Resonator };

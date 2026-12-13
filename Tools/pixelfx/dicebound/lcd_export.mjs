@@ -10,6 +10,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const SRC = new URL("../tools/lib/", import.meta.url);
 const { loadEffect, renderFrames } = await import(new URL("fxlib.mjs", SRC).href);
 const { encodePNG } = await import(new URL("png.mjs", SRC).href);
+const { renderSharpRawFrames, quantizeSharpSsaaFrame } = await import(new URL("./sharp_ssaa.mjs", import.meta.url).href);
+const { fileURLToPath } = await import("node:url");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const [id, out, inkName = "ink", fpsArg = "8"] = process.argv.slice(2);
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -51,41 +54,56 @@ async function fileActor(path) {
 const fx = await loadEffect(id);
 const ai = process.argv.indexOf("--actor");
 const actor = ai > 0 ? await fileActor(process.argv[ai + 1]) : process.argv.includes("--tofu") ? await tofuActor() : null;
-const r = renderFrames(fx, { fps: +fpsArg, bg: "none", ...(actor ? { options: { actor } } : {}) });
-const { w, h, n } = r;
-const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
-const sheet = new Uint8ClampedArray(cols * w * rows * h * 4);
+const si = process.argv.indexOf("--scale");
+const scale = si > 0 ? +process.argv[si + 1] : 2; // 既定 2 = Sharp SSAA 1:1 (背景・敵 2x2 統一)
+let r, w, h, n, cols, rows, sheet;
 
-const lum = (R, G, B) => (0.299 * R + 0.587 * G + 0.114 * B) / 255;
-const step = (L) => Math.max(0, Math.min(RAMP.length - 1, Math.round(L * (RAMP.length - 1))));
+if (scale === 2) {
+  r = await renderSharpRawFrames(ROOT, fx, { fps: +fpsArg, options: actor ? { actor } : {} });
+  ({ w, h, n } = r);
+  cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w))));
+  rows = Math.ceil(n / cols);
+  sheet = new Uint8ClampedArray(cols * w * rows * h * 4);
+  r.frames.forEach((f, fi) => {
+    const ox = (fi % cols) * w, oy = Math.floor(fi / cols) * h;
+    quantizeSharpSsaaFrame(f, w, h, RAMP, sheet, cols * w, ox, oy, LIGHT_GAIN);
+  });
+} else {
+  r = renderFrames(fx, { fps: +fpsArg, bg: "none", ...(actor ? { options: { actor } } : {}) });
+  ({ w, h, n } = r);
+  cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w))));
+  rows = Math.ceil(n / cols);
+  sheet = new Uint8ClampedArray(cols * w * rows * h * 4);
 
-r.frames.forEach((f, fi) => {
-  const ox = (fi % cols) * w, oy = Math.floor(fi / cols) * h;
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x, c = f.raw[i], l = f.light[i] & 0xffffff;
-      const ca = (c >>> 24) / 255, th = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
-      const lr = l & 255, lg = (l >>> 8) & 255, lb = (l >>> 16) & 255, li = Math.min(1, lum(lr, lg, lb) * LIGHT_GAIN);
-      let col = null;
-      if (ca > 0 && ca >= th) {
-        // 色: 明るさの段でインクへ。 光が強く当たっている画素は 1 段明るく
-        let s = step(lum(c & 255, (c >>> 8) & 255, (c >>> 16) & 255));
-        if (li > 0.5) s = Math.min(RAMP.length - 1, s + 1);
-        col = RAMP[s];
-      } else if (li > th) {
-        // 光だけの画素: 網点の点。 強いほど点が詰まり、 色も明るい段
-        col = RAMP[Math.max(1, step(li * 0.85))];
+  const lum = (R, G, B) => (0.299 * R + 0.587 * G + 0.114 * B) / 255;
+  const step = (L) => Math.max(0, Math.min(RAMP.length - 1, Math.round(L * (RAMP.length - 1))));
+
+  r.frames.forEach((f, fi) => {
+    const ox = (fi % cols) * w, oy = Math.floor(fi / cols) * h;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x, c = f.raw[i], l = f.light[i] & 0xffffff;
+        const ca = (c >>> 24) / 255, th = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+        const lr = l & 255, lg = (l >>> 8) & 255, lb = (l >>> 16) & 255, li = Math.min(1, lum(lr, lg, lb) * LIGHT_GAIN);
+        let col = null;
+        if (ca > 0 && ca >= th) {
+          let s = step(lum(c & 255, (c >>> 8) & 255, (c >>> 16) & 255));
+          if (li > 0.5) s = Math.min(RAMP.length - 1, s + 1);
+          col = RAMP[s];
+        } else if (li > th) {
+          col = RAMP[Math.max(1, step(li * 0.85))];
+        }
+        if (!col) continue;
+        const j = ((oy + y) * cols * w + (ox + x)) * 4;
+        sheet[j] = col[0]; sheet[j + 1] = col[1]; sheet[j + 2] = col[2]; sheet[j + 3] = 255;
       }
-      if (!col) continue;
-      const j = ((oy + y) * cols * w + (ox + x)) * 4;
-      sheet[j] = col[0]; sheet[j + 1] = col[1]; sheet[j + 2] = col[2]; sheet[j + 3] = 255;
-    }
-});
+  });
+}
 
 const name = id.split("/")[1], dir = join(out, id);
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, name + ".png"), encodePNG(cols * w, rows * h, sheet));
-const json = { frames: [], meta: { app: "pixelfx + lcd_export", image: name + ".png", size: { w: cols * w, h: rows * h }, pixelfx: { id, fps: r.fps, frames: n, frameSize: [w, h], pivot: fx.meta.origin, loop: fx.meta.loop } } };
+const json = { frames: [], meta: { app: "pixelfx + lcd_export", image: name + ".png", size: { w: cols * w, h: rows * h }, pixelfx: { id, fps: r.fps, frames: n, frameSize: [w, h], pivot: fx.meta.origin, loop: fx.meta.loop, scale } } };
 for (let i = 0; i < n; i++) json.frames.push({ filename: `${name} ${i}`, frame: { x: (i % cols) * w, y: Math.floor(i / cols) * h, w, h }, sourceSize: { w, h }, duration: Math.round(1000 / r.fps) });
 writeFileSync(join(dir, name + ".json"), JSON.stringify(json, null, 1));
-console.log(`${id}  ${n} frames ${w}x${h}  -> ${dir}`);
+console.log(`${id}  ${n} frames ${w}x${h} scale=${scale}  -> ${dir}`);

@@ -29,8 +29,8 @@ namespace UI.Game2D.Battle
 
         private const int SupDockMaxSlots = 14;
         private const int SupDockCx = 264;
-        private const int SupDockBy0 = 234;
-        private const int SupDockBh = 27;
+        private const int SupDockBy0 = 233;
+        private const int SupDockBh = 28;
 
         // ── 5段不透明 LCD ランプ (Tools/pixelfx/lab/lcd_frames.mjs 準拠) ──
         private static readonly Col[] SupRampWarm =
@@ -63,6 +63,7 @@ namespace UI.Game2D.Battle
         // ── UI / カウンタ固定色パレット ──
         private static readonly Col SupCounterCol = new Col(255, 226, 122); // #ffe27a 単一固定色
         private static readonly Col SupMissCol = new Col(192, 224, 240);    // 回避時 透過 MISS 表示色
+        private static readonly Col SupShadowCol = new Col(0, 0, 0);        // 通常ダメージ (Text35) 準拠 (+1,+1) 純黒ドロップシャドウ
         private static readonly Col SupEdgeCol = new Col(10, 8, 10);        // #0a080a
         private static readonly Color32 SupEdge32 = new Color32(10, 8, 10, 255);
         private static readonly Color32 SupWhite32 = new Color32(255, 255, 255, 255);
@@ -72,7 +73,6 @@ namespace UI.Game2D.Battle
         private static readonly Color32 SupGold2_32 = new Color32(255, 232, 160, 255); // #ffe8a0
         private static readonly Color32 SupBandBg32 = new Color32(16, 28, 48, 255);
         private static readonly Color32 SupBandHi32 = new Color32(98, 166, 238, 255);
-        private static readonly Color32 SupBandLo32 = new Color32(12, 20, 36, 255);
         private static readonly Color32 SupSlotBg32 = new Color32(10, 18, 32, 255);
         private static readonly Color32 SupSlotRim32 = new Color32(48, 86, 134, 255);
         private static readonly Color32 SupTileInner32 = new Color32(18, 15, 16, 255);
@@ -80,7 +80,6 @@ namespace UI.Game2D.Battle
         private static readonly Color32 SupGaugeTrack32 = new Color32(10, 14, 22, 255);
         private static readonly Color32 SupAmmoBody32 = new Color32(24, 22, 28, 255);
         private static readonly Color32 SupAmmoHi32 = new Color32(168, 146, 94, 255);
-        private static readonly Color32 SupAmmoLo32 = new Color32(14, 12, 16, 255);
         private static readonly Color32 SupBarEmpty32 = new Color32(38, 30, 30, 255);
 
         // ナパーム炎の 4 炎舌 ＆ 5 温度層 (BIG_LAYERS: 白熱芯は下層 30% のみ)
@@ -695,9 +694,9 @@ namespace UI.Game2D.Battle
         private int _supTxtBaseX, _supTxtBaseY;
         private Action<int, int> _supPutFill1x;
         private Action<int, int> _supPutRim1_1x;
-        private Action<int, int> _supPutRim2_1x;
+        private Action<int, int> _supPutShadow1x;
         private Action<int, int> _supPutFill2x;
-        private Action<int, int> _supPutRim2_2x;
+        private Action<int, int> _supPutShadow2x;
 
         /// <summary>援護射撃中の敵 HP バー金色チップ減衰値 (Game2DBattleLcd.DrawBar が参照)。</summary>
         public int SupportChipHp => _phase == Phase.Support && _supChipHp > _ehp ? Mathf.RoundToInt(_supChipHp) : 0;
@@ -738,9 +737,9 @@ namespace UI.Game2D.Battle
 
             _supPutFill1x = SupPutFill1x;
             _supPutRim1_1x = SupPutRim1_1x;
-            _supPutRim2_1x = SupPutRim2_1x;
+            _supPutShadow1x = SupPutShadow1x;
             _supPutFill2x = SupPutFill2x;
-            _supPutRim2_2x = SupPutRim2_2x;
+            _supPutShadow2x = SupPutShadow2x;
         }
 
         private void ResetSupportState()
@@ -2679,20 +2678,13 @@ namespace UI.Game2D.Battle
                 _supCachedAmmoW = Game2DJpFont.Width(_supCachedAmmoStr);
             }
 
-            const int rx = 16, ry = 86, rh = 15;
-            int rw = Mathf.Max(84, 33 + _supCachedAmmoW + 4);
+            const int rx = 16, ry = 86, rh = 18;
+            int rw = Mathf.Max(88, 35 + _supCachedAmmoW + 6);
             Color32 hi = _supAmmoFlash > 0.25f ? SupCyan32 : SupAmmoHi32;
-            SupPlate(rx, ry, rw, rh, SupAmmoBody32, hi, SupAmmoLo32, 1);
-            SupWell(rx + 4, ry + 4, 26, 6, SupBarEmpty32);
-
-            int fillDots = Mathf.Clamp(Mathf.RoundToInt((_supAmmoCur / (float)Mathf.Max(1, _supAmmoCap)) * 24f), 0, 24);
-            if (fillDots > 0)
-            {
-                Color32 barCol = _supAmmoFlash > 0.4f ? SupWhite32 : (_supAmmoCur >= 3 ? SupGold32 : SupCyan32);
-                SupRect(rx + 5, ry + 5, fillDots, 4, barCol);
-            }
+            SupPlate(rx, ry, rw, rh, SupAmmoBody32, hi);
+            Game2DLiquidHpBar.DrawSupportAmmoLiquid1x(_c, rx + 5, ry + 5, 24, 6, _supAmmoCur, _supAmmoCur, _supAmmoCap, _supAmmoFlash > 0.4f, _t, _supUiDark);
             Color32 txtCol = _supAmmoFlash > 0.35f ? SupWhite32 : SupGold2_32;
-            SupTxt1x(_supCachedAmmoStr, rx + 33, ry + 1, txtCol, outlineRadius: 0);
+            SupTxt1x(_supCachedAmmoStr, rx + 35, ry + 3, txtCol, outlineRadius: 0);
         }
 
         private void DrawSupportRelayDock()
@@ -2700,7 +2692,7 @@ namespace UI.Game2D.Battle
             if (_supDockCount <= 0) return;
 
             Color32 bandHi = _supOverdrive ? SupGold2_32 : SupBandHi32;
-            SupPlate(_supDockBx0, SupDockBy0, _supDockBw, SupDockBh, SupBandBg32, bandHi, SupBandLo32, 2);
+            SupPlate(_supDockBx0, SupDockBy0, _supDockBw, SupDockBh, SupBandBg32, bandHi);
 
             int latestSlot = -1;
             float latestT = -10f;
@@ -2741,13 +2733,14 @@ namespace UI.Game2D.Battle
                         SupGlint(sx + 10, sy + hopY - 2, 3, SupWhite32, uiCol);
                 }
 
-                // 下部 18×2 中継/装填マイクロゲージ
+                // 下部 18×2 中継/装填マイクロゲージ (K5b 下辺影 y=SupDockBy0+SupDockBh-3 を 1px 回避)
                 if (!sl.isOverflow && TryGetSlotGauge(in _supLiveGauges, sl.sourceId, _supAmmoCur, out int gVal, out int gMax, out bool isCyan) && gMax > 0)
                 {
-                    SupRect(sx + 1, SupDockBy0 + SupDockBh - 4, 18, 2, SupGaugeTrack32);
+                    int gaugeY = SupDockBy0 + SupDockBh - 5;
+                    SupRect(sx + 1, gaugeY, 18, 2, SupGaugeTrack32);
                     int fw = Mathf.Clamp(Mathf.RoundToInt((gVal / (float)gMax) * 18f), 0, 18);
                     if (fw > 0)
-                        SupRect(sx + 1, SupDockBy0 + SupDockBh - 4, fw, 2, isCyan ? SupCyan32 : SupGold32);
+                        SupRect(sx + 1, gaugeY, fw, 2, isCyan ? SupCyan32 : SupGold32);
                 }
             }
 
@@ -2850,7 +2843,7 @@ namespace UI.Game2D.Battle
             const int baseY = 122;
             if (_supLandedCount <= 0)
             {
-                // 全弾回避時: `0  nnnHIT!` を抑止し、透過 MISS を表示
+                // 全弾回避時: `0  nnnHIT!` を抑止し、透過 MISS を表示 (通常ダメージ Text35 準拠 (+1,+1) 純黒影)
                 const string missStr = "MISS";
                 float dtMiss = _t - _supLastMissT;
                 int dyMiss = (dtMiss >= 0f && dtMiss < 0.075f) ? -2 : 0;
@@ -2859,9 +2852,8 @@ namespace UI.Game2D.Battle
                 int my0 = baseY + dyMiss;
                 _supTxtBaseX = mx0;
                 _supTxtBaseY = my0;
-                _supTxtEdgeCol = SupEdgeCol;
                 _supTxtCol = SupMissCol;
-                Game2DJpFont.Draw(_supPutRim2_2x, missStr, mx0, my0);
+                Game2DJpFont.Draw(_supPutShadow2x, missStr, mx0, my0);
                 Game2DJpFont.Draw(_supPutFill2x, missStr, mx0, my0);
                 return;
             }
@@ -2897,24 +2889,23 @@ namespace UI.Game2D.Battle
             int dx0 = anchorRight - _supCachedDmgW2;
             int dy0 = baseY + dyDmg;
 
-            // `XXXX`: scale=2、斜体なし、単一固定色 #ffe27a、半径 2px の #0a080a 暗縁取り (BattleReadability.InRim2)
+            // `XXXX`: scale=2、斜体なし、単一固定色 #ffe27a、(+1,+1) 純黒ドロップシャドウ (通常ダメージ Text35 準拠)
             _supTxtBaseX = dx0;
             _supTxtBaseY = dy0;
-            _supTxtEdgeCol = SupEdgeCol;
             _supTxtCol = SupCounterCol;
-            Game2DJpFont.Draw(_supPutRim2_2x, _supCachedDmgStr, dx0, dy0);
+            Game2DJpFont.Draw(_supPutShadow2x, _supCachedDmgStr, dx0, dy0);
             Game2DJpFont.Draw(_supPutFill2x, _supCachedDmgStr, dx0, dy0);
 
-            // `nnnHIT!`: scale=1、x=EX+13, y=132+dyHit、単一固定色 #ffe27a、半径 2px の #0a080a 暗縁取り
+            // `nnnHIT!`: scale=1、x=EX+13, y=132+dyHit、単一固定色 #ffe27a、(+1,+1) 純黒ドロップシャドウ (Text35 準拠)
             int hx0 = EX + 13;
             int hy0 = 132 + dyHit;
-            Game2DJpFont.Draw(_supPutRim2_1x, _supCachedHitStr, hx0, hy0);
+            Game2DJpFont.Draw(_supPutShadow1x, _supCachedHitStr, hx0, hy0);
             Game2DJpFont.Draw(_supPutFill1x, _supCachedHitStr, hx0, hy0);
 
             if (_supMissCount > 0 && _t - _supLastMissT < 0.45f)
             {
                 _supTxtCol = SupMissCol;
-                Game2DJpFont.Draw(_supPutRim2_1x, "MISS", hx0, hy0 + 11);
+                Game2DJpFont.Draw(_supPutShadow1x, "MISS", hx0, hy0 + 11);
                 Game2DJpFont.Draw(_supPutFill1x, "MISS", hx0, hy0 + 11);
             }
         }
@@ -2963,25 +2954,44 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private void SupPlate(int x, int y, int w, int h, Color32 body, Color32 hi, Color32 lo, int cut)
+        /// <summary>板: K5b 1×1 dot 枠 (Kenney #009) + 1px 黒影縁 + 面 (tint 直接色・ゼロ確保・Game2DBattleLcd.PlateTint 準拠)。</summary>
+        private void SupPlate(int x, int y, int w, int h, Color32 body, Color32 tint)
         {
-            Col cEdge = SupToCol(SupEdge32), cHi = SupToCol(hi), cLo = SupToCol(lo), cBody = SupToCol(body);
+            if (w <= 2 || h <= 2) return;
+            var mask = Game2DKit.K5bMask1x;
+            Col cEdge = SupToCol(SupEdge32), cBody = SupToCol(body), cTint = SupToCol(tint);
+            if (mask == null || w < 16 || h < 16)
+            {
+                _c.Rect(x, y, w, h, cEdge);
+                _c.Rect(x + 1, y + 1, w - 2, h - 2, cBody);
+                if (w >= 4 && h >= 4)
+                {
+                    _c.Rect(x + 1, y + 1, w - 2, 1, cTint);
+                    _c.Rect(x + 1, y + h - 2, w - 2, 1, cTint);
+                    _c.Rect(x + 1, y + 1, 1, h - 2, cTint);
+                    _c.Rect(x + w - 2, y + 1, 1, h - 2, cTint);
+                }
+                return;
+            }
+            _c.Rect(x + 1, y + 1, w - 2, h - 2, cBody);
             for (int j = 0; j < h; j++)
             {
-                int py = y + j;
-                if ((uint)py >= H) continue;
                 for (int i = 0; i < w; i++)
                 {
-                    int px = x + i;
-                    if ((uint)px >= W) continue;
-                    int d = Mathf.Min(Mathf.Min(i + j, (w - 1 - i) + j), Mathf.Min(i + (h - 1 - j), (w - 1 - i) + (h - 1 - j)));
-                    if (d < cut) continue;
-                    bool isEdge = i == 0 || j == 0 || i == w - 1 || j == h - 1 || d == cut;
-                    Col cc = isEdge ? cEdge
-                           : (i == 1 || j == 1 || (d == cut + 1 && i + j == cut + 1)) ? cHi
-                           : (i == w - 2 || j == h - 2) ? cLo
-                           : cBody;
-                    _c.Put(px, py, cc);
+                    if (!Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j)) continue;
+                    _c.Put(x + i + 1, y + j, cEdge);
+                    _c.Put(x + i, y + j + 1, cEdge);
+                    _c.Put(x + i + 1, y + j + 1, cEdge);
+                    _c.Put(x + i - 1, y + j, cEdge);
+                    _c.Put(x + i, y + j - 1, cEdge);
+                }
+            }
+            for (int j = 0; j < h; j++)
+            {
+                for (int i = 0; i < w; i++)
+                {
+                    if (Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j))
+                        _c.Put(x + i, y + j, cTint);
                 }
             }
         }
@@ -3014,15 +3024,10 @@ namespace UI.Game2D.Battle
         private void SupTxt1x(string s, int x, int y, Color32 col, int outlineRadius)
         {
             if (string.IsNullOrEmpty(s)) return;
-            if (outlineRadius == 1)
+            if (outlineRadius >= 1)
             {
                 _supTxtEdgeCol = SupToCol(SupEdge32);
                 Game2DJpFont.Draw(_supPutRim1_1x, s, x, y);
-            }
-            else if (outlineRadius >= 2)
-            {
-                _supTxtEdgeCol = SupToCol(SupEdge32);
-                Game2DJpFont.Draw(_supPutRim2_1x, s, x, y);
             }
             _supTxtCol = SupToCol(col);
             Game2DJpFont.Draw(_supPutFill1x, s, x, y);
@@ -3037,12 +3042,7 @@ namespace UI.Game2D.Battle
                     if (dx != 0 || dy != 0) _c.Put(px + dx, py + dy, _supTxtEdgeCol);
         }
 
-        private void SupPutRim2_1x(int px, int py)
-        {
-            for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++)
-                    if (BattleReadability.InRim2(dx, dy)) _c.Put(px + dx, py + dy, _supTxtEdgeCol);
-        }
+        private void SupPutShadow1x(int px, int py) => _c.Put(px + 1, py + 1, SupShadowCol);
 
         private void SupPutFill2x(int px, int py)
         {
@@ -3051,21 +3051,11 @@ namespace UI.Game2D.Battle
             _c.Rect(rx, ry, 2, 2, _supTxtCol);
         }
 
-        private void SupPutRim2_2x(int px, int py)
+        private void SupPutShadow2x(int px, int py)
         {
-            int rx = _supTxtBaseX + (px - _supTxtBaseX) * 2;
-            int ry = _supTxtBaseY + (py - _supTxtBaseY) * 2;
-            // 2×2 ドット字の周囲 2px 暗縁取り (四隅 (-2,-2), (3,-2), (-2,3), (3,3) を落とした BattleReadability.InRim2 準拠)
-            for (int oy = -2; oy <= 3; oy++)
-            {
-                int dy = oy < 0 ? oy : (oy > 1 ? oy - 1 : 0);
-                for (int ox = -2; ox <= 3; ox++)
-                {
-                    int dx = ox < 0 ? ox : (ox > 1 ? ox - 1 : 0);
-                    if (BattleReadability.InRim2(dx, dy))
-                        _c.Put(rx + ox, ry + oy, _supTxtEdgeCol);
-                }
-            }
+            int rx = _supTxtBaseX + (px - _supTxtBaseX) * 2 + 1;
+            int ry = _supTxtBaseY + (py - _supTxtBaseY) * 2 + 1;
+            _c.Rect(rx, ry, 2, 2, SupShadowCol);
         }
     }
 }

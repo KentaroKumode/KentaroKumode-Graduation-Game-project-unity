@@ -33,6 +33,8 @@ namespace UI.Game2D.Battle
         /// <summary>この絵の色の一覧 (色が 256 以下の時・コマの画素は番号 1 バイトで持つ)。 null = 色を 4 バイトで持つ。</summary>
         private readonly uint[] _palette;
         private readonly Frame[] _frames;
+        private readonly int _scale;
+        public int Scale => _scale;
         public readonly int W, H, PivotX, PivotY;
         public readonly bool Loop;
         public readonly string Name;
@@ -53,23 +55,27 @@ namespace UI.Game2D.Battle
         public float LoadMs { get; private set; }
         public float MainMs { get; private set; }
 
-        private FxSheet(string name, int w, int h, int px, int py, int fps, bool loop, uint[] palette, Frame[] frames)
+        private FxSheet(string name, int w, int h, int px, int py, int fps, bool loop, int scale, uint[] palette, Frame[] frames)
         {
             Name = name; W = w; H = h; PivotX = px; PivotY = py; Loop = loop;
+            _scale = scale;
             Fps = System.Math.Max(1, fps); FrameSeconds = 1f / Fps;
             _palette = palette; _frames = frames;
+            long areaMul = (long)scale * scale;
             foreach (var f in _frames)
             {
                 long opaque = f.pos.Length; if (f.runLen != null) foreach (var l in f.runLen) opaque += l;
-                BytesPlain += opaque * 8L;
+                BytesPlain += opaque * areaMul * 8L;
                 Bytes += f.pos.Length * (4L + (f.ci != null ? 1 : 4)) + (f.runPos != null ? f.runPos.Length * 6L : 0);
             }
         }
 
-        /// <summary>bake_fxb.py が作った <c>.fxb</c> の中身から絵を組み立てる。 Unity の API を使わない (主スレッドの外で呼んでよい)。 形が違えば例外。</summary>
+        /// <summary>bake_fxb.py が作った <c>.fxb</c> (FXB1 = 1x1 / FXB2 = 2x2 背景1:1) の中身から絵を組み立てる。 Unity の API を使わない (主スレッドの外で呼んでよい)。 形が違えば例外。</summary>
         public static FxSheet FromFxb(string name, byte[] data)
         {
-            if (data == null || data.Length < 8 || data[0] != 'F' || data[1] != 'X' || data[2] != 'B' || data[3] != '1') throw new System.IO.InvalidDataException("[FxSheet] " + name + ": .fxb の形でない");
+            if (data == null || data.Length < 8 || data[0] != 'F' || data[1] != 'X' || data[2] != 'B' || (data[3] != '1' && data[3] != '2'))
+                throw new System.IO.InvalidDataException("[FxSheet] " + name + ": .fxb の形でない");
+            bool isV2 = data[3] == '2';
             int rawLen = System.BitConverter.ToInt32(data, 4);
             var b = new byte[rawLen];
             using (var z = new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(data, 8, data.Length - 8), System.IO.Compression.CompressionMode.Decompress))
@@ -78,7 +84,12 @@ namespace UI.Game2D.Battle
             }
             int o = 0;
             int I32() { int v = System.BitConverter.ToInt32(b, o); o += 4; return v; }
-            int w = I32(), h = I32(), px = I32(), py = I32(), fps = I32(); bool loop = b[o++] != 0; int nf = I32(), np = I32();
+            int w = I32(), h = I32(), px = I32(), py = I32(), fps = I32(); bool loop = b[o++] != 0;
+            int scale = isV2 ? b[o++] : 1;
+            if (scale != 1 && scale != 2) throw new System.IO.InvalidDataException("[FxSheet] " + name + ": 非対応 scale=" + scale);
+            if ((w % scale) != 0 || (h % scale) != 0) throw new System.IO.InvalidDataException("[FxSheet] " + name + ": サイズが scale で割り切れない");
+            int gw = w / scale;
+            int nf = I32(), np = I32();
             uint[] pal = null;
             if (np > 0) { pal = new uint[np]; System.Buffer.BlockCopy(b, o, pal, 0, np * 4); o += np * 4; }
             var frames = new Frame[nf];
@@ -87,18 +98,18 @@ namespace UI.Game2D.Battle
                 int n = I32(), m = I32();
                 var f = new Frame();
                 if (m > 0) { if (pal != null) f.runCol = pal[b[o++]]; else { f.runCol = System.BitConverter.ToUInt32(b, o); o += 4; } }
-                f.pos = Positions(b, ref o, n, w);
+                f.pos = Positions(b, ref o, n, gw);
                 if (pal != null) { f.ci = new byte[n]; System.Buffer.BlockCopy(b, o, f.ci, 0, n); o += n; }
                 else { f.col = new uint[n]; System.Buffer.BlockCopy(b, o, f.col, 0, n * 4); o += n * 4; }
                 if (m > 0)
                 {
-                    f.runPos = Positions(b, ref o, m, w);
+                    f.runPos = Positions(b, ref o, m, gw);
                     f.runLen = new ushort[m]; System.Buffer.BlockCopy(b, o, f.runLen, 0, m * 2); o += m * 2;
                 }
                 frames[k] = f;
             }
             if (o != rawLen) throw new System.IO.InvalidDataException("[FxSheet] " + name + ": .fxb の長さが合わない");
-            return new FxSheet(name, w, h, px, py, fps, loop, pal, frames);
+            return new FxSheet(name, w, h, px, py, fps, loop, scale, pal, frames);
         }
 
         /// <summary>位置の差分 (幅 2 / 4 バイト・y * w + x の 1 つ前との差) → x | y &lt;&lt; 16。</summary>
@@ -132,6 +143,56 @@ namespace UI.Game2D.Battle
         {
             if (k < 0 || k >= _frames.Length) return;
             var f = _frames[k]; var fb = c.FB;
+            if (_scale == 2)
+            {
+                if (f.runPos != null)
+                {
+                    uint v = f.runCol;
+                    uint vr = v & 255, vg = (v >> 8) & 255, vb = (v >> 16) & 255;
+                    for (int i = 0; i < f.runPos.Length; i++)
+                    {
+                        int y0 = top + ((f.runPos[i] >> 16) << 1);
+                        int x0 = left + ((f.runPos[i] & 0xffff) << 1), x1 = x0 + (f.runLen[i] << 1);
+                        if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                        if (x0 >= x1) continue;
+                        for (int dy = 0; dy < 2; dy++)
+                        {
+                            int y = y0 + dy;
+                            if (y < 0 || y >= BattleCanvas.H) continue;
+                            if (!add && c.clipY0 >= 0 && (y < c.clipY0 || y >= c.clipY1)) continue;
+                            int row = y * BattleCanvas.W;
+                            if (add) for (int x = x0; x < x1; x++) c.PutRgb(x, y, vr, vg, vb, 1f, true);
+                            else for (int x = x0; x < x1; x++) fb[row + x] = v;
+                        }
+                    }
+                }
+                for (int i = 0; i < f.pos.Length; i++)
+                {
+                    int x0 = left + ((f.pos[i] & 0xffff) << 1), y0 = top + ((f.pos[i] >> 16) << 1);
+                    uint cv = f.ci != null ? _palette[f.ci[i]] : f.col[i];
+                    if (add)
+                    {
+                        uint cr = cv & 255, cg = (cv >> 8) & 255, cb = (cv >> 16) & 255;
+                        for (int dy = 0; dy < 2; dy++)
+                        {
+                            int y = y0 + dy; if (y < 0 || y >= BattleCanvas.H) continue;
+                            for (int dx = 0; dx < 2; dx++) { int x = x0 + dx; if (x >= 0 && x < BattleCanvas.W) c.PutRgb(x, y, cr, cg, cb, 1f, true); }
+                        }
+                    }
+                    else
+                    {
+                        for (int dy = 0; dy < 2; dy++)
+                        {
+                            int y = y0 + dy;
+                            if (y < 0 || y >= BattleCanvas.H || (c.clipY0 >= 0 && (y < c.clipY0 || y >= c.clipY1))) continue;
+                            int row = y * BattleCanvas.W;
+                            if (x0 >= 0 && x0 < BattleCanvas.W) fb[row + x0] = cv;
+                            if (x0 + 1 >= 0 && x0 + 1 < BattleCanvas.W) fb[row + x0 + 1] = cv;
+                        }
+                    }
+                }
+                return;
+            }
             if (f.runPos != null)
             {
                 uint v = f.runCol;
@@ -157,13 +218,13 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>コマ k の不透明な画素の数 (帯の分を含む)。</summary>
+        /// <summary>コマ k の不透明な画素の数 (画面ピクセル換算・帯の分を含む)。</summary>
         public int PixelCount(int k)
         {
             if (k < 0 || k >= _frames.Length) return 0;
             var f = _frames[k]; int n = f.pos.Length;
             if (f.runLen != null) foreach (var l in f.runLen) n += l;
-            return n;
+            return n * _scale * _scale;
         }
 
         /// <summary>絵の実質の長さ (秒): 画素の数が一番多いコマの tailFrac を下回る末尾のコマを数えない。</summary>
@@ -273,31 +334,76 @@ namespace UI.Game2D.Battle
             int gStr = nearEdge ? 1 : 0;
             int yMin = BattleCanvas.H, yMax = -1;
 
-            if (f.runPos != null)
+            if (_scale == 2)
             {
-                byte gVal = (byte)(_holoLumTier[LumOf(f.runCol)] + 1);
-                for (int i = 0; i < f.runPos.Length; i++)
+                if (f.runPos != null)
                 {
-                    int py = top + (f.runPos[i] >> 16);
-                    if (py < 0 || py >= BattleCanvas.H) continue;
-                    int sh = HoloRowShift(py, stepIdx, gStr);
-                    int x0 = left + (f.runPos[i] & 0xffff) + sh, x1 = x0 + f.runLen[i];
-                    if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
-                    if (x0 >= x1) continue;
-                    if (py < yMin) yMin = py; if (py > yMax) yMax = py;
-                    int row = py * BattleCanvas.W;
-                    for (int px = x0; px < x1; px++) _holoGrid[row + px] = gVal;
+                    byte gVal = (byte)(_holoLumTier[LumOf(f.runCol)] + 1);
+                    for (int i = 0; i < f.runPos.Length; i++)
+                    {
+                        int y0 = top + ((f.runPos[i] >> 16) << 1);
+                        int bx0 = left + ((f.runPos[i] & 0xffff) << 1), blen = f.runLen[i] << 1;
+                        for (int dy = 0; dy < 2; dy++)
+                        {
+                            int py = y0 + dy;
+                            if (py < 0 || py >= BattleCanvas.H) continue;
+                            int sh = HoloRowShift(py, stepIdx, gStr);
+                            int x0 = bx0 + sh, x1 = x0 + blen;
+                            if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                            if (x0 >= x1) continue;
+                            if (py < yMin) yMin = py; if (py > yMax) yMax = py;
+                            int row = py * BattleCanvas.W;
+                            for (int px = x0; px < x1; px++) _holoGrid[row + px] = gVal;
+                        }
+                    }
+                }
+                for (int i = 0; i < f.pos.Length; i++)
+                {
+                    int y0 = top + ((f.pos[i] >> 16) << 1);
+                    int bx0 = left + ((f.pos[i] & 0xffff) << 1);
+                    byte tier = f.ci != null ? _holoPalTier[f.ci[i]] : _holoLumTier[LumOf(f.col[i])];
+                    byte gVal = (byte)(tier + 1);
+                    for (int dy = 0; dy < 2; dy++)
+                    {
+                        int py = y0 + dy;
+                        if (py < 0 || py >= BattleCanvas.H) continue;
+                        int px0 = bx0 + HoloRowShift(py, stepIdx, gStr);
+                        int row = py * BattleCanvas.W;
+                        bool any = false;
+                        if (px0 >= 0 && px0 < BattleCanvas.W) { _holoGrid[row + px0] = gVal; any = true; }
+                        if (px0 + 1 >= 0 && px0 + 1 < BattleCanvas.W) { _holoGrid[row + px0 + 1] = gVal; any = true; }
+                        if (any) { if (py < yMin) yMin = py; if (py > yMax) yMax = py; }
+                    }
                 }
             }
-            for (int i = 0; i < f.pos.Length; i++)
+            else
             {
-                int py = top + (f.pos[i] >> 16);
-                if (py < 0 || py >= BattleCanvas.H) continue;
-                int px = left + (f.pos[i] & 0xffff) + HoloRowShift(py, stepIdx, gStr);
-                if (px < 0 || px >= BattleCanvas.W) continue;
-                if (py < yMin) yMin = py; if (py > yMax) yMax = py;
-                byte tier = f.ci != null ? _holoPalTier[f.ci[i]] : _holoLumTier[LumOf(f.col[i])];
-                _holoGrid[py * BattleCanvas.W + px] = (byte)(tier + 1);
+                if (f.runPos != null)
+                {
+                    byte gVal = (byte)(_holoLumTier[LumOf(f.runCol)] + 1);
+                    for (int i = 0; i < f.runPos.Length; i++)
+                    {
+                        int py = top + (f.runPos[i] >> 16);
+                        if (py < 0 || py >= BattleCanvas.H) continue;
+                        int sh = HoloRowShift(py, stepIdx, gStr);
+                        int x0 = left + (f.runPos[i] & 0xffff) + sh, x1 = x0 + f.runLen[i];
+                        if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                        if (x0 >= x1) continue;
+                        if (py < yMin) yMin = py; if (py > yMax) yMax = py;
+                        int row = py * BattleCanvas.W;
+                        for (int px = x0; px < x1; px++) _holoGrid[row + px] = gVal;
+                    }
+                }
+                for (int i = 0; i < f.pos.Length; i++)
+                {
+                    int py = top + (f.pos[i] >> 16);
+                    if (py < 0 || py >= BattleCanvas.H) continue;
+                    int px = left + (f.pos[i] & 0xffff) + HoloRowShift(py, stepIdx, gStr);
+                    if (px < 0 || px >= BattleCanvas.W) continue;
+                    if (py < yMin) yMin = py; if (py > yMax) yMax = py;
+                    byte tier = f.ci != null ? _holoPalTier[f.ci[i]] : _holoLumTier[LumOf(f.col[i])];
+                    _holoGrid[py * BattleCanvas.W + px] = (byte)(tier + 1);
+                }
             }
             if (yMax < yMin) return true;
 
@@ -397,6 +503,43 @@ namespace UI.Game2D.Battle
             var f = _frames[k];
             int left = x - PivotX, top = y - PivotY;
             var fb = c.FB;
+            if (_scale == 2)
+            {
+                if (f.runPos != null)
+                {
+                    uint v = f.runCol;
+                    for (int i = 0; i < f.runPos.Length; i++)
+                    {
+                        int y0 = top + ((f.runPos[i] >> 16) << 1);
+                        int x0 = left + ((f.runPos[i] & 0xffff) << 1), x1 = x0 + (f.runLen[i] << 1);
+                        if (x0 < 0) x0 = 0; if (x1 > BattleCanvas.W) x1 = BattleCanvas.W;
+                        if (x0 >= x1) continue;
+                        for (int dy = 0; dy < 2; dy++)
+                        {
+                            int py = y0 + dy;
+                            if (py < 0 || py >= BattleCanvas.H) continue;
+                            if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
+                            int row = py * BattleCanvas.W;
+                            for (int px = x0; px < x1; px++) fb[row + px] = ImpactPixel(v, px, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo, enemyMask);
+                        }
+                    }
+                }
+                for (int i = 0; i < f.pos.Length; i++)
+                {
+                    int x0 = left + ((f.pos[i] & 0xffff) << 1), y0 = top + ((f.pos[i] >> 16) << 1);
+                    uint cv = f.ci != null ? _palette[f.ci[i]] : f.col[i];
+                    for (int dy = 0; dy < 2; dy++)
+                    {
+                        int py = y0 + dy;
+                        if (py < 0 || py >= BattleCanvas.H) continue;
+                        if (c.clipY0 >= 0 && (py < c.clipY0 || py >= c.clipY1)) continue;
+                        int row = py * BattleCanvas.W;
+                        if (x0 >= 0 && x0 < BattleCanvas.W) fb[row + x0] = ImpactPixel(cv, x0, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo, enemyMask);
+                        if (x0 + 1 >= 0 && x0 + 1 < BattleCanvas.W) fb[row + x0 + 1] = ImpactPixel(cv, x0 + 1, py, negativePhase, ex0, ex1, eyTop, eyBody, eyBot, holo, enemyMask);
+                    }
+                }
+                return true;
+            }
             if (f.runPos != null)
             {
                 uint v = f.runCol;

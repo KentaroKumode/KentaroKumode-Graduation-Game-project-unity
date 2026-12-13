@@ -24,6 +24,14 @@ namespace CombatSystem
         public bool guardToShield;
         /// <summary>〈癒し〉: 回復量。</summary>
         public int healAmount;
+        /// <summary>〈外殻〉(旧目 7): シールド獲得量 (2026-12-12 に〈破砕〉へ置換済み・互換維持)。</summary>
+        public int shieldAmount;
+        /// <summary>〈破砕〉(目 7・対): 今ターンの防御貫通加算量。</summary>
+        public int armorPenBonus;
+        /// <summary>〈破砕〉(目 7・揃): 今ターン敵の防御を全無視する。</summary>
+        public bool ignoreEnemyDefense;
+        /// <summary>〈破砕〉(目 7): ボスの混乱ゲージ加算量。</summary>
+        public int bossGaugeAdd;
         /// <summary>HP 上限を超えた回復分をシールドにする (旧〈癒し〉T4・2026-11-18 から立てる役は無い)。</summary>
         public bool healOverflowToShield;
         /// <summary>〈封じ〉ゾロ目: 敵に次ターン行動不能 (この行動で ctx.nextTurnBuffs に積む)。</summary>
@@ -67,11 +75,13 @@ namespace CombatSystem
         const float PursuitPair = 0.5f;     // 追撃 2 個そろい: 与えたダメージの 50% (旧 30%)
         const float PursuitTriple = 1.5f;   // 追撃 ゾロ目: 150% を確定ダメージ (旧 100%)
         const int GuardPairPct = 40, GuardTriplePct = 100;   // 守り (旧 25 / 75)。 ゾロ目はそのターンの敵の攻撃を受けない
-        const int ChargePair = 3;
+        public const int ShieldPair = 4, ShieldTriple = 14;   // 旧外殻 (互換定数)
+        public const int ShatterPenPair = 8;                  // 破砕 (目 7・2026-12-12 B-2): 対 = 防御貫通 +8
+        public const int ShatterGaugePair = 1, ShatterGaugeTriple = 3; // 破砕: ボス混乱 +1 / +3
         const int HealPair = 2, HealTriple = 6;
         const int GoldPairPct = 5, GoldTriplePct = 30;
         const int EscalationDelayPair = 2;  // 時間 2 個そろい: 次の段階を 2 ターン先へ
-        const int FreeRerollPair = 2;       // 特別 2 個そろい
+        const int FreeRerollPair = 1;       // 特別 2 個そろい (1 戦闘最大 +1 回)
         /// <summary>封じ: 敵のパッシブ・ターン効果を止めるターン (BeginNewTurn で 1 ずつ減る → 2 で「このターンの残り + 次のターン」)。 旧 T4 を本体へ移した。</summary>
         const int SealPassiveTurns = 2;
 
@@ -110,10 +120,14 @@ namespace CombatSystem
 
             switch (face)
             {
-                case 1:   // 特別: 無料の振り直し 2 回 + 小さな〈極〉(面数 × 5%) / 〈極〉
+                case 1:   // 特別: リロール +1 (1 戦闘 1 回まで) + 小さな〈極〉(面数 × 5%) / 〈極〉
                     if (!triple)
                     {
-                        AddNextTurn(ctx, FreeRerollKey, FreeRerollPair);   // 足し合わせる (〈曇りの合わせ鏡〉〈揃いのメトロノーム〉の +1 と重なる・2026-11-21)
+                        if (!ctx.roleSpecialRerollGranted)
+                        {
+                            ctx.roleSpecialRerollGranted = true;
+                            ctx.rerollsRemaining += FreeRerollPair;
+                        }
                         FireYacht(ctx, ref outcome, YachtPairPctPerFaceNormal, YachtPairPctPerFaceNormal * 0.5f);
                     }
                     else FireYacht(ctx, ref outcome, YachtPctPerFaceNormal, YachtPctPerFaceBoss);
@@ -150,12 +164,11 @@ namespace CombatSystem
                     else AddEscalationDelay(ctx, TurnsToRetreatOneStage(ctx));
                     break;
 
-                case 7:   // 充電: +3 / 上限まで満たす
-                {
-                    int cap = CombatManager.ChargeMax + MetaProgression.MetaBuffApplicator.GetChargeCapBonus();
-                    ctx.AddCharge(triple ? cap : ChargePair);
+                case 7:   // 破砕 (2026-12-12 B-2・旧外殻): 防御貫通 +8 / 防御全無視 ＋ ボス混乱 +1 / +3
+                    if (!triple) outcome.armorPenBonus += ShatterPenPair;
+                    else outcome.ignoreEnemyDefense = true;
+                    outcome.bossGaugeAdd += triple ? ShatterGaugeTriple : ShatterGaugePair;
                     break;
-                }
 
                 case 8:   // 癒し: HP +2 / +6 (古銭の賽は +3)
                     outcome.healAmount += (triple ? HealTriple : HealPair) + DiePassives.RoleHealBonus(GameManager.Instance?.Run);

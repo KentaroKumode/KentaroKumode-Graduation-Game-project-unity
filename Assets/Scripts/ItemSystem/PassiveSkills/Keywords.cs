@@ -66,6 +66,7 @@ namespace ItemSystem.PassiveSkills.Keywords
                 kilnCut = (int)ctx.GetAccumulated(CombatSystem.HeatCore.KilnCutKey),
                 coalUsed = Effects.Psn.TurnN(ctx, CombatSystem.HeatCore.CoalKey), burstsTurn = Effects.Psn.TurnN(ctx, CombatSystem.HeatCore.TurnBurstsKey),
                 burstsTotal = (int)ctx.GetAccumulated(BurstTotalKey), stack = ctx.burstStackBonus, flat = ctx.burstFlatBonus, enemyDefense = ctx.enemyDefense,
+                weaponAttack = CombatSystem.CombatManager.Instance != null ? CombatSystem.CombatManager.Instance.PlayerAttackPower : (ctx.supportState.weaponAtk > 0 ? ctx.supportState.weaponAtk : CombatSystem.SupportCore.DefaultWeaponAtk),
                 doubled = ctx.currentTurn > 0 && (int)ctx.GetAccumulated(CombatSystem.HeatCore.DoubleTurnKey) == ctx.currentTurn,
                 enemyDown = CombatSystem.BossDown.ActiveNow,
             };

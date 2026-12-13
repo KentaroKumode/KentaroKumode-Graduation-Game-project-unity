@@ -236,7 +236,7 @@ namespace CombatSystem
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[急所] 会心 → 敵の防御{ctx.enemyDefense} を無視");
             }
             else if (isCrit && ctx.enemyDefense > 0 && totalDmg > 0
-                     && ((ctx.hitIsFocused && ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.Held(ctx))
+                     && ((ctx.hitIsFocused && ctx.hitFocusSpentRenki >= CritCore.HeavenMinSpent && ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.Held(ctx))
                          || (ctx.critExcessDouble && ItemSystem.PassiveSkills.Effects.Crit.HitRenki(ctx) >= ItemSystem.PassiveSkills.Effects.Suntetsu.IgnoreRenki)))
             {
                 // 〈白濁の義眼〉の集中会心 / 〈寸鉄〉の【練気】5 以上の会心は敵の防御を完全に無視する (2026-11-23)
@@ -457,6 +457,7 @@ namespace CombatSystem
             if (ctx != null && ctx.painkillerArmedThisTurn && totalDmg >= playerHP && playerHP > 0)
             {
                 int clamp = playerHP - 1;
+                GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[痛覚遮断剤] 致命ダメ {totalDmg} → {clamp} (HP=1 踏みとどまり)");
                 totalDmg = clamp;
             }

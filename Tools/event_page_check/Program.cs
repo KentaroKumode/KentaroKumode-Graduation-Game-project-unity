@@ -91,20 +91,16 @@ static class Program
         Check(p9.Count == 2 && p9[0].Count == 7 && p9[1].Count == 2, "段落が 1 行だけはみ出す時は前の頁から 1 行下ろす (8 + 1 → 7 + 2)");
         var w5 = JpTextLayout.Lines("あいうえおかきくけこさしすせそ", 50, a10);
         Check(string.Concat(w5) == "あいうえおかきくけこさしすせそ" && w5.All(l => l.Length <= 5), "文節が 1 行より長ければ字の間で折る (字を捨てない・幅を超えない)");
+        var sl1 = EventPaging.BuildScrollLines("一／二", a10);
+        Check(sl1.Count == 3 && sl1[0] == "一" && sl1[1] == "" && sl1[2] == "二" && !string.Join("", sl1).Contains('／'), "縦スクロールは段落間に空行 1 行を挿み「／」を出さない");
+        Check(EventPaging.BuildScrollLines("", a10).Count == 0, "空の文は縦スクロール 0 行");
     }
 
-    // ===== 折れ方の監査 (2026-11-17): 本文の板の幅で、 段 (改行文字で区切った 1 まとまり) ごとに折って、 悪い折れ方を数える =====
-    static int auditKinsoku, auditOver, auditWidow, auditMid, auditLines, auditLonePage;
+    // ===== 折れ方の監査: 本文の幅 (BodyW = 432) で段ごとに折って悪い折れ方を数える =====
+    static int auditKinsoku, auditOver, auditWidow, auditMid, auditLines;
     static readonly List<string> auditList = new List<string>();
     static void Audit(string label, string text, int maxW)
     {
-        // 段落が次の頁へ 1 行だけはみ出して、 1 行だけの頁になる (2026-11-17・前の頁から 1 行下ろす決まりで 0 になるはず)
-        int per = EventPaging.LinesPerPage(LineH);
-        foreach (var para in JpTextLayout.Paragraphs(text))
-        {
-            var pp = JpTextLayout.Pages(para, maxW, per, per, Adv);
-            if (pp.Count > 1 && pp[pp.Count - 1].Count == 1) { auditLonePage++; auditList.Add($"1 行だけの頁: {label}「{pp[pp.Count - 1][0]}」"); }
-        }
         foreach (var para in JpTextLayout.Paragraphs(text))
             foreach (var seg in JpTextLayout.DialogueBreaks(para).Split('\n'))
             {
@@ -207,10 +203,16 @@ static class Program
         File.AppendAllText(f, sb.ToString());
     }
 
-    static List<string> AllLines(string text)
+    /// <summary>縦スクロール行の期待値 (段落ごとに折り返し、 段落間に空行 "" を 1 行挿む)。</summary>
+    static List<string> ExpectedScrollLines(string text)
     {
         var l = new List<string>();
-        foreach (var para in JpTextLayout.Paragraphs(text)) l.AddRange(JpTextLayout.Lines(JpTextLayout.DialogueBreaks(para), EventLayout.BodyW, Adv));
+        var paras = JpTextLayout.Paragraphs(text);
+        for (int p = 0; p < paras.Count; p++)
+        {
+            if (p > 0 && l.Count > 0 && l[l.Count - 1].Length > 0) l.Add("");
+            l.AddRange(JpTextLayout.Lines(JpTextLayout.DialogueBreaks(paras[p]), EventLayout.BodyW, Adv));
+        }
         return l;
     }
 
@@ -221,27 +223,34 @@ static class Program
         LoadFont(root);
         Rules();
 
-        // ===== 2. 画面の配置 =====
-        Check(EventLayout.BodyLinesFit(LineH) >= EventPaging.LinesPerPage(LineH), $"1 頁の本文 {EventPaging.LinesPerPage(LineH)} 行が本文の板に収まる (入る行数 {EventLayout.BodyLinesFit(LineH)}・標準は {EventPaging.TextLines} 行)");
-        Check(EventLayout.PlateX >= EventLayout.SafeL && EventLayout.PlateY >= LcdSafeArea.T && EventLayout.PlateY + EventLayout.PlateH <= LcdSafeArea.B
-              && EventLayout.PlateX + EventLayout.PlateW <= EventLayout.ColX,
-              $"本文の板がイベントの余白 (x {EventLayout.SafeL}〜{EventLayout.SafeR}・y {LcdSafeArea.T}〜{LcdSafeArea.B}・左右は液晶の安全域 {LcdSafeArea.L} より狭いイベントだけの値) に収まり、 選択肢の列と重ならない (板 x {EventLayout.PlateX} y {EventLayout.PlateY} {EventLayout.PlateW}×{EventLayout.PlateH})");
+        // ===== 2. 画面の配置 (v3: 下部 30% 全幅縦スクロール帯 + 右上選択肢列) =====
+        int visLines = EventPaging.LinesPerPage(LineH);
+        Check(EventLayout.BodyLinesFit(LineH) >= 3 && EventLayout.BodyLinesFit(LineH) == visLines,
+              $"本文ビューポートに {visLines} 行収まる (BodyLinesFit {EventLayout.BodyLinesFit(LineH)}・標準 {EventPaging.TextLines} 行・最低 3 行)");
+        Check(EventLayout.PlateX >= EventLayout.SafeL && EventLayout.PlateX + EventLayout.PlateW <= EventLayout.SafeR
+              && EventLayout.PlateY >= EventLayout.BarY + EventLayout.BarH && EventLayout.PlateY + EventLayout.PlateH <= EventLayout.SafeB,
+              $"下部本文帯が余白 (x {EventLayout.SafeL}〜{EventLayout.SafeR}・y {EventLayout.BarY + EventLayout.BarH}〜{EventLayout.SafeB}) に収まる (帯 x {EventLayout.PlateX} y {EventLayout.PlateY} {EventLayout.PlateW}×{EventLayout.PlateH})");
         Check(EventLayout.ColX + EventLayout.ColW <= EventLayout.SafeR, $"選択肢の列がイベントの余白の右に収まる (列 x {EventLayout.ColX} 幅 {EventLayout.ColW})");
-        // 上の帯 (2026-11-16): 最も長い値で横に収まる・選択肢の列 (最多 5 つ + 説明 2 行) と重ならない・本文の板と重ならない
+        // 上の帯 + 右上選択肢列の非重複確認
         {
             var longest = new List<EventLayout.BarItem>
             {
-                new EventLayout.BarItem { label = "HP", value = "999/999" }, new EventLayout.BarItem { label = "物資", value = "10" },
-                new EventLayout.BarItem { value = "999G" }, new EventLayout.BarItem { label = "素材", value = "99" },
-                new EventLayout.BarItem { label = "ターン", value = "999" }, new EventLayout.BarItem { label = "捕捉中", value = "あと99", warn = true },
+                new EventLayout.BarItem { icon = "heart", value = "999/999" },
+                new EventLayout.BarItem { label = "物資", value = "10" },
+                new EventLayout.BarItem { icon = "coin", value = "999G" },
+                new EventLayout.BarItem { label = "素材", value = "99" },
+                new EventLayout.BarItem { icon = "hourglass", value = "999T" },
+                new EventLayout.BarItem { label = "捕捉中", value = "あと99", warn = true },
             };
             int bw = EventLayout.BarContentW(longest, Adv);
-            Check(bw <= EventLayout.BarW, $"上の帯に最も長い値 (HP 999/999・物資 10・999G・素材 99・ターン 999・捕捉中 あと99) が収まる ({bw} ≦ {EventLayout.BarW} dot・帯 x {EventLayout.BarX}〜{EventLayout.BarX + EventLayout.BarW} y {EventLayout.BarY}〜{EventLayout.BarY + EventLayout.BarH})");
+            Check(bw <= EventLayout.BarW, $"上の帯に最長値 (アイコン付き HP 999/999・物資 10・999G・素材 99・999T・捕捉中 あと99) が収まる ({bw} ≦ {EventLayout.BarW} dot・帯 x {EventLayout.BarX}〜{EventLayout.BarX + EventLayout.BarW} y {EventLayout.BarY}〜{EventLayout.BarY + EventLayout.BarH})");
+            int colH5 = EventLayout.ColumnH(5, EventLayout.NoteH(EventLayout.NoteLines, LineH));
             int colTop = EventLayout.ColumnTop(5, EventLayout.NoteH(EventLayout.NoteLines, LineH));
+            int colBot = colTop + colH5;
             Check(colTop >= EventLayout.BarY + EventLayout.BarH, $"選択肢の列 (5 つ + 説明 2 行・上端 {colTop}) が上の帯 (下端 {EventLayout.BarY + EventLayout.BarH}) と重ならない");
-            Check(EventLayout.PlateY >= EventLayout.BarY + EventLayout.BarH, "本文の板が上の帯と重ならない");
+            Check(colBot <= EventLayout.PlateY, $"選択肢の列 (5 つ + 説明 2 行・下端 {colBot}) が下部本文帯 (上端 {EventLayout.PlateY}) と重ならない");
         }
-        string need = "…〜0123456789G素材物資手放す次へ前選ぶ捕捉されている。最短ターンで捕まる中HP/あと嵐致死警告！（）【】・：-()T";
+        string need = "…〜0123456789G素材物資手放す次へ前選ぶ続ける選択決定ホイールで本文送りEnter捕捉されている。最短ターンで捕まる中HP/あと嵐致死警告！（）【】・：-()T";
         var missing = need.Where(ch => !Glyphs.ContainsKey(ch)).Distinct().ToList();
         Check(missing.Count == 0, "画面が使う字がドット字にある" + (missing.Count > 0 ? " (無い字: " + string.Join("", missing) + ")" : ""));
 
@@ -274,24 +283,22 @@ static class Program
         Console.WriteLine($"イベント {evs.Count}・選択肢 {choicesAll}・選択肢の最大 {evs.Max(e => e.def.choices.Count)}");
 
         // ===== 3. 全イベント =====
-        int texts = 0, cut = 0, colOver = 0, noteOver = 0, nameCut = 0, titleCut = 0, pagesMax = 0, multi = 0;
-        string pagesMaxWhat = "";
+        int texts = 0, cut = 0, colOver = 0, noteOver = 0, nameCut = 0, titleCut = 0, linesMax = 0, scrollable = 0;
+        string linesMaxWhat = "";
         var cutNames = new List<string>();
-        var pageCounts = new List<string>();
+        var lineCounts = new List<string>();
+        int headerBtnW = Math.Max(28, EventLayout.Width("続ける", Adv) + 2 * EventLayout.BtnPad);
+        int titleRoom = EventLayout.SafeR - 4 - headerBtnW - 28 - 8;
         foreach (var ev in evs)
         {
             var d = ev.def; int k = d.choices.Count;
-            var plan = EventPaging.Intro(d.flavor, Adv, LineH);
+            var scrollLines = EventPaging.BuildScrollLines(d.flavor, Adv);
             Audit($"〈{d.name}〉 導入", d.flavor, EventLayout.BodyW);
-            DumpPages($"〈{d.name}〉 導入", plan);
             texts++;
-            pageCounts.Add(d.name + "\t" + plan.Count);
-            if (plan.Count > 1) multi++;
-            if (!plan.pages.SelectMany(x => x).SequenceEqual(AllLines(d.flavor))) { cut++; Console.WriteLine($"  NG 切り捨て: 〈{d.name}〉 導入"); }
-            foreach (var pg in plan.pages) if (pg.Count > EventPaging.LinesPerPage(LineH)) { cut++; Console.WriteLine($"  NG 頁の行数: 〈{d.name}〉 {pg.Count} 行"); }
-            if (plan.Count > pagesMax) { pagesMax = plan.Count; pagesMaxWhat = $"〈{d.name}〉 導入"; }
-            // 題 (頁の位置「9/9」の分を空けて)。 切れても「…」で出る
-            int titleRoom = EventLayout.BodyW - (plan.Count > 1 ? EventLayout.Width(plan.Count + "/" + plan.Count, Adv) + 8 : 0);
+            lineCounts.Add(d.name + "\t" + scrollLines.Count);
+            if (scrollLines.Count > visLines) scrollable++;
+            if (!scrollLines.SequenceEqual(ExpectedScrollLines(d.flavor)) || scrollLines.Any(x => x.Contains('／'))) { cut++; Console.WriteLine($"  NG 切り捨て: 〈{d.name}〉 導入"); }
+            if (scrollLines.Count > linesMax) { linesMax = scrollLines.Count; linesMaxWhat = $"〈{d.name}〉 導入"; }
             if (EventLayout.Width(d.name, Adv) > titleRoom) { titleCut++; Console.WriteLine($"  題が切れる: 〈{d.name}〉 {EventLayout.Width(d.name, Adv)} > {titleRoom} dot"); }
             // 選択肢の列 (箱 k 個 + 説明の板の最大)
             int noteMax = 0;
@@ -319,31 +326,28 @@ static class Program
                 for (int b = 0; b < Math.Max(1, nb); b++)
                 {
                     string text = ResultText(c, nb > 0 ? b : -1);
-                    var rp = EventPaging.Result(text, Adv, LineH);
-                    DumpPages($"〈{d.name}〉「{c.text}」 結果{(nb > 0 ? " 分岐" + (b + 1) : "")}", rp);
+                    var rl = EventPaging.BuildScrollLines(text, Adv);
                     var after = c.PostFlavorFor(nb > 0 ? b : -1);
                     if (!string.IsNullOrEmpty(after)) Audit($"〈{d.name}〉「{c.text}」 結果{(nb > 0 ? " 分岐" + (b + 1) : "")}", after, EventLayout.BodyW);
                     texts++;
-                    if (!rp.pages.SelectMany(x => x).SequenceEqual(AllLines(text))) { cut++; Console.WriteLine($"  NG 切り捨て: 〈{d.name}〉「{c.text}」 結果"); }
-                    foreach (var pgl in rp.pages) if (pgl.Count > EventPaging.LinesPerPage(LineH)) { cut++; Console.WriteLine($"  NG 頁の行数: 〈{d.name}〉「{c.text}」 結果"); }
-                    if (rp.Count > pagesMax) { pagesMax = rp.Count; pagesMaxWhat = $"〈{d.name}〉「{c.text}」 結果"; }
+                    if (!rl.SequenceEqual(ExpectedScrollLines(text)) || rl.Any(x => x.Contains('／'))) { cut++; Console.WriteLine($"  NG 切り捨て: 〈{d.name}〉「{c.text}」 結果"); }
+                    if (rl.Count > linesMax) { linesMax = rl.Count; linesMaxWhat = $"〈{d.name}〉「{c.text}」 結果"; }
                 }
             }
         }
-        if (args.Length > 1) File.WriteAllLines(args[1], pageCounts);      // 導入の頁数の一覧 (配置を変えた時の比べ用)
-        Console.WriteLine($"文 {texts} 本 (導入・結果は分岐ごと)・頁の最大 {pagesMax} ({pagesMaxWhat})・導入が 2 頁以上のイベント {multi}");
+        if (args.Length > 1) File.WriteAllLines(args[1], lineCounts);
+        Console.WriteLine($"文 {texts} 本 (導入・結果は分岐ごと)・最大行数 {linesMax} ({linesMaxWhat})・スクロール発生の導入 {scrollable} / {evs.Count} (1 画面 {visLines} 行)");
         foreach (var ev in evs.Where(e => e.def.name.StartsWith("さびれた観測所")))
         {
-            var plan = EventPaging.Intro(ev.def.flavor, Adv, LineH);
-            Console.WriteLine($"  〈{ev.def.name}〉 導入 {ev.def.flavor.Length} 字 → {plan.Count} 頁 (行数 {string.Join("・", plan.pages.Select(x => x.Count))})・選択肢 {ev.def.choices.Count}");
+            var sl = EventPaging.BuildScrollLines(ev.def.flavor, Adv);
+            Console.WriteLine($"  〈{ev.def.name}〉 導入 {ev.def.flavor.Length} 字 → {sl.Count} 行 (画面 {visLines} 行)・選択肢 {ev.def.choices.Count}");
         }
         int kMax = evs.Max(e => e.def.choices.Count), noteHMax = EventLayout.NoteH(EventLayout.NoteLines, LineH);
-        Console.WriteLine($"選択肢の列: 最多 {kMax} つ + 説明 {EventLayout.NoteLines} 行 = 高さ {EventLayout.ColumnH(kMax, noteHMax)}・上端 {EventLayout.ColumnTop(kMax, noteHMax)}");
+        Console.WriteLine($"選択肢の列: 最多 {kMax} つ + 説明 {EventLayout.NoteLines} 行 = 高さ {EventLayout.ColumnH(kMax, noteHMax)}・上端 {EventLayout.ColumnTop(kMax, noteHMax)}・下端 {EventLayout.ColumnTop(kMax, noteHMax) + EventLayout.ColumnH(kMax, noteHMax)} (本文帯上端 {EventLayout.PlateY})");
         Console.WriteLine($"名前が「…」で切れる選択肢 {nameCut} / {choicesAll}:");
         foreach (var x in cutNames) Console.WriteLine("  " + x);
         Console.WriteLine($"題が切れるイベント {titleCut}");
         // ===== 4. 背景の絵の対応表 (2026-11-16・EventBackdropTable) =====
-        //   全イベントに対応がある・表の名前が全部実在する (改名で黙って層の絵へ落ちない)・表の絵が全部ある (480×270 の PNG)
         {
             string dir = Path.Combine(root, "Assets/Resources/Game2D/Backdrops");
             var bad = new List<string>();
@@ -371,12 +375,11 @@ static class Program
             Check(ghost.Count == 0, $"背景の対応表にあるのに存在しないイベント名 {ghost.Count} 件");
             Check(artBad.Count == 0, $"背景の対応表の絵が無い・480×270 の PNG でない {artBad.Count} 件");
         }
-        Console.WriteLine($"折れ方の監査 (導入・選んだ後の文・{auditLines} 行): 禁則 {auditKinsoku}・幅超え {auditOver}・語の途中 {auditMid}・短い最後の行 {auditWidow}・1 行だけの頁 {auditLonePage}");
+        Console.WriteLine($"折れ方の監査 (導入・選んだ後の文・{auditLines} 行): 禁則 {auditKinsoku}・幅超え {auditOver}・語の途中 {auditMid}・短い最後の行 {auditWidow}");
         foreach (var x in auditList) Console.WriteLine("  " + x);
         Check(auditKinsoku == 0, $"禁則を破る折れ方 {auditKinsoku} 件");
-        Check(auditOver == 0, $"本文の板の幅を超える行 {auditOver} 件");
-        Check(auditLonePage == 0, $"段落が 1 行だけはみ出した頁 {auditLonePage} 件");
-        Check(cut == 0, $"切り捨てられる文 {cut} 件 (全部の行がどこかの頁に出る・1 頁 {EventPaging.LinesPerPage(LineH)} 行まで)");
+        Check(auditOver == 0, $"本文の幅 ({EventLayout.BodyW}) を超える行 {auditOver} 件");
+        Check(cut == 0, $"切り捨てられる文 {cut} 件 (EventPaging.BuildScrollLines が全行を保持)");
         Check(colOver == 0 && EventLayout.ColumnFits(kMax, noteHMax), $"選択肢の列 (箱 + 説明の板) が画面に収まらないもの {colOver} 件");
         Check(noteOver == 0, $"{EventLayout.NoteLines} 行に収まらない説明 (選べない理由・捕捉中の見込み) {noteOver} 件");
         Console.WriteLine(fails == 0 ? "ALL OK" : $"{fails} 件 NG");

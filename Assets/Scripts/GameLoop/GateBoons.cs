@@ -42,7 +42,7 @@ namespace GameLoop
         public const int TransferMinGold   = 60;
         public const int TransferCapGold   = 300;
         public const int TransferMaxShield = 20;
-        public const int TransferMaxCharge = 5;
+        public const int TransferMaxCharge = 0;
 
         public static int CalcTransferShield(int coins)
         {
@@ -215,7 +215,7 @@ namespace GameLoop
             if (ss > 0 || sc > 0)
             {
                 if (sb.Length > 0) sb.Append(" / ");
-                sb.Append($"各段シールド+{ss}・充電+{sc}");
+                sb.Append(sc > 0 ? $"各段シールド+{ss}・充電+{sc}" : $"各段シールド+{ss}");
             }
             return sb.ToString();
         }
@@ -229,7 +229,7 @@ namespace GameLoop
             new System.Collections.Generic.HashSet<string>
         {
             "黄金色の封蝋", "目利きの紹介状", "合札", "銭皿", "爆破祭の小切手", "戦果の天秤", "黄金の通行手形",
-            "嵐読みの風見鶏", "油布の靴", "気圧計のペンダント", "防嵐の天幕", "夜目の指輪", "補給商の割符", "渡り鳥の羅盤", "追っ手殺しの刃",
+            "嵐読みの風見鶏", "油布の靴", "気圧計のペンダント", "防嵐の天幕", "夜目の指輪", "補給商の割符", "渡り鳥の羅盤",
         };
 
         public static bool IsDeadInVesca(string id)

@@ -11,18 +11,47 @@ namespace UI.Game2D
     {
         public struct Hit { public RectInt r; public string term; }
 
-        /// <summary>用語の字の色。</summary>
-        public static readonly Color32 Col = Game2DKit.Green;
+        /// <summary>用語の字の色 (アンティーク青銅・くすみ緑青)。</summary>
+        public static readonly Color32 Col = new Color32(0x8a, 0xb8, 0x96, 255);
+        /// <summary>ホバー可能用語の控えめな点線下線色 (CRT 滲み抑止・1px 間隔ドット)。</summary>
+        public static readonly Color32 UnderlineCol = new Color32(0x66, 0x94, 0x74, 255);
         private const int TipW = 200, Pad = 4;
 
-        /// <summary>1 行を描く (改行しない)。 hits が null でなければ用語の位置を足す。 戻り値 = 描いた幅。</summary>
+        /// <summary>1× dot 用語の直下に 1px 点線下線を引く (行間 1px 空けて次行へ干渉しない位置)。</summary>
+        public static void DrawUnderline(KitPix p, int x, int y, int w)
+        {
+            if (p == null || w < 4) return;
+            int uy = y + Game2DJpFont.Cell;
+            if (uy < 0 || uy >= p.h) return;
+            for (int dx = 0; dx < w - 1; dx += 2) p.Set(x + dx, uy, UnderlineCol);
+        }
+
+        /// <summary>高精細バッファ (DK 画素/dot) 上に用語の点線下線を引く。</summary>
+        public static void DrawUnderlineHi(KitPix f, int x, int y, int wPx, int dk, int pitchPx)
+        {
+            if (f == null || wPx < dk * 3 || dk <= 0) return;
+            int lh = Mathf.Max(1, dk - 1);
+            int maxUy = y + Mathf.Max(Game2DJpFont.Cell * dk - lh, pitchPx - lh - 1);
+            int uy = Mathf.Min(y + (Game2DJpFont.Cell - 1) * dk + Mathf.Max(1, dk - 1), maxUy);
+            if (uy < 0 || uy + lh > f.h) return;
+            int step = dk * 2;
+            int dash = Mathf.Max(1, dk);
+            for (int dx = 0; dx + dash <= wPx - dk / 2; dx += step)
+                f.Rect(x + dx, uy, dash, lh, UnderlineCol);
+        }
+
+        /// <summary>1 行を描く (改行しない)。 hits が null でなければ用語の位置を足し、ホバー可能を示す点線下線を引く。 戻り値 = 描いた幅。</summary>
         public static int Draw(KitPix p, string s, int x, int y, Color32 c, List<Hit> hits)
         {
             int cx = x;
             foreach (var (text, term) in KeywordGlossary.Spans(s))
             {
                 int w = Game2DJpFont.Draw(p, text, cx, y, term != null ? Col : c);
-                if (term != null && hits != null) hits.Add(new Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                if (term != null && hits != null)
+                {
+                    DrawUnderline(p, cx, y, w);
+                    hits.Add(new Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                }
                 cx += w;
             }
             return cx - x;
@@ -54,10 +83,10 @@ namespace UI.Game2D
             var lines = Game2DJpFont.Lines(desc, TipW);
             int w = 0; foreach (var l in lines) w = Mathf.Max(w, Game2DJpFont.Width(l));
             w += 2 * Pad; int h = lines.Count * LH + 2 * Pad;
-            int x = Mathf.Clamp(anchor.x, 0, Mathf.Max(0, p.w - w));
+            int x = Mathf.Clamp(anchor.x, 0, Mathf.Max(0, p.w - w - 1));
             int y = anchor.yMax + 2;
-            if (y + h > p.h) y = Mathf.Max(0, anchor.y - 2 - h);
-            p.Box(x, y, w, h, Game2DKit.Dark, Col);
+            if (y + h + 1 > p.h) y = Mathf.Max(0, anchor.y - 2 - h);
+            p.TipBox(x, y, w, h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
             for (int i = 0; i < lines.Count; i++) Game2DJpFont.Draw(p, lines[i], x + Pad, y + Pad + i * LH, Game2DKit.Ink);
         }
     }

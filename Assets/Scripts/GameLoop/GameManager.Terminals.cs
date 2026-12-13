@@ -141,7 +141,7 @@ namespace GameLoop
             var pool = new List<TerminalDef>(); var w = new List<float>();
             foreach (var d in TerminalCards.All)
             {
-                if (d.basic || d.upgraded || !filter(d)) continue;
+                if (d.basic || d.upgraded || d.retired || !filter(d)) continue;
                 if (!ItemSystem.AxisPool.AxisOpen(run, d.axis)) continue;   // 出現の枠 (4 枠ロック後はロックした軸の端子だけ)
                 float wt = 1f;
                 if (d.axis != null)

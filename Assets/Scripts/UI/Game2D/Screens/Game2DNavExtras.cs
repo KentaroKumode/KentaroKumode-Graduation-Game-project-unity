@@ -25,12 +25,12 @@ namespace UI.Game2D
         [SerializeField] private RectTransform _top, _left, _right, _bottom;
         private Texture2D _tt, _tl, _tr, _tb;
         // 位置 (GUI の 480×270 の dot・左上が原点)。 全部 LcdSafeArea (x 16〜464・y 9〜259) の内側
-        private static readonly RectInt TopR = new RectInt(16, 9, 448, 38);
+        private static readonly RectInt TopR = new RectInt(16, 9, 448, 39);
         /// <summary>上の帯のうち、 板の並ぶ 1 段目 (地図のクリックを通さない所)。 2 段目は知らせの板が出る時だけ。</summary>
         private static readonly RectInt TopHit = new RectInt(16, 9, 448, TopH);
         private const int TopH = 19, MsgX = 24, MsgY = 21, MsgH = 17;
-        /// <summary>左上: 持ち物のボタン (右の列の航行アイテムの枠と同じ 20×20)。 上の帯の下。</summary>
-        private static readonly RectInt LeftR = new RectInt(16, 42, 20, 20);
+        /// <summary>左上: 持ち物のボタン (K5b 1×1 dot 枠に合わせて 22×22)。 上の帯の下。</summary>
+        private static readonly RectInt LeftR = new RectInt(16, 42, 22, 22);
         /// <summary>右の列: 操作 3 つと所持している航行アイテム (最大 2 枠)。</summary>
         private static readonly RectInt RightR = new RectInt(416, 42, 48, 118);
         /// <summary>下の帯: HP と物資。 HP の数と棒は戦闘の画面の左下 (<see cref="BattleLcdLayout.MBarX0"/>・<see cref="BattleLcdLayout.MBarY"/>・<see cref="BattleLcdLayout.MNumY"/>) と同じ所 (棒の黒い縁の分だけ左へ 1 dot)。</summary>
@@ -43,7 +43,7 @@ namespace UI.Game2D
         private static readonly KeyCode[] SlotKeys = { KeyCode.V, KeyCode.B };
         private static readonly string[] SlotKeyNames = { KeyGlyph.V, KeyGlyph.B };
         private static readonly string[] BtnNames = { "測量", "囮罠", "待つ" };
-        private int _hash = int.MinValue; private float _next; private float _e;
+        private int _hash = int.MinValue; private float _next; private float _e; private int _liquidTick = -1;
         private static bool _shown;
         private static Game2DNavExtras _instance;
         private int _invPage;
@@ -242,8 +242,13 @@ namespace UI.Game2D
                     + weather * 17 + (foe + 2) * 1009 + (sim != null ? sim.Version * 7919 : 0) + blink * 104729 + (_hoverSlot + 2) * 15485863 + (_hoverBtn + 2) * 179424673
                     + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0) + (_hoverBag ? 86028121 : 0)
                     + (_hoverWeather ? 19349663 : 0) + (_hoverAxis ? 83492791 : 0) + _slotCount * 101 + Game2DJpFont.CharGap * 59;
-            if (h == _hash && Time.unscaledTime < _next && !Animating) return;
-            _hash = h; _next = Time.unscaledTime + 0.5f;
+            int lTick = Mathf.FloorToInt(Time.unscaledTime * 12f);
+            if (h == _hash && Time.unscaledTime < _next && !Animating)
+            {
+                if (lTick != _liquidTick) { _liquidTick = lTick; RedrawBottom(sim, run, pre, preBlink == 1); }
+                return;
+            }
+            _hash = h; _next = Time.unscaledTime + 0.5f; _liquidTick = lTick;
             RedrawTop(gm, sim, run, weather, blink == 0);
             RedrawLeft();
             RedrawRight(gm, sim, run);
@@ -271,7 +276,7 @@ namespace UI.Game2D
             p.PlateB(new RectInt(0, 0, ww, TopH), false, _hoverWeather);
             _weatherRect = new RectInt(TopR.x, TopR.y, ww, TopH);
             string wIcon = storm && weather == 0 ? "sink" : (weather >= 0 && weather < WeatherIcons.Length ? WeatherIcons[weather] : "still");
-            p.AnyIcon(wIcon, 3, 1, 17, Game2DKit.Ink);
+            p.AnyIcon(wIcon, 6, 3, 13, Game2DKit.Ink);
             int wx = 22 + p_Text(p, wn, 22, ty, Game2DKit.Ink);
             if (sv != null) p.Text(sv, wx + 4, ty, sph == 0 ? Game2DKit.Ink : Game2DKit.Amber);
             int leftEnd = ww;
@@ -321,7 +326,7 @@ namespace UI.Game2D
                 var gc = flash ? (_goldUp ? Game2DKit.Ivory : Game2DKit.Red) : Game2DKit.Gold;
                 string gs = (_vGold.on ? VitNow(_vGold) : run.coins) + "G"; int gw = 5 + 9 + Game2DJpFont.Width(run.coins + "G") + 5;      // 数えている間も板の幅は行き先の値で決める
                 if (_vGold.on) VitDelta(p, _vGold, rx - 5, TopH + 5, Game2DKit.Gold, Game2DKit.Red);
-                p.PlateB(new RectInt(rx - gw, 0, gw, TopH)); p.Bits(Coin, rx - gw + 5, 6, Game2DKit.Gold);
+                p.PlateB(new RectInt(rx - gw, 0, gw, TopH)); p.CoinIcon(rx - gw + 5, 6);
                 p.Text(gs, rx - 5 - Game2DJpFont.Width(gs), ty, gc);
                 for (int i = _motes.Count - 1; i >= 0; i--)
                 {
@@ -335,20 +340,15 @@ namespace UI.Game2D
                 if (sim != null)
                 {
                     bool lk = ItemSystem.AxisPool.IsLocked(run);
-                    string axLabel = "出現キーワード";
+                    string axLabel = "出現";
                     string sl = ItemSystem.AxisPool.SlotsLabel(run);
                     int lockW = lk ? 2 + 7 : 0;      // 7×8 錠前アイコン + 隙間 2px
                     int sw = 5 + Game2DJpFont.Width(axLabel) + 4 + Game2DJpFont.Width(sl) + lockW + 5;
                     int maxSw = rx - leftEnd - 2;
-                    if (sw > maxSw)
+                    if (sw > maxSw && maxSw > 24)
                     {
-                        axLabel = "出現";
+                        sl = Game2DJpFont.Clip(sl, Mathf.Max(8, maxSw - (5 + Game2DJpFont.Width(axLabel) + 4 + lockW + 5)));
                         sw = 5 + Game2DJpFont.Width(axLabel) + 4 + Game2DJpFont.Width(sl) + lockW + 5;
-                        if (sw > maxSw && maxSw > 24)
-                        {
-                            sl = Game2DJpFont.Clip(sl, Mathf.Max(8, maxSw - (5 + Game2DJpFont.Width(axLabel) + 4 + lockW + 5)));
-                            sw = 5 + Game2DJpFont.Width(axLabel) + 4 + Game2DJpFont.Width(sl) + lockW + 5;
-                        }
                     }
                     int ax0 = rx - sw;
                     p.PlateB(new RectInt(ax0, 0, sw, TopH), false, _hoverAxis);
@@ -388,16 +388,15 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>出現キーワード札にカーソルを乗せた時の 1 行説明。</summary>
+        /// <summary>出現札にカーソルを乗せた時の 1 行説明。</summary>
         private static string AxisHint(RunState run)
         {
             if (ItemSystem.AxisPool.IsLocked(run))
-                return "出現キーワード(ロック): 登録の4種と枠外(金・なし)の品だけが出現";
+                return "出現(ロック): 登録の4軸と枠外(金・なし)の品だけが出現";
             int cnt = run?.lockedAxes?.Count ?? 0;
-            return "出現キーワード(" + cnt + "/4): 秘宝で登録、4枠でその4種と枠外のみ出現";
+            return "出現(" + cnt + "/4): 秘宝で登録、4枠でその4軸と枠外のみ出現";
         }
 
-        private static readonly string[] Coin = { "..###..", ".#####.", "##.#.##", "##.#.##", "##.#.##", ".#####.", "..###.." };
         private static readonly string[] HeartPx = { "##.##", "#####", "#####", ".###.", "..#.." };
         /// <summary>字を描いて幅を返す。</summary>
         private static int p_Text(KitPix p, string s, int x, int y, Color32 c) { p.Text(s, x, y, c); return Game2DJpFont.Width(s); }
@@ -480,12 +479,10 @@ namespace UI.Game2D
 
         private static RectInt SlotRect(int i) => new RectInt(RightR.x + RightR.width - SlotSize, RightR.y + SlotTop + i * SlotPitch, SlotSize, SlotSize);
 
-        /// <summary>枠に入る品 (順番どおり)。</summary>
+        /// <summary>枠に入る品 (順番どおり)。 〈前哨の旗〉は〈先陣の軍旗〉へリワーク済みのため枠には出さない。</summary>
         private static List<string> SlotItems(RunState run)
         {
-            var l = new List<string>();
-            if (NavItems.Has(run, ItemIds.NavOutpostFlag)) l.Add(ItemIds.NavOutpostFlag);
-            return l;
+            return new List<string>();
         }
 
         /// <summary>その枠の品がまだこの層で使えるか。</summary>
@@ -545,7 +542,12 @@ namespace UI.Game2D
                 var icon = Game2DKit.ItemIcon(id);      // 品のアイコン (16×16・所持品の枠と同じ絵)
                 if (icon != null && icon.px != null) p.Sprite(icon, x + (SlotSize - 16) / 2, y + (SlotSize - 16) / 2, 16, 16);
                 else p.TextC(id.Substring(id.Length - 1), new RectInt(x, y, SlotSize, SlotSize), ready ? Game2DKit.Ink : Game2DKit.Faint);      // 絵が無い時だけ名前の最後の 1 字
-                if (ready) p.Rect(x + SlotSize - 4, y + SlotSize - 4, 2, 2, Game2DKit.Amber);      // 使える印
+                if (ready)
+                {
+                    // K5b 右下角スタッド ([16..19, 16..19]) を避けた内側 [13..14, 13..14] に 1px 黒縁付き 2×2 琥珀ドット
+                    p.Rect(x + SlotSize - 8, y + SlotSize - 8, 4, 4, Game2DKit.PlateEdge);
+                    p.Rect(x + SlotSize - 7, y + SlotSize - 7, 2, 2, Game2DKit.Amber);
+                }
             }
             p.Apply(_tr);
         }
@@ -564,35 +566,47 @@ namespace UI.Game2D
             Ensure(ref _tb, _bottom, BottomR);
             var p = new KitPix(BottomR.width, BottomR.height);
             if (run == null) { p.Apply(_tb); return; }
-            // 戦闘の左下と同じ板 2 枚: ♥ HP/最大 + 棒 ・ 物資 今/上限 + 棒
-            const int ny = 3, by = 17;
-            p.PlateB(new RectInt(0, 0, PlateW, BottomR.height)); p.PlateB(new RectInt(SupX, 0, PlateW, BottomR.height));
+            // 戦闘の左下と同じ板 2 枚 (K5b 28px 高さに合わせて ny=4, by=18・HP バーは戦闘と同じ v15 透明感液体 + ラストスタンド発光切り口)
+            const int ny = 4, by = 18, bh = 6;
+            bool lastStand = LastStand.IsActive(run);
+            p.PlateB(new RectInt(0, 0, PlateW, BottomR.height), lastStand); p.PlateB(new RectInt(SupX, 0, PlateW, BottomR.height));
             int max = Mathf.Max(1, run.playerMaxHP), hp = Mathf.Clamp(run.playerHP, 0, max);
-            p.Bits(HeartPx, 5, ny + 3, HeartC);
+            var heart = Game2DKit.HeartIcon(lastStand);
+            int numX;
+            if (heart != null)
+            {
+                p.Sprite(heart, 4, ny + 1, heart.w, heart.h);
+                numX = 4 + heart.w + 1;
+            }
+            else
+            {
+                p.Bits(HeartPx, 5, ny + 3, lastStand ? Game2DKit.Gold : HeartC);
+                numX = 13;
+            }
             int hpT = VitT(_vHp), hpD = _vHp.shown - _vHp.from;
-            int hx = 13 + p_Text(p, Mathf.Clamp(VitNow(_vHp), 0, max).ToString(), 13, ny, hpT < 16 ? (hpD < 0 ? Game2DKit.Red : Game2DKit.Green) : Bone); p.Text("/" + max, hx, ny, Game2DKit.Dim);
-            int he = Bar(p, 5, by, hp / (float)max, HpC, HpHi);
+            int hx = numX + p_Text(p, Mathf.Clamp(VitNow(_vHp), 0, max).ToString(), numX, ny, hpT < 16 ? (hpD < 0 ? Game2DKit.Red : Game2DKit.Green) : (lastStand ? Game2DKit.Gold : Bone)); p.Text("/" + max, hx, ny, Game2DKit.Dim);
+            int effW = lastStand ? (BarW + 1) / 2 : (BarW + 1);
+            p.Rect(4, by - 1, effW + 2, bh + 2, BarEdge);
+            Battle.Game2DLiquidHpBar.DrawSmall1x(p, 5, by, effW, bh, hp / (float)max, lastStand, Time.unscaledTime);
+            int he = 5 + Mathf.RoundToInt((effW - 1) * Mathf.Clamp01(hp / (float)max));
             if (_vHp.on && hpD < 0)      // 減った分は白と赤で残り、 10 コマ目から縮む
             {
-                int lagHp = Mathf.Max(hp, Mathf.Min(_vHp.from, max) - Mathf.Max(0, hpT - 10) * Mathf.Max(1, (-hpD + 5) / 6)), le = 5 + Mathf.RoundToInt(BarW * lagHp / (float)max);
-                if (le > he) p.Rect(he + (hp > 0 ? 1 : 0), by, le - he, 5, hpT % 2 == 0 ? Game2DKit.Ivory : Game2DKit.Red);
+                int lagHp = Mathf.Max(hp, Mathf.Min(_vHp.from, max) - Mathf.Max(0, hpT - 10) * Mathf.Max(1, (-hpD + 5) / 6)), le = 5 + Mathf.RoundToInt((effW - 1) * lagHp / (float)max);
+                if (le > he) p.Rect(he + (hp > 0 ? 1 : 0), by, le - he, bh, hpT % 2 == 0 ? Game2DKit.Ivory : Game2DKit.Red);
             }
+            if (lastStand) Battle.Game2DLiquidHpBar.DrawLastStandSeam1x(p, 5 + effW, by, bh, Time.unscaledTime);
             if (_vHp.on) VitDelta(p, _vHp, PlateW - 5, ny + 3, Game2DKit.Green, Game2DKit.Red);
             int cap = Mathf.Max(1, run.provisionCap), sup = Mathf.Clamp(run.provision, 0, cap);
             int sx = SupX + 5 + p_Text(p, "物資", SupX + 5, ny, Game2DKit.Dim) + 4;
             int supT = VitT(_vSup);
-            string sn = Mathf.Clamp(VitNow(_vSup), 0, cap).ToString(); sx += p_Text(p, sn, sx, ny, supT < 10 ? SupC : Bone); sx += p_Text(p, "/" + cap, sx, ny, Game2DKit.Dim);
-            int e = Bar(p, SupX + 5, by, sup / (float)cap, SupC, SupHi);
+            string sn = Mathf.Clamp(VitNow(_vSup), 0, cap).ToString(); sx += p_Text(p, sn, sx, ny, supT < 10 ? SupC : Bone);
+            Battle.Game2DLiquidHpBar.DrawSupplyLiquidBar1x(p, SupX + 5, by, BarW + 1, bh, sup / (float)cap, cap, preFrac, blinkOn, Time.unscaledTime);
+            int e = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Clamp01(sup / (float)cap));
             string preText = sim != null && _view != null ? _view.SupplyPreviewText : null;
-            if (preFrac > 0f && e > SupX + 5)
-            {
-                int lose = Mathf.Min(e - (SupX + 5) + 1, Mathf.Max(2, Mathf.RoundToInt(BarW * preFrac)));
-                p.Rect(e - lose + 1, by, lose, 5, blinkOn ? Game2DKit.Ivory : BarEmpty);      // 使う予定ぶん (180ms ごとに明・暗)
-            }
             if (!string.IsNullOrEmpty(preText)) p.Text(preText, sx + 3, ny, Game2DKit.Red);
             else if (_vSup.on)
             {
-                if (_vSup.shown < _vSup.from && supT < 6 && supT % 2 == 0) { int oe = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Min(_vSup.from, cap) / (float)cap); if (oe > e) p.Rect(e + (sup > 0 ? 1 : 0), by, oe - e, 5, Game2DKit.Ivory); }
+                if (_vSup.shown < _vSup.from && supT < 6 && supT % 2 == 0) { int oe = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Min(_vSup.from, cap) / (float)cap); if (oe > e) p.Rect(e + (sup > 0 ? 1 : 0), by, oe - e, bh, Game2DKit.Ivory); }
                 VitDelta(p, _vSup, SupX + PlateW - 5, ny + 3, SupC, SupC);
             }
             p.Apply(_tb);
@@ -646,6 +660,12 @@ namespace UI.Game2D
         private bool _invLocked; private int _invShownFrame = -1;
         /// <summary>戦闘の画面から開いた: 消耗品の [使う] は戦闘の口 (<see cref="Battle.BattleWindows.UseFromBag"/>) を通す。</summary>
         private bool _invBattle;
+        /// <summary>判断モーダル・イベント中から閲覧専用で開いた: [使う] を隠し、閉じたら元画面へ戻す。</summary>
+        private bool _invReadOnly;
+        private System.Action _invOnClose;
+
+        /// <summary>持ち物の画面 (升目・山札・ステータス) が開いているか。</summary>
+        public static bool IsInventoryShown => _instance != null && _instance.InventoryShown;
 
         /// <summary>戦闘の画面 (<see cref="Game2DBattleLcd"/> の [持ち物]・キー I) から持ち物の画面を開く。 開いたら true。
         /// 戦闘の進行・乱数・判断待ちには触らない ── 窓が出ている間は戦闘の画面と <see cref="Battle.Game2DBattleSim"/> が窓を見て止まり、
@@ -655,46 +675,83 @@ namespace UI.Game2D
             var me = _instance;
             if (me == null || gm == null || gm.CurrentPhase != GameManager.GamePhase.Combat) return false;
             if (Battle.Game2DParryOverlay.Active || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
-            return me.OpenInventory(gm, battle: true);
+            return me.OpenInventory(gm, battle: true, readOnly: false, onClose: null);
         }
 
-        private bool OpenInventory(GameManager gm, bool battle = false)
+        /// <summary>ショップ・休憩・〈門〉・秘宝/賽選択・イベントの左上バッグから閲覧専用で持ち物を開く。閉じたら onClose で元画面へ復帰する。</summary>
+        public static bool OpenInventoryReadOnly(GameManager gm, System.Action onClose)
+        {
+            var me = _instance;
+            if (me == null || gm == null || gm.Run == null || GameHooks.BotDriving) return false;
+            return me.OpenInventory(gm, battle: false, readOnly: true, onClose: onClose);
+        }
+
+        private bool OpenInventory(GameManager gm, bool battle = false, bool readOnly = false, System.Action onClose = null)
         {
             if (modal == null || gm.Run == null || GameHooks.BotDriving) return false;
             _invBattle = battle;
+            _invReadOnly = readOnly;
+            _invOnClose = onClose;
             _invTab = 0; _invPage = 0;
-            if (_grid == null) _grid = new InventoryGridView { onClose = () => modal.Close(), onFocusChanged = () => { if (InventoryShown) modal.Replace(Inventory(GameManager.Instance)); } };
+            if (_grid == null) _grid = new InventoryGridView { onClose = CloseInventory, onFocusChanged = () => { if (InventoryShown) modal.Replace(Inventory(GameManager.Instance)); } };
+            else _grid.onClose = CloseInventory;
             _grid.ResetView();
-            modal.Open(Inventory(gm));
+            if (readOnly && modal.IsOpen) modal.Replace(Inventory(gm));
+            else modal.Open(Inventory(gm));
             return true;
         }
 
-        /// <summary>持ち物の画面 (升目かステータスの頁) が出ているか。</summary>
+        private void CloseInventory()
+        {
+            var cb = _invOnClose;
+            _invOnClose = null;
+            _invReadOnly = false;
+            if (cb != null) cb();
+            else modal?.Close();
+        }
+
+        /// <summary>持ち物の画面 (升目・山札・ステータスの頁) が出ているか。</summary>
         private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null && _grid != null
-                                       && (modal.Current.canvas == _grid || modal.Current.id == "status_jp");
+                                       && (modal.Current.canvas == _grid || modal.Current.id == "status_jp" || modal.Current.id == "deck_jp");
 
         /// <summary>出ている間は GameManager のキーを止める。 BOT が動き出した・致死パリィ開始時は閉じる。</summary>
         private void SyncInventoryInput()
         {
             bool shown = InventoryShown;
             bool parry = Battle.Game2DParryOverlay.Active || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry;
-            if (shown && (GameHooks.BotDriving || parry)) { modal.Close(); shown = false; }
+            if (shown && (GameHooks.BotDriving || parry)) { CloseInventory(); shown = false; }
             if (shown)
             {
                 if (!_invLocked) { Game2DModal.LockScreenInput(this); _invLocked = true; }
                 _invShownFrame = Time.frameCount;
-                // ステータスの頁の Esc は升目へ戻る (升目の Esc は InventoryGridView が閉じる)
-                if (modal.Current.id == "status_jp" && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape)) { _invTab = 0; _invPage = 0; modal.Replace(Inventory(GameManager.Instance)); }
+                if (!Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.I))
+                {
+                    Game2DSfx.Play("ui_click");
+                    CloseInventory();
+                    return;
+                }
+                // 山札・ステータスの頁の Esc は升目へ戻る (升目の Esc は InventoryGridView が閉じる)
+                if ((modal.Current.id == "status_jp" || modal.Current.id == "deck_jp") && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape))
+                {
+                    _invTab = 0; _invPage = 0;
+                    modal.Replace(Inventory(GameManager.Instance));
+                }
             }
             else if (_invLocked && Time.frameCount > _invShownFrame + 1)      // 閉じた次のフレームまで止め続ける (閉じた時の Esc・Space が GameManager に届かない)
             {
                 _invLocked = false;
+                _invReadOnly = false;
+                _invOnClose = null;
                 Game2DModal.UnlockScreenInput(this);
             }
         }
 
+        private static string InventorySubLine(RunState run)
+            => "HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "  所持金 " + run.coins + "G  素材 " + run.weaponMaterials;
+
         private ScreenDef Inventory(GameManager gm)
         {
+            if (_invTab == 1) return DeckView(gm);
             if (_invTab == 2) return Status(gm);
             var run = gm.Run;
             var cards = ItemCards.Collect(run);
@@ -708,19 +765,22 @@ namespace UI.Game2D
                 }
             }
             _grid.SetItems(cards);
+            int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
             var d = new ScreenDef { id = "inventory_grid", jp = true, plate = true, w = InventoryLayout.W, h = InventoryLayout.H, canvas = _grid,
                 title = "持ち物",
-                sub = "HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "/" + run.provisionCap + "  " + run.coins + "G" };
+                sub = InventorySubLine(run) };
             var f = _grid.Focused;
-            if (f != null && f.usable) d.buttons.Add(new ModalBtn { label = "使う", action = "use", primary = true });
+            if (!_invReadOnly && f != null && f.usable) d.buttons.Add(new ModalBtn { label = "使う", action = "use", primary = true });
+            d.buttons.Add(new ModalBtn { label = "山札 " + deckN + "枚", action = "deck" });
             d.buttons.Add(new ModalBtn { label = "ステータス", action = "tab" });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.footer = KeyGlyph.Up + KeyGlyph.Down + KeyGlyph.Left + KeyGlyph.Right + " で選ぶ  " + KeyGlyph.Space + " で詳細を送る  " + KeyGlyph.Esc + " で閉じる";
+            d.footer = "矢印 選ぶ  Space 詳細切替  Esc 閉じる";
             d.onAction = (a, _) =>
             {
                 switch (a)
                 {
-                    case "close": modal.Close(); return;
+                    case "close": CloseInventory(); return;
+                    case "deck": _invTab = 1; _invPage = 0; break;
                     case "tab": _invTab = 2; _invPage = 0; break;
                     case "use":
                     {
@@ -748,6 +808,56 @@ namespace UI.Game2D
             return d;
         }
 
+        // ── 山札の頁 (持ち物窓からいつでも確認できる読み取り専用カード一覧) ──
+
+        private ScreenDef DeckView(GameManager gm)
+        {
+            const int PerPage = 10;
+            var run = gm.Run;
+            var deck = run.terminalDeck ?? new List<string>();
+            var counts = new Dictionary<string, int>();
+            foreach (var id in deck) { counts.TryGetValue(id, out int c); counts[id] = c + 1; }
+            var names = new List<string>();
+            foreach (var t in CombatSystem.TerminalCards.All) if (counts.ContainsKey(t.id)) names.Add(t.id);
+            foreach (var id in counts.Keys) if (!names.Contains(id)) names.Add(id);
+
+            int pages = Mathf.Max(1, (names.Count + PerPage - 1) / PerPage);
+            _invPage = Mathf.Clamp(_invPage, 0, pages - 1);
+            int first = _invPage * PerPage;
+            int cnt = Mathf.Min(PerPage, names.Count - first);
+
+            var d = new ScreenDef { id = "deck_jp", jp = true, plate = true, tiles = true, w = 460, cols = 5,
+                title = "山札",
+                sub = deck.Count + " 枚 / " + names.Count + " 種" };
+            for (int i = 0; i < cnt; i++)
+            {
+                string id = names[first + i];
+                var t = CombatSystem.TerminalCards.Get(id);
+                d.Items.Add(new ModalItem
+                {
+                    name = CombatSystem.TerminalCards.DisplayNameOf(id),
+                    value = CombatSystem.TerminalCards.DisplayNameOf(id) + (counts[id] > 1 ? " ×" + counts[id] : ""),
+                    tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
+                    desc = t != null ? Game2DTerminalLook.Describe(t, run) : null,
+                    art18 = Game2DPhaseScreens.TerminalArt(id, Game2DKit.Dim, false),
+                });
+            }
+            if (names.Count == 0) d.body = "山札は空。";
+            d.buttons.Add(new ModalBtn { label = "持ち物へ", action = "bag", primary = true });
+            d.buttons.Add(new ModalBtn { label = "ステータス", action = "status" });
+            if (pages > 1) d.buttons.Add(new ModalBtn { label = "次の頁 " + (_invPage + 1) + "/" + pages, action = "page" });
+            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
+            d.onAction = (a, _) =>
+            {
+                if (a == "close") { CloseInventory(); return; }
+                if (a == "bag") { _invTab = 0; _invPage = 0; }
+                else if (a == "status") { _invTab = 2; _invPage = 0; }
+                else if (a == "page") _invPage = (_invPage + 1) % pages;
+                modal.Replace(Inventory(gm));
+            };
+            return d;
+        }
+
         // ── ステータスの頁: 会心率・攻撃 (武器)・会心倍率・与ダメ・防御・貫通と、 受けている挑戦カード (2026-11-09) ──
         //   HP と シールドは計器に出ているので載せない。 戦闘の外では、 直近の戦闘で読んだ値 (CombatManager.PreviewHudStats)。
 
@@ -758,9 +868,10 @@ namespace UI.Game2D
             var hs = cm != null ? cm.PreviewHudStats() : default;
             bool inBattle = gm.CurrentPhase == GameManager.GamePhase.Combat;
             var weapon = ItemSystem.ItemDatabase.Instance?.GetItem(run.equippedWeaponId);
+            int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
             var d = new ScreenDef { id = "status_jp", jp = true, plate = true, w = 460, cols = 1, rowH = Game2DModal.ChallengeRowH,
                 title = "ステータス",
-                sub = (inBattle ? "この戦闘" : "直近の戦闘") + "  HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "/" + run.provisionCap + "  " + run.coins + "G" };
+                sub = (inBattle ? "この戦闘" : "直近の戦闘") + "  " + InventorySubLine(run) };
             string wname = weapon != null && !string.IsNullOrEmpty(weapon.displayName) ? weapon.displayName : "なし";
             // まだ一度も戦闘の文脈が無い時は数字を出さない (0% や ×0.0 は間違った値に見える)
             bool known = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context != null;
@@ -786,12 +897,14 @@ namespace UI.Game2D
             }
             else d.footer = "挑戦カードはまだ受けていない";
             d.buttons.Add(new ModalBtn { label = "持ち物へ", action = "tab", primary = true });
+            d.buttons.Add(new ModalBtn { label = "山札 " + deckN + "枚", action = "deck" });
             if (pages > 1) d.buttons.Add(new ModalBtn { label = "次の頁 " + (_invPage + 1) + "/" + pages, action = "page" });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
             d.onAction = (a, sel) =>
             {
-                if (a == "close") { modal.Close(); return; }
+                if (a == "close") { CloseInventory(); return; }
                 if (a == "tab") { _invTab = 0; _invPage = 0; }
+                if (a == "deck") { _invTab = 1; _invPage = 0; }
                 if (a == "page") _invPage = (_invPage + 1) % pages;
                 modal.Replace(Inventory(gm));
             };
@@ -809,19 +922,19 @@ namespace UI.Game2D
         private static readonly string[] WeatherIcons = { "still", "fog", "still", "sand", "snow", "hail", "crumble", "sink" };      // WeatherKind: None, Fog, (2 = 旧 沈む静寂・空き), Sand, Snow, Hail, Crumble, Sink
         private static readonly string[] WeatherNames = { "凪", "霧", "静寂", "砂", "雪", "雹", "崩れ", "沈み" };
 
-        /// <summary>持ち物のボタン (左上): 航行アイテムの枠と同じ箱に、 バッグの 1 色の絵 (Kenney・mono/bag)。 押すと持ち物の画面。</summary>
+        /// <summary>共通の左上バッグアイコン (22×22)。マップ・判断モーダル・イベントで同一描画する。</summary>
+        public static void DrawBagButton(KitPix p, int x, int y, bool hover)
+        {
+            p.PlateB(new RectInt(x, y, 22, 22), false, hover);
+            p.AnyIcon("bag", x + 3, y + 3, 16, Game2DKit.Ink);
+        }
+
+        /// <summary>持ち物のボタン (左上): 航行アイテムの枠と同じ箱に、 バッグの絵 (案4 カラー ui_bag 優先・mono/bag フォールバック)。 押すと持ち物の画面。</summary>
         private void RedrawLeft()
         {
             Ensure(ref _tl, _left, LeftR);
             var p = new KitPix(LeftR.width, LeftR.height);
-            p.PlateB(new RectInt(0, 0, LeftR.width, LeftR.height), false, _hoverBag);
-            var m = Game2DKit.MonoIcon("bag");
-            if (m == null) p.TextC("袋", new RectInt(0, 0, LeftR.width, LeftR.height), Game2DKit.Ink);
-            else
-            {
-                int ox = (LeftR.width - m.w) / 2, oy = (LeftR.height - m.h) / 2;
-                for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) p.Set(ox + i, oy + j, Game2DKit.Ink);
-            }
+            DrawBagButton(p, 0, 0, _hoverBag);
             p.Apply(_tl);
         }
     }

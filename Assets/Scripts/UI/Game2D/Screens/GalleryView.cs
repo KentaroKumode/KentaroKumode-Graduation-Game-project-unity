@@ -25,23 +25,27 @@ namespace UI.Game2D
     {
         public enum Page { Entry = 0, Items = 1, Books = 2, Achievements = 3, Handbook = 4 }
 
-        // ── 色 (見本 gallery_mock2.py の P) ──
-        private static readonly Color32 Ink = new Color32(180, 200, 206, 255), Dim = new Color32(120, 136, 144, 255), Off = new Color32(84, 94, 102, 255),
-            PlateCol = new Color32(10, 14, 20, 255), Edge = new Color32(70, 84, 96, 255), SelCol = new Color32(52, 70, 90, 255), BarCol = new Color32(216, 228, 232, 255),
-            Chip = new Color32(196, 206, 150, 255), Boss = new Color32(210, 150, 120, 255), Amber = new Color32(214, 168, 92, 255),
-            ShadowCol = new Color32(30, 38, 48, 255), ShadowEdge = new Color32(44, 54, 66, 255), Rim = new Color32(2, 5, 7, 255),
-            NoBackdrop = new Color32(16, 20, 26, 255), Dark = new Color32(4, 6, 10, 255);
+        // ── 色 (アンティーク・セピア / K5b 真鍮パレット) ──
+        private static readonly Color32 Ink = new Color32(224, 212, 188, 255), Dim = new Color32(156, 140, 116, 255), Off = new Color32(102, 92, 78, 255),
+            PlateCol = new Color32(20, 15, 11, 255), Edge = new Color32(108, 90, 62, 255), SelCol = new Color32(66, 46, 24, 255), BarCol = Game2DKit.K5bAmberHi,
+            Chip = new Color32(224, 198, 128, 255), Boss = new Color32(228, 152, 118, 255), Amber = Game2DKit.K5bAmberHi,
+            ShadowCol = new Color32(34, 26, 20, 255), ShadowEdge = new Color32(74, 62, 46, 255), Rim = new Color32(9, 6, 4, 255),
+            NoBackdrop = new Color32(20, 15, 11, 255), Dark = new Color32(8, 6, 5, 255), GainCol = new Color32(138, 214, 146, 255),
+            GainFill = new Color32(22, 44, 26, 255), BossFill = new Color32(52, 24, 18, 255), BossDimFill = new Color32(34, 22, 18, 255),
+            KeyCapFill = new Color32(38, 32, 24, 255), AchRecess = new Color32(18, 14, 12, 255),
+            AchHiddenRim = new Color32(82, 70, 56, 255), AchHiddenDot = new Color32(96, 82, 64, 255), AchGemCore = new Color32(255, 246, 198, 255);
 
-        // ── 配置 (dot・見本どおり) ──
-        /// <summary>左右・上下の余白 (液晶の湾曲で端が欠けないように・見本の L 8 / R 472 / T 9 / B 259)。</summary>
-        public const int L = 8, R = 472, T = 9, B = 259;
-        /// <summary>上の段 (画面の名・Esc) の下から板が始まる高さ。</summary>
-        public const int Y0 = 29;
+        // ── 配置 (dot・K5b 枠対応) ──
+        /// <summary>左右・上下の余白 (液晶の湾曲で端が欠けないように・L 8 / R 472 / T 7 / B 259)。</summary>
+        public const int L = 8, R = 472, T = 7, B = 259;
+        /// <summary>上の段 (高さ 19・画面の名・Esc) の下から板が始まる高さ。</summary>
+        public const int Y0 = 30;
         public const int Pad = 8, RowH = 15;
-        private const byte PlateA = 236, TopA = 200;
+        private const int TopBarH = 19;
+        private const byte PlateA = 222, TopA = 208;
 
         // 入口の升 (4 枠: 品・本・実績・手引き)
-        private const int TileW = 100, TileH = 104, TileGap = 12, TileY = 76, IconSize = 48;
+        private const int TileW = 102, TileH = 108, TileGap = 10, TileY = 76, IconSize = 48;
         // 品の格子: 升目の大きさ (持ち物の画面 18 の 2 倍・武器は 4 倍)・升目の間・見出しの高さ・区切りの間
         public const int ItemCell = 36, WeaponCell = 72, CellGap = 4, HeadH = 16, SecGap = 4;
         private const int GridX = L + Pad + 1, GridRight = R - 10, GridTop = Y0 + 6, GridBot = B - 25, ViewH = GridBot - GridTop + 1;
@@ -86,6 +90,18 @@ namespace UI.Game2D
 
         private Color32[] _bg;
         private KitPix _layer;
+        private KitPix _glintBuf;
+        private bool _glintDrawn;
+
+        // 4×5 ドット字「ESC」(22×11 キーキャップ中央に 16×5 で配置)
+        private static readonly string[] EscGlyph =
+        {
+            "1111..1111..1111",
+            "1.....1.....1...",
+            "111...1111..1...",
+            "1........1..1...",
+            "1111..1111..1111",
+        };
 
         // ============================================================
         //  中身を作る
@@ -174,20 +190,22 @@ namespace UI.Game2D
         //  描く
         // ============================================================
 
-        public void Draw(KitPix p)
+        /// <summary>ギャラリー画面を描く。 伝説枠の光を描いた時は true (8fps 定期再描画の合図)。</summary>
+        public bool Draw(KitPix p, int glintTick = 0)
         {
             if (_layer == null || _layer.w != p.w || _layer.h != p.h) _layer = new KitPix(p.w, p.h);
-            _hits.Clear(); _terms.Clear();
+            _hits.Clear(); _terms.Clear(); _glintDrawn = false;
             Backdrop(p);
             switch (page)
             {
                 case Page.Entry: DrawEntry(p); break;
-                case Page.Items: DrawItems(p); break;
+                case Page.Items: DrawItems(p, glintTick); break;
                 case Page.Books: DrawBooks(p); break;
                 case Page.Achievements: DrawAch(p); break;
                 case Page.Handbook: DrawHandbook(p); break;
             }
             if (_termHover != null) TermText.Tip(p, _termHover, _termAt);
+            return _glintDrawn;
         }
 
         private void Backdrop(KitPix p)
@@ -210,24 +228,29 @@ namespace UI.Game2D
             else p.Rect(0, 0, p.w, p.h, NoBackdrop);
         }
 
-        /// <summary>上の段: 「GALLERY ／ 品」と埋まり具合・右に Esc (押せる)。 name が null なら入口 (「GALLERY」だけ・右は「Esc タイトルへ」)。</summary>
+        /// <summary>上の段 (高さ 19・K5b 枠): 「GALLERY ／ 品」と埋まり具合・右に 22×11 [ESC] キーキャップ + 戻る (押せる)。</summary>
         private void TopBar(KitPix p, string name, string count)
         {
-            Shade(p, L, T, R - L, 17, PlateCol, TopA, Edge);
-            int ty = T + 3;
-            if (name == null) Text(p, "GALLERY", L + 6, ty, Ink);
+            Shade(p, L, T, R - L, TopBarH, PlateCol, TopA, Game2DKit.K5bGoldMid);
+            int ty = T + (TopBarH - Game2DJpFont.Cell + 1) / 2;
+            int lx = L + 10;
+            if (name == null) Text(p, "GALLERY", lx, ty, Ink);
             else
             {
-                int x = L + 6 + Text(p, "GALLERY", L + 6, ty, Dim);
+                int x = lx + Text(p, "GALLERY", lx, ty, Dim);
                 x += 6 + Text(p, "／", x + 6, ty, Off);
                 x += 6 + Text(p, name, x + 6, ty, Ink);
                 if (!string.IsNullOrEmpty(count)) Text(p, count, x + 10, ty, Off);
             }
-            string esc = name == null ? "Esc タイトルへ" : "Esc 入口へ";
-            int w = Game2DJpFont.Width(esc), ex = R - 6 - w;
+            string backLabel = name == null ? "タイトルへ" : "入口へ";
+            int lw = Game2DJpFont.Width(backLabel), rx = R - 10 - lw;
+            const int capW = 22, capH = 11, capGap = 4;
+            int capX = rx - capGap - capW, capY = T + (TopBarH - capH) / 2;
             bool hv = IsHover(HitKind.Back, 0);
-            Text(p, esc, ex, ty, hv ? Ink : Dim);
-            _hits.Add(new Hit { r = new RectInt(ex - 3, T, w + 6, 17), kind = HitKind.Back });
+            p.Box(capX, capY, capW, capH, KeyCapFill, hv ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldDim);
+            p.Glyph(EscGlyph, capX + (capW - 16) / 2, capY + (capH - 5) / 2, hv ? Ink : Dim);
+            Text(p, backLabel, rx, ty, hv ? Ink : Dim);
+            _hits.Add(new Hit { r = new RectInt(capX - 3, T, (R - 10) - capX + 6, TopBarH), kind = HitKind.Back });
         }
 
         // ── 入口 ──
@@ -248,26 +271,28 @@ namespace UI.Game2D
             {
                 bool on = k == _entrySel, hv = IsHover(HitKind.Tile, k);
                 int x = x0 + k * (TileW + TileGap), y = TileY;
-                Shade(p, x, y, TileW, TileH, on ? SelCol : PlateCol, (byte)(on ? 250 : PlateA), on ? Ink : hv ? Dim : Edge);
-                if (on) p.Rect(x, y, TileW, 2, BarCol);      // 上の辺に帯 (大きさは変えない)
-                Text(p, (k + 1).ToString(), x + 6, y + 5, Dim);
-                GalleryIcons.Draw(p, k, x + (TileW - IconSize) / 2, y + 12, on, Ink, Dim, Off, SelCol, ShadowCol);
-                TextC(p, names[k], x + TileW / 2, y + 66, on ? Ink : Dim);
-                TextC(p, counts[k], x + TileW / 2, y + 83, on ? Dim : Off);
+                Shade(p, x, y, TileW, TileH, on ? SelCol : PlateCol, (byte)(on ? 232 : 212),
+                    on ? Game2DKit.K5bGoldHi : hv ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid);
+                if (on) p.Rect(x + 5, y + 2, TileW - 10, 2, BarCol);      // 角スタッドを避けた上辺アクセント帯
+                Text(p, (k + 1).ToString(), x + 7, y + 6, on ? BarCol : Dim);
+                GalleryIcons.Draw(p, k, x + (TileW - IconSize) / 2, y + 14, on, Ink, Dim, Off, SelCol, ShadowCol);
+                TextC(p, names[k], x + TileW / 2, y + 69, on ? Ink : Dim);
+                TextC(p, counts[k], x + TileW / 2, y + 86, on ? Dim : Off);
                 _hits.Add(new Hit { r = new RectInt(x, y, TileW, TileH), kind = HitKind.Tile, idx = k });
             }
             string hint = KeyGlyph.D1 + "〜" + KeyGlyph.D4 + " で選ぶ";
             int hw = Game2DJpFont.Width(hint);
-            Shade(p, L, B - 21, hw + 12, 21, PlateCol, 220, Edge);
-            Text(p, hint, L + 6, B - 17, Dim);
+            const int hintH = 20;
+            Shade(p, L, B - hintH, hw + 16, hintH, PlateCol, 212, Game2DKit.K5bGoldDim);
+            Text(p, hint, L + 8, B - hintH + (hintH - Game2DJpFont.Cell + 1) / 2, Dim);
         }
 
         // ── 品 ──
 
-        private void DrawItems(KitPix p)
+        private void DrawItems(KitPix p, int glintTick)
         {
             TopBar(p, "品", _itemOwned + "/" + _cells.Count);
-            Shade(p, L, Y0, R - L, B - Y0, PlateCol, PlateA, Edge);
+            Shade(p, L, Y0, R - L, B - Y0, PlateCol, PlateA, Game2DKit.K5bGoldMid);
             ClampItemScroll();
             System.Array.Clear(_layer.px, 0, _layer.px.Length);
             int focusX = -1, focusY = -1;
@@ -285,12 +310,12 @@ namespace UI.Game2D
                 int sx = GridX + c.x, sy = GridTop + c.y - _itemScroll;
                 if (sy + c.s < GridTop - 1 || sy > GridBot + 1) continue;
                 bool f = i == _itemSel;
-                DrawCell(_layer, c, sx, sy, c.s, f, !f && IsHover(HitKind.ItemCell, i));
+                DrawCell(_layer, c, sx, sy, c.s, f, !f && IsHover(HitKind.ItemCell, i), glintTick);
                 if (f) { focusX = sx; focusY = sy; }
                 int top = Mathf.Max(sy, GridTop), bot = Mathf.Min(sy + c.s, GridBot + 1);
                 if (bot > top) _hits.Add(new Hit { r = new RectInt(sx, top, c.s, bot - top), kind = HitKind.ItemCell, idx = i });
             }
-            Composite(p, _layer, L + 1, GridTop - 1, R - L - 2, ViewH + 2);
+            Composite(p, _layer, L + 2, GridTop - 1, R - L - 4, ViewH + 2);
             Scrollbar(p, R - 6, GridTop, GridBot, _contentH, ViewH, _itemScroll);
             // 下の段: フォーカスの品の名前と種類
             p.Rect(L + Pad, B - 21, R - L - 2 * Pad, 1, Edge);
@@ -310,14 +335,14 @@ namespace UI.Game2D
                     TextR(p, "まだ手に入れていない", R - Pad, B - 17, _itemMsg ? Dim : Off);
                 }
             }
-            if (_detail && _cells.Count > 0 && _cells[_itemSel].owned) DrawDetail(p, focusX, focusY);
+            if (_detail && _cells.Count > 0 && _cells[_itemSel].owned) DrawDetail(p, focusX, focusY, glintTick);
         }
 
         private static string KindLabel(ItemCardInfo c) { string r = ItemCardInfo.RarityName(c.rarity); return r != null ? c.kindLabel + "・" + r : c.kindLabel; }
 
-        /// <summary>升目 1 つ (s×s・枠を含む)。 持っている = 地 → アイコン (なければ頭の字) → レア度の枠 / 未入手 = アイコンの形の影 (なければ「？」)・灰の枠 (レア度を伏せる)。
+        /// <summary>升目 1 つ (s×s・枠を含む)。 持っている = 地 → アイコン (なければ頭の字) → レア度の枠 (+ 伝説光) / 未入手 = アイコンの形の影 (なければ「？」)・暗い真鍮枠 (レア度を伏せる)。
         /// 升目は持ち物の画面の升目 (18) の整数倍 k で描く (絵も字も k 倍の点で打つ・localScale は使わない)。</summary>
-        private static void DrawCell(KitPix q, Cell c, int x, int y, int s, bool focused, bool hovered)
+        private void DrawCell(KitPix q, Cell c, int x, int y, int s, bool focused, bool hovered, int glintTick)
         {
             int k = Mathf.Max(1, s / InventoryLayout.Cell), inner = s - 2 * k;
             var ic = Game2DKit.ItemIcon(c.card.iconId);
@@ -332,7 +357,28 @@ namespace UI.Game2D
                     Game2DJpFont.DrawLarge(q, c.card.glyph, x + (s - gw) / 2, y + (s - Game2DJpFont.Cell * k) / 2, k, 0, Ink);
                 }
                 var fr = c.card.rarity >= 0 ? Game2DKit.RarityFrame((ItemSystem.ItemRarity)c.card.rarity) : null;
-                if (fr != null) q.Sprite(fr, x, y, s, s);
+                if (fr != null)
+                {
+                    q.Sprite(fr, x, y, s, s);
+                    if (c.card.rarity == (int)ItemSystem.ItemRarity.LEGENDARY && fr.w > 0 && s % fr.w == 0)
+                    {
+                        if (s == fr.w) Game2DKit.FrameGlint(q, fr, x, y, glintTick);
+                        else
+                        {
+                            if (_glintBuf == null || _glintBuf.w != fr.w || _glintBuf.h != fr.h) _glintBuf = new KitPix(fr.w, fr.h);
+                            _glintBuf.Clear();
+                            Game2DKit.FrameGlint(_glintBuf, fr, 0, 0, glintTick);
+                            int u = s / fr.w;
+                            for (int gy = 0; gy < fr.h; gy++)
+                                for (int gx = 0; gx < fr.w; gx++)
+                                {
+                                    var gc = _glintBuf.px[(fr.h - 1 - gy) * fr.w + gx];
+                                    if (gc.a >= 128) q.Rect(x + gx * u, y + gy * u, u, u, gc);
+                                }
+                        }
+                        _glintDrawn = true;
+                    }
+                }
                 else Outline(q, x, y, s, s, Dim);
             }
             else
@@ -350,7 +396,7 @@ namespace UI.Game2D
         }
 
         /// <summary>詳細の板: 選んだ升目と反対側の半分に出す (升目を隠さない)。 後ろの格子は暗くする。</summary>
-        private void DrawDetail(KitPix p, int fx, int fy)
+        private void DrawDetail(KitPix p, int fx, int fy, int glintTick)
         {
             var c = _cells[_itemSel];
             bool left = fx >= 0 ? fx + c.s / 2 > Game2DLayout.Width / 2 : false;
@@ -360,15 +406,15 @@ namespace UI.Game2D
             {
                 // 選んだ升目は暗くしない (格子の見える範囲の中だけ打ち直す)
                 System.Array.Clear(_layer.px, 0, _layer.px.Length);
-                DrawCell(_layer, c, fx, fy, c.s, true, false);
-                Composite(p, _layer, L + 1, GridTop - 1, R - L - 2, ViewH + 2);
+                DrawCell(_layer, c, fx, fy, c.s, true, false, glintTick);
+                Composite(p, _layer, L + 2, GridTop - 1, R - L - 4, ViewH + 2);
             }
-            Shade(p, x0, top, DetailW, h, PlateCol, 250, BarCol);
+            Shade(p, x0, top, DetailW, h, PlateCol, 242, Game2DKit.K5bGoldHi);
             _hits.Add(new Hit { r = new RectInt(x0, top, DetailW, h), kind = HitKind.Detail });
-            DrawCell(p, c, x0 + Pad, Y0 + 9, InventoryLayout.Cell, false, false);
+            DrawCell(p, c, x0 + Pad, Y0 + 9, InventoryLayout.Cell, false, false, glintTick);
             int W = DetailW - 2 * Pad;
             Text(p, Game2DJpFont.Clip(c.card.name, W - 24), x0 + Pad + 24, Y0 + 12, Ink);
-            var ls = DetailLines(c, W - 6);
+            var ls = DetailLines(c, W - 8);
             int y = Y0 + 32, LH = Game2DJpFont.LineH, nl = Mathf.Max(1, (B - 26 - y) / LH);
             _detailScroll = Mathf.Clamp(_detailScroll, 0, Mathf.Max(0, ls.Count - nl));
             for (int i = 0; i < nl && _detailScroll + i < ls.Count; i++)
@@ -390,7 +436,7 @@ namespace UI.Game2D
                 else if (l.Value == 2) TermLine(p, l.Key, x0 + Pad, ty, Ink);
                 else Text(p, l.Key, x0 + Pad, ty, l.Value == 1 || l.Value == 3 ? Dim : Ink);
             }
-            if (ls.Count > nl) Scrollbar(p, x0 + DetailW - 5, y, y + nl * LH - 2, ls.Count, nl, _detailScroll);
+            if (ls.Count > nl) Scrollbar(p, x0 + DetailW - 6, y, y + nl * LH - 2, ls.Count, nl, _detailScroll);
             p.Rect(x0 + Pad, B - 23, DetailW - 2 * Pad, 1, Edge);
             Text(p, Game2DJpFont.Clip(ls.Count > nl ? "← → 隣の品  ↑ ↓ 送る  Esc 閉じる" : "← → 隣の品  Esc 閉じる", W), x0 + Pad, B - 19, Dim);
         }
@@ -466,26 +512,27 @@ namespace UI.Game2D
             int n = all.Count, LH = Game2DJpFont.LineH;
             _bookSel = Mathf.Clamp(_bookSel, 0, Mathf.Max(0, n - 1));
             // 左: 細い一覧
-            Shade(p, L, Y0, BookListW, B - Y0, PlateCol, PlateA, Edge);
+            Shade(p, L, Y0, BookListW, B - Y0, PlateCol, PlateA, !_bookBody ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
             _hits.Add(new Hit { r = new RectInt(L, Y0, BookListW, B - Y0), kind = HitKind.BookList });
-            int rows = (B - 4 - (Y0 + 4)) / RowH;
+            int rowTop = Y0 + 5, rows = (B - 5 - rowTop) / RowH;
             if (_bookSel < _bookListTop) _bookListTop = _bookSel; else if (_bookSel >= _bookListTop + rows) _bookListTop = _bookSel - rows + 1;
             _bookListTop = Mathf.Clamp(_bookListTop, 0, Mathf.Max(0, n - rows));
+            int rowW = BookListW - 11;
             for (int i = 0; i < rows && _bookListTop + i < n; i++)
             {
-                int k = _bookListTop + i, y = Y0 + 4 + i * RowH;
+                int k = _bookListTop + i, y = rowTop + i * RowH;
                 var v = all[k]; bool open = VignetteUnlockState.IsUnlocked(v), sel = k == _bookSel;
-                if (sel) RowSel(p, L + 3, y, BookListW - 6, RowH, !_bookBody);
-                else if (IsHover(HitKind.BookRow, k)) Outline(p, L + 3, y, BookListW - 6, RowH, Edge);
+                if (sel) RowSel(p, L + 4, y, rowW, RowH, !_bookBody);
+                else if (IsHover(HitKind.BookRow, k)) Outline(p, L + 4, y, rowW, RowH, Game2DKit.K5bAmberHi);
                 var col = !open ? Off : (sel || !_bookBody ? Ink : Dim);
                 if (sel && !open) col = Dim;      // 選んだ行は地が明るいので 1 段明るく
-                Text(p, Game2DJpFont.Clip(open ? v.title : AchievementService.MaskText, BookListW - 16), L + 8, y + 2, col);
-                _hits.Add(new Hit { r = new RectInt(L + 3, y, BookListW - 6, RowH), kind = HitKind.BookRow, idx = k });
+                Text(p, Game2DJpFont.Clip(open ? v.title : AchievementService.MaskText, BookListW - 18), L + 9, y + 2, col);
+                _hits.Add(new Hit { r = new RectInt(L + 4, y, rowW, RowH), kind = HitKind.BookRow, idx = k });
             }
-            if (n > rows) Scrollbar(p, L + BookListW - 4, Y0 + 5, Y0 + 4 + rows * RowH - 2, n, rows, _bookListTop);
+            if (n > rows) Scrollbar(p, L + BookListW - 6, rowTop, rowTop + rows * RowH - 2, n, rows, _bookListTop, !_bookBody);
             // 右: 本文 (スクロール)
             int rx = L + BookListW + 4, rw = R - rx;
-            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, _bookBody ? BarCol : Edge);
+            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, _bookBody ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid);
             _hits.Add(new Hit { r = new RectInt(rx, Y0, rw, B - Y0), kind = HitKind.BookBody });
             if (n == 0) return;
             var cur = all[_bookSel]; bool curOpen = VignetteUnlockState.IsUnlocked(cur);
@@ -503,7 +550,7 @@ namespace UI.Game2D
             var ls = BookLines(cur, bw);
             _bookScroll = Mathf.Clamp(_bookScroll, 0, Mathf.Max(0, ls.Count - nl));
             for (int i = 0; i < nl && _bookScroll + i < ls.Count; i++) Text(p, ls[_bookScroll + i], rx + Pad, top + i * LH, Ink);
-            Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _bookScroll);
+            Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _bookScroll, _bookBody);
             p.Rect(rx + Pad, B - 21, rw - 2 * Pad, 1, Edge);
             Text(p, _bookBody ? KeyGlyph.Up + KeyGlyph.Down + " でスクロール  " + KeyGlyph.Left + " 一覧へ" : KeyGlyph.Up + KeyGlyph.Down + " で選ぶ  " + KeyGlyph.Right + " 本文へ", rx + Pad, B - 17, Dim);
         }
@@ -521,7 +568,7 @@ namespace UI.Game2D
 
         // ── 手引き辞書 (全節閲覧) ──
 
-        private int HandbookListRows => (B - 4 - (Y0 + 4)) / RowH;
+        private int HandbookListRows => (B - 5 - (Y0 + 5)) / RowH;
         private int HandbookBodyW => (R - (L + HandbookListW + 4)) - 2 * Pad - 8;
 
         private Game2DTutorialText.Entry _hbLinesFor; private int _hbLinesW = -1, _hbLinesAdv = -1;
@@ -553,24 +600,24 @@ namespace UI.Game2D
             TopBar(p, "手引き", n + "節");
             _hbSel = Mathf.Clamp(_hbSel, 0, Mathf.Max(0, n - 1));
             // 左: 節の目次
-            Shade(p, L, Y0, HandbookListW, B - Y0, PlateCol, PlateA, Edge);
+            Shade(p, L, Y0, HandbookListW, B - Y0, PlateCol, PlateA, !_hbBody ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
             _hits.Add(new Hit { r = new RectInt(L, Y0, HandbookListW, B - Y0), kind = HitKind.HandbookList });
-            int rows = HandbookListRows;
+            int rowTop = Y0 + 5, rows = HandbookListRows, rowW = HandbookListW - 11;
             if (_hbSel < _hbListTop) _hbListTop = _hbSel; else if (_hbSel >= _hbListTop + rows) _hbListTop = _hbSel - rows + 1;
             _hbListTop = Mathf.Clamp(_hbListTop, 0, Mathf.Max(0, n - rows));
             for (int i = 0; i < rows && _hbListTop + i < n; i++)
             {
-                int k = _hbListTop + i, y = Y0 + 4 + i * RowH;
+                int k = _hbListTop + i, y = rowTop + i * RowH;
                 bool sel = k == _hbSel;
-                if (sel) RowSel(p, L + 3, y, HandbookListW - 10, RowH, !_hbBody);
-                else if (IsHover(HitKind.HandbookRow, k)) Outline(p, L + 3, y, HandbookListW - 10, RowH, Edge);
-                Text(p, Game2DJpFont.Clip(all[k].title, HandbookListW - 18), L + 8, y + 2, sel || !_hbBody ? Ink : Dim);
-                _hits.Add(new Hit { r = new RectInt(L + 3, y, HandbookListW - 10, RowH), kind = HitKind.HandbookRow, idx = k });
+                if (sel) RowSel(p, L + 4, y, rowW, RowH, !_hbBody);
+                else if (IsHover(HitKind.HandbookRow, k)) Outline(p, L + 4, y, rowW, RowH, Game2DKit.K5bAmberHi);
+                Text(p, Game2DJpFont.Clip(all[k].title, HandbookListW - 19), L + 9, y + 2, sel || !_hbBody ? Ink : Dim);
+                _hits.Add(new Hit { r = new RectInt(L + 4, y, rowW, RowH), kind = HitKind.HandbookRow, idx = k });
             }
-            if (n > rows) Scrollbar(p, L + HandbookListW - 5, Y0 + 5, Y0 + 4 + rows * RowH - 2, n, rows, _hbListTop);
+            if (n > rows) Scrollbar(p, L + HandbookListW - 6, rowTop, rowTop + rows * RowH - 2, n, rows, _hbListTop, !_hbBody);
             // 右: 全文 (スクロール)
             int rx = L + HandbookListW + 4, rw = R - rx;
-            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, _hbBody ? BarCol : Edge);
+            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, _hbBody ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid);
             _hits.Add(new Hit { r = new RectInt(rx, Y0, rw, B - Y0), kind = HitKind.HandbookBody });
             if (n == 0) return;
             var cur = all[_hbSel];
@@ -585,7 +632,7 @@ namespace UI.Game2D
             _hbScroll = Mathf.Clamp(_hbScroll, 0, Mathf.Max(0, ls.Count - nl));
             for (int i = 0; i < nl && _hbScroll + i < ls.Count; i++)
                 DrawEmLine(p, ls[_hbScroll + i], rx + Pad, top + i * LH);
-            Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _hbScroll);
+            Scrollbar(p, R - 6, top, top + nl * LH - 2, ls.Count, nl, _hbScroll, _hbBody);
             p.Rect(rx + Pad, B - 21, rw - 2 * Pad, 1, Edge);
             Text(p, _hbBody ? KeyGlyph.Up + KeyGlyph.Down + " でスクロール  " + KeyGlyph.Left + " 一覧へ" : KeyGlyph.Up + KeyGlyph.Down + " で選ぶ  " + KeyGlyph.Right + " 本文へ", rx + Pad, B - 17, Dim);
         }
@@ -607,7 +654,7 @@ namespace UI.Game2D
 
         // ── 実績 ──
 
-        private int AchListRows => (B - 22 - (Y0 + 4)) / RowH;
+        private int AchListRows => (B - 22 - (Y0 + 5)) / RowH;
 
         private void RevealAch()
         {
@@ -621,13 +668,13 @@ namespace UI.Game2D
         private void DrawAch(KitPix p)
         {
             TopBar(p, "実績", AchievementService.UnlockedCount() + "/" + AchievementCatalog.All.Count);
-            Shade(p, L, Y0, AchListW, B - Y0, PlateCol, PlateA, Edge);
+            Shade(p, L, Y0, AchListW, B - Y0, PlateCol, PlateA, Game2DKit.K5bGoldMid);
             _hits.Add(new Hit { r = new RectInt(L, Y0, AchListW, B - Y0), kind = HitKind.AchList });
-            int n = AchListRows;
+            int rowTop = Y0 + 5, n = AchListRows, rowW = AchListW - 11;
             _achTop = Mathf.Clamp(_achTop, 0, Mathf.Max(0, _achRows.Count - n));
             for (int i = 0; i < n && _achTop + i < _achRows.Count; i++)
             {
-                var row = _achRows[_achTop + i]; int y = Y0 + 4 + i * RowH;
+                var row = _achRows[_achTop + i]; int y = rowTop + i * RowH;
                 if (row.def == null)
                 {
                     int nx = L + 9 + Text(p, AchievementCatalog.CategoryName(row.cat), L + 9, y + 2, Dim);
@@ -636,38 +683,49 @@ namespace UI.Game2D
                 }
                 int k = row.defIdx;
                 bool sel = k == _achSel, got = AchievementService.IsUnlocked(row.def.id), masked = AchievementService.IsMasked(row.def);
-                if (sel) RowSel(p, L + 3, y, AchListW - 10, RowH, true);
-                else if (IsHover(HitKind.AchRow, k)) Outline(p, L + 3, y, AchListW - 10, RowH, Edge);
-                AchMark(p, L + 9, y + 4, got, row.def.hidden);
+                if (sel) RowSel(p, L + 4, y, rowW, RowH, true);
+                else if (IsHover(HitKind.AchRow, k)) Outline(p, L + 4, y, rowW, RowH, Game2DKit.K5bAmberHi);
+                AchMark(p, L + 9, y + 3, got, row.def.hidden);
                 var col = got ? Ink : !masked ? Dim : Off;
                 if (sel) col = masked ? Dim : Ink;      // 選んだ行は地が明るいので 1 段明るく
                 Text(p, Game2DJpFont.Clip(AchievementService.ShownName(row.def), AchListW - 36), L + 22, y + 2, col);
-                _hits.Add(new Hit { r = new RectInt(L + 3, y, AchListW - 10, RowH), kind = HitKind.AchRow, idx = k });
+                _hits.Add(new Hit { r = new RectInt(L + 4, y, rowW, RowH), kind = HitKind.AchRow, idx = k });
             }
-            Scrollbar(p, L + AchListW - 6, Y0 + 5, Y0 + 4 + n * RowH - 2, _achRows.Count, n, _achTop);
+            Scrollbar(p, L + AchListW - 6, rowTop, rowTop + n * RowH - 2, _achRows.Count, n, _achTop);
             p.Rect(L + Pad, B - 21, AchListW - 2 * Pad, 1, Edge);
             Text(p, KeyGlyph.Up + KeyGlyph.Down + " で選ぶ", L + Pad, B - 17, Dim);
             // 右: 中身
             int rx = L + AchListW + 4, rw = R - rx, w = rw - 2 * Pad, LH = Game2DJpFont.LineH;
-            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, Edge);
+            Shade(p, rx, Y0, rw, B - Y0, PlateCol, PlateA, Game2DKit.K5bGoldMid);
             if (_achDefs.Count == 0) return;
             var d = _achDefs[Mathf.Clamp(_achSel, 0, _achDefs.Count - 1)];
             bool g = AchievementService.IsUnlocked(d.id);
-            int ty = Y0 + 6;
-            foreach (var l in Game2DJpFont.Lines(AchievementService.ShownName(d), w)) { Text(p, l, rx + Pad, ty, g ? Ink : Dim); ty += LH; }
+            int ty = Y0 + 7;
+            AchMark(p, rx + Pad, ty + 2, g, d.hidden);
+            var titleLines = Game2DJpFont.Lines(AchievementService.ShownName(d), w - 13);
+            foreach (var l in titleLines) { Text(p, l, rx + Pad + 13, ty, g ? Ink : Dim); ty += LH; }
+            if (titleLines.Count == 0) ty += LH;
             ty += 2;
-            int sx = rx + Pad + Text(p, g ? "取得済み" : "未取得", rx + Pad, ty, g ? Chip : Off);
-            if (d.hidden) Text(p, "隠し実績", sx + 10, ty, g ? Boss : Off);
-            ty += LH + 4;
-            p.Rect(rx + Pad, ty, w, 1, Edge); ty += 6;
-            Text(p, "条件", rx + Pad, ty, Dim); ty += LH;
-            foreach (var l in Game2DJpFont.Lines(AchievementService.ShownDescription(d), w))
-            {
-                if (ty + LH > B - 22) break;
-                Text(p, l, rx + Pad, ty, g ? Ink : Dim); ty += LH;
-            }
+            // 状態ピル
+            int sx = rx + Pad + DrawPill(p, rx + Pad, ty, g ? "取得済み" : "未取得", g ? GainFill : ShadowCol, g ? GainCol : ShadowEdge, g ? GainCol : Off);
+            if (d.hidden) DrawPill(p, sx + 6, ty, "隠し実績", g ? BossFill : BossDimFill, g ? Boss : ShadowEdge, g ? Boss : Dim);
+            ty += Game2DJpFont.Cell + 6;
             // 取得した日 (控えめに・右の板の下の段)
             var at = g ? AchievementService.UnlockedAtUtc(d.id) : null;
+            int paneBot = at.HasValue ? B - 25 : B - 8;
+            int paneH = paneBot - ty;
+            if (paneH >= LH + 12)
+            {
+                p.SubPane(rx + Pad, ty, w, paneH, ShadowCol, Game2DKit.K5bGoldDim);
+                int ix = rx + Pad + 6, iy = ty + 5, iw = w - 12;
+                Text(p, "条件", ix, iy, Dim); iy += LH;
+                p.Rect(ix, iy, iw, 1, ShadowEdge); iy += 4;
+                foreach (var l in Game2DJpFont.Lines(AchievementService.ShownDescription(d), iw))
+                {
+                    if (iy + LH > ty + paneH - 3) break;
+                    Text(p, l, ix, iy, g ? Ink : Dim); iy += LH;
+                }
+            }
             if (at.HasValue)
             {
                 p.Rect(rx + Pad, B - 21, w, 1, Edge);
@@ -675,16 +733,44 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>一覧の行の頭の印 (8×8)。 取得 = 塗り / 未取得 = 枠だけ / 隠しの未取得 = 点線の枠。</summary>
+        /// <summary>一覧・詳細の 9×9 アンティーク菱形エンブレム (中心 x+4, y+4)。 取得 = 面取り金ダイヤ / 未取得 = 凹み暗ダイヤ枠 / 隠し未取得 = 破線真鍮ダイヤ + 中央点。</summary>
         private static void AchMark(KitPix p, int x, int y, bool got, bool hidden)
         {
-            if (got) { p.Rect(x, y, 8, 8, Chip); return; }
-            if (hidden)
-            {
-                for (int k = 0; k < 8; k += 2) { p.Set(x + k, y, Off); p.Set(x + k, y + 7, Off); p.Set(x, y + k, Off); p.Set(x + 7, y + k, Off); }
-                return;
-            }
-            Outline(p, x, y, 8, 8, Dim);
+            int cx = x + 4, cy = y + 4;
+            for (int dy = -4; dy <= 4; dy++)
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    int d = Mathf.Abs(dx) + Mathf.Abs(dy);
+                    if (d > 4) continue;
+                    if (got)
+                    {
+                        Color32 c = d == 4 ? Rim
+                            : d == 3 ? (dx + dy <= 0 ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid)
+                            : d == 2 ? (dx + dy <= 0 ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldHi)
+                            : d == 1 ? Game2DKit.K5bAmberHi : AchGemCore;
+                        p.Set(cx + dx, cy + dy, c);
+                    }
+                    else if (hidden)
+                    {
+                        if (d == 4 && (Mathf.Abs(dx) % 2 == 0)) p.Set(cx + dx, cy + dy, AchHiddenRim);
+                        else if (d == 0) p.Set(cx, cy, AchHiddenDot);
+                    }
+                    else
+                    {
+                        if (d == 4) p.Set(cx + dx, cy + dy, Game2DKit.K5bGoldDim);
+                        else if (d == 3 && dx + dy < 0) p.Set(cx + dx, cy + dy, Rim);
+                        else p.Set(cx + dx, cy + dy, AchRecess);
+                    }
+                }
+        }
+
+        /// <summary>状態ピル (枠 + 暗色地 + 中央字)。 戻り値 = ピル幅。</summary>
+        private static int DrawPill(KitPix p, int x, int y, string label, Color32 fill, Color32 rim, Color32 fg)
+        {
+            int pw = Game2DJpFont.Width(label) + 8, ph = Game2DJpFont.Cell + 2;
+            p.Box(x, y, pw, ph, fill, rim);
+            Game2DJpFont.Draw(p, label, x + 4, y + 1, fg);
+            return pw;
         }
 
         // ============================================================
@@ -908,7 +994,11 @@ namespace UI.Game2D
             foreach (var (t, term) in KeywordGlossary.Spans(s))
             {
                 int w = Text(p, t, cx, y, term != null ? TermText.Col : c);
-                if (term != null) _terms.Add(new TermText.Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                if (term != null)
+                {
+                    TermText.DrawUnderline(p, cx, y, w);
+                    _terms.Add(new TermText.Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                }
                 cx += w;
             }
             return cx - x;
@@ -917,7 +1007,7 @@ namespace UI.Game2D
         private static void TextC(KitPix p, string s, int xc, int y, Color32 c) => Text(p, s, xc - Game2DJpFont.Width(s) / 2, y, c);
         private static void TextR(KitPix p, string s, int xr, int y, Color32 c) => Text(p, s, xr - Game2DJpFont.Width(s), y, c);
 
-        /// <summary>板: 地の色を a の濃さで重ね、 1 dot の縁 (edge が null なら縁なし) を描く。</summary>
+        /// <summary>板: 地の色を a の濃さで重ね、 K5b 1×1 dot 枠 (edge が null なら枠なし) を描く。</summary>
         private static void Shade(KitPix p, int x, int y, int w, int h, Color32 fill, byte a, Color32? edge)
         {
             int b = 255 - a;
@@ -929,7 +1019,15 @@ namespace UI.Game2D
                     int k = (p.h - 1 - Y) * p.w + X; var c = p.px[k];
                     p.px[k] = new Color32((byte)((c.r * b + fill.r * a) / 255), (byte)((c.g * b + fill.g * a) / 255), (byte)((c.b * b + fill.b * a) / 255), 255);
                 }
-            if (edge.HasValue) Outline(p, x, y, w, h, edge.Value);
+            if (edge.HasValue) p.DrawK5bFrame(x, y, w, h, null, MapK5bTint(edge.Value), shadow: true);
+        }
+
+        private static Color32 MapK5bTint(Color32 c)
+        {
+            if (c.r == Edge.r && c.g == Edge.g && c.b == Edge.b) return Game2DKit.K5bGoldMid;
+            if (c.r == Ink.r && c.g == Ink.g && c.b == Ink.b) return Game2DKit.K5bGoldHi;
+            if (c.r == Dim.r && c.g == Dim.g && c.b == Dim.b) return Game2DKit.K5bAmberHi;
+            return c;
         }
 
         private static void Outline(KitPix p, int x, int y, int w, int h, Color32 c)
@@ -939,18 +1037,15 @@ namespace UI.Game2D
 
         private static void RowSel(KitPix p, int x, int y, int w, int h, bool focus)
         {
-            Shade(p, x, y, w, h, SelCol, 255, focus ? Ink : Edge);
+            p.Rect(x, y, w, h, SelCol);
+            Outline(p, x, y, w, h, focus ? Game2DKit.K5bGoldHi : Edge);
             if (focus) p.Rect(x, y, 2, h, BarCol);
         }
 
-        /// <summary>細いスクロールバー (2 dot)。 total = 中身の量・view = 見える量・pos = 見えている頭。</summary>
-        private static void Scrollbar(KitPix p, int x, int y0, int y1, int total, int view, int pos)
+        /// <summary>アンティーク真鍮縦スクロールバー (Game2DKit.ScrollBar)。 total = 中身の量・view = 見える量・pos = 見えている頭。</summary>
+        private static void Scrollbar(KitPix p, int x, int y0, int y1, int total, int view, int pos, bool hot = false)
         {
-            p.Rect(x, y0, 2, y1 - y0 + 1, ShadowEdge);
-            if (total <= view) return;
-            int len = y1 - y0 + 1, h = Mathf.Max(8, len * view / total);
-            int ty = y0 + (len - h) * Mathf.Clamp(pos, 0, total - view) / (total - view);
-            p.Rect(x, ty, 2, h, BarCol);
+            p.ScrollBar(x - 1, y0, 4, y1 - y0 + 1, pos, view, total, hot);
         }
 
         /// <summary>絵の形 (α 128 以上の画素) だけを色 c で打つ (未入手の影)。</summary>

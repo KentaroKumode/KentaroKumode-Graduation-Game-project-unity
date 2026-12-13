@@ -99,9 +99,20 @@ namespace AutoTest
         public static bool AimEnd2;
         public static bool GrantsRapier(EventChoice c)
         {
-            if (c?.effects == null) return false;
-            foreach (var e in c.effects)
-                if (e != null && (e.type == EventEffectType.GainPassiveItem || e.type == EventEffectType.GainSpecificItem) && e.param == GameLoop.ItemIds.ChevalierRapier) return true;
+            return c?.effects != null && ListGrantsRapier(c.effects);
+        }
+
+        private static bool ListGrantsRapier(List<EventEffect> effs)
+        {
+            if (effs == null) return false;
+            foreach (var e in effs)
+            {
+                if (e == null) continue;
+                if ((e.type == EventEffectType.GainPassiveItem || e.type == EventEffectType.GainSpecificItem) && e.param == GameLoop.ItemIds.ChevalierRapier) return true;
+                if (e.branches != null)
+                    foreach (var br in e.branches)
+                        if (ListGrantsRapier(br)) return true;
+            }
             return false;
         }
 
@@ -497,7 +508,7 @@ namespace AutoTest
             float sum = 0f; int n = 0;
             foreach (var d in CombatSystem.TerminalCards.All)
             {
-                if (d.basic || d.upgraded || d.rare != rare) continue;
+                if (d.basic || d.upgraded || d.retired || d.rare != rare) continue;
                 sum += TerminalPoints != null ? TerminalPoints(d, run) : d.rare ? 3f : 2f;
                 n++;
             }
@@ -654,7 +665,7 @@ namespace AutoTest
         static float DieRollChance(EventEffect e)
         {
             var run = GameManager.Instance?.Run;
-            return EventEffectRoles.DieRollChance(EquippedDie.FacesOf(EquippedDie.IdOf(run)), e.amount);
+            return EventEffectRoles.DieRollChance(EquippedDie.FacesOf(EquippedDie.IdOf(run)), e.dieRollKind, e.amount);
         }
 
         /// <summary>L1.5 学習リフトの加算重み。 観測 lift1点 ≈ 数値スコア何点ぶんに相当させるか。</summary>

@@ -34,25 +34,28 @@
     /// </summary>
     public static class BleedCore
     {
-        /// <summary>5f の量。</summary>
-        public const int LeadAxeBleed = 2, LeadAxeFace = 4, PendantNeed = 6, PendantBleed = 2, PendantAtk = 3, SurgeonBleed = 2, SurgeonMax = 3,
-            ClaspBleed = 1, ClaspNeed = 2, ChippedBleed = 1, RiftBleed = 2, RiftFaceMax = 3, FirstBloodBleed = 1, NeedlesBleed = 2,
-            OpenNeedleEvery = 10, OpenNeedleAtk = 2, FuryFromHit = 2, FuryMax = 15, CleaverBleed = 1;
-        /// <summary>〈鋸刃の山刀〉: 敵の HP 50% 以上 / 50% 未満 / 25% 未満の出血。</summary>
-        public const int SawHigh = 1, SawMid = 2, SawLow = 4;
-        /// <summary>〈百人切りの鉈〉: 処刑に要る出血・出血 1 につき最大 HP の 1.2% (千分率 12)・上限 25% (ボスは半分にした後で頭打ち)。</summary>
-        public const int CleaverNeed = 8, CleaverPermillePerBleed = 12, CleaverMaxPermille = 250;
-        /// <summary>〈血桜〉: 要る出血・1 撃で使う出血・消費前の出血 1 につき +%・上限 %。</summary>
-        public const int SakuraNeed = 8, SakuraSpend = 2, SakuraPctPer = 2, SakuraMaxPct = 120;
-        /// <summary>〈紅の搾り具〉: 要る出血・使った出血 1 につきのダメージ。 使う量は 1/3 (切り上げ)。</summary>
-        public const int PressNeed = 10, PressMul = 8, PressGauge = 3;
-        /// <summary>〈涸れぬ血晶〉: 与える出血が倍になる出血 (2026-11-22 neon 収束: 5 → 10 → final5: 14 → v4c: 8)。</summary>
-        public const int CrystalNeed = 8;
-        /// <summary>〈血の楔〉: 全部の撃の最終与ダメ +% になる出血・その %。</summary>
-        public const int WedgeNeed = 16, WedgePct = 40;
+        /// <summary>5f の量 (Phase 3 R2: 出血の序中盤付与量と後半伸長を底上げ)。</summary>
+        public const int LeadAxeBleed = 3, LeadAxeFace = 4, PendantNeed = 4, PendantBleed = 3, PendantAtk = 5, SurgeonBleed = 3, SurgeonMax = 3,
+            ClaspBleed = 2, ClaspNeed = 2, ChippedBleed = 2, RiftBleed = 3, RiftFaceMax = 3, FirstBloodBleed = 2, NeedlesBleed = 3,
+            OpenNeedleEvery = 5, OpenNeedleAtk = 4, FuryFromHit = 2, FuryMax = 35, CleaverBleed = 1;
+        /// <summary>〈鋸刃の山刀〉: 敵の HP 50% 以上 / 50% 未満 / 25% 未満の出血 (Phase 3 R2: 1/2/4 → 2/3/5)。</summary>
+        public const int SawHigh = 2, SawMid = 3, SawLow = 5;
+        /// <summary>〈百人切りの鉈〉: 処刑に要る出血・出血 1 につき最大 HP の 1.6% (千分率 16)・上限 25% (ボスは半分にした後で頭打ち)。</summary>
+        public const int CleaverNeed = 6, CleaverPermillePerBleed = 16, CleaverMaxPermille = 250;
+        /// <summary>〈血桜〉: 要る出血・1 撃で使う出血・消費前の出血 1 につき +%・上限 % (Phase 3 R2: 4/160 → 6/210)。</summary>
+        public const int SakuraNeed = 5, SakuraSpend = 1, SakuraPctPer = 6, SakuraMaxPct = 210;
+        /// <summary>〈紅の搾り具〉: 要る出血・固定消費量・最低倍率・現在出血倍率・ボス混乱 (Phase 3 R2: 14/5 → 18/7)。</summary>
+        public const int PressNeed = 6, PressSpendFixed = 3, PressMul = 18, PressScaleMul = 7, PressGauge = 3;
+        /// <summary>〈涸れぬ血晶〉: 与える出血が倍になる出血 (Phase 3 R1: 12 → 6)。</summary>
+        public const int CrystalNeed = 6;
+        /// <summary>〈血の楔〉: 全部の撃の最終与ダメ +% になる出血・その % (Phase 3 R2: 10/55 → 8/65)。</summary>
+        public const int WedgeNeed = 8, WedgePct = 65;
 
-        /// <summary>〈紅の搾り具〉が使う出血 (1/3・切り上げ)。</summary>
-        public static int PressSpend(int bleed) => bleed > 0 ? (bleed + 2) / 3 : 0;
+        /// <summary>〈紅の搾り具〉が使う出血 (固定 4)。</summary>
+        public static int PressSpend(int bleed) => bleed > 0 ? System.Math.Min(bleed, PressSpendFixed) : 0;
+
+        /// <summary>〈紅の搾り具〉のダメージ: max(消費 × 10, 消費前の出血 × 3)。</summary>
+        public static int PressDamage(int bleedBefore, int used) => System.Math.Max(used * PressMul, bleedBefore * PressScaleMul);
 
         /// <summary>〈血桜〉: 消費前の出血 <paramref name="bleed"/> の撃の最終与ダメの上乗せ (%)・要る出血に届かなければ 0。</summary>
         public static int SakuraPct(int bleed) => bleed >= SakuraNeed ? System.Math.Min(SakuraMaxPct, bleed * SakuraPctPer) : 0;

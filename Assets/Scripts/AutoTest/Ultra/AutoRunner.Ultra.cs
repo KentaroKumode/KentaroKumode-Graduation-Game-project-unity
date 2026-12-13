@@ -311,7 +311,9 @@ namespace AutoTest
                 for (int i = 0; i < inv.slots.Count; i++)
                 {
                     var s = inv.slots[i];
-                    if (s == null || s.sold || s.price > affordable) continue;
+                    if (s == null || s.sold) continue;
+                    int effPrice = sm.EffectiveSlotPrice(i, run);
+                    if (effPrice > affordable) continue;
 
                     if (s.kind == ShopSlotKind.Passive || s.kind == ShopSlotKind.Consumable)
                     {
@@ -332,8 +334,8 @@ namespace AutoTest
                         float wants = isPass ? (BotHooks.WantsPassive(run, s.itemId) ? 1f : 0f) : 0f;
                         float kindNorm = isPass ? 0f : 0.25f;
 
-                        float f14 = unshackled ? (s.price / affDen) : 0f;
-                        float f15 = unshackled ? (run.coins - s.price >= 60 ? 1f : 0f) : 0f;
+                        float f14 = unshackled ? (effPrice / affDen) : 0f;
+                        float f15 = unshackled ? (run.coins - effPrice >= 60 ? 1f : 0f) : 0f;
                         bool essHeal = unshackled && isHeal && healCount < wantHeals;
                         float f16 = (unshackled && !isPass && isTactic) ? 1f : 0f;
                         float f17 = (unshackled && !isPass) ? (healCount / 4f) : 0f;
@@ -346,15 +348,15 @@ namespace AutoTest
                             : (attOn ? UltraMacroPolicy.ConsumableIndex(s.itemId) : 0));
                         cands.Add(new float[]
                         {
-                            0.25f, rarity, -s.price / 50f, ranked ? 1f : 0f, axisCnt,
+                            0.25f, rarity, -effPrice / 50f, ranked ? 1f : 0f, axisCnt,
                             inLock ? 1f : 0f, newSlot ? 1f : 0f, (isPass && !ranked) ? 1f : 0f, scoreFeat, 0f, wants,
                             kindNorm, isHeal ? 1f : 0f, rrNorm, f14, f15, f16, f17, f18, f19
                         });
 
                         float h = -100f;
                         if (essHeal) h = 50f;
-                        else if (isPass && wants > 0.5f) h = LearnedPriorityProvider.BuyScore(s.itemId) - s.price * 0.02f + 10f;
-                        else if (!isPass && !isHeal && !isTactic && run.coins >= s.price + 12) h = 1f + (d != null ? d.tier : 0);
+                        else if (isPass && wants > 0.5f) h = LearnedPriorityProvider.BuyScore(s.itemId) - effPrice * 0.02f + 10f;
+                        else if (!isPass && !isHeal && !isTactic && run.coins >= effPrice + 12) h = 1f + (d != null ? d.tier : 0);
                         if (h > bestHeuristic) { bestHeuristic = h; bestIdx = ci; }
                     }
                     else if (unshackled && s.kind == ShopSlotKind.Dice)
@@ -374,9 +376,9 @@ namespace AutoTest
                         candIds.Add(UltraMacroPolicy.DieTokenIndex(s.itemId));
                         cands.Add(new float[]
                         {
-                            0.125f, rarity, -s.price / 50f, ranked ? 1f : 0f, axisCnt,
+                            0.125f, rarity, -effPrice / 50f, ranked ? 1f : 0f, axisCnt,
                             inLock ? 1f : 0f, 0f, 0f, ClampU(dDelta / 3f, -2f, 2f), 0f, dDelta > 0 ? 1f : 0f,
-                            0.50f, 0f, rrNorm, s.price / affDen, run.coins - s.price >= 60 ? 1f : 0f, 0f, 0f, 0f,
+                            0.50f, 0f, rrNorm, effPrice / affDen, run.coins - effPrice >= 60 ? 1f : 0f, 0f, 0f, 0f,
                             dDelta > 0 ? 3.8f : -1.2f
                         });
                         float h = dDelta > 0 ? (40f + dDelta) : -100f;
@@ -394,9 +396,9 @@ namespace AutoTest
                         candIds.Add(UltraMacroPolicy.TokShopMaterial);
                         cands.Add(new float[]
                         {
-                            0.125f, 0.25f, -s.price / 50f, 0f, 0f,
+                            0.125f, 0.25f, -effPrice / 50f, 0f, 0f,
                             0f, 0f, 0f, Math.Min(2f, need1 / 5f), matBuys / 6f, essMat ? 1f : 0f,
-                            0.75f, 0f, rrNorm, s.price / affDen, run.coins - s.price >= 60 ? 1f : 0f,
+                            0.75f, 0f, rrNorm, effPrice / affDen, run.coins - effPrice >= 60 ? 1f : 0f,
                             upgCost != int.MaxValue ? 1f : 0f, Math.Min(2f, run.weaponMaterials / 10f), 0f,
                             essMat ? 3.9f : -1.5f
                         });
@@ -462,7 +464,7 @@ namespace AutoTest
                         {
                             var sl = inv.slots[k];
                             if (sl == null || sl.sold) continue;
-                            int gap = sl.price - affordable;
+                            int gap = sm.EffectiveSlotPrice(k, run) - affordable;
                             if (gap > 0 && (minGap == 0 || gap < minGap)) minGap = gap;
                         }
 
@@ -696,7 +698,7 @@ namespace AutoTest
                                 -0.75f, rar, -remPrice / 50f, d.basic ? 1f : 0f, Math.Min(2f, copies / 4f),
                                 deckF, d.kind == TerminalKind.Attack ? 1f : 0f, d.kind == TerminalKind.Block ? 1f : 0f, -1f / 15f, ClampU(baseSc / 5f, -2f, 2f), isPrune ? 1f : 0f,
                                 ownsReceipt ? 1f : 0f, shareNow, rrNorm, remPrice / affDen, run.coins - remPrice >= 60 ? 1f : 0f,
-                                run.coins - remPrice >= TerminalShopReserve ? 1f : 0f, blkShareNow, d.kind == TerminalKind.Charge ? 1f : 0f, prior
+                                run.coins - remPrice >= TerminalShopReserve ? 1f : 0f, blkShareNow, d.axis == ItemSystem.PassiveSkills.AxisRules.Charge ? 1f : 0f, prior
                             });
                             if (h > bestHeuristic) { bestHeuristic = h; bestIdx = ci; }
                         }
@@ -948,7 +950,7 @@ namespace AutoTest
                         0f, d != null && d.basic ? 1f : 0f, Math.Min(2f, copies / 4f), Math.Min(2f, deckN / 15f),
                         d != null && d.kind == TerminalKind.Attack ? 1f : 0f,
                         d != null && d.kind == TerminalKind.Block ? 1f : 0f,
-                        d != null && d.kind == TerminalKind.Charge ? 1f : 0f, hpR);
+                        d != null && d.axis == ItemSystem.PassiveSkills.AxisRules.Charge ? 1f : 0f, hpR);
                     addedRem++;
                 }
             }

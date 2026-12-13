@@ -253,7 +253,7 @@ namespace ItemSystem.PassiveSkills.Effects
         public string SkillId => ItemIds.CritPinpoint;
         public const string NonCritCutKey = "crit.pinpoint.noncrit";
         public const int NonCritKeepPct = 55;
-        public const float Rate = 0.22f, BaseMul = 0.25f, MulPerRenki = 0.08f, MaxMul = 0.89f;
+        public const float Rate = 0.14f, BaseMul = 0.15f, MulPerRenki = 0.10f, MaxMul = 0.95f;
         public static float MulNow(CombatContext ctx) => System.Math.Min(MaxMul, BaseMul + MulPerRenki * Crit.Renki(ctx));
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
@@ -460,7 +460,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Suntetsu : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.CritSuntetsu;
-        public const int CapAdd = 6, IgnoreRenki = 4;
+        public const int CapAdd = 10, IgnoreRenki = 1;
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.critExcessDouble = true;
     }
@@ -469,8 +469,8 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ClairvoyantCrystal : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => ItemIds.CritClairvoyant;
-        public const float Rate = 0.35f;
-        public const int Draw = 1, Block = 8, NeedRenki = 4;
+        public const float Rate = 0.20f;
+        public const int Draw = 1, Block = 4, NeedRenki = 4;
         /// <summary>[persistent] 会心を 2 回以上出した直近のターン。</summary>
         private const string Key = "crit.clairvoyant";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnCriticalDamage, PassiveSkillTrigger.OnWired };
@@ -644,7 +644,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class HeavenEyeGuard : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.CritHeaven;
-        public const float PctPerMul = 0.09f, PctPerRenki = 0.05f;
+        public const float PctPerMul = 0.04f, PctPerRenki = 0.06f;
         public const int Gauge = 2;
         /// <summary>[persistent] この品を持っている (CombatManager が読む)。</summary>
         public const string HeldKey = "crit.tengan.held";
@@ -653,15 +653,15 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.accumulatedValues[HeldKey] = 1; return; }
-            if (Psn.Hit(ctx) && Crit.FocusCrit(ctx)) CombatManager.Instance?.AddBossGauge(Gauge);
+            if (Psn.Hit(ctx) && Crit.FocusCrit(ctx) && ctx.hitFocusSpentRenki >= CritCore.HeavenMinSpent) CombatManager.Instance?.AddBossGauge(Gauge);
         }
 
         public static bool Held(CombatContext ctx) => ctx != null && ctx.GetAccumulated(HeldKey) > 0f;
 
-        /// <summary>倒せる HP の線 (これ以下なら倒す・持っていない時は −1)。 <paramref name="spent"/> = その集中会心で使った【練気】。 会心倍率はその撃に掛かった倍率 (<see cref="Kw.LastCritMulKey"/>)。</summary>
+        /// <summary>倒せる HP の線 (これ以下なら倒す・持っていないか消費【練気】不足の時は −1)。</summary>
         public static int KillLine(CombatContext ctx, int spent)
         {
-            if (!Held(ctx) || ctx.enemyMaxHP <= 0) return -1;
+            if (!Held(ctx) || ctx.enemyMaxHP <= 0 || spent < CritCore.HeavenMinSpent) return -1;
             float frac = ctx.GetAccumulated(Kw.LastCritMulKey) * PctPerMul + spent * PctPerRenki;
             if (Rw.IsBoss()) frac /= 2f;
             return frac > 0f ? (int)(ctx.enemyMaxHP * frac) : -1;

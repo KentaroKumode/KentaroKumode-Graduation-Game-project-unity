@@ -10,6 +10,8 @@ namespace UI.Game2D
     public partial class Game2DMapView
     {
         public const int W = 480, H = 270;
+        /// <summary>古地図の二重外罫 (5px / 8px) の内側描画領域。 天候・測量・嵐の輪はこの内側へ収める。</summary>
+        private const int ChartMinX = 9, ChartMaxX = W - 10, ChartMinY = 9, ChartMaxY = H - 10;
         /// <summary>文字・記号まわりの dot の大きさ (480×270 の画面では 2)。</summary>
         public const int Pxs = 2;
 
@@ -153,10 +155,23 @@ namespace UI.Game2D
             _buf[(H - 1 - y) * W + x] = c;
         }
 
+        private void PutChart(int x, int y, Color32 c)
+        {
+            if (x < ChartMinX || y < ChartMinY || x > ChartMaxX || y > ChartMaxY) return;
+            _buf[(H - 1 - y) * W + x] = c;
+        }
+
         /// <summary>下の色と混ぜて置く (淡い塗り用・ボスの点の赤い霞)。</summary>
         private void PutA(int x, int y, Color32 c, float a)
         {
             if (x < 0 || y < 0 || x >= W || y >= H) return;
+            int i = (H - 1 - y) * W + x; var d = _buf[i];
+            _buf[i] = new Color32((byte)(d.r + (c.r - d.r) * a), (byte)(d.g + (c.g - d.g) * a), (byte)(d.b + (c.b - d.b) * a), 255);
+        }
+
+        private void PutChartA(int x, int y, Color32 c, float a)
+        {
+            if (x < ChartMinX || y < ChartMinY || x > ChartMaxX || y > ChartMaxY || a <= 0f) return;
             int i = (H - 1 - y) * W + x; var d = _buf[i];
             _buf[i] = new Color32((byte)(d.r + (c.r - d.r) * a), (byte)(d.g + (c.g - d.g) * a), (byte)(d.b + (c.b - d.b) * a), 255);
         }
@@ -187,6 +202,17 @@ namespace UI.Game2D
             for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) Put(x + i, y + j, c);
         }
 
+        private void RectChart(int x, int y, int w, int h, Color32 c)
+        {
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) PutChart(x + i, y + j, c);
+        }
+
+        private void BoxOutline(int x, int y, int w, int h, Color32 c)
+        {
+            for (int i = x; i < x + w; i++) { Put(i, y, c); Put(i, y + h - 1, c); }
+            for (int j = y; j < y + h; j++) { Put(x, j, c); Put(x + w - 1, j, c); }
+        }
+
         private static Color32 Mix(Color32 a, Color32 b, float t)
             => new Color32((byte)Mathf.Round(a.r + (b.r - a.r) * t), (byte)Mathf.Round(a.g + (b.g - a.g) * t), (byte)Mathf.Round(a.b + (b.b - a.b) * t), 255);
 
@@ -203,6 +229,15 @@ namespace UI.Game2D
             int x0 = Mathf.RoundToInt(align == Align.Left ? x : align == Align.Right ? x - w : x - w / 2f);
             int y0 = Mathf.RoundToInt(y - Game2DJpFont.Cell / 2f);
             Game2DJpFont.Draw((px, py) => Rect(px, py, 1, 1, col), s, x0, y0);
+        }
+
+        private void TextShadow(string s, float x, float y, Color32 col, Color32 shadow, Align align = Align.Left)
+        {
+            int w = Game2DJpFont.Width(s);
+            int x0 = Mathf.RoundToInt(align == Align.Left ? x : align == Align.Right ? x - w : x - w / 2f);
+            int y0 = Mathf.RoundToInt(y - Game2DJpFont.Cell / 2f);
+            Game2DJpFont.Draw((px, py) => Put(px + 1, py + 1, shadow), s, x0, y0);
+            Game2DJpFont.Draw((px, py) => Put(px, py, col), s, x0, y0);
         }
 
         /// <summary>行の文字列で描いた絵 (HTML の glyph)。 (x, y) は絵の中心、 u は 1 マスの大きさ。</summary>

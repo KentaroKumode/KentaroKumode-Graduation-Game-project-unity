@@ -96,10 +96,26 @@ namespace UI.Game2D.Battle
             FxSheet.SetLayerSet(new string[0]); BossFx.DropTables();
         }
 
+        /// <summary>戦闘ダイス役 19 種の FxSheet 名 (CombatSystem.RoleKind の定義順)。</summary>
+        public static readonly string[] RoleSheetNames =
+        {
+            "role-special-pair", "role-special-triple",
+            "role-seal-pair", "role-seal-triple",
+            "role-pursuit-pair", "role-pursuit-triple",
+            "role-attack-pair", "role-attack-triple",
+            "role-guard-pair", "role-guard-triple",
+            "role-time-pair", "role-time-triple",
+            "role-shatter-pair", "role-shatter-triple",
+            "role-heal-pair", "role-heal-triple",
+            "role-wealth-pair", "role-wealth-triple",
+            "role-straight",
+        };
+
         /// <summary>その層 (深さ) で使い得る絵の名前。 fam = 今の武器の家系 (null = 素手・竜閃など絵の無い武器)。</summary>
         public static List<string> NamesFor(int depth, string fam)
         {
             var l = new List<string> { "poison-tick", "bleed-tick", "crit-hit" };
+            l.AddRange(RoleSheetNames);
             l.AddRange(WeaponNames(fam));
             foreach (var id in FloorManager.BossCandidatesForFloor(depth)) foreach (var n in BossFx.AllSheetNames(BossFx.KindOf(id))) if (!l.Contains(n)) l.Add(n);
             return l;
@@ -134,6 +150,7 @@ namespace UI.Game2D.Battle
         public static void LoadForEnemyNow(string enemyId, string weaponId)
         {
             var l = new List<string> { "poison-tick", "bleed-tick", "crit-hit" };
+            l.AddRange(RoleSheetNames);
             l.AddRange(WeaponNames(WeaponFamilyOf(weaponId)));
             var k = BossFx.KindOf(enemyId);
             l.AddRange(BossFx.AllSheetNames(k));

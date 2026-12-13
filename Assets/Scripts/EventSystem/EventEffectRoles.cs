@@ -320,15 +320,57 @@ namespace EventSystem
             return null;
         }
 
-        // ── 賽ロール (2026-11-20) ──────────────────────────────
+        // ── 賽ロール (2026-11-20 / 2026-12-12 2 個振り 5 種拡張) ──────────────────────────────
 
-        /// <summary>賽ロールが成功する確率 (面のうち目標値以上の面の割合・面は一様に出る = 戦闘の振り方と同じ)。 面が無ければ 0。</summary>
+        /// <summary>旧 1 個振り賽ロールの成功確率 (面のうち目標値以上の割合)。 面が無ければ 0。</summary>
         public static float DieRollChance(int[] faces, int target)
         {
             if (faces == null || faces.Length == 0) return 0f;
             int ok = 0;
             foreach (int f in faces) if (f >= target) ok++;
             return (float)ok / faces.Length;
+        }
+
+        /// <summary>2 個振り賽ロール (d1, d2) の成否判定。</summary>
+        public static bool EvaluateDieRoll2(int d1, int d2, EventDieRollKind kind, int target)
+        {
+            switch (kind)
+            {
+                case EventDieRollKind.SumAtLeast: return d1 + d2 >= target;
+                case EventDieRollKind.SumAtMost:  return d1 + d2 <= target;
+                case EventDieRollKind.FaceEquals: return d1 == target || d2 == target;
+                case EventDieRollKind.Doubles:    return d1 == d2;
+                case EventDieRollKind.AllEven:    return (d1 & 1) == 0 && (d2 & 1) == 0;
+                case EventDieRollKind.AllOdd:     return (d1 & 1) != 0 && (d2 & 1) != 0;
+                default:                          return d1 >= target;
+            }
+        }
+
+        /// <summary>賽ロールの厳密成功確率 (SingleAtLeast は 1 個振り、その他 5 種は独立 2 個振りの全ペア列挙)。</summary>
+        public static float DieRollChance(int[] faces, EventDieRollKind kind, int target)
+        {
+            if (faces == null || faces.Length == 0) return 0f;
+            if (kind == EventDieRollKind.SingleAtLeast) return DieRollChance(faces, target);
+            int n = faces.Length, ok = 0;
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++)
+                    if (EvaluateDieRoll2(faces[i], faces[j], kind, target)) ok++;
+            return (float)ok / (n * n);
+        }
+
+        /// <summary>賽ロール条件の短い表示文字列 (ログ用)。</summary>
+        public static string DieRollConditionShort(EventDieRollKind kind, int target)
+        {
+            switch (kind)
+            {
+                case EventDieRollKind.SumAtLeast: return $"目標 {target} 以上";
+                case EventDieRollKind.SumAtMost:  return $"目標 {target} 以下";
+                case EventDieRollKind.FaceEquals: return $"目標 出目 {target}";
+                case EventDieRollKind.Doubles:    return "目標 ゾロ目";
+                case EventDieRollKind.AllEven:    return "目標 全偶";
+                case EventDieRollKind.AllOdd:     return "目標 全奇";
+                default:                          return $"{target} 以上で成功";
+            }
         }
 
         /// <summary>規則 (b): 選択肢の<b>得になる効果が、 何ひとつ起きない</b>なら、 その理由 (最初に書かれた得の効果の理由)。

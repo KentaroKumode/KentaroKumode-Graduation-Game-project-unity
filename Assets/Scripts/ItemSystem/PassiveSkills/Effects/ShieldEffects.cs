@@ -56,6 +56,7 @@ namespace ItemSystem.PassiveSkills.Effects
             float scale = 1f + System.Math.Max(0, ctx.consShield) / (float)ShieldScaleDiv;
             int dmg = (int)(defended * basePct / 100f * scale);
             if (dmg <= 0) return;
+            ctx.shieldCounterDamageThisTurn += dmg;
             Kw.DamageEnemy(ctx, dmg);
             Rw.Log($"[鏡返しの小盾] 防いだ {defended} (盾{ctx.consShield}・×{scale:F2}) → {dmg} を返す{(Shd.JustGuardNow(ctx) ? " (ジャスト防御)" : "")}");
         }
@@ -66,7 +67,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "受け太刀の籠手";
         public string SkillId => Id;
-        public const int Atk = 8;
+        public const int Atk = 14;
         private const string Key = "shd.catch";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnJustGuard, PassiveSkillTrigger.OnTurnStart };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Shd.LastTurn(ctx, Key));
@@ -163,6 +164,7 @@ namespace ItemSystem.PassiveSkills.Effects
                 {
                     float scale = 1f + System.Math.Max(0, ctx.consShield + abs) / 20f;
                     int dmg = (int)(abs * scale);
+                    ctx.shieldCounterDamageThisTurn += dmg;
                     Kw.DamageEnemy(ctx, dmg);
                     Rw.Log($"[割れ盾の仕返し] シールド吸収 {abs} (×{scale:F2}) → {dmg} を返す");
                 }
@@ -171,6 +173,7 @@ namespace ItemSystem.PassiveSkills.Effects
             if (t == PassiveSkillTrigger.OnShieldBreak)
             {
                 int before = Kw.EventAmount(ctx);
+                ctx.shieldCounterDamageThisTurn += before;
                 Kw.DamageEnemy(ctx, before);
                 ctx.accumulatedValues[Key] = ctx.currentTurn;
                 Rw.Log($"[割れ盾の仕返し] シールド {before} が割られた → {before} を返す");
@@ -186,7 +189,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class StrainGauntlet : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "力みの小手";
-        public const int Every = 10, AtkPer = 5;
+        public const int Every = 8, AtkPer = 7;
         private const string Stk = "shd.strain", Tally = "shd.strainTally";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldGain, PassiveSkillTrigger.OnWired };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Shd.Count(ctx, Stk));
@@ -211,8 +214,8 @@ namespace ItemSystem.PassiveSkills.Effects
     public class VeteranPatch : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "敗残兵の部隊章";
-        public const int Every = 8, Max = 10;
-        public const float PctPer = 0.10f;
+        public const int Every = 6, Max = 10;
+        public const float PctPer = 0.12f;
         private const string Stk = "shd.veteran", Tally = "shd.veteranTally";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Shd.Count(ctx, Stk));
@@ -244,6 +247,7 @@ namespace ItemSystem.PassiveSkills.Effects
         {
             if (t == PassiveSkillTrigger.OnBattleStart) { ctx.shieldKeepOnBossDown = true; return; }
             int e = Kw.EventAmount(ctx) * ReturnPct / 100;
+            ctx.shieldCounterDamageThisTurn += e;
             Kw.DamageEnemy(ctx, e);
             Rw.Log($"[重装兵の隠し刃] ジャスト防御 → 予告の {ReturnPct}% = {e} を返す");
         }
@@ -277,7 +281,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ShieldPushArt : IPassiveSkillEffect
     {
         public string SkillId => "盾押しの心得";
-        public const int Pct = 50;
+        public const int Pct = 65;
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -318,7 +322,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "破城斧";
         public string SkillId => Id;
-        public const int MinShield = 12, PerHitShield = 4, FinalPct = 130;
+        public const int MinShield = 6, PerHitShield = 3, FinalPct = 160;
         private const string TurnKey = "shd.siegeAxe.turn";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.consShield >= MinShield);
         public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
@@ -339,7 +343,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class SecondBeatHeart : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "二拍目の心臓";
-        public const int ShieldPct = 30, GainPct = 50;
+        public const int ShieldPct = 20, GainPct = 35;
         private const string Once = "shd.secondBeat";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostReceiveDamage, PassiveSkillTrigger.OnShieldAbsorb };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Shd.Count(ctx, Once) > 0, true);
@@ -352,8 +356,9 @@ namespace ItemSystem.PassiveSkills.Effects
                 int abs = Kw.EventAmount(ctx);
                 if (abs > 0)
                 {
-                    float scale = 1f + System.Math.Max(0, ctx.consShield + abs) / 15f;
+                    float scale = 1f + System.Math.Max(0, ctx.consShield + abs) / 30f;
                     int dmg = (int)(abs * scale);
+                    ctx.shieldCounterDamageThisTurn += dmg;
                     Kw.DamageEnemy(ctx, dmg);
                     Rw.Log($"[二拍目の心臓] シールド吸収 {abs} (×{scale:F2}) → {dmg} を返す");
                 }
@@ -374,7 +379,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class PulselessHeart : IPassiveSkillEffect, IRelicDisplay
     {
         public const string Id = "脈打たぬ鋼の心臓";
-        public const int StartShield = 4, PerWin = 1, NoDecayAt = 50;
+        public const int StartShield = 2, PerWin = 1, NoDecayAt = 30;
         public string SkillId => Id;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Rw.Run?.pulselessHeartShield ?? StartShield);
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
@@ -397,10 +402,10 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "落城の礎石";
         public string SkillId => Id;
-        public const int Need = 10, FinalPct = 80, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-12-06 v4c: Need 12 → 10・2026-11-26: 失ったシールド 5 につき混乱 +1 (1 ターン 4 まで)
+        public const int Need = 8, FinalPct = 55, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-12-12 R4: Need 6→8・FinalPct 80→55
         /// <summary>このターンに失ったシールド (Psn.TurnN) / 上乗せが働くターン / その攻撃 +N。</summary>
         private const string LostKey = "shd.castle.lost", TurnKey = "shd.castle.turn", AtkKey = "shd.castle.atk";
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
         public static bool Primed(CombatContext ctx) => ctx != null && ctx.currentTurn > 0 && Shd.Count(ctx, TurnKey) == ctx.currentTurn;
         public static int AttackNow(CombatContext ctx) => Primed(ctx) ? Shd.Count(ctx, AtkKey) : 0;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Primed(ctx));
@@ -445,7 +450,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "防人の軍標";
         public string SkillId => Id;
-        public const int PctPerShieldItem = 9, Draw = 1;
+        public const int PctPerShieldItem = 5, Draw = 1;
         /// <summary>ジャスト防御 1 回の上乗せ (%)。 本体と BOT の見積もりが同じ式を読む。</summary>
         public static int PctPerGuard(CombatContext ctx) => ctx != null ? PctPerShieldItem * ctx.AxisDepth(AxisRules.Shield) : 0;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Pct(ctx.finalDamagePct / 100f);

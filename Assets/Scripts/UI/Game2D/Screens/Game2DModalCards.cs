@@ -18,14 +18,180 @@ namespace UI.Game2D
         /// <summary>カードの窓のテクスチャの細かさ (1 dot の画素数)。</summary>
         public const int CardK = 4;
         private const int K = CardK;
-        private const int CardWDots = 138, CardGapDots = 6;
+        private const int CardWDots = 138, CardGapDots = 6, CardBufPad = 1;
         private const float CardTick = 0.04f, CardDelay = 0.22f;
         private static readonly int[] CardDrop = { -18, -9, -3, 1, 2, 0 };     // 落ちてくる時の縦のずれ (dot)
         private static readonly int[] HopBig = { -4, -2, 0, 1, 0 }, HopSmall = { -2, -1, 0 };
         private static readonly int[] SparkVx = { -4, 0, 0, 4 };
-        private static readonly float[] GlowLv = { 1f, 0.55f, 0.32f, 0.17f, 0.07f };
-        private static readonly Color32 CardBody = new Color32(38, 42, 40, 255), CardBodySel = new Color32(46, 51, 48, 255), CurseRed = new Color32(216, 74, 74, 255),
-            HaloCol = new Color32(255, 255, 206, 255), FlashCol = new Color32(255, 255, 235, 255), BackCol = new Color32(0x8b, 0x7a, 0x60, 255), DimCol = new Color32(6, 6, 10, 255);
+        private static readonly float[] AuraLv = { 0.78f, 0.52f, 0.32f, 0.18f, 0.09f };
+        private static readonly byte[] Bayer4 =
+        {
+            0,  8,  2, 10,
+            12, 4, 14,  6,
+            3, 11,  1,  9,
+            15, 7, 13,  5,
+        };
+        private static readonly Color32 CardBody = new Color32(34, 28, 22, 255), CurseRed = new Color32(216, 74, 74, 255),
+            CurseTextCol = new Color32(238, 96, 88, 255),
+            FlashCol = new Color32(255, 250, 255, 255), DimCol = new Color32(6, 5, 10, 255);
+
+        private static readonly Color32 OfferEdge = new Color32(10, 8, 12, 255),
+            OfferBone = new Color32(242, 236, 216, 255),
+            OfferInk = new Color32(232, 224, 206, 255),
+            OfferDimInk = new Color32(156, 146, 134, 255),
+            OfferGoldGl = new Color32(255, 246, 204, 255),
+            OfferGoldHi = new Color32(236, 198, 110, 255),
+            OfferGoldMd = new Color32(182, 136, 52, 255),
+            OfferGoldDk = new Color32(102, 70, 24, 255),
+            CurseGl = new Color32(255, 134, 126, 255),
+            CurseHi = new Color32(244, 86, 82, 255),
+            CurseMd = new Color32(196, 44, 48, 255),
+            CurseDk = new Color32(112, 22, 28, 255),
+            CurseBg = new Color32(52, 14, 18, 255);
+
+        private struct CardPalette
+        {
+            public Color32 deep, groove, body, mid, hi, gl, well, glow, wm, name;
+            public int orn, tier;
+            public bool prismatic;
+        }
+
+        // Option A (v8) 重厚彫り込み金属枠 (銅・銀・金・端子) + 最新プリズム発光枠 (伝説)
+        private static readonly CardPalette PalBronze = new CardPalette
+        {
+            deep = new Color32(48, 30, 18, 255), groove = new Color32(26, 16, 10, 255),
+            body = new Color32(122, 78, 46, 255), mid = new Color32(164, 112, 70, 255),
+            hi = new Color32(212, 162, 116, 255), gl = new Color32(244, 212, 178, 255),
+            well = new Color32(14, 12, 12, 255), glow = new Color32(176, 108, 56, 255),
+            wm = new Color32(86, 56, 38, 255), name = new Color32(240, 192, 142, 255),
+            orn = 0, tier = 0, prismatic = false,
+        };
+        private static readonly CardPalette PalSilver = new CardPalette
+        {
+            deep = new Color32(34, 42, 52, 255), groove = new Color32(18, 24, 32, 255),
+            body = new Color32(88, 104, 120, 255), mid = new Color32(132, 152, 170, 255),
+            hi = new Color32(192, 210, 224, 255), gl = new Color32(236, 244, 250, 255),
+            well = new Color32(11, 14, 19, 255), glow = new Color32(128, 166, 204, 255),
+            wm = new Color32(62, 80, 102, 255), name = new Color32(228, 240, 252, 255),
+            orn = 1, tier = 0, prismatic = false,
+        };
+        private static readonly CardPalette PalGold = new CardPalette
+        {
+            deep = new Color32(66, 44, 14, 255), groove = new Color32(34, 22, 9, 255),
+            body = new Color32(154, 110, 38, 255), mid = new Color32(206, 158, 60, 255),
+            hi = new Color32(246, 210, 114, 255), gl = new Color32(255, 246, 198, 255),
+            well = new Color32(14, 12, 10, 255), glow = new Color32(236, 184, 68, 255),
+            wm = new Color32(98, 76, 32, 255), name = new Color32(255, 230, 134, 255),
+            orn = 2, tier = 1, prismatic = false,
+        };
+        private static readonly CardPalette PalLegend = new CardPalette
+        {
+            deep = new Color32(140, 132, 162, 255), groove = new Color32(122, 114, 146, 255),
+            body = new Color32(212, 206, 236, 255), mid = new Color32(232, 226, 248, 255),
+            hi = new Color32(250, 244, 255, 255), gl = new Color32(255, 252, 255, 255),
+            well = new Color32(5, 19, 22, 255), glow = new Color32(194, 178, 246, 255),
+            wm = new Color32(88, 96, 128, 255), name = new Color32(252, 248, 255, 255),
+            orn = 3, tier = 2, prismatic = true,
+        };
+        private static readonly CardPalette PalAttack = new CardPalette
+        {
+            deep = new Color32(48, 10, 16, 255), groove = new Color32(28, 6, 10, 255),
+            body = new Color32(128, 28, 36, 255), mid = new Color32(176, 48, 56, 255),
+            hi = new Color32(232, 108, 114, 255), gl = new Color32(255, 198, 200, 255),
+            well = new Color32(14, 9, 11, 255), glow = new Color32(204, 52, 60, 255),
+            wm = new Color32(72, 22, 26, 255), name = new Color32(255, 214, 210, 255),
+            orn = 1, tier = 0, prismatic = false,
+        };
+        private static readonly CardPalette PalBlock = new CardPalette
+        {
+            deep = new Color32(16, 24, 42, 255), groove = new Color32(9, 15, 28, 255),
+            body = new Color32(50, 78, 114, 255), mid = new Color32(84, 120, 158, 255),
+            hi = new Color32(140, 182, 212, 255), gl = new Color32(210, 234, 248, 255),
+            well = new Color32(10, 13, 19, 255), glow = new Color32(78, 124, 178, 255),
+            wm = new Color32(36, 56, 82, 255), name = new Color32(200, 232, 252, 255),
+            orn = 1, tier = 0, prismatic = false,
+        };
+        private static readonly CardPalette PalSupport = new CardPalette
+        {
+            deep = new Color32(15, 36, 19, 255), groove = new Color32(9, 22, 12, 255),
+            body = new Color32(50, 102, 58, 255), mid = new Color32(84, 150, 94, 255),
+            hi = new Color32(140, 206, 148, 255), gl = new Color32(210, 244, 216, 255),
+            well = new Color32(10, 15, 12, 255), glow = new Color32(76, 156, 92, 255),
+            wm = new Color32(32, 64, 40, 255), name = new Color32(206, 246, 212, 255),
+            orn = 1, tier = 0, prismatic = false,
+        };
+
+        private static readonly Color32[] PrismStops =
+        {
+            new Color32(246, 220, 255, 255),
+            new Color32(238, 224, 250, 255),
+            new Color32(206, 234, 224, 255),
+            new Color32(178, 192, 248, 255),
+            new Color32(176, 134, 246, 255),
+            new Color32(236, 186, 255, 255),
+        };
+        private static Color32[] _prismLut;
+
+        private static Color32[] PrismLut()
+        {
+            if (_prismLut != null) return _prismLut;
+            var lut = new Color32[256];
+            int n = PrismStops.Length;
+            for (int i = 0; i < 256; i++)
+            {
+                float p = (i / 256f) * n;
+                int i0 = (int)p % n, i1 = (i0 + 1) % n;
+                float f = p - (int)p;
+                var c0 = PrismStops[i0]; var c1 = PrismStops[i1];
+                lut[i] = new Color32(
+                    (byte)Mathf.RoundToInt(c0.r + (c1.r - c0.r) * f),
+                    (byte)Mathf.RoundToInt(c0.g + (c1.g - c0.g) * f),
+                    (byte)Mathf.RoundToInt(c0.b + (c1.b - c0.b) * f), 255);
+            }
+            _prismLut = lut;
+            return lut;
+        }
+
+        private static Color32 PrismColor(float phase, float sat, float val)
+        {
+            float ph = phase - Mathf.Floor(phase);
+            var baseC = PrismLut()[(int)(ph * 256f) & 255];
+            const float Lum = 240f;
+            float r = (Lum + (baseC.r - Lum) * sat) * val;
+            float g = (Lum + (baseC.g - Lum) * sat) * val;
+            float b = (Lum + (baseC.b - Lum) * sat) * val;
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255), 255);
+        }
+
+        private static CardPalette PaletteOf(ModalItem it)
+        {
+            if (it.rarity.HasValue)
+                switch (it.rarity.Value)
+                {
+                    case ItemSystem.ItemRarity.BRONZE: return PalBronze;
+                    case ItemSystem.ItemRarity.SILVER: return PalSilver;
+                    case ItemSystem.ItemRarity.GOLD: return PalGold;
+                    default: return PalLegend;
+                }
+            if (it.cardKind.HasValue)
+                switch (it.cardKind.Value)
+                {
+                    case CombatSystem.TerminalKind.Attack: return PalAttack;
+                    case CombatSystem.TerminalKind.Block: return PalBlock;
+                    default: return PalSupport;
+                }
+            if (it.artWide != null && it.tone.HasValue)
+            {
+                var t = it.tone.Value;
+                if (t.r > t.g + 24 && t.r > t.b + 24) return PalAttack;
+                if (t.b > t.r + 16) return PalBlock;
+                return PalSupport;
+            }
+            return PalSilver;
+        }
 
         private KitPix _hi;
         private readonly List<KitPix> _faceBuf = new List<KitPix>();
@@ -33,30 +199,33 @@ namespace UI.Game2D
         private struct Spark { public int t0, life, size; public float x, y, vx, vy, drag; public Color32 col; }
         private readonly List<Spark> _sparks = new List<Spark>();
 
-        /// <summary>カード 1 枚の色と飾り。 tier = 提示のタメ (0 = すぐ / 1 = 金 / 2 = 伝説以上)。</summary>
-        private struct CardLook { public Color32 edge, edge2, head, name; public int orn, tier; public bool dbl, stars; }
+        /// <summary>宝箱用の色とタメ。 提示カード画面の描画は <see cref="PaletteOf"/> を使う。</summary>
+        private struct CardLook { public Color32 edge, name; public int tier; }
 
         private static CardLook LookOf(ModalItem it)
         {
             if (it.rarity.HasValue)
                 switch (it.rarity.Value)
                 {
-                    case ItemSystem.ItemRarity.BRONZE: return new CardLook { edge = new Color32(168, 112, 68, 255), head = new Color32(64, 47, 36, 255), name = new Color32(216, 156, 104, 255) };
-                    case ItemSystem.ItemRarity.SILVER: return new CardLook { edge = SilverEdge, head = new Color32(50, 59, 66, 255), name = new Color32(212, 224, 232, 255), orn = 3 };
-                    case ItemSystem.ItemRarity.GOLD: return new CardLook { edge = GoldEdge, edge2 = new Color32(134, 105, 38, 255), head = new Color32(74, 59, 24, 255), name = new Color32(242, 200, 80, 255), orn = 6, dbl = true, tier = 1 };
-                    default: return new CardLook { edge = new Color32(216, 122, 240, 255), edge2 = new Color32(129, 73, 144, 255), head = new Color32(60, 33, 74, 255), name = new Color32(232, 156, 255, 255), orn = 6, dbl = true, stars = true, tier = 2 };
+                    case ItemSystem.ItemRarity.BRONZE: return new CardLook { edge = new Color32(168, 112, 68, 255), name = new Color32(216, 156, 104, 255) };
+                    case ItemSystem.ItemRarity.SILVER: return new CardLook { edge = SilverEdge, name = new Color32(212, 224, 232, 255) };
+                    case ItemSystem.ItemRarity.GOLD: return new CardLook { edge = GoldEdge, name = new Color32(242, 200, 80, 255), tier = 1 };
+                    default: return new CardLook { edge = new Color32(216, 122, 240, 255), name = new Color32(232, 156, 255, 255), tier = 2 };
                 }
-            return new CardLook { edge = it.artWide != null && it.tone.HasValue ? it.tone.Value : Game2DKit.Dim, head = Game2DKit.Off, name = it.tone ?? Game2DKit.Ink };
+            return new CardLook { edge = it.artWide != null && it.tone.HasValue ? it.tone.Value : Game2DKit.Dim, name = it.tone ?? Game2DKit.Ink };
         }
 
-        private static void CardLayout(ScreenDef d, out int n, out int cw, out int sx, out int top, out int h)
+        private static void CardLayout(ScreenDef d, out int n, out int cw, out int gap, out int sx, out int top, out int h)
         {
-            if (d.chest) { n = Mathf.Min(d.Items.Count, 1); cw = ChestIcon; sx = (d.w - cw) / 2; top = 96; h = ChestIcon; return; }      // 宝箱: 品の絵だけを箱の上に (静止後に品名を 1 行常設・詳細は吹き出し)
-            n = Mathf.Min(d.Items.Count, 4); int iw = d.w - 2 * Inset;
-            cw = Mathf.Min(CardWDots, (iw - (Mathf.Max(1, n) - 1) * CardGapDots) / Mathf.Max(1, n));
-            sx = Inset + (iw - (n * cw + (n - 1) * CardGapDots)) / 2;
-            top = Inset - 2 + (!string.IsNullOrEmpty(d.note) ? 16 : 0);
-            h = d.h - Inset - 22 - 6 - top;
+            if (d.chest) { n = Mathf.Min(d.Items.Count, 1); cw = ChestIcon; gap = CardGapDots; sx = (d.w - cw) / 2; top = 96; h = ChestIcon; return; }      // 宝箱: 品の絵だけを箱の上に (静止後に品名を 1 行常設・詳細は吹き出し)
+            n = Mathf.Min(d.Items.Count, 4);
+            bool hasNote = !string.IsNullOrEmpty(d.note);
+            cw = n <= 3 ? CardWDots : 110;
+            gap = n == 2 ? 22 : n <= 3 ? 14 : 8;
+            int totalW = n * cw + Mathf.Max(0, n - 1) * gap;
+            sx = (d.w - totalW) / 2;
+            top = hasNote ? 42 : 36;
+            h = hasNote ? 192 : 197;
         }
 
         /// <summary>窓のテクスチャの細かさ (カードの窓だけ <see cref="CardK"/>)。</summary>
@@ -74,7 +243,7 @@ namespace UI.Game2D
             if (!fresh && sig == _cardSig) return;
             _cardSig = sig; _sparks.Clear(); _coins.Clear();
             _chestSfxLand = _chestSfxUp = _chestSfxOpen = false;
-            CardLayout(d, out int n, out int cw, out int sx, out int top, out int h);
+            CardLayout(d, out int n, out int cw, out int gap, out int sx, out int top, out int h);
             _cardRv = new int[n]; int end = 0; var rng = new System.Random(sig.GetHashCode());
             // 宝箱: 箱が落ちる (6) → タメ (レアリティで長さが変わる) → 少し開く (2) → 開いて札が上がる。 タメは箱が受け持つので、 札はすぐめくる
             _cardLead = 0;
@@ -135,9 +304,9 @@ namespace UI.Game2D
             for (int i = 0; i < n; i++)
             {
                 var lk = LookOf(d.Items[i]);
-                int st = i * 3 + _cardLead + (d.chest ? 0 : CardDrop.Length), hold = d.chest ? 2 : lk.tier == 2 ? 34 : lk.tier == 1 ? 13 : 2, rv = st + hold;      // 宝箱: 品は開いた 4 コマ後に止まる (rv + 2)
+                int st = i * 3 + _cardLead + (d.chest ? 0 : CardDrop.Length), hold = d.chest ? 2 : lk.tier == 2 ? 30 : lk.tier == 1 ? 13 : 2, rv = st + hold;      // 宝箱: 品は開いた 4 コマ後に止まる (rv + 2)
                 _cardRv[i] = rv;
-                var r = new RectInt((sx + i * (cw + CardGapDots)) * K, top * K, cw * K, h * K);
+                var r = new RectInt((sx + i * (cw + gap)) * K, top * K, cw * K, h * K);
                 if (lk.tier > 0 || d.chest)
                 {
                     for (int f = st; f < rv; f++)          // タメの間、 縁から立ちのぼる粒
@@ -146,15 +315,17 @@ namespace UI.Game2D
                         for (int k = 0; k < cnt; k++)
                         {
                             Perim(rng, r, out float x, out float y);
-                            _sparks.Add(new Spark { t0 = f, x = x, y = y, vx = SparkVx[rng.Next(4)], vy = -(8 + rng.Next(3) * 4), life = 7 + rng.Next(5), size = d.chest ? ChestPx : K, col = lk.edge, drag = 1f });
+                            Color32 scol = !d.chest && lk.tier == 2 ? PrismColor((float)rng.NextDouble(), 0.95f, 1f) : (!d.chest && lk.tier == 1 ? OfferGoldHi : lk.edge);
+                            _sparks.Add(new Spark { t0 = f, x = x, y = y, vx = SparkVx[rng.Next(4)], vy = -(8 + rng.Next(3) * 4), life = 7 + rng.Next(5), size = d.chest ? ChestPx : K, col = scol, drag = 1f });
                         }
                     }
-                    int burst = d.chest ? (lk.tier == 2 ? 44 : lk.tier == 1 ? 12 : 6) : lk.tier == 2 ? 46 : 16; float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f;
+                    int burst = d.chest ? (lk.tier == 2 ? 44 : lk.tier == 1 ? 12 : 6) : lk.tier == 2 ? 48 : 18; float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f;
                     for (int k = 0; k < burst; k++)      // めくった瞬間に弾ける粒
                     {
                         Perim(rng, r, out float x, out float y);
                         float dx = x - cx, dy = y - cy, len = Mathf.Max(1f, Mathf.Sqrt(dx * dx + dy * dy)), sp = lk.tier == 2 ? 28f + (float)rng.NextDouble() * 36f : 16f + (float)rng.NextDouble() * 16f;
-                        _sparks.Add(new Spark { t0 = rv + 2, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = lk.tier == 2 ? 10 + rng.Next(8) : 7 + rng.Next(4), size = d.chest ? ChestPx : lk.tier == 2 && rng.Next(5) < 2 ? 2 * K : K, col = lk.edge, drag = 0.82f });
+                        Color32 scol = !d.chest && lk.tier == 2 ? PrismColor((float)rng.NextDouble(), 0.95f, 1f) : (!d.chest && lk.tier == 1 ? OfferGoldHi : lk.edge);
+                        _sparks.Add(new Spark { t0 = rv + 2, x = x, y = y, vx = dx / len * sp, vy = dy / len * sp, life = lk.tier == 2 ? 10 + rng.Next(8) : 7 + rng.Next(4), size = d.chest ? ChestPx : lk.tier == 2 && rng.Next(5) < 2 ? 2 * K : K, col = scol, drag = 0.82f });
                     }
                 }
                 end = Mathf.Max(end, rv + 5 + (lk.tier == 2 ? 20 : lk.tier == 1 ? 10 : 3));
@@ -205,9 +376,15 @@ namespace UI.Game2D
                 }
             }
             hp.Sprite(s, x * K, y * K, w * K, h * K);
-            int gold = ChestGoldOf(d);      // 金額は、 開いてから 1 コマに 1 ずつ上がっていく
-            if (k >= 4 && gold > 0) TextK(hp, "+" + Mathf.Min(gold, k - 3) + "G", (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
-            else if (k >= 0 && gold == 0 && !string.IsNullOrEmpty(d.chestGold)) TextK(hp, d.chestGold, (d.w / 2 + w / 2 + 8) * K, (ChestBottom - 20) * K, 4, Game2DKit.Gold);
+            int gold = ChestGoldOf(d);      // 金額は、 開いてから 1 コマに 1 ずつ上がっていく (枠なし・金貨アイコン + 暗影文字)
+            string gtxt = k >= 4 && gold > 0 ? "+" + Mathf.Min(gold, k - 3) + "G" : (k >= 0 && gold == 0 && !string.IsNullOrEmpty(d.chestGold) ? d.chestGold : null);
+            if (!string.IsNullOrEmpty(gtxt))
+            {
+                int gx = d.w / 2 + w / 2 + 8, gy = ChestBottom - 20;
+                var coinIc = Game2DKit.UiIcon("coin");
+                if (coinIc != null) { hp.Sprite(coinIc, gx * K, (gy + 1) * K, coinIc.w * K, coinIc.h * K); gx += coinIc.w + 2; }
+                TextKShadow(hp, gtxt, gx * K, gy * K, 4, Game2DKit.Gold, K);
+            }
         }
 
         // ── 宝箱の金: 硬貨が回りながら飛び出して、 床で止まらずに画面の下へ落ちていく。 絵と回り方は昔の GOLD の入れ物 (docs/design/gui/coin_gui.png・gui-gold-pot.html の coinFrame) ──
@@ -283,29 +460,25 @@ namespace UI.Game2D
             if (it.art18 != null) { int u = S / 18, o = (S - u * 18) / 2; for (int n = 0; n < 18 * 18; n++) hp.Rect(x0 + o + (n % 18) * u, y0 + o + (n / 18) * u, u, u, white ? FlashCol : it.art18[n]); }
             else if (ic != null && !white) hp.Sprite(ic, x0, y0, S, S);
             else if (ic != null) { int u = S / ic.w; for (int j = 0; j < ic.h; j++) for (int i = 0; i < ic.w; i++) if (ic.px[j * ic.w + i].a >= 128) hp.Rect(x0 + i * u, y0 + j * u, u, u, FlashCol); }
-            // 品静止後: 品名 1 行をレアリティ色で常設表示 (呪いがある時はその直上に呪い警告を重ねずに配置)
+            // 品静止後: 枠なしで品名 1 行をレアリティ色 + 暗影で常設表示 (呪いがある時はその直上に枠なしで配置)
             bool settled = done || k >= RisePct.Length - 1;
             int nameTopY = top - HaloR * ChestScale;
             if (settled && !string.IsNullOrEmpty(it.name))
             {
                 var lk = LookOf(it);
                 string ntxt = Game2DJpFont.Clip(it.name, d.w - 32);
-                int nw = Game2DJpFont.Width(ntxt), bw = nw + 12, bh = Game2DJpFont.Cell + 6;
-                int bx = (d.w - bw) / 2, by = Mathf.Max(32, top - HaloR * ChestScale - bh - 4);
-                hp.Rect(bx * K, by * K, bw * K, bh * K, Game2DKit.Dark);
-                Outline(hp, bx * K, by * K, bw * K, bh * K, lk.edge);
-                TextK(hp, ntxt, (bx + 6) * K, (by + 3) * K, K, lk.name);
-                nameTopY = by;
+                int nw = Game2DJpFont.Width(ntxt);
+                int nx = (d.w - nw) / 2, ny = Mathf.Max(32, top - HaloR * ChestScale - Game2DJpFont.Cell - 6);
+                TextKShadow(hp, ntxt, nx * K, ny * K, K, lk.name, K);
+                nameTopY = ny;
             }
-            // 〈呪物の賽〉の呪い表示: 宝箱画面ではカード面を描かないため、品名の上部に赤字の呪い警告を常時描画する（ホバー時の ItemTip でも併記）
+            // 〈呪物の賽〉の呪い表示: 宝箱画面では枠なしの赤字 + 暗影で品名の直上へ描画する（ホバー時の ItemTip でも併記）
             if (!white && !string.IsNullOrEmpty(it.curse))
             {
                 string ctxt = Game2DJpFont.Clip(it.curse, d.w - 32);
-                int tw = Game2DJpFont.Width(ctxt), bw = tw + 12, bh = Game2DJpFont.Cell + 6;
-                int bx = (d.w - bw) / 2, by = Mathf.Max(30, nameTopY - bh - 3);
-                hp.Rect(bx * K, by * K, bw * K, bh * K, Game2DKit.Dark);
-                Outline(hp, bx * K, by * K, bw * K, bh * K, CurseRed);
-                TextK(hp, ctxt, (bx + 6) * K, (by + 3) * K, K, CurseRed);
+                int tw = Game2DJpFont.Width(ctxt);
+                int cx = (d.w - tw) / 2, cy = Mathf.Max(18, nameTopY - Game2DJpFont.Cell - 3);
+                TextKShadow(hp, ctxt, cx * K, cy * K, K, CurseTextCol, K);
             }
         }
 
@@ -432,6 +605,7 @@ namespace UI.Game2D
                 for (int j = 1; j < K; j++) System.Array.Copy(dst, row, dst, row + j * W, W);
             }
             _termR.Clear();
+            if (IsOfferCards(d)) DrawCardHeader(_hi, d);
             DrawCardsHi(_hi, d, _cardAnim ? _cardTick : int.MaxValue);
             if (!_cardAnim && !string.IsNullOrEmpty(d.adviceLabel) && d.advice >= 0)      // デバッグ: BOT の選ぶ札の枠 (札は高精細の層なので、 その上に重ねる)
             {
@@ -450,10 +624,10 @@ namespace UI.Game2D
 
         private void DrawCardsHi(KitPix hp, ScreenDef d, int tick)
         {
-            var items = d.Items; CardLayout(d, out int n, out int cw, out int sx, out int top, out int h); if (n == 0) return;
-            int cwP = cw * K, chP = h * K, y0 = top * K; bool done = tick == int.MaxValue || _cardRv.Length < n;
+            var items = d.Items; CardLayout(d, out int n, out int cw, out int gap, out int sx, out int top, out int h); if (n == 0) return;
+            bool done = tick == int.MaxValue || _cardRv.Length < n;
             while (_faceBuf.Count < n) _faceBuf.Add(null);
-            for (int i = 0; i < n; i++) _rowR.Add(new RectInt(sx + i * (cw + CardGapDots), top, cw, h));
+            for (int i = 0; i < n; i++) _rowR.Add(new RectInt(sx + i * (cw + gap), top, cw, h));
             float dim = 0f, flash = 0f;
             if (d.chest)
             {
@@ -483,49 +657,125 @@ namespace UI.Game2D
                 DrawChest(hp, d, tick, ct, top + h); DrawChestItem(hp, d, tick, items[0], top); DrawCoins(hp, tick);
                 if (ck == 0) flash = ct == 2 ? 0.9f : ct == 1 ? 0.55f : 0.4f; else if (ck == 1) flash = ct == 2 ? 0.55f : ct == 1 ? 0.25f : 0.18f; else if (ct == 2 && ck >= 2 && ck < 6) flash = ck == 3 ? 0.4f : ck == 4 ? 0.2f : ck == 2 ? 0.3f : 0.1f;      // 開いた瞬間に画面が白く飛ぶ
             }
+            int bufW = (cw + 2 * CardBufPad) * K, bufH = (h + 2 * CardBufPad) * K;
+            int selRings = done ? 5 : Mathf.Clamp(tick - (_cardEnd - 6) + 1, 0, 5);
             for (int pass = 0; pass < 2; pass++)
             {
                 if (d.chest) break;
                 if (pass == 1) { if (dim <= 0f) break; Blend(hp, DimCol, dim); }
                 for (int i = 0; i < n; i++)
                 {
-                    var it = items[i]; var lk = LookOf(it); int x0 = (sx + i * (cw + CardGapDots)) * K;
+                    var it = items[i]; var pal = PaletteOf(it);
+                    int xD = sx + i * (cw + gap);
                     int arr = i * 3 + _cardLead, st = arr + CardDrop.Length, rv = done ? 0 : _cardRv[i], f = done ? 9999 : tick - rv;
                     if (!done && tick < arr) continue;
                     float pr = done || tick >= rv ? 1f : Mathf.Max(0, tick - st) / (float)Mathf.Max(1, rv - st);
                     // 伝説のタメは、 暗くした窓の上に描く (2 周目)
-                    bool late = !done && lk.tier == 2 && ((tick >= st && tick < rv && pr > 0.3f) || (f >= 0 && f < 2));
-                    if (pass == 0 && late) { dim = Mathf.Max(dim, pr > 0.6f ? 0.42f : 0.22f); continue; }
+                    bool late = !done && pal.tier == 2 && ((tick >= st && tick < rv && pr > 0.28f) || (f >= 0 && f < 2));
+                    if (pass == 0 && late) { dim = Mathf.Max(dim, pr > 0.60f ? 0.46f : 0.24f); continue; }
                     if (pass == 1 && !late) continue;
-                    if (_faceBuf[i] == null || _faceBuf[i].w != cwP || _faceBuf[i].h != chP) _faceBuf[i] = new KitPix(cwP, chP);
+                    if (_faceBuf[i] == null || _faceBuf[i].w != bufW || _faceBuf[i].h != bufH) _faceBuf[i] = new KitPix(bufW, bufH);
                     var buf = _faceBuf[i];
-                    if (f < 0)          // 伏せている (落ちてくる → タメ)。 めくる番が来るまでは全部同じ裏面
+                    float prismU = done ? ((_glintTick % 24) / 24f) : ((Mathf.Max(0, tick - rv) / 2) % 24) / 24f;
+                    if (pal.prismatic && !it.disabled) _glintOn = true;
+
+                    if (f < 0)          // 伏せている (落ちてくる → タメ)。 めくる番が来るまでは全部同じ中立八角裏面
                     {
-                        int k = tick - arr, x = x0, y = y0 + (k < CardDrop.Length ? CardDrop[k] * K * (d.chest ? -1 : 1) : 0);      // 宝箱の札は下 (箱) から上がる
-                        float step = lk.tier == 0 ? 0f : (int)(pr * 4f) / 4f;
-                        if (lk.tier > 0 && tick >= st && tick % 4 < 2) step = Mathf.Min(1f, step + 0.12f);
-                        if (lk.tier == 2 && pr > 0.55f) x += (tick % 2 == 1 ? K : -K) * (pr > 0.85f ? 2 : 1);
-                        var tint = Mix(BackCol, lk.edge, step);      // 伏せている間は全部同じ色。 タメが進むほどレアリティの色へ寄る (2026-12-06・作者の決定。 初めから色を見せる案と見比べてこちら)
-                        if (lk.tier == 2 && pr > 0f) Glow(hp, x, y, cwP, chP, 1 + (int)(pr * 4f), tint, Mathf.Max(0, 3 - (int)(pr * 4f)));
-                        else if (lk.tier == 1 && pr > 0.4f) Glow(hp, x, y, cwP, chP, 2, tint, 2);
-                        Back(buf, tint, step); Blit(hp, buf, x, y, cwP, 0f);
+                        int k = tick - arr;
+                        int yD = top + (k < CardDrop.Length ? CardDrop[k] : 0);
+                        int jxD = xD;
+                        if (pal.tier == 2 && pr > 0.55f) jxD += (tick % 2 == 1 ? 1 : -1) * (pr > 0.85f ? 2 : 1);
+                        float step = pal.tier == 0 ? 0f : Mathf.Clamp01(pr * 1.15f);
+                        DrawChamferShadow(hp, jxD, yD, cw, h, false);
+                        if (pal.tier == 2 && pr > 0f)
+                            DrawChamferAura(hp, jxD, yD, cw, h, 1 + (int)(pr * 4f), default, true, (pr * 0.9f) % 1f, 0.45f + 0.55f * pr);
+                        else if (pal.tier == 1 && pr > 0.35f)
+                            DrawChamferAura(hp, jxD, yD, cw, h, 2, OfferGoldHi, false, 0f, 0.45f + 0.45f * pr);
+                        DrawCardBack(buf, cw, h, pal.tier, step, (pr * 0.85f) % 1f);
+                        Blit(hp, buf, (jxD - CardBufPad) * K, (yD - CardBufPad) * K, bufW, 0f);
                         continue;
                     }
-                    if (lk.tier > 0 && f >= 2 && f < (lk.tier == 2 ? 9 : 6)) Glow(hp, x0, y0, cwP, chP, lk.tier == 2 ? 5 : 3, f < 4 ? FlashCol : lk.edge, Mathf.Min(4, Mathf.Max(0, f - (lk.tier == 2 ? 4 : 3))));
-                    if (lk.tier == 2 && f == 2) flash = 0.45f; else if (lk.tier == 2 && f == 3) flash = Mathf.Max(flash, 0.18f);
-                    if (f < 2) { Back(buf, lk.tier > 0 ? lk.edge : BackCol, lk.tier > 0 ? 1f : 0f); Blit(hp, buf, x0, y0, (int)(cwP * (f == 0 ? 0.66f : 0.33f)) / 8 * 8, 0f); continue; }
-                    if (f == 2) { hp.Rect(x0 + (cwP - 64) / 2, y0, 64, chP, FlashCol); continue; }
-                    bool sel = i == _sel && (done || tick >= _cardEnd - 6);
-                    Face(buf, it, lk, sel, x0, y0, done ? _termR : null);
-                    if (f < 5) { Blit(hp, buf, x0, y0, (int)(cwP * (f == 3 ? 0.4f : 0.8f)) / 8 * 8, f == 3 ? 0.5f : 0.15f); continue; }
-                    var hop = lk.tier == 2 ? HopBig : lk.tier == 1 ? HopSmall : null; int hk = f - 5;
-                    Blit(hp, buf, x0, y0 + (hop != null && hk < hop.Length ? hop[hk] * K : 0), cwP, 0f);
+
+                    if (pal.tier == 2 && f == 2) flash = 0.42f;
+                    else if (pal.tier == 2 && f == 3) flash = Mathf.Max(flash, 0.16f);
+
+                    // 回転前半 (裏面縮小: f=0, 1)
+                    if (f < 2)
+                    {
+                        DrawCardBack(buf, cw, h, pal.tier, pal.tier > 0 ? 1f : 0f, prismU);
+                        int sw = Mathf.Max(8, (int)(bufW * (f == 0 ? 0.66f : 0.32f)) / 8 * 8);
+                        Blit(hp, buf, (xD - CardBufPad) * K, (top - CardBufPad) * K, sw, 0f);
+                        continue;
+                    }
+                    // 回転頂点 (縦フラッシュ＋背骨に寄り添う縦光条: f=2)
+                    if (f == 2)
+                    {
+                        if (pal.tier >= 1) DrawEdgeFlare(hp, xD + cw / 2, top, h, pal.tier == 2);
+                        Color32 ec = pal.tier == 2 ? new Color32(255, 252, 255, 255) : new Color32(255, 248, 220, 255);
+                        hp.Rect((xD + cw / 2 - 4) * K, (top + 4) * K, 8 * K, (h - 8) * K, ec);
+                        continue;
+                    }
+
+                    bool isSel = i == _sel && (done || tick >= _cardEnd - 6);
+                    int selLift = 0;
+                    if (i == _sel)
+                    {
+                        if (done) selLift = -4;
+                        else if (tick >= _cardEnd - 6) selLift = Mathf.RoundToInt(-4f * Mathf.Clamp01((tick - (_cardEnd - 6)) / 6f));
+                    }
+
+                    // 回転後半 (表面展開: f=3, 4) — 展開幅に合わせた八角バースト後光
+                    if (f < 5)
+                    {
+                        float scX = f == 3 ? 0.40f : 0.80f;
+                        if (pal.tier >= 1)
+                        {
+                            int aw = Mathf.Max(16, Mathf.RoundToInt(cw * scX));
+                            int ax = xD + (cw - aw) / 2;
+                            if (pal.tier == 2)
+                                DrawChamferAura(hp, ax, top, aw, h, f >= 4 ? 5 : 3, f == 3 ? FlashCol : default, f >= 4, prismU, Mathf.Max(0.25f, 1f - (f - 2) * 0.09f));
+                            else
+                                DrawChamferAura(hp, ax, top, aw, h, 3, f == 3 ? new Color32(255, 250, 224, 255) : OfferGoldHi, false, 0f, Mathf.Max(0.2f, 1f - (f - 2) * 0.16f));
+                        }
+                        RenderCardFace(buf, it, pal, cw, h, false, prismU, (xD - CardBufPad) * K, (top - CardBufPad) * K, null, false);
+                        int sw = Mathf.Max(8, (int)(bufW * scX) / 8 * 8);
+                        Blit(hp, buf, (xD - CardBufPad) * K, (top - CardBufPad) * K, sw, f == 3 ? 0.48f : 0.14f);
+                        continue;
+                    }
+
+                    // 着地ホップ & 静止状態 (f >= 5)
+                    var hop = pal.tier == 2 ? HopBig : pal.tier == 1 ? HopSmall : null;
+                    int hk = f - 5;
+                    int fyD = top + (hop != null && hk < hop.Length ? hop[hk] : 0) + selLift;
+
+                    DrawChamferShadow(hp, xD, fyD, cw, h, isSel);
+
+                    // バースト後光 & 常設プリズム後光 & 選択/ホバー後光
+                    if (pal.prismatic)
+                    {
+                        float breath = 0.72f + 0.28f * (0.5f + 0.5f * Mathf.Sin(prismU * 6.283185f));
+                        int pRings = f < 10 ? 5 : (isSel ? Mathf.Max(3, selRings) : (done && i == _hoverRow ? 4 : 3));
+                        float pScale = f < 10 ? Mathf.Max(breath, 1f - (f - 2) * 0.08f) : (isSel ? breath : breath * 0.80f);
+                        DrawChamferAura(hp, xD, fyD, cw, h, pRings, default, true, prismU, pScale);
+                    }
+                    else
+                    {
+                        if (pal.tier == 1 && f < 7)
+                            DrawChamferAura(hp, xD, fyD, cw, h, 3, OfferGoldHi, false, 0f, Mathf.Max(0.2f, 1f - (f - 2) * 0.16f));
+                        if (isSel && selRings > 0)
+                            DrawChamferAura(hp, xD, fyD, cw, h, selRings, Mix(pal.hi, OfferBone, 0.42f), false, 0f, 1f);
+                        else if (done && i == _hoverRow && i != _sel)
+                            DrawChamferAura(hp, xD, fyD, cw, h, 2, Mix(pal.hi, OfferBone, 0.35f), false, 0f, 0.78f);
+                    }
+
+                    int oxPx = (xD - CardBufPad) * K, oyPx = (fyD - CardBufPad) * K;
+                    RenderCardFace(buf, it, pal, cw, h, isSel, prismU, oxPx, oyPx, done ? _termR : null, done || f >= 7);
+                    bool settledSel = n > 1 && (done || tick >= _cardEnd - 6);
+                    float dimAmt = settledSel && !isSel ? (done && i == _hoverRow ? 0.06f : 0.18f) : 0f;
+                    Blit(hp, buf, oxPx, oyPx, bufW, 0f, dimAmt);
+                    if (settledSel && isSel) DrawSelectionChevron(hp, xD + cw / 2, fyD - 1);
                 }
             }
-            // 選んでいるカードの後光 (動きの最後に 1 段ずつ育つ)・指しているカードの細い光
-            int rings = done ? 5 : Mathf.Clamp(tick - (_cardEnd - 6) + 1, 0, 5);
-            if (!d.chest && rings > 0 && _sel >= 0 && _sel < n) Glow(hp, (sx + _sel * (cw + CardGapDots)) * K, y0, cwP, chP, rings, HaloCol, 0);
-            if (!d.chest && done && _hoverRow >= 0 && _hoverRow < n && _hoverRow != _sel) Glow(hp, (sx + _hoverRow * (cw + CardGapDots)) * K, y0, cwP, chP, 2, HaloCol, 1);
             if (!done)
             {
                 foreach (var s in _sparks)
@@ -541,41 +791,250 @@ namespace UI.Game2D
         }
 
         private static Color32 Mix(Color32 a, Color32 b, float t)
-            => new Color32((byte)(a.r + (b.r - a.r) * t), (byte)(a.g + (b.g - a.g) * t), (byte)(a.b + (b.b - a.b) * t), 255);
+        {
+            if (t <= 0f) return new Color32(a.r, a.g, a.b, 255);
+            if (t >= 1f) return new Color32(b.r, b.g, b.b, 255);
+            return new Color32((byte)(a.r + (b.r - a.r) * t), (byte)(a.g + (b.g - a.g) * t), (byte)(a.b + (b.b - a.b) * t), 255);
+        }
 
-        /// <summary>作図面の全体を色 c へ t だけ寄せる (伝説のタメの暗転・めくった瞬間の白)。 透明な画素はそのまま。</summary>
+        /// <summary>Porter-Duff SrcOver 合成 (半透過黒曜スクリム上の影・グロー・暗転も自然に馴染む)。</summary>
+        private static Color32 BlendOver(Color32 dst, Color32 src, float alpha)
+        {
+            if (alpha <= 0f) return dst;
+            if (alpha >= 1f) return new Color32(src.r, src.g, src.b, 255);
+            if (dst.a == 255)
+                return new Color32((byte)(dst.r + (src.r - dst.r) * alpha), (byte)(dst.g + (src.g - dst.g) * alpha), (byte)(dst.b + (src.b - dst.b) * alpha), 255);
+            float sa = alpha, da = dst.a * (1f / 255f), oma = 1f - sa;
+            float outA = sa + da * oma;
+            if (outA <= 0.0001f) return new Color32(0, 0, 0, 0);
+            float inv = 1f / outA;
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt((src.r * sa + dst.r * da * oma) * inv), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt((src.g * sa + dst.g * da * oma) * inv), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt((src.b * sa + dst.b * da * oma) * inv), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(outA * 255f), 0, 255));
+        }
+
+        /// <summary>作図面の全体を色 c へ t だけ寄せる (伝説のタメの暗転・めくった瞬間の白)。 透明な画素はそのまま、 半透過スクリムは自然に濃くなる。</summary>
         private static void Blend(KitPix hp, Color32 c, float t)
         {
-            var px = hp.px; int n = px.Length, ti = (int)(t * 256f);
+            var px = hp.px; int n = px.Length, ti = Mathf.Clamp((int)(t * 256f), 0, 256);
             for (int i = 0; i < n; i++)
             {
                 var o = px[i]; if (o.a == 0) continue;
-                px[i] = new Color32((byte)(o.r + (((c.r - o.r) * ti) >> 8)), (byte)(o.g + (((c.g - o.g) * ti) >> 8)), (byte)(o.b + (((c.b - o.b) * ti) >> 8)), o.a);
+                if (o.a == 255)
+                    px[i] = new Color32((byte)(o.r + (((c.r - o.r) * ti) >> 8)), (byte)(o.g + (((c.g - o.g) * ti) >> 8)), (byte)(o.b + (((c.b - o.b) * ti) >> 8)), 255);
+                else
+                    px[i] = BlendOver(o, c, t);
             }
         }
 
-        /// <summary>長方形 (x, y, w, h・画素) の外側に、 1 dot の帯を rings 段、 ベタの色で外へ暗くしながら描く (後光)。 角は丸く回す。
-        /// first = 何段目の明るさから始めるか (0 = いちばん明るい)。 色は下の画素へ混ぜる。</summary>
-        private static void Glow(KitPix hp, int x, int y, int w, int h, int rings, Color32 col, int first)
+        /// <summary>1 dot (4×4 画素) を直接書き込む高速ヘルパー。</summary>
+        private static void DotPx(KitPix f, int dx, int dy, Color32 c)
         {
-            int l = Mathf.FloorToInt(x / (float)K), t = Mathf.FloorToInt(y / (float)K), r = l + w / K, b = t + h / K;
-            for (int by = t - 5; by < b + 5; by++)
-                for (int bx = l - 5; bx < r + 5; bx++)
-                {
-                    int dx = Mathf.Max(0, Mathf.Max(l - bx, bx - (r - 1))), dy = Mathf.Max(0, Mathf.Max(t - by, by - (b - 1)));
-                    if (dx == 0 && dy == 0) { if (bx == l) bx = r - 1; continue; }
-                    int dd = dx > 0 && dy > 0 ? (dx == 1 && dy == 1 ? 1 : Mathf.Max(2, (int)(Mathf.Sqrt(dx * dx + dy * dy) + 0.5f))) : Mathf.Max(dx, dy);
-                    if (dd > rings || dd + first > 5) continue;
-                    int X = bx * K, Y = by * K; if (X < 0 || Y < 0 || X >= hp.w || Y >= hp.h) continue;
-                    var under = hp.px[(hp.h - 1 - Y) * hp.w + X]; if (under.a == 0) continue;
-                    hp.Rect(X, Y, K, K, Mix(under, col, GlowLv[dd - 1 + first]));
-                }
+            int x0 = dx * K, y0 = dy * K;
+            if (x0 < 0 || y0 < 0 || x0 + K > f.w || y0 + K > f.h) return;
+            var px = f.px; int w = f.w;
+            for (int j = 0; j < K; j++)
+            {
+                int row = (f.h - 1 - (y0 + j)) * w + x0;
+                px[row] = c; px[row + 1] = c; px[row + 2] = c; px[row + 3] = c;
+            }
         }
 
-        /// <summary>カードの絵 src を (x, y) へ、 横幅 drawW に縮めて (真ん中寄せ・めくる動き) 打つ。 white = 白へ寄せる割合。</summary>
-        private static void Blit(KitPix hp, KitPix src, int x, int y, int drawW, float white)
+        private static void DotPxA(KitPix f, int dx, int dy, Color32 c, float alpha)
         {
-            drawW = Mathf.Clamp(drawW, 8, src.w); int ox = x + (src.w - drawW) / 2 / K * K, wi = (int)(white * 256f);
+            if (alpha <= 0.004f) return;
+            int x0 = dx * K, y0 = dy * K;
+            if (x0 < 0 || y0 < 0 || x0 + K > f.w || y0 + K > f.h) return;
+            var under = f.px[(f.h - 1 - y0) * f.w + x0];
+            DotPx(f, dx, dy, BlendOver(under, c, alpha));
+        }
+
+        private static void DotRect(KitPix f, int dx, int dy, int dw, int dh, Color32 c)
+        {
+            if (dw <= 0 || dh <= 0) return;
+            f.Rect(dx * K, dy * K, dw * K, dh * K, c);
+        }
+
+        private static bool InChamfer(int lx, int ly, int w, int h, int ch)
+        {
+            if (lx < 0 || ly < 0 || lx >= w || ly >= h) return false;
+            if (lx + ly < ch) return false;
+            if ((w - 1 - lx) + ly < ch) return false;
+            if (lx + (h - 1 - ly) < ch) return false;
+            if ((w - 1 - lx) + (h - 1 - ly) < ch) return false;
+            return true;
+        }
+
+        private static int ChamferDistEdge(int lx, int ly, int w, int h, int ch)
+        {
+            int d = lx;
+            if (ly < d) d = ly;
+            int r = w - 1 - lx; if (r < d) d = r;
+            int b = h - 1 - ly; if (b < d) d = b;
+            int c1 = lx + ly - ch; if (c1 < d) d = c1;
+            int c2 = r + ly - ch; if (c2 < d) d = c2;
+            int c3 = lx + b - ch; if (c3 < d) d = c3;
+            int c4 = r + b - ch; if (c4 < d) d = c4;
+            return d;
+        }
+
+        /// <summary>提示カード画面の儀式ヘッダ: 中央「── ◆ 題 ◆ ──」、 右副題 (HP・所持金・山札・今の賽)、 任意の中央注意帯。</summary>
+        private static void DrawCardHeader(KitPix hp, ScreenDef d)
+        {
+            int wD = d.w, cx = wD / 2;
+            string title = d.title ?? "";
+            int twD = Game2DJpFont.Width(title);
+            TextKShadow(hp, title, (cx * K) - (twD * K) / 2, 6 * K, K, OfferGoldGl, 2);
+
+            int subLeftD = wD - 16;
+            if (!string.IsNullOrEmpty(d.sub))
+            {
+                const int SK = 3;
+                int maxSubPx = Mathf.Max(48 * K, (wD - 16 - (cx + twD / 2 + 12)) * K);
+                string subTxt = Game2DJpFont.Clip(d.sub, maxSubPx / SK);
+                int subW = Game2DJpFont.Width(subTxt) * SK;
+                int subX = (wD - 16) * K - subW;
+                subLeftD = subX / K;
+                TextKShadow(hp, subTxt, subX, 8 * K, SK, new Color32(198, 190, 174, 255), 2);
+            }
+
+            int lineL1 = cx - twD / 2 - 10;
+            int lineL0 = Mathf.Max(24, lineL1 - 46);
+            int lineR0 = cx + twD / 2 + 10;
+            int lineR1 = Mathf.Min(wD - 24, Mathf.Min(lineR0 + 46, subLeftD - 8));
+            int spanL = Mathf.Max(1, lineL1 - lineL0);
+            for (int x = lineL0; x < lineL1; x++)
+                DotPxA(hp, x, 12, OfferGoldMd, 0.25f + 0.70f * ((x - lineL0) / (float)spanL));
+            int spanR = Mathf.Max(1, lineR1 - lineR0);
+            for (int x = lineR0; x < lineR1; x++)
+                DotPxA(hp, x, 12, OfferGoldMd, 0.25f + 0.70f * (1f - (x - lineR0) / (float)spanR));
+            for (int q = 0; q < 2; q++)
+            {
+                int dx = q == 0 ? lineL1 + 2 : lineR0 - 3;
+                if (q == 1 && dx + 2 >= subLeftD) continue;
+                DotPx(hp, dx, 11, OfferGoldHi);
+                DotPx(hp, dx - 1, 12, OfferGoldHi); DotPx(hp, dx, 12, OfferGoldGl); DotPx(hp, dx + 1, 12, OfferGoldHi);
+                DotPx(hp, dx, 13, OfferGoldMd);
+            }
+
+            if (!string.IsNullOrEmpty(d.note))
+            {
+                const int NK = 3;
+                string noteClip = Game2DJpFont.Clip(d.note, (wD - 56) * K / NK);
+                int nwD = Mathf.Min(wD - 40, (Game2DJpFont.Width(noteClip) * NK) / K + 20);
+                int nx0 = cx - nwD / 2;
+                DotRect(hp, nx0, 21, nwD, 11, new Color32(34, 24, 14, 255));
+                DotRect(hp, nx0, 21, nwD, 1, OfferGoldMd);
+                DotRect(hp, nx0, 31, nwD, 1, OfferGoldDk);
+                int ntwPx = Game2DJpFont.Width(noteClip) * NK;
+                TextKShadow(hp, noteClip, cx * K - ntwPx / 2, 23 * K, NK, OfferGoldHi, 1);
+            }
+        }
+
+        /// <summary>八角面取りカードのドロップシャドウ (カード下端・右端の露出帯のみ高速走査)。</summary>
+        private static void DrawChamferShadow(KitPix hp, int x0, int y0, int cw, int ch, bool selected)
+        {
+            const int OutCh = 4;
+            int shX = selected ? 3 : 2, shY = selected ? 5 : 3;
+            float alpha = selected ? 0.52f : 0.36f;
+            var shCol = new Color32(4, 3, 6, 255);
+            for (int ly = 0; ly < ch; ly++)
+            {
+                int cut = Mathf.Max(0, Mathf.Max(OutCh - ly, OutCh - (ch - 1 - ly)));
+                int lx0 = cut, lx1 = cw - 1 - cut;
+                int sy = ly + shY;
+                if (sy >= ch)
+                {
+                    for (int lx = lx0; lx <= lx1; lx++) DotPxA(hp, x0 + lx + shX, y0 + sy, shCol, alpha);
+                }
+                else
+                {
+                    int cutC = Mathf.Max(0, Mathf.Max(OutCh - sy, OutCh - (ch - 1 - sy)));
+                    int coverR = cw - 1 - cutC;
+                    int startX = Mathf.Max(lx0, coverR - shX + 1);
+                    for (int lx = startX; lx <= lx1; lx++) DotPxA(hp, x0 + lx + shX, y0 + sy, shCol, alpha);
+                }
+            }
+        }
+
+        /// <summary>八角面取り外周に沿う後光リング (外周 1 dot 帯のみ走査して 12fps でも極小コスト)。</summary>
+        private static void DrawChamferAura(KitPix hp, int x0, int y0, int cw, int ch, int rings, Color32 col, bool prismatic, float prismU, float alphaScale)
+        {
+            const int OutCh = 4;
+            int maxR = Mathf.Clamp(rings, 0, AuraLv.Length);
+            if (maxR <= 0 || alphaScale <= 0.01f) return;
+            for (int r = maxR; r >= 1; r--)
+            {
+                float a = AuraLv[r - 1] * alphaScale;
+                if (a <= 0.01f) continue;
+                int ew = cw + 2 * r, eh = ch + 2 * r, ech = OutCh + r;
+                for (int ey = 0; ey < eh; ey++)
+                {
+                    int cut = Mathf.Max(0, Mathf.Max(ech - ey, ech - (eh - 1 - ey)));
+                    int exL = cut, exR = ew - 1 - cut;
+                    if (ey == 0 || ey == eh - 1)
+                    {
+                        for (int ex = exL; ex <= exR; ex++)
+                        {
+                            int lx = ex - r, ly = ey - r;
+                            var c = prismatic ? PrismColor((lx / (float)cw) * 0.45f + (ly / (float)ch) * 0.78f + prismU, 1f, 1f) : col;
+                            DotPxA(hp, x0 + lx, y0 + ly, c, a);
+                        }
+                    }
+                    else
+                    {
+                        int ly = ey - r;
+                        int lxL = exL - r, lxR = exR - r;
+                        var cL = prismatic ? PrismColor((lxL / (float)cw) * 0.45f + (ly / (float)ch) * 0.78f + prismU, 1f, 1f) : col;
+                        var cR = prismatic ? PrismColor((lxR / (float)cw) * 0.45f + (ly / (float)ch) * 0.78f + prismU, 1f, 1f) : col;
+                        DotPxA(hp, x0 + lxL, y0 + ly, cL, a);
+                        if (exR != exL) DotPxA(hp, x0 + lxR, y0 + ly, cR, a);
+                    }
+                }
+            }
+        }
+
+        /// <summary>めくり頂点 (f=2) でカードの背骨に沿う縦光条フラッシュ。</summary>
+        private static void DrawEdgeFlare(KitPix hp, int cxD, int topD, int hD, bool prismatic)
+        {
+            var fc = prismatic ? new Color32(248, 236, 255, 255) : new Color32(255, 236, 170, 255);
+            int maxR = prismatic ? 9 : 6;
+            for (int dx = -maxR; dx <= maxR; dx++)
+            {
+                int ad = Mathf.Abs(dx);
+                float a = ad <= 3 ? (prismatic ? 0.65f : 0.50f) : ad <= 6 ? (prismatic ? 0.36f : 0.22f) : 0.18f;
+                for (int dy = 2; dy < hD - 2; dy++) DotPxA(hp, cxD + dx, topD + dy, fc, a);
+            }
+        }
+
+        /// <summary>選択中カードの真上に描くレアリティ非依存の金▼カーソル (枠色・プリズム発光と競合せず選択状態を一目で示す)。</summary>
+        private static void DrawSelectionChevron(KitPix hp, int cxD, int tipYD)
+        {
+            // 高さ 5 dot (tipYD-4 .. tipYD)・最大幅 9 dot の金▼ + 1 dot 外周暗縁取り
+            for (int r = 0; r < 5; r++)
+            {
+                int half = 4 - r;
+                int y = tipYD - (4 - r);
+                DotPx(hp, cxD - half - 1, y, OfferEdge);
+                DotPx(hp, cxD + half + 1, y, OfferEdge);
+                if (r == 0)
+                    for (int dx = -half; dx <= half; dx++) DotPx(hp, cxD + dx, y - 1, OfferEdge);
+                for (int dx = -half; dx <= half; dx++)
+                {
+                    Color32 col = r == 0 ? OfferGoldGl : r == 1 ? (Mathf.Abs(dx) <= 1 ? OfferGoldGl : OfferGoldHi) : r == 2 ? OfferGoldHi : OfferGoldMd;
+                    DotPx(hp, cxD + dx, y, col);
+                }
+            }
+            DotPx(hp, cxD, tipYD + 1, OfferEdge);
+        }
+
+        /// <summary>カードの絵 src を (x, y) へ、 横幅 drawW に縮めて (真ん中寄せ・めくる動き) 打つ。 四隅の透過 (a=0) は抜く。</summary>
+        private static void Blit(KitPix hp, KitPix src, int x, int y, int drawW, float white, float dimAmt = 0f)
+        {
+            drawW = Mathf.Clamp(drawW, 8, src.w); int ox = x + (src.w - drawW) / 2 / K * K, wi = (int)(white * 256f), di = (int)(dimAmt * 256f);
+            bool sameW = drawW == src.w;
             for (int j = 0; j < src.h; j++)
             {
                 int Y = y + j; if (Y < 0 || Y >= hp.h) continue;
@@ -583,138 +1042,776 @@ namespace UI.Game2D
                 for (int i = 0; i < drawW; i++)
                 {
                     int X = ox + i; if (X < 0 || X >= hp.w) continue;
-                    var c = src.px[sr + (drawW == src.w ? i : i * src.w / drawW)];
-                    if (wi > 0) c = new Color32((byte)(c.r + (((FlashCol.r - c.r) * wi) >> 8)), (byte)(c.g + (((FlashCol.g - c.g) * wi) >> 8)), (byte)(c.b + (((FlashCol.b - c.b) * wi) >> 8)), 255);
-                    hp.px[dr + X] = c;
+                    var c = src.px[sr + (sameW ? i : i * src.w / drawW)];
+                    if (c.a == 0) continue;
+                    if (wi > 0) c = new Color32((byte)(c.r + (((FlashCol.r - c.r) * wi) >> 8)), (byte)(c.g + (((FlashCol.g - c.g) * wi) >> 8)), (byte)(c.b + (((FlashCol.b - c.b) * wi) >> 8)), c.a);
+                    else if (di > 0) c = new Color32((byte)(c.r + (((DimCol.r - c.r) * di) >> 8)), (byte)(c.g + (((DimCol.g - c.g) * di) >> 8)), (byte)(c.b + (((DimCol.b - c.b) * di) >> 8)), c.a);
+                    hp.px[dr + X] = c.a == 255 ? c : BlendOver(hp.px[dr + X], c, c.a * (1f / 255f));
                 }
             }
         }
 
-        /// <summary>裏面: 二重の縁と真ん中のひし形の紋。 col = 色 (伏せている間は全部同じ・めくる番が来たらレアリティの色へ寄る)・bright = 明るさ (0〜1)。</summary>
-        private static void Back(KitPix f, Color32 col, float bright)
+        /// <summary>八角面取りカード裏面 (四隅透過)。 中立色から金／プリズムのタメ変色へ滑らかに移行する。</summary>
+        private static void DrawCardBack(KitPix f, int cw, int ch, int tier, float step, float phase)
         {
-            int w = f.w, h = f.h; var bg = new Color32(28, 34, 30, 255);
-            var fill = Mix(bg, col, 0.16f + bright * 0.30f); var mid = Mix(bg, col, Mathf.Min(1f, 0.45f + bright * 0.4f)); var hot = Mix(bg, col, Mathf.Min(1f, 0.7f + bright * 0.3f));
-            f.Rect(0, 0, w, h, col); f.Rect(K, K, w - 2 * K, h - 2 * K, fill);
-            Outline(f, 4 * K, 4 * K, w - 8 * K, h - 8 * K, mid);
-            int cx = w / 2 / K * K, cy = h / 2 / K * K;
-            Diamond(f, cx, cy, 24, mid); Diamond(f, cx, cy, 16, fill); Diamond(f, cx, cy, 8, hot);
-            f.Rect(8 * K, 8 * K, 4 * K, 4 * K, mid); f.Rect(w - 12 * K, 8 * K, 4 * K, 4 * K, mid); f.Rect(8 * K, h - 12 * K, 4 * K, 4 * K, mid); f.Rect(w - 12 * K, h - 12 * K, 4 * K, 4 * K, mid);
+            f.Clear();
+            int x0 = CardBufPad, y0 = CardBufPad;
+            int bezel = cw >= 120 ? 7 : 5, outCh = 4, inCh = cw >= 120 ? 9 : 6;
+            Color32 nDeep = new Color32(42, 32, 24, 255), nGrv = new Color32(24, 18, 14, 255),
+                nBody = new Color32(96, 80, 62, 255), nMid = new Color32(134, 114, 90, 255),
+                nHi = new Color32(180, 158, 128, 255), nGl = new Color32(222, 206, 178, 255),
+                nWell = new Color32(16, 14, 15, 255);
+            Color32 outCol = tier == 2 ? Mix(OfferEdge, new Color32(148, 134, 188, 255), step) : OfferEdge;
+
+            // 外周 1 dot 輪郭 (八角透過)
+            int ew = cw + 2, eh = ch + 2, ech = outCh + 1;
+            for (int ly = -1; ly <= ch; ly++)
+                for (int lx = -1; lx <= cw; lx++)
+                    if (InChamfer(lx + 1, ly + 1, ew, eh, ech) && !InChamfer(lx, ly, cw, ch, outCh))
+                        DotPx(f, x0 + lx, y0 + ly, outCol);
+
+            int ix0 = bezel, iy0 = bezel, iw = cw - 2 * bezel, ih = ch - 2 * bezel;
+            Color32 wCol = tier == 2 ? Mix(nWell, PalLegend.well, step) : nWell;
+            for (int ly = 0; ly < ch; ly++)
+            {
+                for (int lx = 0; lx < cw; lx++)
+                {
+                    if (!InChamfer(lx, ly, cw, ch, outCh)) continue;
+                    bool inCav = InChamfer(lx - ix0, ly - iy0, iw, ih, inCh);
+                    if (!inCav)
+                    {
+                        int dOut = ChamferDistEdge(lx, ly, cw, ch, outCh);
+                        int cdIn = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, inCh);
+                        int dl = lx, dr = cw - 1 - lx, dt = ly, db = ch - 1 - ly;
+                        bool onLit = (dt <= dl && dt <= dr && dt <= db) || (dl < dt && dl <= db && dl < dr);
+                        bool inCor = (lx < bezel + inCh || lx >= cw - bezel - inCh) && (ly < bezel + inCh || ly >= ch - bezel - inCh);
+                        Color32 cN = cdIn == -1 ? (inCor && onLit ? nGl : inCor ? nHi : nMid)
+                            : cdIn == -2 ? (inCor ? nMid : OfferEdge)
+                            : dOut == 0 ? (onLit ? nHi : nDeep)
+                            : dOut == 1 ? (onLit ? (inCor ? nHi : nMid) : nBody)
+                            : dOut == 2 ? (onLit ? nMid : Mix(nDeep, nBody, 0.70f))
+                            : dOut == 3 && bezel >= 6 ? nGrv
+                            : (onLit ? nBody : Mix(nDeep, nBody, 0.62f));
+                        Color32 c = cN;
+                        if (tier == 1 && step > 0.01f)
+                        {
+                            Color32 cT = cdIn == -1 ? (inCor && onLit ? PalGold.gl : PalGold.hi)
+                                : dOut <= 1 ? (onLit ? PalGold.hi : PalGold.mid)
+                                : dOut == 3 && bezel >= 6 ? PalGold.groove
+                                : (onLit ? PalGold.mid : PalGold.body);
+                            c = Mix(cN, cT, step);
+                        }
+                        else if (tier == 2 && step > 0.01f)
+                        {
+                            float ph = (lx / (float)cw) * 0.42f + (ly / (float)ch) * 0.85f + phase;
+                            c = Mix(cN, PrismColor(ph, 0.92f, dOut <= 2 ? 0.98f : 0.86f), step);
+                        }
+                        DotPx(f, x0 + lx, y0 + ly, c);
+                    }
+                    else
+                    {
+                        int cd = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, inCh);
+                        Color32 c;
+                        if (cd == 0) c = new Color32(6, 5, 8, 255);
+                        else if (cd == 4)
+                        {
+                            Color32 ec = (tier == 2 && step > 0.2f) ? PrismColor((lx + ly) / 200f + phase, 0.85f, 0.90f)
+                                : tier == 1 ? Mix(nMid, PalGold.hi, step) : nMid;
+                            c = Mix(wCol, ec, 0.48f + 0.40f * step);
+                        }
+                        else c = wCol;
+                        DotPx(f, x0 + lx, y0 + ly, c);
+                    }
+                }
+            }
+
+            // 中央対称の菱形紋章 + 四方刻み
+            int cx = x0 + cw / 2, cy = y0 + ch / 2;
+            Color32 cDm = tier == 2 && step > 0.01f ? Mix(nMid, PrismColor(phase + 0.25f, 0.95f, 0.95f), step)
+                : tier == 1 && step > 0.01f ? Mix(nMid, PalGold.hi, step) : nMid;
+            Color32 cDh = tier == 2 && step > 0.01f ? Mix(nHi, new Color32(255, 248, 255, 255), step)
+                : tier == 1 && step > 0.01f ? Mix(nHi, PalGold.gl, step) : nHi;
+            bool compact = cw < 120;
+            int[] rads = compact ? new[] { 18, 14, 10, 7, 3 } : new[] { 22, 18, 13, 9, 4 };
+            Color32[] cols = { cDm, wCol, cDh, wCol, cDh };
+            for (int ri = 0; ri < rads.Length; ri++)
+            {
+                int r = rads[ri]; var rc = cols[ri];
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    int wr = r - Mathf.Abs(dy);
+                    DotRect(f, cx - wr, cy + dy, wr * 2 + 1, 1, rc);
+                }
+            }
+            int tickOff = compact ? 23 : 28;
+            DotRect(f, cx - 1, cy - tickOff - 1, 2, 2, cDh);
+            DotRect(f, cx - 1, cy + tickOff - 1, 2, 2, cDh);
+            DotRect(f, cx - tickOff - 1, cy - 1, 2, 2, cDh);
+            DotRect(f, cx + tickOff - 1, cy - 1, 2, 2, cDh);
         }
 
-        /// <summary>階段状のひし形 (半径 r dot・2 dot 刻み)。</summary>
-        private static void Diamond(KitPix f, int cx, int cy, int r, Color32 c)
+        /// <summary>Option A (v8) 彫り込み金属枠 / 最新プリズム枠 (王冠なし・45°マイター角照光・全8辺均一呪い内縁・端子アート切抜き対応)。</summary>
+        private static void DrawArchitecturalFrame(KitPix f, int cw, int ch, CardPalette pal, bool selected, bool rareTerminalGold, bool cursed, bool skipCavityFill, float prismU)
         {
-            for (int yy = -r; yy < r; yy += 2) { int half = r - (yy < 0 ? -yy - 2 : yy); f.Rect(cx - half * K, cy + yy * K, 2 * half * K, 2 * K, c); }
+            int x0 = CardBufPad, y0 = CardBufPad;
+            bool isPrism = pal.prismatic;
+            int bezel = cw >= 120 ? 7 : 5, outCh = 4, inCh = cw >= 120 ? 9 : 6;
+            Color32 deep = pal.deep, groove = pal.groove, body = pal.body, mid = pal.mid, hi = pal.hi, gl = pal.gl, well = pal.well;
+            if (selected && !isPrism)
+            {
+                hi = Mix(hi, new Color32(255, 252, 245, 255), 0.25f);
+                mid = Mix(mid, new Color32(255, 250, 240, 255), 0.14f);
+                body = Mix(body, mid, 0.22f);
+            }
+
+            // 1) 外周 1 dot 八角輪郭 (プリズムのみ柔らかなラベンダー輪郭)
+            int ew = cw + 2, eh = ch + 2, ech = outCh + 1;
+            Color32 outCol = isPrism ? new Color32(128, 118, 168, 255) : OfferEdge;
+            for (int ly = -1; ly <= ch; ly++)
+                for (int lx = -1; lx <= cw; lx++)
+                    if (InChamfer(lx + 1, ly + 1, ew, eh, ech) && !InChamfer(lx, ly, cw, ch, outCh))
+                        DotPx(f, x0 + lx, y0 + ly, outCol);
+
+            // 2) 厚手ベゼル + 八角内腔
+            int ix0 = bezel, iy0 = bezel, iw = cw - 2 * bezel, ih = ch - 2 * bezel;
+            Color32 corGl = rareTerminalGold ? OfferGoldGl : gl;
+            Color32 corHi = rareTerminalGold ? OfferGoldHi : hi;
+            Color32 corMd = rareTerminalGold ? OfferGoldMd : mid;
+            Color32 corDk = rareTerminalGold ? OfferGoldDk : deep;
+
+            bool sweepOn = isPrism && prismU < 0.62f;
+            float sweepPos = sweepOn ? ((prismU / 0.62f) * 1.30f - 0.15f) * (cw + ch) : -9999f;
+
+            for (int ly = 0; ly < ch; ly++)
+            {
+                for (int lx = 0; lx < cw; lx++)
+                {
+                    if (!InChamfer(lx, ly, cw, ch, outCh)) continue;
+                    bool inCav = InChamfer(lx - ix0, ly - iy0, iw, ih, inCh);
+                    if (!inCav)
+                    {
+                        int dOut = ChamferDistEdge(lx, ly, cw, ch, outCh);
+                        int cdIn = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, inCh);
+                        int dl = lx, dr = cw - 1 - lx, dt = ly, db = ch - 1 - ly;
+                        bool onTop = dt <= dl && dt <= dr && dt <= db;
+                        bool onLeft = dl < dt && dl <= db && dl < dr;
+                        bool onLit = onTop || onLeft;
+                        bool inCor = (lx < bezel + inCh || lx >= cw - bezel - inCh) && (ly < bezel + inCh || ly >= ch - bezel - inCh);
+
+                        Color32 c;
+                        if (isPrism)
+                        {
+                            float ph = (lx / (float)cw) * 0.42f + (ly / (float)ch) * 0.85f + 0.04f + prismU;
+                            if (cdIn == -1) c = cursed ? (onLit ? CurseGl : CurseHi) : PrismColor(ph, inCor ? 0.45f : 0.92f, inCor ? 1f : 0.99f);
+                            else if (cdIn == -2) c = cursed ? CurseMd : (inCor ? PrismColor(ph, 0.45f, 1f) : PrismColor(ph + 0.08f, 0.92f, 0.81f));
+                            else if (dOut == 0) c = PrismColor(ph, onLit ? 0.45f : 0.92f, onLit ? 1f : 0.99f);
+                            else if (dOut == 1) c = PrismColor(ph, inCor ? 0.45f : 0.92f, inCor ? 1f : 0.99f);
+                            else if (dOut == 2) c = onLit ? PrismColor(ph, 0.92f, 0.99f) : PrismColor(ph, 1f, 0.94f);
+                            else if (dOut == 3 && bezel >= 6) c = PrismColor(ph + 0.08f, 0.92f, 0.81f);
+                            else c = inCor ? PrismColor(ph, 0.92f, 0.99f) : PrismColor(ph + 0.05f, 0.95f, 0.88f);
+
+                            if (sweepOn)
+                            {
+                                float dist = Mathf.Abs((lx + ly * 0.85f) - sweepPos);
+                                if (dist < 12f)
+                                {
+                                    float sa = Mathf.Pow(1f - dist / 12f, 1.65f) * 0.56f;
+                                    c = Mix(c, new Color32(255, 252, 255, 255), sa);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // Option A (v8) 重厚彫り込み金属枠: 直線辺は 100% 純種別/レアリティ色、 レア端子の金は四隅 (inCor) のみ
+                            if (cdIn == -1) c = cursed ? (onLit ? CurseGl : CurseHi) : (inCor && onLit ? corGl : inCor ? corHi : mid);
+                            else if (cdIn == -2) c = cursed ? CurseMd : (inCor ? corMd : OfferEdge);
+                            else if (dOut == 0) c = onLit ? ((selected && onTop) ? gl : hi) : deep;
+                            else if (dOut == 1) c = onLit ? (inCor ? corHi : mid) : body;
+                            else if (dOut == 2) c = onLit ? mid : Mix(deep, body, 0.72f);
+                            else if (dOut == 3 && bezel >= 6) c = groove;
+                            else c = onLit ? body : Mix(deep, body, 0.62f);
+                        }
+                        DotPx(f, x0 + lx, y0 + ly, c);
+                    }
+                    else
+                    {
+                        int cd = ChamferDistEdge(lx - ix0, ly - iy0, iw, ih, inCh);
+                        if (skipCavityFill)
+                        {
+                            // フルブリード端子絵の上に落とす内縁の落ち影
+                            if (cd == 0)
+                            {
+                                if (ly - iy0 <= inCh || lx - ix0 <= inCh) DotPxA(f, x0 + lx, y0 + ly, new Color32(5, 4, 8, 255), 0.72f);
+                                else DotPxA(f, x0 + lx, y0 + ly, corMd, 0.35f);
+                            }
+                            else if (cd == 1 && (ly - iy0 <= inCh + 1 || lx - ix0 <= inCh + 1))
+                                DotPxA(f, x0 + lx, y0 + ly, new Color32(5, 4, 8, 255), 0.36f);
+                            continue;
+                        }
+                        Color32 c;
+                        if (cursed)
+                        {
+                            // 全 8 辺均一のクリムゾン呪い内枠 (上辺・左辺も明るく明瞭)
+                            c = cd == 0 ? CurseHi
+                                : cd == 1 ? Mix(well, CurseMd, 0.68f)
+                                : cd == 2 ? Mix(well, CurseDk, 0.42f)
+                                : well;
+                        }
+                        else if (cd == 0)
+                        {
+                            c = (ly - iy0 <= inCh || lx - ix0 <= inCh)
+                                ? new Color32(6, 5, 8, 255)
+                                : Mix(well, isPrism ? PrismColor((lx + ly) / 200f + prismU, 0.7f, 0.7f) : mid, 0.42f);
+                        }
+                        else if (cd == 1 && (ly - iy0 <= inCh + 1 || lx - ix0 <= inCh + 1))
+                            c = Mix(new Color32(6, 5, 8, 255), well, 0.50f);
+                        else c = well;
+                        DotPx(f, x0 + lx, y0 + ly, c);
+                    }
+                }
+            }
+
+            // 3) 四隅の角金具 & コーナー装飾 (レア端子のみアンティーク金)
+            int ornLvl = pal.orn + (rareTerminalGold && pal.orn < 2 ? 1 : 0);
+            int[] cxs = { bezel + 2, cw - bezel - 3, bezel + 2, cw - bezel - 3 };
+            int[] cys = { bezel + 2, bezel + 2, ch - bezel - 3, ch - bezel - 3 };
+            int[] sxs = { 1, -1, 1, -1 };
+            int[] sys = { 1, 1, -1, -1 };
+            for (int ci = 0; ci < 4; ci++)
+            {
+                int cxc = cxs[ci], cyc = cys[ci], sx = sxs[ci], sy = sys[ci];
+                Color32 cg, chc, cmc, cdc;
+                if (isPrism)
+                {
+                    float ph = ci * 0.25f + 0.1f + prismU;
+                    cg = new Color32(255, 255, 255, 255);
+                    chc = PrismColor(ph, 0.85f, 1.00f);
+                    cmc = PrismColor(ph, 0.92f, 0.92f);
+                    cdc = PrismColor(ph, 0.85f, 0.78f);
+                }
+                else { cg = corGl; chc = corHi; cmc = corMd; cdc = Mix(corMd, corDk, 0.35f); }
+                DotPx(f, x0 + cxc, y0 + cyc, (sx == 1 && sy == 1) ? cg : chc);
+                DotPx(f, x0 + cxc + sx, y0 + cyc, cmc);
+                DotPx(f, x0 + cxc, y0 + cyc + sy, cmc);
+                if (ornLvl >= 1)
+                    for (int k = 1; k < 4; k++) DotPx(f, x0 + cxc + sx * k, y0 + cyc - sy * k, k < 3 ? chc : cdc);
+                if (ornLvl >= 2)
+                    for (int k = 3; k < 11; k++)
+                    {
+                        DotPx(f, x0 + (sx > 0 ? k : cw - 1 - k), y0 + (sy > 0 ? 1 : ch - 2), sy > 0 ? chc : cmc);
+                        DotPx(f, x0 + (sx > 0 ? 1 : cw - 2), y0 + (sy > 0 ? k : ch - 1 - k), sx > 0 ? chc : cmc);
+                    }
+            }
+
+            // 4) サイドレールのリベット (レア端子も直線辺は種別色維持)
+            int midY = ch / 2;
+            int[] rys = { midY - 26, midY, midY + 26 };
+            for (int ri = 0; ri < rys.Length; ri++)
+            {
+                int ry = rys[ri];
+                if (ry <= 18 || ry >= ch - 18) continue;
+                Color32 r1 = isPrism ? PrismColor(ry / (float)ch + prismU, 0.85f, 1f) : hi;
+                Color32 r2 = isPrism ? PrismColor(ry / (float)ch + prismU, 0.85f, 0.78f) : deep;
+                Color32 r1R = isPrism ? r1 : mid;
+                DotPx(f, x0 + 3, y0 + ry, r1); DotPx(f, x0 + 3, y0 + ry + 1, r2);
+                DotPx(f, x0 + cw - 4, y0 + ry, r1R); DotPx(f, x0 + cw - 4, y0 + ry + 1, r2);
+            }
+
+            // 5) フラッシュ埋め込みダイヤ象嵌 (王冠・黒枠抜き一切なし)
+            int cx = x0 + cw / 2;
+            if (isPrism || pal.orn >= 2 || rareTerminalGold)
+            {
+                int ty = y0 + 3;
+                Color32 tm = isPrism ? PrismColor(0.18f + prismU, 0.90f, 0.88f) : corMd;
+                Color32 th = isPrism ? PrismColor(0.18f + prismU, 0.72f, 0.98f) : corHi;
+                Color32 tg = isPrism ? new Color32(255, 255, 255, 255) : corGl;
+                DotPx(f, cx, ty - 1, tg);
+                DotPx(f, cx - 2, ty, tm); DotPx(f, cx - 1, ty, th); DotPx(f, cx, ty, tg); DotPx(f, cx + 1, ty, th); DotPx(f, cx + 2, ty, tm);
+                DotPx(f, cx, ty + 1, tm);
+            }
+            int by = y0 + ch - 4;
+            Color32 bm = isPrism ? PrismColor(0.62f + prismU, 0.90f, 0.86f) : corMd;
+            Color32 bh = isPrism ? PrismColor(0.62f + prismU, 0.72f, 0.98f) : corHi;
+            Color32 bg = isPrism ? new Color32(255, 255, 255, 255) : corGl;
+            DotPx(f, cx, by - 1, bg);
+            DotPx(f, cx - 2, by, bm); DotPx(f, cx - 1, by, bh); DotPx(f, cx, by, bg); DotPx(f, cx + 1, by, bh); DotPx(f, cx + 2, by, bm);
+            DotPx(f, cx, by + 1, bm);
         }
 
-        /// <summary>1 dot の太さの長方形の線。</summary>
-        private static void Outline(KitPix f, int x, int y, int w, int h, Color32 c)
-        { f.Rect(x, y, w, K, c); f.Rect(x, y + h - K, w, K, c); f.Rect(x, y, K, h, c); f.Rect(x + w - K, y, K, h, c); }
+        /// <summary>六角先細リボンタグ (&lt; 出血 &gt;, &lt; 呪い 最大HP-5 &gt;, &lt; 攻撃 &gt; 等)。 高さ 11 dot・左右 45° 尖り＋宝石点。</summary>
+        private static int DrawPointedTag(KitPix f, int cxDot, int yDot, string text, Color32 accent, Color32? bgOpt = null, Color32? textOpt = null, int padX = 24, int scale = 3)
+        {
+            int twPx = Game2DJpFont.Width(text) * scale;
+            int pwPx = ((twPx + padX * 2 + K - 1) / K) * K;
+            int pwD = pwPx / K;
+            const int PhD = 11, HalfH = PhD / 2;
+            int x0 = cxDot - pwD / 2;
+            Color32 bg = bgOpt ?? Mix(new Color32(12, 10, 15, 255), accent, 0.14f);
+            Color32 rimHi = Mix(accent, OfferBone, 0.32f);
+            Color32 rimMd = accent;
+            Color32 rimDk = Mix(new Color32(14, 10, 14, 255), accent, 0.45f);
+            Color32 topSheen = Mix(bg, rimHi, 0.18f);
+
+            for (int ly = 0; ly < PhD; ly++)
+            {
+                int tip = Mathf.Abs(ly - HalfH);
+                int lx0 = tip, lx1 = pwD - 1 - tip;
+                if (lx0 > lx1) continue;
+                for (int lx = lx0; lx <= lx1; lx++)
+                {
+                    bool edge = ly == 0 || ly == PhD - 1 || lx == lx0 || lx == lx1;
+                    Color32 c = edge
+                        ? (ly == 0 ? rimHi : ly == PhD - 1 ? rimDk : ly < HalfH ? rimMd : rimDk)
+                        : (ly == 1 ? topSheen : bg);
+                    DotPx(f, x0 + lx, yDot + ly, c);
+                }
+            }
+            if (pwD >= 6)
+            {
+                DotPx(f, x0 + 2, yDot + HalfH, rimHi);
+                DotPx(f, x0 + pwD - 3, yDot + HalfH, rimHi);
+            }
+            Color32 tc = textOpt ?? Mix(accent, OfferBone, 0.56f);
+            int tyPx = yDot * K + (PhD * K - Game2DJpFont.Cell * scale) / 2 + 1;
+            TextKShadow(f, text, cxDot * K - twPx / 2, tyPx, scale, tc, 2);
+            return PhD;
+        }
+
+        private static void DrawDivider(KitPix f, int x0, int x1, int y, Color32 colMid, Color32 colHi, bool prismatic, float prismU)
+        {
+            int cx = (x0 + x1) / 2;
+            float half = Mathf.Max(1f, (x1 - x0) * 0.5f);
+            float span = Mathf.Max(1f, x1 - x0);
+            for (int x = x0; x < x1; x++)
+            {
+                float dist = Mathf.Abs(x - cx) / half;
+                Color32 cm = prismatic ? PrismColor(((x - x0) / span) * 0.9f + prismU, 0.65f, 0.82f) : colMid;
+                if (dist < 0.72f) DotPx(f, x, y, cm);
+                else if (dist < 0.94f) DotPxA(f, x, y, cm, 0.45f);
+            }
+            Color32 ch = prismatic ? new Color32(255, 255, 255, 255) : colHi;
+            DotPx(f, cx, y - 1, ch);
+            DotPx(f, cx - 1, y, ch); DotPx(f, cx, y, Mix(ch, OfferBone, 0.6f)); DotPx(f, cx + 1, y, ch);
+            DotPx(f, cx, y + 1, colMid);
+        }
+
+        /// <summary>1A: 秘宝・賽本体の拡大単色透かし + 静的 Bayer スポットライト (プリズムでも完全静止)。</summary>
+        private static void DrawEnlargedWatermark(KitPix f, ModalItem it, int cxDot, int cyDot, int cw, int ch, int bezel, int inCh, CardPalette pal, bool compact)
+        {
+            int x0 = CardBufPad, y0 = CardBufPad;
+            int cavW = cw - 2 * bezel, cavH = ch - 2 * bezel;
+            bool isPrism = pal.prismatic;
+
+            // 1) 静的 radial Bayer 4×4 スポットライト
+            int radR = compact ? 32 : 38;
+            Color32 spotCol = isPrism ? new Color32(158, 174, 224, 255) : pal.glow;
+            for (int dy = -radR; dy <= radR; dy++)
+            {
+                int ly = cyDot + dy - y0;
+                for (int dx = -radR; dx <= radR; dx++)
+                {
+                    int lx = cxDot + dx - x0;
+                    if (!InChamfer(lx - bezel, ly - bezel, cavW, cavH, inCh)) continue;
+                    if (ChamferDistEdge(lx - bezel, ly - bezel, cavW, cavH, inCh) <= 2) continue;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d > radR) continue;
+                    float t = Mathf.Pow(1f - d / radR, 1.85f);
+                    float bay = Bayer4[((cyDot + dy) & 3) * 4 + ((cxDot + dx) & 3)] * (1f / 16f);
+                    int lvl = (int)(t * 3.4f + bay * 0.85f);
+                    if (lvl >= 1) DotPxA(f, cxDot + dx, cyDot + dy, spotCol, Mathf.Min(0.22f, lvl * 0.055f));
+                }
+            }
+
+            // 2) アイテム本体の拡大単色シルエット透かし (5× / compact 4×、 タイトル手前で下方フェード)
+            KitSrc ic = it.art18 == null && it.icon != null ? Game2DKit.ItemIcon(it.icon) : null;
+            int srcW = it.art18 != null ? 18 : (ic != null ? ic.w : 0);
+            int srcH = it.art18 != null ? 18 : (ic != null ? ic.h : 0);
+            if (srcW <= 0 || srcH <= 0) return;
+
+            int wmSc = it.art18 != null ? (compact ? 3 : 4) : (compact ? 4 : 5);
+            int wx0 = cxDot - (srcW * wmSc) / 2;
+            int wy0 = cyDot - (srcH * wmSc) / 2 + 2;
+            Color32 wmCol = isPrism ? new Color32(88, 96, 128, 255) : pal.wm;
+            int fadeY = cyDot + (compact ? 16 : 20);
+
+            for (int j = 0; j < srcH; j++)
+            {
+                for (int i = 0; i < srcW; i++)
+                {
+                    Color32 sc = it.art18 != null ? it.art18[j * 18 + i] : ic.px[j * ic.w + i];
+                    if (sc.a < 128) continue;
+                    float lum = (0.299f * sc.r + 0.587f * sc.g + 0.114f * sc.b) * (1f / 255f);
+                    float shade = 0.55f + 0.45f * lum;
+                    for (int sy = 0; sy < wmSc; sy++)
+                    {
+                        int dyDot = wy0 + j * wmSc + sy;
+                        float fade = dyDot > fadeY ? Mathf.Max(0f, 1f - (dyDot - fadeY) / 16f) : 1f;
+                        if (fade <= 0.04f) continue;
+                        int ly = dyDot - y0;
+                        float a = (0.22f + 0.14f * shade) * fade;
+                        for (int sx = 0; sx < wmSc; sx++)
+                        {
+                            int dxDot = wx0 + i * wmSc + sx;
+                            int lx = dxDot - x0;
+                            if (!InChamfer(lx - bezel, ly - bezel, cavW, cavH, inCh)) continue;
+                            if (ChamferDistEdge(lx - bezel, ly - bezel, cavW, cavH, inCh) <= 2) continue;
+                            DotPxA(f, dxDot, dyDot, wmCol, a);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>秘宝・賽の前景アイコンを完全静止＋暗い落とし影のみで打つ (発光リム・アニメ一切なし)。</summary>
+        private static void StampItemIconClean(KitPix f, ModalItem it, int cxDot, int cyDot, int targetDots)
+        {
+            KitSrc ic = it.art18 == null && it.icon != null ? Game2DKit.ItemIcon(it.icon) : null;
+            int srcW = it.art18 != null ? 18 : (ic != null ? ic.w : 0);
+            int srcH = it.art18 != null ? 18 : (ic != null ? ic.h : 0);
+            if (srcW <= 0 || srcH <= 0) return;
+
+            int targetPx = targetDots * K;
+            int sc = Mathf.Max(1, targetPx / Mathf.Max(srcW, srcH));
+            int sw = srcW * sc, sh = srcH * sc;
+            int x0Px = cxDot * K - sw / 2, y0Px = cyDot * K - sh / 2;
+            Color32 shCol = new Color32(4, 4, 8, 255);
+
+            // 1) 静的な暗影をキャビティへアルファ合成
+            for (int j = 0; j < srcH; j++)
+            {
+                for (int i = 0; i < srcW; i++)
+                {
+                    Color32 c = it.art18 != null ? it.art18[j * 18 + i] : ic.px[j * ic.w + i];
+                    if (c.a < 128) continue;
+                    int px0 = x0Px + i * sc + K, py0 = y0Px + j * sc + K + 2;
+                    for (int dy = 0; dy < sc; dy++)
+                    {
+                        int py = py0 + dy; if (py < 0 || py >= f.h) continue;
+                        int row = (f.h - 1 - py) * f.w;
+                        for (int dx = 0; dx < sc; dx++)
+                        {
+                            int px = px0 + dx; if (px < 0 || px >= f.w) continue;
+                            f.px[row + px] = BlendOver(f.px[row + px], shCol, 0.78f);
+                        }
+                    }
+                }
+            }
+
+            // 2) 前景スプライト本体 (整数倍ニアレスト)
+            for (int j = 0; j < srcH; j++)
+            {
+                for (int i = 0; i < srcW; i++)
+                {
+                    Color32 c = it.art18 != null ? it.art18[j * 18 + i] : ic.px[j * ic.w + i];
+                    if (c.a < 16) continue;
+                    if (it.disabled) c = new Color32((byte)(c.r >> 1), (byte)(c.g >> 1), (byte)(c.b >> 1), c.a);
+                    int px0 = x0Px + i * sc, py0 = y0Px + j * sc;
+                    if (c.a >= 250) f.Rect(px0, py0, sc, sc, new Color32(c.r, c.g, c.b, 255));
+                    else
+                    {
+                        float a = c.a * (1f / 255f);
+                        for (int dy = 0; dy < sc; dy++)
+                        {
+                            int py = py0 + dy; if (py < 0 || py >= f.h) continue;
+                            int row = (f.h - 1 - py) * f.w;
+                            for (int dx = 0; dx < sc; dx++)
+                            {
+                                int px = px0 + dx; if (px < 0 || px >= f.w) continue;
+                                f.px[row + px] = BlendOver(f.px[row + px], c, a);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static readonly int[] PrismStarX = { 27, 109, 35, 103, 69 };
+        private static readonly int[] PrismStarY = { 25, 28, 53, 50, 14 };
+        private static readonly float[] PrismStarPh = { 0.00f, 0.25f, 0.50f, 0.75f, 0.14f };
+
+        /// <summary>プリズム伝説専用: 上部キャビティ (アイテム本体から離れた空間) で瞬く極小十字星。</summary>
+        private static void DrawPrismSparkles(KitPix f, int cw, float prismU, bool compact)
+        {
+            for (int i = 0; i < PrismStarX.Length; i++)
+            {
+                float tw = 0.5f + 0.5f * Mathf.Sin((prismU + PrismStarPh[i]) * 6.283185f);
+                if (tw <= 0.62f) continue;
+                int sx = CardBufPad + (compact ? PrismStarX[i] * cw / 138 : PrismStarX[i]);
+                int sy = CardBufPad + (compact ? PrismStarY[i] * 5 / 6 : PrismStarY[i]);
+                Color32 sc = PrismColor(prismU + PrismStarPh[i], 0.92f, 1.0f);
+                DotPx(f, sx, sy, new Color32(255, 255, 255, 255));
+                int arm = tw > 0.86f ? 2 : 1;
+                for (int ka = 1; ka <= arm; ka++)
+                {
+                    float aa = 0.70f / ka;
+                    DotPxA(f, sx - ka, sy, sc, aa);
+                    DotPxA(f, sx + ka, sy, sc, aa);
+                    DotPxA(f, sx, sy - ka, sc, aa);
+                    DotPxA(f, sx, sy + ka, sc, aa);
+                }
+            }
+        }
+
+        /// <summary>カード表面ディスパッチ: 端子 (artWide) はフルブリード切抜き型、 秘宝・賽は 1A 拡大透かし型。</summary>
+        private void RenderCardFace(KitPix f, ModalItem it, CardPalette pal, int cw, int ch, bool sel, float prismU, int oxPx, int oyPx, List<TermText.Hit> hits, bool allowSparkles)
+        {
+            f.Clear();
+            if (it.artWide != null) DrawTerminalFace(f, it, pal, cw, ch, sel, oxPx, oyPx, hits);
+            else DrawRelicFace(f, it, pal, cw, ch, sel, prismU, oxPx, oyPx, hits, allowSparkles);
+        }
+
+        /// <summary>秘宝・賽のカード表面 (Option A / Prismatic + 1A 拡大単色透かし + 六角タグ + 用語強調説明)。</summary>
+        private void DrawRelicFace(KitPix f, ModalItem it, CardPalette pal, int cw, int ch, bool sel, float prismU, int oxPx, int oyPx, List<TermText.Hit> hits, bool allowSparkles)
+        {
+            bool cursed = !string.IsNullOrEmpty(it.curse);
+            bool compact = cw < 120;
+            int bezel = compact ? 5 : 7, inCh = compact ? 6 : 9;
+            DrawArchitecturalFrame(f, cw, ch, pal, sel, false, cursed, false, prismU);
+
+            int cx = CardBufPad + cw / 2;
+            int emCy = CardBufPad + (compact ? 34 : 41);
+            DrawEnlargedWatermark(f, it, cx, emCy, cw, ch, bezel, inCh, pal, compact);
+            if (pal.prismatic && allowSparkles && !it.disabled) DrawPrismSparkles(f, cw, prismU, compact);
+            StampItemIconClean(f, it, cx, emCy, compact ? 40 : 48);
+
+            // 名前: 6px (1.5x) が収まれば 6px、 超えれば 4px (1.0x)
+            string name = it.name ?? "";
+            int maxNamePx = (cw - 20) * K;
+            int nk = Game2DJpFont.Width(name) * 6 <= maxNamePx ? 6 : 4;
+            if (nk == 4) name = Game2DJpFont.Clip(name, (cw - 14) * K / 4);
+            int titleYD = CardBufPad + (compact ? 60 : 71);
+            int tyPx = titleYD * K + (nk == 6 ? 0 : 10);
+            int nwPx = Game2DJpFont.Width(name) * nk;
+            TextKShadow(f, name, cx * K - nwPx / 2, tyPx, nk, it.disabled ? Game2DKit.Faint : pal.name, 2);
+
+            int curY = CardBufPad + (compact ? 78 : 91);
+            if (!string.IsNullOrEmpty(it.axis))
+            {
+                Color32 ac = it.disabled ? Game2DKit.Faint : AxisColorOf(it.axis);
+                int ph = DrawPointedTag(f, cx, curY, it.axis, ac, null, null, compact ? 18 : 24, 3);
+                curY += ph + (compact ? 2 : 3);
+            }
+            if (cursed)
+            {
+                string cTxt = Game2DJpFont.Clip(it.curse, (cw - 2 * bezel - 14) * K / 3);
+                int ph = DrawPointedTag(f, cx, curY, cTxt, CurseHi, CurseBg, CurseGl, compact ? 14 : 20, 3);
+                curY += ph + (compact ? 2 : 3);
+            }
+            else
+            {
+                string val = it.max > 0 ? it.count + "/" + it.max : it.value;
+                if (!string.IsNullOrEmpty(val))
+                {
+                    string vTxt = Game2DJpFont.Clip(val, (cw - 2 * bezel - 14) * K / 3);
+                    int ph = DrawPointedTag(f, cx, curY, vTxt, OfferGoldHi, null, OfferGoldGl, compact ? 14 : 20, 3);
+                    curY += ph + (compact ? 2 : 3);
+                }
+            }
+
+            DrawDivider(f, CardBufPad + bezel + 8, CardBufPad + cw - bezel - 8, curY + 1, pal.mid, pal.hi, pal.prismatic, prismU);
+            curY += compact ? 4 : 5;
+
+            DrawCardDescriptionAndFooter(f, it, pal, cw, ch, bezel, curY, compact, oxPx, oyPx, hits);
+        }
+
+        /// <summary>端子カード表面: 9× (4 枚時 7×) フルブリード CardArt を八角ベゼルで物理切抜き＋14 dot Bayer フェード＋六角タグ群。</summary>
+        private void DrawTerminalFace(KitPix f, ModalItem it, CardPalette pal, int cw, int ch, bool sel, int oxPx, int oyPx, List<TermText.Hit> hits)
+        {
+            bool rare = it.cardRare;
+            bool compact = cw < 120;
+            int bezel = compact ? 5 : 7, inCh = compact ? 6 : 9;
+            int cavW = cw - 2 * bezel, cavH = ch - 2 * bezel;
+
+            // 1) 黒曜内腔ベース
+            DrawArchitecturalFrame(f, cw, ch, pal, sel, rare, false, false, 0f);
+
+            int cx = CardBufPad + cw / 2;
+            int artBotD = CardBufPad + (compact ? 68 : 82);
+            int artScale = compact ? 7 : 9;
+
+            // 2) 62×36 端子絵を整数拡大して八角キャビティ内へフルブリード描画＋下部 14 dot Bayer フェード
+            const int AW = BattleLcdLayout.ArtW, AH = BattleLcdLayout.ArtH;
+            int awPx = AW * artScale, ahPx = AH * artScale;
+            int ax0Px = cx * K - awPx / 2;
+            int ay0Px = (CardBufPad + bezel) * K;
+            int fadeSpan = compact ? 12 : 14;
+            int fadeStartD = artBotD - fadeSpan;
+            int yStartPx = (CardBufPad + bezel) * K, yEndPx = Mathf.Min(f.h, artBotD * K);
+            int xStartPx = (CardBufPad + bezel) * K, xEndPx = Mathf.Min(f.w, (CardBufPad + cw - bezel) * K);
+
+            for (int py = yStartPx; py < yEndPx; py++)
+            {
+                int ay = py - ay0Px;
+                if (ay < 0 || ay >= ahPx) continue;
+                int srcY = ay / artScale;
+                int artRow = (AH - 1 - srcY) * AW;
+                int dstRow = (f.h - 1 - py) * f.w;
+                int lyD = py / K - CardBufPad;
+                bool inFade = (lyD + CardBufPad) >= fadeStartD;
+                float uFade = inFade ? ((lyD + CardBufPad) - fadeStartD) / (float)Mathf.Max(1, fadeSpan) : 0f;
+                int bayRow = (lyD & 3) * 4;
+                for (int px = xStartPx; px < xEndPx; px++)
+                {
+                    int lxD = px / K - CardBufPad;
+                    if (!InChamfer(lxD - bezel, lyD - bezel, cavW, cavH, inCh)) continue;
+                    int ax = px - ax0Px;
+                    if (ax < 0 || ax >= awPx) continue;
+                    if (inFade)
+                    {
+                        float bay = Bayer4[bayRow + (lxD & 3)] * (1f / 16f);
+                        if (uFade * 1.15f > bay) continue;
+                    }
+                    f.px[dstRow + px] = it.artWide[artRow + ax / artScale];
+                }
+            }
+
+            // 3) 八角金属ベゼル＋四隅金具＋内縁落ち影をイラストの上から物理的に重ねて切抜く
+            DrawArchitecturalFrame(f, cw, ch, pal, sel, rare, false, true, 0f);
+
+            // 4) 境界の彫り込みヘアライン
+            Color32 rimHi = rare ? OfferGoldHi : pal.hi;
+            Color32 rimMd = rare ? OfferGoldMd : pal.mid;
+            int barY = artBotD - 1;
+            DrawDivider(f, CardBufPad + bezel + 6, CardBufPad + cw - bezel - 6, barY, rimMd, rimHi, false, 0f);
+
+            // 5) タイトル
+            string name = it.name ?? "";
+            int maxNamePx = (cw - 20) * K;
+            int nk = Game2DJpFont.Width(name) * 6 <= maxNamePx ? 6 : 4;
+            if (nk == 4) name = Game2DJpFont.Clip(name, (cw - 14) * K / 4);
+            int tyPx = (barY + (compact ? 4 : 5)) * K + (nk == 6 ? 0 : 10);
+            int nwPx = Game2DJpFont.Width(name) * nk;
+            Color32 nameCol = it.disabled ? Game2DKit.Faint : (rare ? new Color32(252, 238, 198, 255) : pal.name);
+            TextKShadow(f, name, cx * K - nwPx / 2, tyPx, nk, nameCol, 2);
+
+            // 6) 六角先細リボンタグ群 (横幅が溢れる場合は自動で余白詰め→2 段中央折返し)
+            int curY = barY + (compact ? 22 : 25);
+            var tags = it.cardTags;
+            if (tags != null && tags.Length > 0)
+            {
+                int availD = cw - 2 * bezel - 6;
+                int padX = compact ? 16 : 22;
+                int gapT = tags.Length >= 3 ? 2 : 4;
+                int[] pws = new int[tags.Length];
+                int totW = 0;
+                for (int t = 0; t < tags.Length; t++) { pws[t] = (Game2DJpFont.Width(tags[t].label) * 3 + padX * 2 + K - 1) / K; totW += pws[t]; }
+                totW += (tags.Length - 1) * gapT;
+                if (totW > availD)
+                {
+                    padX = 14; gapT = 2; totW = 0;
+                    for (int t = 0; t < tags.Length; t++) { pws[t] = (Game2DJpFont.Width(tags[t].label) * 3 + padX * 2 + K - 1) / K; totW += pws[t]; }
+                    totW += (tags.Length - 1) * gapT;
+                }
+                if (totW <= availD)
+                {
+                    int pxCur = cx - totW / 2;
+                    for (int t = 0; t < tags.Length; t++)
+                    {
+                        DrawPointedTag(f, pxCur + pws[t] / 2, curY, tags[t].label, tags[t].col, null, null, padX, 3);
+                        pxCur += pws[t] + gapT;
+                    }
+                    curY += 14;
+                }
+                else
+                {
+                    // 2 段折返し (各段中央揃え)
+                    int split = Mathf.Max(1, (tags.Length + 1) / 2);
+                    for (int row = 0; row < 2; row++)
+                    {
+                        int s0 = row == 0 ? 0 : split, s1 = row == 0 ? split : tags.Length;
+                        if (s0 >= s1) break;
+                        int rw = 0;
+                        for (int t = s0; t < s1; t++) rw += pws[t];
+                        rw += (s1 - s0 - 1) * gapT;
+                        int pxCur = cx - rw / 2;
+                        for (int t = s0; t < s1; t++)
+                        {
+                            DrawPointedTag(f, pxCur + pws[t] / 2, curY, tags[t].label, tags[t].col, null, null, padX, 3);
+                            pxCur += pws[t] + gapT;
+                        }
+                        curY += 13;
+                    }
+                    curY += 1;
+                }
+            }
+            else if (!string.IsNullOrEmpty(it.value))
+            {
+                string vTxt = Game2DJpFont.Clip(it.value, (cw - 2 * bezel - 14) * K / 3);
+                DrawPointedTag(f, cx, curY, vTxt, pal.hi, null, null, 18, 3);
+                curY += 14;
+            }
+
+            DrawCardDescriptionAndFooter(f, it, pal, cw, ch, bezel, curY, compact, oxPx, oyPx, hits);
+        }
+
+        private void DrawCardDescriptionAndFooter(KitPix f, ModalItem it, CardPalette pal, int cw, int ch, int bezel, int curYDot, bool compact, int oxPx, int oyPx, List<TermText.Hit> hits)
+        {
+            const int DK = 3;
+            bool hasFoot = !string.IsNullOrEmpty(it.sub);
+            int mxD = CardBufPad + bezel + (compact ? 4 : 6);
+            int textWPx = (cw - 2 * (bezel + (compact ? 4 : 6))) * K;
+            int twFont = Mathf.Max(20, textWPx / DK);
+            int footYD = CardBufPad + ch - bezel - 12;
+            int footRuleY = footYD - 3;
+            int descEndPx = (hasFoot ? footRuleY - 2 : (CardBufPad + ch - bezel - 4)) * K;
+            int dyPx = curYDot * K;
+
+            if (!string.IsNullOrEmpty(it.desc))
+            {
+                var lines = Game2DJpFont.Lines(it.desc, twFont);
+                int availPx = Mathf.Max(Game2DJpFont.Cell * DK, descEndPx - dyPx);
+                int pitch = 14 * DK;
+                if (lines.Count * pitch > availPx) pitch = 13 * DK;
+                if (lines.Count * pitch > availPx) pitch = 12 * DK;
+                int maxLines = Mathf.Max(1, availPx / pitch);
+                int nl = Mathf.Min(lines.Count, maxLines);
+                var drawn = new List<string>(nl);
+                for (int i = 0; i < nl; i++)
+                    drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", twFont) : lines[i]);
+                var dimMask = BuildCapDimMask(drawn, nl);
+                var ink = it.disabled ? Game2DKit.Faint : OfferInk;
+                var dimInk = it.disabled ? Game2DKit.Faint : OfferDimInk;
+                for (int i = 0; i < nl; i++)
+                    DrawTermLineDimmedHi(f, drawn[i], mxD * K, dyPx + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, oxPx, oyPx, pitch, hits);
+            }
+
+            if (hasFoot)
+            {
+                int cx = CardBufPad + cw / 2;
+                DrawDivider(f, CardBufPad + bezel + 14, CardBufPad + cw - bezel - 14, footRuleY, pal.deep, pal.mid, false, 0f);
+                string subTxt = Game2DJpFont.Clip(it.sub, twFont);
+                int subW = Game2DJpFont.Width(subTxt) * DK;
+                Color32 subCol = it.disabled ? Game2DKit.Faint : (!string.IsNullOrEmpty(it.axis) ? Mix(AxisColorOf(it.axis), OfferBone, 0.35f) : OfferDimInk);
+                TextKShadow(f, subTxt, cx * K - subW / 2, footYD * K, DK, subCol, 1);
+            }
+        }
 
         /// <summary>字を、 字の 1 ドット = k 画素で打つ。 戻り値 = 描いた幅 (画素)。</summary>
         private static int TextK(KitPix f, string s, int x, int y, int k, Color32 c)
             => Game2DJpFont.Draw((px, py) => f.Rect(x + px * k, y + py * k, k, k, c), s, 0, 0) * k;
 
+        /// <summary>暗影付きで字を打つ (offPx = 右下オフセット画素数)。</summary>
+        private static int TextKShadow(KitPix f, string s, int x, int y, int k, Color32 c, int offPx)
+        {
+            TextK(f, s, x + offPx, y + offPx, k, Game2DKit.Dark);
+            return TextK(f, s, x, y, k, c);
+        }
+
         /// <summary>軸バッジの色 (整備盤の種火配色と整合しつつ暗いカード面で読みやすい彩度に保つ)。</summary>
         private static Color32 AxisColorOf(string axis) => axis switch
         {
             ItemSystem.PassiveSkills.AxisRules.Charge => new Color32(0x6c, 0xac, 0xf0, 255),
-            ItemSystem.PassiveSkills.AxisRules.Heat   => Game2DKit.Amber,
-            ItemSystem.PassiveSkills.AxisRules.Poison => Game2DKit.Green,
-            ItemSystem.PassiveSkills.AxisRules.Bleed  => Game2DKit.Red,
-            ItemSystem.PassiveSkills.AxisRules.Shield => new Color32(0xc4, 0xd8, 0xe8, 255),
-            ItemSystem.PassiveSkills.AxisRules.Crit   => Game2DKit.Gold,
+            ItemSystem.PassiveSkills.AxisRules.Heat   => new Color32(240, 162, 64, 255),
+            ItemSystem.PassiveSkills.AxisRules.Poison => new Color32(108, 196, 118, 255),
+            ItemSystem.PassiveSkills.AxisRules.Bleed  => new Color32(228, 88, 76, 255),
+            ItemSystem.PassiveSkills.AxisRules.Shield => new Color32(162, 208, 232, 255),
+            ItemSystem.PassiveSkills.AxisRules.Crit   => new Color32(242, 204, 92, 255),
             ItemSystem.PassiveSkills.AxisRules.Deck    => new Color32(0x78, 0xd0, 0xc4, 255),
             ItemSystem.PassiveSkills.AxisRules.Support => new Color32(0xd0, 0xa4, 0xe8, 255),
-            ItemSystem.PassiveSkills.AxisRules.Gold    => Game2DKit.Gold,
+            ItemSystem.PassiveSkills.AxisRules.Gold    => new Color32(242, 204, 92, 255),
+            "賽" => new Color32(222, 184, 118, 255),
             _ => Game2DKit.Dim,
         };
-
-        /// <summary>表: 絵 → 名前 (レアリティの色) → 軸バッジ → 呪い・印 → 説明 (用語強調 + 括弧キャップ淡色化)。 (ox, oy) = 窓の中のカードの位置 (画素・用語の当たりを窓の dot へ直すのに使う)。</summary>
-        private void Face(KitPix f, ModalItem it, CardLook lk, bool sel, int ox, int oy, List<TermText.Hit> hits)
-        {
-            int w = f.w, h = f.h; bool curse = !string.IsNullOrEmpty(it.curse);
-            f.Rect(0, 0, w, h, lk.edge); f.Rect(K, K, w - 2 * K, h - 2 * K, sel ? CardBodySel : CardBody);
-            f.Rect(K, K, w - 2 * K, 61 * K, lk.head); f.Rect(K, 62 * K, w - 2 * K, K, lk.edge);
-            if (lk.dbl) f.Rect(K, 64 * K, w - 2 * K, K, lk.edge2);
-            int ax = (w - 216) / 2 / K * K, ay = 4 * K;
-            if (lk.stars)        // 伝説: 絵の後ろの地に星 (枠の光と同じ拍で瞬く)
-            {
-                var rng = new System.Random(7);
-                for (int k = 0; k < 14; k++)
-                {
-                    int x = (2 + rng.Next(w / K - 4)) * K, y = (2 + rng.Next(58)) * K; bool big = rng.Next(4) == 0;
-                    if (x > ax - 2 * K && x < ax + 216 + K) continue;
-                    int ph = (k * 3 + _glintTick / 2) % 7; if (ph == 0) continue;
-                    f.Rect(x, y, K, K, Mix(lk.head, new Color32(255, 255, 255, 255), ph == 1 ? 0.45f : big ? 1f : 0.85f));
-                }
-                _glintOn = true;
-            }
-            if (lk.orn > 0)      // 角の飾り (内側 3 dot・長さ orn dot)
-            {
-                int a = 3 * K, L = lk.orn * K;
-                f.Rect(a, a, L, K, lk.edge); f.Rect(a, a, K, L, lk.edge); f.Rect(w - a - L, a, L, K, lk.edge); f.Rect(w - a - K, a, K, L, lk.edge);
-                f.Rect(a, h - a - K, L, K, lk.edge); f.Rect(a, h - a - L, K, L, lk.edge); f.Rect(w - a - L, h - a - K, L, K, lk.edge); f.Rect(w - a - K, h - a - L, K, L, lk.edge);
-            }
-            if (curse) Outline(f, 2 * K, 2 * K, w - 4 * K, h - 4 * K, CurseRed);
-            ArtHi(f, it, ax, ay);
-            // 名前: 字の 1 ドット = 6 画素 (1.5 倍)。 1 行に入らなければ 4 画素 (等倍)
-            string name = it.name ?? ""; int nk = Game2DJpFont.Width(name) * 6 <= w - 56 ? 6 : 4;
-            if (nk == 4) name = Game2DJpFont.Clip(name, (w - 8 * K) / 4);
-            TextK(f, name, (w - Game2DJpFont.Width(name) * nk) / 2, 68 * K + (nk == 6 ? 0 : 12), nk, it.disabled ? Game2DKit.Faint : lk.name);
-            int dy = 93 * K;
-            if (!string.IsNullOrEmpty(it.axis))      // 軸バッジ (無軸は非表示・1 dot 格子 K に揃えて内余白を確保)
-            {
-                const int AK = 3;
-                string axLab = Game2DJpFont.Clip(it.axis, (w - 16 * K) / AK);
-                int twAx = Game2DJpFont.Width(axLab) * AK;
-                int bw = ((twAx + 8 * K + K - 1) / K) * K, bh = 12 * K;
-                int bx = (w - bw) / 2 / K * K, by = 87 * K;
-                var ac = it.disabled ? Game2DKit.Faint : AxisColorOf(it.axis);
-                f.Rect(bx, by, bw, bh, Mix(sel ? CardBodySel : CardBody, ac, 0.22f));
-                Outline(f, bx, by, bw, bh, ac);
-                TextK(f, axLab, bx + (bw - twAx) / 2, by + (bh - Game2DJpFont.Cell * AK) / 2, AK, it.disabled ? Game2DKit.Dim : Mix(ac, FlashCol, 0.25f));
-                dy = by + bh + 3 * K;
-            }
-            string val = curse ? it.curse : it.max > 0 ? it.count + "/" + it.max : it.value;
-            if (!string.IsNullOrEmpty(val))
-            {
-                val = Game2DJpFont.Clip(val, (w - 8 * K) / 4);
-                int vy = !string.IsNullOrEmpty(it.axis) ? dy - 2 * K : 89 * K;
-                TextK(f, val, (w - Game2DJpFont.Width(val) * 4) / 2, vy, 4, curse ? CurseRed : Game2DKit.Gold);
-                dy = vy + 17 * K;
-            }
-            bool hasFoot = !string.IsNullOrEmpty(it.sub);
-            const int DK = 3; int mx = 7 * K, tw = (w - 2 * mx) / DK;
-            int footY = h - 4 * K - Game2DJpFont.Cell * DK;
-            int footRuleY = footY - 2 * K;
-            int descEnd = hasFoot ? footRuleY - 2 * K : h - 3 * K;
-            if (!string.IsNullOrEmpty(it.desc))
-            {
-                // 説明: 字の 1 ドット = 3 画素 (0.75 倍)・行の送り 14 ドット (括弧内の安全弁キャップ注記は自動で淡色化)
-                int pitch = 14 * DK, maxLines = Mathf.Max(1, (descEnd - dy) / pitch);
-                var lines = Game2DJpFont.Lines(it.desc, tw);
-                if (lines.Count > maxLines) { pitch = 13 * DK; maxLines = Mathf.Max(1, (descEnd + K - dy) / pitch); }      // 入り切らない時だけ行の間を 1 ドット詰める
-                int nl = Mathf.Min(lines.Count, maxLines);
-                var drawn = new List<string>(nl);
-                for (int i = 0; i < nl; i++)
-                    drawn.Add(i == nl - 1 && lines.Count > nl ? Game2DJpFont.Clip(lines[i] + "…", tw) : lines[i]);
-                var dimMask = BuildCapDimMask(drawn, nl);
-                var ink = it.disabled ? Game2DKit.Faint : Game2DKit.Ink;
-                var dimInk = it.disabled ? Game2DKit.Faint : Game2DKit.Dim;
-                for (int i = 0; i < nl; i++)
-                    DrawTermLineDimmedHi(f, drawn[i], mx, dy + i * pitch, DK, ink, dimInk, dimMask != null ? dimMask[i] : null, ox, oy, pitch, hits);
-            }
-            if (hasFoot)
-            {
-                f.Rect(mx, footRuleY, w - 2 * mx, K, Game2DKit.Off);
-                string subTxt = Game2DJpFont.Clip(it.sub, tw);
-                int subW = Game2DJpFont.Width(subTxt) * DK;
-                var subCol = it.disabled ? Game2DKit.Faint : !string.IsNullOrEmpty(it.axis) ? Mix(AxisColorOf(it.axis), FlashCol, 0.25f) : Game2DKit.Dim;
-                TextK(f, subTxt, (w - subW) / 2, footY, DK, subCol);
-            }
-        }
 
         /// <summary>カードの絵 (既定 216 画素四方 = 枠の絵 18 の 12 倍・升目の窓はアイコン幅に合わせた整数倍): 端子の札 (artWide)・賽の面 (art18) か、 アイコン (16 → 16*U) + レアリティの枠。 地は枠の内側だけ塗る (枠の角は後ろの地が見える)。</summary>
         private void ArtHi(KitPix f, ModalItem it, int ax, int ay, int sizePx = 216)

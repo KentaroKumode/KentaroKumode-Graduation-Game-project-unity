@@ -100,7 +100,7 @@ namespace UI.Game2D
                 lx = x; ly = y; dash++;
                 if (dash % 5 >= 3) continue;                                    // 破線 (3 描いて 2 空ける) がコマごとに流れる
                 bool hot = Hash01(k / 6, frame + 17) < (phase >= 3 ? 0.40f : 0.20f);
-                PutA(x, y, hot ? ColStormEmber : ColStormEdge, 0.76f);
+                PutChartA(x, y, hot ? ColStormEmber : ColStormEdge, 0.76f);
             }
         }
 

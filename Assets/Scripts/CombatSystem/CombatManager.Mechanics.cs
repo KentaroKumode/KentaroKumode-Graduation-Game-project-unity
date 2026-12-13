@@ -203,64 +203,47 @@ namespace CombatSystem
             else foreach (int i in rerolled) playerDice[i] = v;
         }
 
-        /// <summary>振り直し 1 回の費用 (充電) の 1 か所 (2026-11-16)。 = 振る個数 × この戦闘で何回目か + 時限デバフ〈無力感〉の上乗せ (+1)。
-        /// 無料の振り直し (〈特別・対〉) は 0 で、 上乗せも足さない。 本体の支払い・画面の費用の表示 (<see cref="TurnPause.rerollCost"/>)・
-        /// BOT の振り直しの方策 (AutoRunner.MutualRerollPolicy) がここを読む。 式の正本は <see cref="EventSystem.TimedEffects.TimedDebuffRule.RerollCost"/>。</summary>
-        public static int RerollCostNow(int diceCount, int nth, bool free)
+        /// <summary>全ビルド共通の 1 戦闘あたりの基本振り直し回数 (充電から完全分離・2026-12-12)。</summary>
+        public const int BaseRerollsPerCombat = 1;
+
+        /// <summary>戦闘開始時の振り直し回数: 基本 1 (−〈無力感〉−〈重い賽〉、下限 0) ＋ 各追加源最大 +1 (〈火薬の革袋〉・整備盤〈再調整クロック〉等)。</summary>
+        public static int CalcInitialRerolls(GameLoop.RunState run)
         {
-            if (DiePassives.FreeRerollByDie(GameLoop.GameManager.Instance?.Run)) return 0;      // 賭場の賽 (ADR-0015): 充電は払わない (代わりに HP を払う・RerollPhase)
-            int cost = EventSystem.TimedEffects.TimedDebuffRule.RerollCost(diceCount, nth, free,
-                EventSystem.TimedEffects.TimedDebuffRule.RerollSurcharge(GameLoop.GameManager.Instance?.Run?.timedDebuffs)
-                + MetaProgression.MetaDebuffApplicator.GetRerollSurcharge());   // 挑戦カード〈重い賽〉+N (無料の振り直しには足さない)
-            var ctx = PassiveSkillManager.Instance?.Context;
-            return ctx != null ? ctx.ChargeCostNow(cost) : cost;   // 〈過負荷チューナー〉: 過充電の間 −1 (最低 1・2026-11-20)
+            int baseRr = BaseRerollsPerCombat
+                - (EventSystem.TimedEffects.TimedDebuffRule.Has(run?.timedDebuffs, EventSystem.TimedEffects.TimedDebuffRule.HelplessName) ? 1 : 0)
+                - (MetaProgression.MetaDebuffApplicator.GetRerollSurcharge() > 0 ? 1 : 0);
+            if (baseRr < 0) baseRr = 0;
+            int bonus = (AxisRules.Owns(run, GameLoop.ItemIds.SupportPowderPouch) ? 1 : 0)
+                      + (MetaProgression.MetaBuffApplicator.GetSparkRoleFreeRerolls() > 0 ? 1 : 0);
+            return baseRr + bonus;
         }
 
-        /// <summary>この戦闘で振り直しを 1 回でもした (無料も・ctx.accumulatedValues・〈火薬の革袋〉の「戦闘の最初の振り直し」)。</summary>
+        /// <summary>振り直し 1 回の充電費用 (充電から完全分離したため常に 0)。 既存呼び出し互換用。</summary>
+        public static int RerollCostNow(int diceCount, int nth, bool free) => 0;
+
+        /// <summary>この戦闘で振り直しを 1 回でもした印 (ctx.accumulatedValues)。</summary>
         private const string RerolledKey = "role.rerolled";
 
-        /// <summary>このターン、 次の振り直しに使える無料の回数: 前のターンから持ち越した無料 (〈特別・対〉〈負け越しの賽〉・
-        /// currentBuffs の <see cref="YachtRoleEffects.FreeRerollKey"/>) と、 〈火薬の革袋〉(この戦闘でまだ振り直していなければ 1) と、 整備盤の無料振り直し。
-        /// 本体の支払い (<see cref="RerollPhase"/>)・画面の費用・BOT の振り直しの方策が同じ関数を読む。</summary>
+        /// <summary>この戦闘で残っている無料振り直し回数 (基本 1 + 各追加源最大 +1、充電コスト無し)。</summary>
         public static int FreeRerollsLeft(CombatContext ctx)
-        {
-            if (ctx == null) return 0;
-            int n = ctx.currentBuffs.TryGetValue(YachtRoleEffects.FreeRerollKey, out float f) ? Mathf.Max(0, (int)f) : 0;
-            if (ctx.GetAccumulated(RerolledKey) <= 0f && AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.SupportPowderPouch)) n++;
-            return n + SparkRoleFreeLeft(ctx);
-        }
+            => ctx != null ? Math.Max(0, ctx.rerollsRemaining) : 0;
 
-        /// <summary>今の ctx での、 次の振り直し 1 回の費用 (無料の回数を読む)。 本体・画面・BOT の 1 か所。</summary>
-        public static int RerollCostNow(CombatContext ctx, int diceCount, int nth)
-        {
-            return RerollCostNow(diceCount, nth, FreeRerollsLeft(ctx) > 0);
-        }
+        /// <summary>今の状態で振り直しできるか (無料残 > 0、または〈賭場の賽〉で HP が足りる)。</summary>
+        public static bool CanRerollNow(CombatContext ctx, GameLoop.RunState run, int playerHp)
+            => FreeRerollsLeft(ctx) > 0 || (DiePassives.FreeRerollByDie(run) && playerHp > DiePassives.GambleHpCost);
 
-        /// <summary>振り直しを 1 回払った後: 無料を使ったなら 1 つ減らす (〈火薬の革袋〉の分が先 ── 戦闘の最初の振り直し)。 振り直した印を立てる。</summary>
+        /// <summary>今の ctx での次の振り直し 1 回の充電費用 (常に 0)。</summary>
+        public static int RerollCostNow(CombatContext ctx, int diceCount, int nth) => 0;
+
+        /// <summary>振り直しを 1 回実行した後: 無料残を 1 つ減らし、振り直した印を立てる。</summary>
         private static void NoteRerollPaid(CombatContext ctx, bool usedFree)
         {
-            bool bag = ctx.GetAccumulated(RerolledKey) <= 0f && AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.SupportPowderPouch);
-            // 使う順: 〈火薬の革袋〉(戦闘の最初の 1 回) → 〈特別・対〉など (ターンの終わりに消える) → 整備盤の無料振り直し (この戦闘の残り)
-            if (usedFree && !bag)
-            {
-                if (ctx.currentBuffs.TryGetValue(YachtRoleEffects.FreeRerollKey, out float f) && f >= 1f)
-                    ctx.currentBuffs[YachtRoleEffects.FreeRerollKey] = Mathf.Max(0f, f - 1f);
-                else if (SparkRoleFreeLeft(ctx) > 0)
-                    ctx.accumulatedValues[SparkRoleFreeUsedKey] = (ctx.accumulatedValues.TryGetValue(SparkRoleFreeUsedKey, out float u) ? u : 0f) + 1f;
-            }
-            if (usedFree && bag) Debug.Log("[火薬の革袋] この戦闘の最初の振り直しは無料");
+            if (usedFree && ctx.rerollsRemaining > 0) ctx.rerollsRemaining--;
             ctx.accumulatedValues[RerolledKey] = 1;
         }
 
-        /// <summary>種火・役 (2026-11-21) の無料の振り直しのうち、 この戦闘で使った回数 (CombatContext.accumulatedValues・戦闘ごとに作り直される)。</summary>
+        /// <summary>種火・役 (互換用キー)。</summary>
         public const string SparkRoleFreeUsedKey = "sparkRoleFreeUsed";
-
-        /// <summary>種火・役の無料の振り直しの、 この戦闘の残り。</summary>
-        private static int SparkRoleFreeLeft(CombatContext ctx)
-        {
-            int used = ctx.accumulatedValues.TryGetValue(SparkRoleFreeUsedKey, out float u) ? (int)u : 0;
-            return Mathf.Max(0, MetaProgression.MetaBuffApplicator.GetSparkRoleFreeRerolls() - used);
-        }
 
         /// <summary>敵の攻撃の予告の値 (敵の攻撃を下げる効果と自分の防御を掛けた後)。 **式はここだけ** ── 振り直しの判断の予告 (<see cref="RerollPhase"/>) と
         /// 配線の予告 (相互攻撃のターン) の 2 か所が呼ぶ。 別々に書くと、 効果を足した時に片方が古いまま残り、 「決める」を押すと数字が変わる。
@@ -319,13 +302,11 @@ namespace CombatSystem
 
             // 〈特別・対〉(前ターン成立): 次のリロール N 回 (既定 2) を無料にする。 数えるのは FreeRerollsLeft (〈擦り切れた賽袋〉ほか・2026-11-21)
 
-            // **全部振り直し・費用は戦闘の中で上がる (2026-10-17)。**
-            //   旧規則は「選んだダイスだけ・費用 = 個数 × そのターンで何回目か」で、 回目がターンごとに戻るうえ
-            //   1〜2 個を刻んで追えたので、 充電さえあれば役がほぼ任意に作れた (〈極〉が設計 0.077%/T → 充電 12 で約 10%)。
-            //   いまは (1) 方策の pick は「振るかどうか」だけを表し、 中身は読まない ── 振り直せない面以外を全部振る
-            //   (2) 費用 = 振り直す個数 × (この戦闘で払った回数 + 1)。 ターンでは戻らない。 docs/GAME.md §6-3。
-            //   (3) 時限デバフ〈無力感〉(2026-11-16) を持っていれば毎回 +1 (無料の振り直しには足さない)。 式は RerollCostNow の 1 か所。
-            bool appraiser = GameLoop.EquippedDie.IdOf(GameLoop.GameManager.Instance?.Run) == GameLoop.DieIds.Appraiser;   // 目利きの賽
+            // **全部振り直し・充電から分離した回数制 (2026-12-12)。**
+            //   基本 1 戦闘 1 回 (〈無力感〉〈重い賽〉で −1) ＋ 各追加源 (〈特別・対〉〈火薬の革袋〉〈負け越しの賽〉整備盤) は各最大 +1 回。
+            //   回数切れ後は〈賭場の賽〉のみ HP −1 で追加振り直し可。 〈目利きの賽〉の 1 個残しは店割引リワークに伴い廃止。
+            var runNow = GameLoop.GameManager.Instance?.Run;
+            bool hasGambleDie = DiePassives.FreeRerollByDie(runNow);
             int attempt = 1;   // このターンの何回目か (乱数の添字にだけ使う)
             int guard = 16;    // 方策が空でない配列を返し続けても止まるようにする
             var rerollIdx = new List<int>(playerDice.Length);
@@ -336,35 +317,29 @@ namespace CombatSystem
                 if (_interactiveTurn)
                 {
                     _pause.Set(TurnPauseKind.Reroll, playerDice, playerFaceIdx, tele);
-                    _pause.rerollCost = RerollCostNow(ctx, playerDice.Length, nth);
+                    _pause.rerollCost = 0;
+                    _pause.rerollsLeft = FreeRerollsLeft(ctx);
                     // 振り直すかを決める時も手札と場を見せる (手札は振り直しで変わらない)。 敵の攻撃は予告の近似で組む
                     if (_deck != null) { _pause.board = _deck.board; _pause.terminalEnv = TerminalEnvNow(ctx, tele.enemyAttackValue); _pause.terminalState = _deck.state; }
                     yield return _pause;
-                    pick = !_pause.reroll ? null
-                         : appraiser ? AllDiceIndexExcept(playerDice.Length, _pause.rerollKeep) : AllDiceIndex(playerDice.Length);
+                    pick = !_pause.reroll ? null : AllDiceIndex(playerDice.Length);
                 }
                 else pick = RerollPolicy(playerDice, tele, nth);
                 if (pick == null || pick.Length == 0) break;
 
-                // ADR-0011: 振り直せない面は無い。 常に全ダイスを振り直す。
-                //   例外は目利きの賽 (ADR-0015): 方策 / 画面が 1 つ除いた添字を返したら、 その目を残して残りを振る。
+                // 常に全ダイスを振り直す。
                 rerollIdx.Clear();
-                if (appraiser && pick.Length == playerDice.Length - 1)
-                    foreach (int i in pick) { if (i >= 0 && i < playerDice.Length) rerollIdx.Add(i); }
-                else for (int i = 0; i < playerDice.Length; i++) rerollIdx.Add(i);
+                for (int i = 0; i < playerDice.Length; i++) rerollIdx.Add(i);
 
                 bool usedFree = FreeRerollsLeft(ctx) > 0;
-                int cost = RerollCostNow(ctx, rerollIdx.Count, nth);   // 〈無力感〉の +1 もここ (無料の時は足さない)
-                // 賭場の賽 (ADR-0015): 充電の代わりに HP を払う。 HP が払えない (払うと 0 になる) なら振り直せない
-                bool gamble = DiePassives.FreeRerollByDie(GameLoop.GameManager.Instance?.Run);
-                if (gamble && playerHP <= DiePassives.GambleHpCost) break;
-                if (!ctx.ConsumeCharge(cost)) break;   // 払えなければそこで打ち切り
+                bool gamblePay = !usedFree && hasGambleDie;
+                if (!usedFree && (!gamblePay || playerHP <= DiePassives.GambleHpCost)) break;
                 NoteRerollPaid(ctx, usedFree);
-                if (gamble)
+                if (gamblePay)
                 {
                     playerHP -= DiePassives.GambleHpCost;
                     ctx.playerCurrentHP = playerHP;
-                    if (Debug.unityLogger.logEnabled) Debug.Log($"[賽] 賭場の賽: 振り直しの代わりに HP −{DiePassives.GambleHpCost} → {playerHP}");
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[賽] 賭場の賽: 回数切れ後の振り直し HP −{DiePassives.GambleHpCost} → {playerHP}");
                 }
 
                 for (int k = 0; k < rerollIdx.Count; k++)
@@ -386,9 +361,9 @@ namespace CombatSystem
                 ReapplyDicePenaltiesAfterReroll(playerDice, playerFaceIdx, rerollIdx);
                 if (!usedFree) ctx.rerollsThisCombat++;
                 ctx.rerollsThisTurn++;
-                CombatStats.RerollStats[0]++; CombatStats.RerollStats[1] += rerollIdx.Count; CombatStats.RerollStats[2] += cost;
+                CombatStats.RerollStats[0]++; CombatStats.RerollStats[1] += rerollIdx.Count;
                 MetaProgression.Achievements.AchievementService.NoteReroll();
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[リロール] 戦闘{ctx.rerollsThisCombat}回目 {rerollIdx.Count}個 (全部) / 充電-{cost} → 残{ctx.GetCharge()}");
+                if (Debug.unityLogger.logEnabled) Debug.Log($"[リロール] 戦闘{ctx.rerollsThisCombat}回目 {rerollIdx.Count}個 / 残回数{ctx.rerollsRemaining}");
                 attempt++;
             }
 
@@ -431,6 +406,7 @@ namespace CombatSystem
                 }
                 playerHP = 1;
                 if (ctx != null) ctx.playerCurrentHP = playerHP;
+                GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Gravestone, playerMaxHP, 1, playerMaxHP);
                 Debug.Log("[賽] 墓標の賽が砕けた: HP 1 で踏みとどまり、 角の取れた賽に戻った");
                 return;
             }

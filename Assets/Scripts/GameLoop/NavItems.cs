@@ -51,7 +51,7 @@ namespace GameLoop
             if (Has(run, ItemIds.NavMirrorCharm)) mask |= 1 << 4;
             if (Has(run, ItemIds.NavNightRing))   mask |= 1 << 5;
             if (Has(run, ItemIds.NavBirdCompass)) mask |= 1 << 6;
-            if (Has(run, ItemIds.NavOutpostFlag)) mask |= 1 << 7;
+            // 〈前哨の旗〉→〈先陣の軍旗〉(2026-12-11): 汎用戦闘レジェへリワーク済みのため航行パークは付与しない
             if (Has(run, ItemIds.NavOiledBoots))  mask |= 1 << 8;
             int metaVision = MetaProgression.MetaBuffApplicator.GetVisionBonus();     // 整備盤〈探査レーダー〉: 視界 +N 歩 (2026-11-23)
             if (metaVision > 0) mask |= (metaVision & 0xF) << 16;
@@ -91,12 +91,11 @@ namespace GameLoop
         public static int GoldAfterFlee(RunState run, int coins, int halved)
             => Has(run, ItemIds.NavFleetCharm) ? coins - coins / 4 : halved;
 
-        /// <summary>〈追っ手殺しの刃〉: 追跡者の戦闘に 2 体目 (手下・猟犬) が付かない。</summary>
-        public static bool PursuerSolo(RunState run) => Has(run, ItemIds.NavHunterBlade);
+        /// <summary>旧〈追っ手殺しの刃〉(2026-12-11: 〈狩人の誓約剣〉へリワーク済みのため航行効果は無効)。</summary>
+        public static bool PursuerSolo(RunState run) => false;
 
-        /// <summary>追跡者に勝った時の物資。 〈追っ手殺しの刃〉で ×1.5 (切り上げ)。</summary>
-        public static int PursuerSupply(RunState run)
-            => Has(run, ItemIds.NavHunterBlade) ? (int)System.Math.Ceiling(FreeMapParams.RewardPursuer * HunterSupplyMul) : FreeMapParams.RewardPursuer;
+        /// <summary>追跡者に勝った時の物資 (旧〈追っ手殺しの刃〉の ×1.5 は 2026-12-11 リワークで撤去)。</summary>
+        public static int PursuerSupply(RunState run) => FreeMapParams.RewardPursuer;
 
     }
 }

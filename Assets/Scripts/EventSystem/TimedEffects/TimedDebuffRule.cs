@@ -44,7 +44,7 @@ namespace EventSystem.TimedEffects
         /// <summary>〈無力感〉で振り直し 1 回の費用に足す充電。</summary>
         public const int HelplessRerollSurcharge = 1;
         /// <summary>〈無力感〉の画面の説明。</summary>
-        public const string HelplessDescription = "振り直しの費用 +1。";
+        public const string HelplessDescription = "戦闘の基本振り直し回数 −1。";
 
         // 〈使命感〉は時限バフだが、 〈罪悪感〉と同じ盤面の口 (TerminalEnv) で掛けるのでここに置く。
         /// <summary>〈使命感〉の名前 (event_list.txt の「時限バフ[使命感]」と一致させる)。</summary>

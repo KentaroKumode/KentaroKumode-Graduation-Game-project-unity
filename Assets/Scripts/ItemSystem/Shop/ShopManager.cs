@@ -169,10 +169,17 @@ namespace ItemSystem.Shop
         /// <summary>この棚の作り (入店・リロール) で、 あと何枠の秘宝を 1 段上のレア度で引くか。</summary>
         private int _passUpSlotsLeft;
         private int _diceSilverSlotsLeft;
-        /// <summary>〈黄金の通行手形〉の値引き (秘宝・消耗品・武器・賽の枠の値段に掛ける)。</summary>
+        /// <summary>〈黄金の通行手形〉・〈目利きの賽〉の値引き (秘宝・消耗品・武器・賽の枠の値段に掛ける)。</summary>
         private static int PassPrice(int price)
-            => price > 0 && ItemSystem.PassiveSkills.AxisRules.Owns(GameLoop.GameManager.Instance?.Run, GameLoop.ItemIds.MacroPass)
-                ? Mathf.Max(1, Mathf.CeilToInt(price * PassPriceMul)) : price;
+        {
+            if (price <= 0) return price;
+            var run = GameLoop.GameManager.Instance?.Run;
+            if (ItemSystem.PassiveSkills.AxisRules.Owns(run, GameLoop.ItemIds.MacroPass))
+                price = Mathf.Max(1, Mathf.CeilToInt(price * PassPriceMul));
+            if (CombatSystem.DiePassives.HasAppraiserDiscount(run))
+                price = Mathf.Max(1, Mathf.CeilToInt(price * CombatSystem.DiePassives.AppraiserShopMul));
+            return price;
+        }
         private static int PassUpSlotsFor(RunState run) => run != null && run.OwnsPassive(GameLoop.ItemIds.MacroPass) ? PassUpgradeSlots : 0;
         /// <summary>入店した時の run.coinsSpent (店を出る時に、 この店で使った額を出す)。</summary>
         private int _spentAtOpen;
@@ -872,7 +879,9 @@ namespace ItemSystem.Shop
             MetaProgression.Achievements.AchievementService.NoteShopPurchase(run.coins, countsAsItem: slot.kind != ShopSlotKind.Dice, surcharged: RobberySurchargeActive(run));
             Current.purchaseCount++;
             if (tally && pay < slot.price) { TallyDiscounts++; Log($"〈合札〉: 2 品目以降 {TallyDiscount}G 引き"); }
-            if (tradeIn > 0) Log($"下取り: {run.equippedWeaponId} を {tradeIn}G で引き取り、 差額 {pay}G で乗り換え");
+            if (tradeIn > 0) Log(slot.kind == ShopSlotKind.Dice
+                ? $"下取り: {GameLoop.EquippedDie.Label(GameLoop.EquippedDie.IdOf(run))} を {tradeIn}G で引き取り、 差額 {pay}G で乗り換え"
+                : $"下取り: {run.equippedWeaponId} を {tradeIn}G で引き取り、 差額 {pay}G で乗り換え");
 
             switch (slot.kind)
             {
@@ -1147,13 +1156,20 @@ namespace ItemSystem.Shop
             return true;
         }
 
-        /// <summary>武器の下取り額 (2026-11-11)。 人が別の武器を装備したまま武器の枠を買う時だけ 0 より大きい。
-        /// 額はその武器のレア度の売値 (乱数を引かない ── 画面に出す値と払う値を揃えるため・個別の売値は下限)。</summary>
+        /// <summary>武器・賽の下取り額。
+        /// 武器は人が別武器へ乗り換える時の売値下限、賽は人・BOT 共通で「現在装備中の賽の現在層換算価格の 50%」(2026-12-11)。</summary>
         public int WeaponTradeIn(int slotIndex, RunState run)
         {
-            if (Current == null || run == null || !GameLoop.Loadout.HumanPlaying) return 0;
+            if (Current == null || run == null) return 0;
             if (slotIndex < 0 || slotIndex >= Current.slots.Count) return 0;
             var slot = Current.slots[slotIndex];
+            if (slot.kind == ShopSlotKind.Dice)
+            {
+                string curDie = GameLoop.EquippedDie.IdOf(run);
+                if (string.IsNullOrEmpty(curDie) || curDie == slot.itemId) return 0;
+                return ExpectedShopPrice(curDie, run) / 2;
+            }
+            if (!GameLoop.Loadout.HumanPlaying) return 0;
             if (slot.kind != ShopSlotKind.Weapon || string.IsNullOrEmpty(run.equippedWeaponId) || run.equippedWeaponId == slot.itemId) return 0;
             if (ItemDatabase.Instance?.GetItem(run.equippedWeaponId) == null) return 0;
             SellRange(run.equippedWeaponId, out int min, out _);

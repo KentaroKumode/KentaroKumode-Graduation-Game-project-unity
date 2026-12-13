@@ -152,6 +152,13 @@ namespace UI
             }
         }
 
+        /// <summary>キーボード決定など外部からクリックを発火する (InputLocked 中は無視)。</summary>
+        public void TriggerClick()
+        {
+            if (InputLocked) return;
+            Fire();
+        }
+
         private void Fire()
         {
             onClick?.Invoke();

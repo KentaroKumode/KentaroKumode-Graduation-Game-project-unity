@@ -27,7 +27,7 @@ namespace CombatSystem
         /// <summary>ジャスト防御の許容幅 (既定) / 〈擦り減った小盾〉の上乗せ。</summary>
         public const int JustWidth = 2, WornWidth = 2;
         /// <summary>5e の量: 〈肩当て〉/〈当て布の籠手〉(2 個以上)/〈擦り減った小盾〉(1 個につき)/〈鋲の胸当て〉(予告 12 以上 +3・未満 0)。</summary>
-        public const int PauldronShield = 12, PaddedShield = 6, PaddedNeed = 2, WornPerDie = 2, RivetNeed = 12, RivetHigh = 3, RivetLow = 0;
+        public const int PauldronShield = 16, PaddedShield = 8, PaddedNeed = 2, WornPerDie = 3, RivetNeed = 12, RivetHigh = 6, RivetLow = 0;
 
         /// <summary>ジャスト防御の許容幅。</summary>
         public static int Width(ShieldItems f) => JustWidth + ((f & ShieldItems.Worn) != 0 ? WornWidth : 0) + CardRules.JustWidthAdd;   // 挑戦カード〈見切り〉III: +1

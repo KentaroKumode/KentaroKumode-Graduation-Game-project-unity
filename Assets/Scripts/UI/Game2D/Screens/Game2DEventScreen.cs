@@ -84,7 +84,10 @@ namespace UI.Game2D
         /// <summary>閉じる (すぐ消す)。 出ていなければ何もしない。</summary>
         public static void Hide() { if (_shown && _inst != null) { Game2DSfx.Play("ui_close"); _inst.HideNow(); } else _shown = false; }
 
-        private void HideNow() { _shown = false; Game2DModal.UnlockScreenInput(this); if (_quad != null) _quad.enabled = false; }
+        /// <summary>再描画を予約する (キー操作でのスクロール・選択移動時)。</summary>
+        public static void MarkDirty() { if (_shown && _inst != null) _inst._dirty = true; }
+
+        private void HideNow() { _shown = false; _view?.dieOverlay.Clear(); Game2DModal.UnlockScreenInput(this); if (_quad != null) _quad.enabled = false; }
 
         private bool EnsureQuad()
         {
@@ -108,12 +111,16 @@ namespace UI.Game2D
             if (!_shown) return;
             if (GameHooks.BotDriving || Application.isBatchMode) { HideNow(); return; }
             if (_fadeT < FadeSec) { _fadeT += Mathf.Min(0.05f, Time.unscaledDeltaTime); ApplyFade(); }
+            if (_view != null && _view.TickOverlay(Time.unscaledDeltaTime)) _dirty = true;
             if (_view != null && !Game2DTutorial.Blocking && !Game2DModal.WindowActive)      // 手引きの板・窓が上にある間は押させない
             {
                 var local = default(Vector2);
                 bool inside = _mv != null && Game2DPointer.TryLcdDot(_mv.screen, out local);      // 湾曲を戻した液晶の dot (変換は TryLcdDot の中)
-                bool click = inside && _fadeT >= FadeSec && Input.GetMouseButtonDown(0);
-                if (_view.Pointer(local, inside, click)) _dirty = true;
+                bool ready = _fadeT >= FadeSec;
+                bool click = inside && ready && Input.GetMouseButtonDown(0);
+                float wheel = ready ? Input.mouseScrollDelta.y : 0f;
+                bool held = ready && Input.GetMouseButton(0);
+                if (_view.Pointer(local, inside, click, wheel, held)) _dirty = true;
             }
             if (_dirty && _shown) Redraw();
         }

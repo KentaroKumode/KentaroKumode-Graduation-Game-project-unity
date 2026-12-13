@@ -121,6 +121,13 @@ namespace CombatSystem
             // 〈柔軟な戦略〉: 基本以外の発動が累計 N 回ごとに与ダメージ +10%。 このターンに引いて場にある時だけ効く
             //   (2026-11-20〜 説明文どおり「端子の効果」として。 旧: ランの山札に入っていれば、 引かなくても毎ターン効いた)。 累計は引いていない間も数える
             //   素と強化した〈柔軟な戦略＋〉は別の端子 (両方が場にあれば両方効く・同じ名前の 2 枚目は足さない)
+            // 〈激昂〉(2026-12-11): この戦闘中に積んだ永続与ダメージ +%
+            if (_deck.state.battleOutgoingPct > 0f)
+            {
+                ctx.AddOutgoingPct(_deck.state.battleOutgoingPct);
+                if (ComboAttribution.Recording)
+                    ComboAttribution.NoteTurnOutgoing("", TerminalCards.DisplayNameOf(TerminalIds.Amplifier), false, _deck.state.battleOutgoingPct);
+            }
             for (int i = 0; i < CounterTerminalIds.Length; i++)
             {
                 string cid = CounterTerminalIds[i];
@@ -160,6 +167,7 @@ namespace CombatSystem
             int burstTurn = (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.BurstTurnKey);
             e.heatHot = burstTurn > 0 && (burstTurn == ctx.currentTurn || burstTurn == ctx.currentTurn - 1);
             e.hpLostBattle = _hpAtCombatStart - playerHP + ctx.healAppliedTotal > 0;      // CombatResult.HpLostThisCombat と同じ数え方 (〈応急箱〉)
+            e.prevTurnHpLoss = ctx.prevTurnEnemyHpLoss;                                    // 基本〈応急処置〉: 前ターンの敵攻撃による実被弾 HP
             // 賽のパッシブ (ADR-0015・DiePassives)
             e.dieId = GameLoop.EquippedDie.IdOf(run);
             e.diceRerolled = ctx.rerollsThisTurn > 0;
@@ -277,6 +285,7 @@ namespace CombatSystem
             if (o.forceCrit) ctx.forceCritical = true;
             if (o.critMultAdd > 0f) ctx.criticalMultiplier += o.critMultAdd;      // 会心倍率は毎ターン組み直されるので、 このターンだけ効く
             if (o.outgoingPctAdd > 0f) ctx.AddOutgoingPct(o.outgoingPctAdd);
+            if (o.bossGaugeAdd > 0) AddBossGauge(o.bossGaugeAdd);      // 〈牽制斬り〉: ボスの混乱 +2 (強化 +3)
             if (o.enemyAttackMul < 1f)
             {
                 enemyAtkValue = Math.Max(0, Mathf.RoundToInt(enemyAtkValue * o.enemyAttackMul));
@@ -532,7 +541,9 @@ namespace CombatSystem
         private void SettleParry(TerminalOutcome o, int blocked)
         {
             if (_deck == null || o == null || (o.parryBlock <= 0 && o.parryStore <= 0)) return;
-            _deck.state.storedAttackNext = Math.Max(0, _deck.state.storedAttackNext + blocked - o.parryStore);
+            int mul = o.parryMulPct > 0 ? o.parryMulPct : 100;
+            int actual = blocked * mul / 100;
+            _deck.state.storedAttackNext = Math.Max(0, _deck.state.storedAttackNext + actual - o.parryStore);
         }
 
         /// <summary>このターンに発動した端子の合図 (#319): 発動・使い捨て・〈火葬の剣〉が外した端子。 知らせるだけ。</summary>

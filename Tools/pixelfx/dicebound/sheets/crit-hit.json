@@ -342,7 +342,8 @@
     84,
     106
    ],
-   "loop": false
+   "loop": false,
+   "scale": 2
   }
  }
 }

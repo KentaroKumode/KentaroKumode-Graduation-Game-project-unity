@@ -11,6 +11,7 @@ namespace UI.Game2D
     internal static class MetaBoardArt
     {
         private static readonly Dictionary<string, KitSrc> _cache = new Dictionary<string, KitSrc>();
+        private static readonly Dictionary<string, Vector2Int> _iconCenters = new Dictionary<string, Vector2Int>();
 
         /// <summary>部品の絵 (無ければ null・呼ぶ側は長方形で代える)。 trim = 透明な余白を切り落とす。</summary>
         public static KitSrc Get(string name, bool trim = true)
@@ -22,7 +23,7 @@ namespace UI.Game2D
             {
                 var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                 if (t.LoadImage(ta.bytes)) s = KitSrc.From(t);
-                Object.Destroy(t);
+                if (Application.isPlaying) Object.Destroy(t); else Object.DestroyImmediate(t);
                 if (s != null && trim) s = Trim(s);
             }
             _cache[key] = s;
@@ -38,6 +39,117 @@ namespace UI.Game2D
             r.px = new Color32[r.w * r.h];
             for (int y = 0; y < r.h; y++) System.Array.Copy(s.px, (y0 + y) * s.w + x0, r.px, y * r.w, r.w);
             return r;
+        }
+
+        private static string ChipAssetName(string shape) => shape switch
+        {
+            "1" => "chip_1", "I2" => "chip_i2", "I3" => "chip_i3", "L3" => "chip_l",
+            "T" => "chip_t", "O" => "chip_o", "S" => "chip_s", "Z" => "chip_z",
+            _ => "chip_1",
+        };
+
+        /// <summary>90 度時計回り回転 (1 回)。</summary>
+        private static KitSrc RotateCw90(KitSrc s)
+        {
+            var r = new KitSrc { w = s.h, h = s.w, px = new Color32[s.w * s.h] };
+            for (int y = 0; y < s.h; y++)
+                for (int x = 0; x < s.w; x++)
+                    r.px[x * r.w + (s.h - 1 - y)] = s.px[y * s.w + x];
+            return r;
+        }
+
+        /// <summary>チップ専用ドット絵 (Resources/Game2D/MetaBoard/chip_*.png.bytes) をトリム＆時計回り rot 回転して返す。
+        /// chip_l のみ原画が MetaBoard.ShapeCells("L3") に対し +90° (rot=1) 向きのため、基準を -90° (+3) 補正する。</summary>
+        public static KitSrc ChipSprite(string shape, int rot)
+        {
+            int r = ((rot % 4) + 4) % 4;
+            string key = "chip#" + shape + "#" + r;
+            if (_cache.TryGetValue(key, out var cached)) return cached;
+            var baseSrc = Get(ChipAssetName(shape), trim: true);
+            if (baseSrc == null) { _cache[key] = null; return null; }
+            int cwSteps = shape == "L3" ? (r + 3) & 3 : r;
+            var cur = baseSrc;
+            for (int i = 0; i < cwSteps; i++) cur = RotateCw90(cur);
+            _cache[key] = cur;
+            return cur;
+        }
+
+        /// <summary>形状ごとの物理回転中心 (ChipSprite(shape, rot) のローカル座標)。
+        /// T字 = 3マスと1マスの接合部、L字 = 内側の角、I2/S/Z = 中央ブリッジ、1/I3/O = 中心。</summary>
+        public static Vector2 ChipPivotLocal(string shape, int rot)
+        {
+            var baseSp = ChipSprite(shape, 0);
+            float w = baseSp != null ? baseSp.w : 26f;
+            float h = baseSp != null ? baseSp.h : 26f;
+            Vector2 p = shape switch
+            {
+                "1"  => new Vector2(12.5f, 12.5f),
+                "I2" => new Vector2(28.5f, 12.5f),
+                "I3" => new Vector2(44.5f, 12.5f),
+                "L3" => new Vector2(24.5f, 32.5f),
+                "T"  => new Vector2(44.5f, 24.5f),
+                "O"  => new Vector2(28.5f, 28.5f),
+                "S"  => new Vector2(44.5f, 28.5f),
+                "Z"  => new Vector2(44.5f, 28.5f),
+                _    => new Vector2((w - 1f) * 0.5f, (h - 1f) * 0.5f),
+            };
+            int steps = ((rot % 4) + 4) % 4;
+            for (int i = 0; i < steps; i++)
+            {
+                float nx = (h - 1f) - p.y;
+                float ny = p.x;
+                p = new Vector2(nx, ny);
+                float tmp = w; w = h; h = tmp;
+            }
+            return p;
+        }
+
+        public static bool IsLcdCavity(Color32 c) => c.a >= 128 && c.r == 0 && c.g == 0 && c.b == 0;
+        public static bool IsAccentKey(Color32 c) => c.a >= 128 && c.g >= 200 && c.r <= 40 && c.b <= 40;
+
+        /// <summary>チップ内の黒液晶領域に 16×16 アイコンが 1px もはみ出さず収まる最適中心 (ChipSprite ローカル座標)。</summary>
+        public static Vector2Int ChipIconCenter(string shape, int rot)
+        {
+            int r = ((rot % 4) + 4) % 4;
+            string key = shape + "#" + r;
+            if (_iconCenters.TryGetValue(key, out var hit)) return hit;
+            var s = ChipSprite(shape, r);
+            if (s == null) return new Vector2Int(13, 13);
+            long sx = 0, sy = 0, cnt = 0;
+            for (int y = 0; y < s.h; y++)
+                for (int x = 0; x < s.w; x++)
+                    if (IsLcdCavity(s.px[y * s.w + x])) { sx += x; sy += y; cnt++; }
+            float avgX = cnt > 0 ? sx / (float)cnt : s.w * 0.5f;
+            float avgY = cnt > 0 ? sy / (float)cnt : s.h * 0.5f;
+
+            int bestIn = -1, bestPad = -1;
+            float bestDist = float.MaxValue;
+            var best = new Vector2Int(s.w / 2, s.h / 2);
+            for (int cy = 8; cy <= s.h - 8; cy++)
+            {
+                for (int cx = 8; cx <= s.w - 8; cx++)
+                {
+                    int inside = 0;
+                    for (int dy = -8; dy < 8; dy++)
+                        for (int dx = -8; dx < 8; dx++)
+                            if (IsLcdCavity(s.px[(cy + dy) * s.w + (cx + dx)])) inside++;
+                    if (inside < bestIn) continue;
+                    int pad = 0;
+                    for (int dy = -9; dy <= 8; dy++)
+                        for (int dx = -9; dx <= 8; dx++)
+                        {
+                            int lx = cx + dx, ly = cy + dy;
+                            if (lx >= 0 && ly >= 0 && lx < s.w && ly < s.h && IsLcdCavity(s.px[ly * s.w + lx])) pad++;
+                        }
+                    float dist = (cx - avgX) * (cx - avgX) + (cy - avgY) * (cy - avgY);
+                    if (inside > bestIn || (inside == bestIn && (pad > bestPad + 6 || (Mathf.Abs(pad - bestPad) <= 6 && dist < bestDist))))
+                    {
+                        bestIn = inside; bestPad = pad; bestDist = dist; best = new Vector2Int(cx, cy);
+                    }
+                }
+            }
+            _iconCenters[key] = best;
+            return best;
         }
 
         /// <summary>2×2 の面の縁 (明るいドット) を軸の色に染めた写し。 明るさは元のドットのまま (色だけ替える)。</summary>
@@ -99,9 +211,9 @@ namespace UI.Game2D
     /// </summary>
     public sealed class MetaBoardView : IModalCanvas
     {
-        // ── 寸法 (窓の座標・480×270 の液晶の窓 472×258) ──
+        // ── 寸法 (窓の座標・480×270 の液晶の窓 472×258・chip_panel 130×130 の実測ソケット座標: offset=20, 26×26, gap=6) ──
         public const int W = 472, H = 258;
-        private const int PlateX = 16, PlateY = 38, PlateS = 130, CellX = PlateX + 12, CellY = PlateY + 12, Pitch = 36, CellS = 34, Gap = Pitch - CellS;
+        private const int PlateX = 16, PlateY = 38, PlateS = 130, CellX = PlateX + 20, CellY = PlateY + 20, Pitch = 32, CellS = 26, Gap = Pitch - CellS;
         private const int SumX = 16, SumY = PlateY + PlateS + 4, SumW = 132;
         private const int RX = 152, RW = 304, TabY = 40, TabH = 16, ShelfY = 60, RowH = 20, ShelfRows = 5;
         private const int DetY = ShelfY + ShelfRows * RowH + 6, BtnY = 216, BtnW = 70, BtnH = 20, BtnGap = 6;
@@ -195,13 +307,450 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>種火の軸の色 (画面の既存の色・Game2DKit)。</summary>
-        private static Color32 SparkColor(MetaModule? m) => m switch
+        /// <summary>チップ縁のキー色と内蔵液晶アイコンの統一カラー (形状別・2×2 オーバーロードは深紅統一・S/Z は紫維持)。</summary>
+        private static Color32 AccentOf(BoardPanelDef d)
         {
-            MetaModule.SparkCharge => Game2DKit.Blue, MetaModule.SparkRinkai => Game2DKit.Amber, MetaModule.SparkPoison => Game2DKit.Green,
-            MetaModule.SparkBleed => Game2DKit.Red, MetaModule.SparkShield => Game2DKit.Ivory, MetaModule.SparkCrit => Game2DKit.Gold,
-            MetaModule.SparkDeck => Game2DKit.Dim, MetaModule.SparkRole => Game2DKit.Ink, _ => Game2DKit.Ink,
-        };
+            if (d == null) return Game2DKit.Ink;
+            return d.shape switch
+            {
+                "1" => new Color32(0xc8, 0xc0, 0xac, 255),
+                "I2" => new Color32(0x58, 0xb0, 0xe0, 255),
+                "I3" or "L3" => new Color32(0x74, 0xc8, 0x70, 255),
+                "T" => new Color32(0xe6, 0xa4, 0x38, 255),
+                "O" => SparkColor(d.Module),
+                "S" or "Z" => new Color32(0xb8, 0x7c, 0xdc, 255),
+                _ => Game2DKit.Ink,
+            };
+        }
+
+        /// <summary>オーバーロード種火の統一カラー (深紅 #E45448)。</summary>
+        private static Color32 SparkColor(MetaModule? m) => m.HasValue ? new Color32(0xe4, 0x54, 0x48, 255) : Game2DKit.Ink;
+
+        /// <summary>回転アニメーション中のチップ描画 (形状別物理ピボット固定・EaseOutBack 回転＋浮き影＋液晶スタティック・完全不透明)。</summary>
+        private static void DrawChipRotated(KitPix p, BoardPanelDef d, int targetRot, float pivWx, float pivWy, float relAngleDeg, float liftPx, Color32 accent, bool invalidGhost, int noiseFrame, uint noiseSeed)
+        {
+            if (d == null) return;
+            var src = MetaBoardArt.ChipSprite(d.shape, targetRot);
+            if (src == null) return;
+
+            Color32 rimCol = invalidGhost ? Game2DKit.Red : Brighten(accent, 1.18f);
+            Color32 lcdTint = invalidGhost ? Game2DKit.Red : accent;
+            Color32 beamCol = Brighten(lcdTint, 1.45f);
+            Color32 glassBase = new Color32(
+                (byte)Mathf.Min(255, 5 + lcdTint.r * (invalidGhost ? 24 : 6) / 255),
+                (byte)Mathf.Min(255, 6 + lcdTint.g * 6 / 255),
+                (byte)Mathf.Min(255, 8 + lcdTint.b * 6 / 255), 255);
+
+            var pivL = MetaBoardArt.ChipPivotLocal(d.shape, targetRot);
+            float rad = relAngleDeg * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
+            float minRx = float.MaxValue, maxRx = float.MinValue, minRy = float.MaxValue, maxRy = float.MinValue;
+            for (int ci = 0; ci < 4; ci++)
+            {
+                float cx0 = (ci == 1 || ci == 3 ? src.w - 1 : 0) - pivL.x;
+                float cy0 = (ci >= 2 ? src.h - 1 : 0) - pivL.y;
+                float rx = cx0 * cos - cy0 * sin;
+                float ry = cx0 * sin + cy0 * cos;
+                if (rx < minRx) minRx = rx; if (rx > maxRx) maxRx = rx;
+                if (ry < minRy) minRy = ry; if (ry > maxRy) maxRy = ry;
+            }
+            const int clipX0 = 2, clipX1 = RX - 3, clipY0 = 16, clipY1 = H - 4;
+            int minX = Mathf.Max(clipX0, Mathf.FloorToInt(pivWx + minRx - 2f));
+            int maxX = Mathf.Min(clipX1, Mathf.CeilToInt(pivWx + maxRx + 2f));
+            int minY = Mathf.Max(clipY0, Mathf.FloorToInt(pivWy - liftPx + minRy - 2f));
+            int maxY = Mathf.Min(clipY1, Mathf.CeilToInt(pivWy - liftPx + maxRy + 2f));
+
+            // 1. 浮き上がりドロップシャドウ
+            int shOffY = Mathf.Max(1, Mathf.RoundToInt(liftPx + 1.5f));
+            int shMinY = Mathf.Max(clipY0, Mathf.FloorToInt(pivWy + minRy - 2f) + shOffY);
+            int shMaxY = Mathf.Min(clipY1, Mathf.CeilToInt(pivWy + maxRy + 2f) + shOffY);
+            for (int py = shMinY; py <= shMaxY; py++)
+            {
+                float dy = (py - shOffY) - pivWy;
+                for (int px = minX; px <= maxX; px++)
+                {
+                    float dx = (px - 1) - pivWx;
+                    int sx = Mathf.RoundToInt(dx * cos + dy * sin + pivL.x);
+                    int sy = Mathf.RoundToInt(-dx * sin + dy * cos + pivL.y);
+                    if (sx >= 0 && sy >= 0 && sx < src.w && sy < src.h && src.px[sy * src.w + sx].a >= 128)
+                        Blend(p, px, py, Game2DKit.Dark, 0.45f);
+                }
+            }
+
+            // 2. 回転チップ本体 (完全不透明・黒液晶内は方向再同期中の水平ノイズ)
+            float drawPy = pivWy - liftPx;
+            for (int py = minY; py <= maxY; py++)
+            {
+                float dy = py - drawPy;
+                bool evenRow = (py & 1) == 0;
+                uint rowHash = LcdHash(0, py, noiseFrame, noiseSeed);
+                bool hotLine = (rowHash & 7u) == 0u;
+                for (int px = minX; px <= maxX; px++)
+                {
+                    float dx = px - pivWx;
+                    int sx = Mathf.RoundToInt(dx * cos + dy * sin + pivL.x);
+                    int sy = Mathf.RoundToInt(-dx * sin + dy * cos + pivL.y);
+                    if (sx < 0 || sy < 0 || sx >= src.w || sy >= src.h) continue;
+                    var c = src.px[sy * src.w + sx];
+                    if (c.a < 128) continue;
+
+                    Color32 outCol;
+                    if (MetaBoardArt.IsAccentKey(c))
+                    {
+                        outCol = rimCol;
+                    }
+                    else if (MetaBoardArt.IsLcdCavity(c))
+                    {
+                        outCol = evenRow
+                            ? new Color32((byte)Mathf.Max(0, glassBase.r - 2), (byte)Mathf.Max(0, glassBase.g - 2), (byte)Mathf.Max(0, glassBase.b - 2), 255)
+                            : glassBase;
+                        uint h = LcdHash(px, py, noiseFrame, noiseSeed);
+                        int r8 = (int)(h & 255u);
+                        if (hotLine && r8 < 185)
+                        {
+                            var nc = r8 < 45 ? beamCol : lcdTint;
+                            float a = r8 < 45 ? 0.80f : 0.44f;
+                            outCol = new Color32((byte)(outCol.r + (nc.r - outCol.r) * a), (byte)(outCol.g + (nc.g - outCol.g) * a), (byte)(outCol.b + (nc.b - outCol.b) * a), 255);
+                        }
+                        else if (r8 < 102)
+                        {
+                            float a = (r8 & 1) == 0 ? 0.54f : 0.24f;
+                            outCol = new Color32((byte)(outCol.r + (lcdTint.r - outCol.r) * a), (byte)(outCol.g + (lcdTint.g - outCol.g) * a), (byte)(outCol.b + (lcdTint.b - outCol.b) * a), 255);
+                        }
+                    }
+                    else
+                    {
+                        outCol = invalidGhost
+                            ? new Color32((byte)((c.r * 2 + Game2DKit.Red.r) / 3), (byte)(c.g * 2 / 3), (byte)(c.b * 2 / 3), 255)
+                            : new Color32(c.r, c.g, c.b, 255);
+                    }
+                    p.Set(px, py, outCol);
+                }
+            }
+        }
+
+        /// <summary>差し込み先ソケットのガイド枠を盤面上に描く (持ち上げ中のチップの下に見える着地ガイド)。</summary>
+        private static void DrawTargetSlots(KitPix p, int[] cells, Color32 col)
+        {
+            if (cells == null) return;
+            foreach (int c in cells)
+            {
+                var r = CellRect(c);
+                for (int i = 0; i < 4; i++)
+                {
+                    p.Set(r.x + i, r.y, col); p.Set(r.x, r.y + i, col);
+                    p.Set(r.xMax - 1 - i, r.y, col); p.Set(r.xMax - 1, r.y + i, col);
+                    p.Set(r.x + i, r.yMax - 1, col); p.Set(r.x, r.yMax - 1 - i, col);
+                    p.Set(r.xMax - 1 - i, r.yMax - 1, col); p.Set(r.xMax - 1, r.yMax - 1 - i, col);
+                }
+            }
+        }
+
+        /// <summary>配置前ゴーストの四隅に照準ブラケットを描く (透過を使わず配置済みチップと明確に区別する)。</summary>
+        private static void DrawGhostBrackets(KitPix p, BoardPlacement pl, string shape, Color32 col)
+        {
+            var src = MetaBoardArt.ChipSprite(shape, pl.rot);
+            if (src == null) return;
+            int x0 = CellX + pl.col * Pitch - 1;
+            int y0 = CellY + pl.row * Pitch - 1;
+            int x1 = x0 + src.w + 1;
+            int y1 = y0 + src.h + 1;
+            for (int i = 0; i < 4; i++)
+            {
+                p.Set(x0 + i, y0, col); p.Set(x0, y0 + i, col);
+                p.Set(x1 - i, y0, col); p.Set(x1, y0 + i, col);
+                p.Set(x0 + i, y1, col); p.Set(x0, y1 - i, col);
+                p.Set(x1 - i, y1, col); p.Set(x1, y1 - i, col);
+            }
+        }
+
+        /// <summary>1:1 ドット絵をそのまま打つ (chip_panel 用)。</summary>
+        private static void Blit(KitPix p, KitSrc s, int ox, int oy)
+        {
+            if (s == null) return;
+            for (int y = 0; y < s.h; y++)
+                for (int x = 0; x < s.w; x++)
+                {
+                    var c = s.px[y * s.w + x];
+                    if (c.a >= 128) p.Set(ox + x, oy + y, new Color32(c.r, c.g, c.b, 255));
+                }
+        }
+
+        private static uint LcdHash(int x, int y, int tick, uint seed)
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263 + tick * 1442695041) ^ (seed * 2246822519u);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return h ^ (h >> 16);
+        }
+
+        /// <summary>チップ専用ドット絵 + 内蔵液晶ディスプレイ描画 (配置済みソケット座標用・案C 暗室ドットLCDハイブリッド)。</summary>
+        private static void DrawChip(KitPix p, BoardPlacement pl, BoardPanelDef d, Color32 accent, float alpha, bool invalidGhost, int noiseTick, uint noiseSeed, int glintTick = 0)
+        {
+            if (pl == null || d == null) return;
+            DrawChipAt(p, d, pl.rot, CellX + pl.col * Pitch, CellY + pl.row * Pitch, accent, alpha, invalidGhost, noiseTick, noiseSeed, liftedShadow: false, glintTick: glintTick);
+        }
+
+        private static Color32 MixC(Color32 a, Color32 b, float t)
+            => new Color32(
+                (byte)Mathf.Clamp(a.r + (b.r - a.r) * t, 0, 255),
+                (byte)Mathf.Clamp(a.g + (b.g - a.g) * t, 0, 255),
+                (byte)Mathf.Clamp(a.b + (b.b - a.b) * t, 0, 255), 255);
+
+        /// <summary>チップ専用ドット絵 + 内蔵液晶ディスプレイ描画 (案C: 暗室バックライト＋2pxドット格子＋斜めガラス反射＋1px液晶厚み影＋強走査線発光＋8fps微弱走査)。</summary>
+        private static void DrawChipAt(KitPix p, BoardPanelDef d, int rot, int ox, int oy, Color32 accent, float alpha, bool invalidGhost, int noiseTick, uint noiseSeed, bool liftedShadow, int glintTick = 0, float insertBootU = -1f, float insertRimBoost = 0f, bool insertDimLcd = false, int shadowDx = 1, int shadowDy = 3)
+        {
+            if (d == null) return;
+            var src = MetaBoardArt.ChipSprite(d.shape, rot);
+            if (src == null) return;
+
+            const int clipX0 = 2, clipX1 = RX - 3, clipY0 = 16, clipY1 = H - 4;
+            if (liftedShadow)
+            {
+                for (int y = 0; y < src.h; y++)
+                    for (int x = 0; x < src.w; x++)
+                    {
+                        if (src.px[y * src.w + x].a < 128) continue;
+                        int sx = ox + x + shadowDx, sy = oy + y + shadowDy;
+                        if (sx >= clipX0 && sx <= clipX1 && sy >= clipY0 && sy <= clipY1)
+                            Blend(p, sx, sy, Game2DKit.Dark, 0.44f);
+                    }
+            }
+
+            bool noiseOn = noiseTick >= 0 && noiseTick < LcdNoiseLen;
+            bool bootOn = insertBootU >= 0f && insertBootU <= 1.01f;
+            Color32 rimCol = invalidGhost ? Game2DKit.Red
+                : (insertRimBoost > 0.01f ? MixC(accent, new Color32(255, 252, 240, 255), Mathf.Clamp01(insertRimBoost))
+                : (noiseOn && noiseTick < 2 ? Brighten(accent, 1.28f) : accent));
+            Color32 lcdTint = invalidGhost ? Game2DKit.Red : accent;
+            Color32 lcdBase = MixC(new Color32(10, 12, 13, 255), lcdTint, invalidGhost ? 0.28f : 0.20f);
+            if (insertDimLcd) lcdBase = Darken(lcdBase, 0.55f);
+            Color32 glareCol = new Color32(235, 244, 248, 255);
+
+            bool LcdAt(int lx, int ly) => lx >= 0 && ly >= 0 && lx < src.w && ly < src.h && MetaBoardArt.IsLcdCavity(src.px[ly * src.w + lx]);
+
+            // 液晶領域の上下端を拾う (走査線リフレッシュの起点・終点)
+            int lcdY0 = src.h, lcdY1 = -1;
+            for (int y = 0; y < src.h; y++)
+                for (int x = 0; x < src.w; x++)
+                    if (MetaBoardArt.IsLcdCavity(src.px[y * src.w + x]))
+                    {
+                        if (y < lcdY0) lcdY0 = y;
+                        if (y > lcdY1) lcdY1 = y;
+                    }
+            int lcdH = Mathf.Max(1, lcdY1 - lcdY0);
+            int liveScanY = !noiseOn && !bootOn && !insertDimLcd && lcdY1 >= lcdY0 ? lcdY0 + ((glintTick * 3) % (lcdH + 8)) : -99;
+
+            // Pass 1: チップ外装・ピン・アクセント縁・案C液晶ガラス基板 (ドット格子＋斜めガラス反射＋凹みベゼル影＋微弱常時走査)
+            for (int y = 0; y < src.h; y++)
+            {
+                int py = oy + y;
+                if (py < clipY0 || py > clipY1) continue;
+                bool evenRow = (py & 1) == 0;
+                for (int x = 0; x < src.w; x++)
+                {
+                    int px = ox + x;
+                    if (px < clipX0 || px > clipX1) continue;
+                    var c = src.px[y * src.w + x];
+                    if (c.a < 128) continue;
+                    Color32 outCol;
+                    if (MetaBoardArt.IsAccentKey(c))
+                    {
+                        outCol = rimCol;
+                    }
+                    else if (MetaBoardArt.IsLcdCavity(c))
+                    {
+                        Color32 bg = lcdBase;
+                        // 消灯ドットマトリクス格子 (2pxピッチ)
+                        if ((x & 1) == 0 && evenRow) bg = Darken(bg, 0.72f);
+                        else if (evenRow) bg = Darken(bg, 0.82f);
+                        else if ((x & 1) == 0) bg = Darken(bg, 0.90f);
+                        // セルごとの斜めガラス映り込みハイライト
+                        int diag = (x % Pitch) + (y % Pitch);
+                        if (diag == 10 || diag == 11) bg = MixC(bg, glareCol, 0.17f);
+                        else if (diag == 14) bg = MixC(bg, glareCol, 0.10f);
+                        // 凹みガラスの内縁影 (上・左2px暗影／下・右1px微光)
+                        if (!LcdAt(x, y - 1) || !LcdAt(x - 1, y)) bg = Darken(bg, 0.32f);
+                        else if (!LcdAt(x, y - 2)) bg = Darken(bg, 0.60f);
+                        else if (!LcdAt(x, y + 1) || !LcdAt(x + 1, y)) bg = MixC(bg, lcdTint, 0.15f);
+                        // 8fps 常時微弱走査バー
+                        if (y == liveScanY) bg = MixC(bg, lcdTint, 0.14f);
+                        outCol = bg;
+                    }
+                    else
+                    {
+                        outCol = invalidGhost
+                            ? new Color32((byte)((c.r * 2 + Game2DKit.Red.r) / 3), (byte)(c.g * 2 / 3), (byte)(c.b * 2 / 3), 255)
+                            : new Color32(c.r, c.g, c.b, 255);
+                    }
+                    if (alpha >= 0.99f) p.Set(px, py, outCol);
+                    else Blend(p, px, py, outCol, alpha);
+                }
+            }
+
+            if (lcdY1 < lcdY0) return;
+
+            // Pass 2: 液晶キャビティ内クリップ限定で、占有する各マスの中央に 1 つずつ正立アイコン (案C: 1pxガラス厚み落ち影＋強走査線＋ソフト発光) + 回転ノイズ再描画
+            var icon = MetaBoardArt.Get("icons/" + d.id, false);
+            var rotCells = MetaBoard.Rotated(d.shape, rot);
+            int iconOff = (CellS - 16) / 2;   // (26 - 16) / 2 = 5 -> 各マス (3..22) の中央 [5..20] に 2px 余白で収まる
+            bool IconAt(int lx, int ly)
+            {
+                if (icon == null || rotCells == null) return false;
+                for (int k = 0; k < rotCells.Length; k++)
+                {
+                    int ux = lx - (rotCells[k].c * Pitch + iconOff);
+                    int uy = ly - (rotCells[k].r * Pitch + iconOff);
+                    if (ux >= 0 && uy >= 0 && ux < icon.w && uy < icon.h && icon.px[uy * icon.w + ux].a >= 128)
+                        return true;
+                }
+                return false;
+            }
+
+            Color32 iconHi = MixC(lcdTint, new Color32(255, 252, 240, 255), 0.18f + 0.35f * Mathf.Clamp01(insertRimBoost));
+            Color32 iconLo = Darken(iconHi, 0.68f);
+            Color32 beamCol = Brighten(lcdTint, 1.45f);
+            int bootScanY = bootOn ? lcdY0 + Mathf.RoundToInt(lcdH * Mathf.Clamp01(insertBootU)) : 9999;
+            int scanY = -99;
+            if (noiseOn && noiseTick >= 2 && noiseTick <= 5)
+            {
+                float prog = (noiseTick - 1) / 4.5f;
+                scanY = lcdY0 + Mathf.RoundToInt(lcdH * prog);
+            }
+
+            for (int y = lcdY0; y <= lcdY1; y++)
+            {
+                int py = oy + y;
+                if (py < clipY0 || py > clipY1) continue;
+                bool evenRow = (py & 1) == 0;
+                uint rowHash = noiseOn ? LcdHash(0, y, noiseTick, noiseSeed) : 0u;
+                bool hotLine = noiseOn && (rowHash & 7u) == 0u;
+                int rowShift = 0;
+                if (noiseOn && noiseTick >= 2 && noiseTick <= 5 && y < scanY && scanY - y <= 3)
+                    rowShift = (rowHash & 3u) == 1u ? -1 : (rowHash & 3u) == 2u ? 1 : 0;
+
+                for (int x = 0; x < src.w; x++)
+                {
+                    int px = ox + x;
+                    if (px < clipX0 || px > clipX1) continue;
+                    if (!MetaBoardArt.IsLcdCavity(src.px[y * src.w + x])) continue;
+
+                    if (insertDimLcd)
+                    {
+                        if (IconAt(x, y)) Blend(p, px, py, lcdTint, 0.25f * alpha);
+                        continue;
+                    }
+
+                    if (bootOn)
+                    {
+                        if (Mathf.Abs(y - bootScanY) <= 1)
+                        {
+                            var bcol = MixC(lcdTint, new Color32(255, 254, 246, 255), y == bootScanY ? 0.72f : 0.35f);
+                            Blend(p, px, py, bcol, (y == bootScanY ? 0.92f : 0.55f) * alpha);
+                            continue;
+                        }
+                        if (y > bootScanY) continue;
+                        if (IconAt(x, y))
+                        {
+                            var col = evenRow ? iconLo : iconHi;
+                            if (bootScanY - y <= 4) col = MixC(col, new Color32(255, 254, 246, 255), 0.45f * (1f - (bootScanY - y) / 5f));
+                            if (alpha >= 0.99f) p.Set(px, py, col); else Blend(p, px, py, col, alpha);
+                        }
+                        else if (IconAt(x - 1, y - 1))
+                            Blend(p, px, py, Game2DKit.Dark, 0.65f * alpha);
+                        else if (IconAt(x - 1, y) || IconAt(x + 1, y) || IconAt(x, y - 1) || IconAt(x, y + 1))
+                            Blend(p, px, py, lcdTint, (evenRow ? 0.16f : 0.28f) * alpha);
+                        continue;
+                    }
+
+                    if (!noiseOn)
+                    {
+                        if (IconAt(x, y))
+                        {
+                            var col = evenRow ? iconLo : iconHi;
+                            if (y == liveScanY) col = MixC(col, new Color32(255, 255, 250, 255), 0.25f);
+                            if (alpha >= 0.99f) p.Set(px, py, col); else Blend(p, px, py, col, alpha);
+                        }
+                        else if (IconAt(x - 1, y - 1))
+                        {
+                            // 液晶ガラス厚みによる右下 1px 落ち影
+                            Blend(p, px, py, Game2DKit.Dark, 0.65f * alpha);
+                        }
+                        else if (IconAt(x - 1, y) || IconAt(x + 1, y) || IconAt(x, y - 1) || IconAt(x, y + 1))
+                        {
+                            Blend(p, px, py, lcdTint, (evenRow ? 0.16f : 0.28f) * alpha);
+                        }
+                        continue;
+                    }
+
+                    uint h = LcdHash(x, y, noiseTick, noiseSeed);
+                    int r8 = (int)(h & 255u);
+
+                    // Tick 0..1: 信号ロスト・横走査グリッチ＆スノーノイズ
+                    if (noiseTick < 2)
+                    {
+                        bool syncBand = noiseTick == 1 && y >= lcdY0 && y <= lcdY0 + 2;
+                        if (syncBand && r8 < 220)
+                            Blend(p, px, py, beamCol, 0.85f * alpha);
+                        else if (hotLine && r8 < 185)
+                            Blend(p, px, py, r8 < 45 ? beamCol : lcdTint, (r8 < 45 ? 0.82f : 0.45f) * alpha);
+                        else if (r8 < (noiseTick == 0 ? 115 : 88))
+                            Blend(p, px, py, lcdTint, ((r8 & 1) == 0 ? 0.58f : 0.24f) * alpha);
+                        continue;
+                    }
+
+                    // Tick 2..5: 上から下へ走査線リフレッシュビームが走り、通過後から正立アイコンが浮かぶ
+                    if (noiseTick <= 5)
+                    {
+                        if (y == scanY || (y == scanY - 1 && r8 < 165))
+                        {
+                            if (r8 < 235) Blend(p, px, py, beamCol, (y == scanY ? 0.92f : 0.50f) * alpha);
+                        }
+                        else if (y < scanY - 1)
+                        {
+                            int sx = x + rowShift;
+                            bool on = IconAt(sx, y);
+                            if (on)
+                            {
+                                var col = (scanY - y <= 2) ? Brighten(lcdTint, 1.2f) : (evenRow ? iconLo : iconHi);
+                                if (alpha >= 0.99f) p.Set(px, py, col); else Blend(p, px, py, col, alpha);
+                            }
+                            else if (IconAt(sx - 1, y) || IconAt(sx + 1, y) || IconAt(sx, y - 1) || IconAt(sx, y + 1))
+                            {
+                                Blend(p, px, py, lcdTint, 0.18f * alpha);
+                            }
+                            else if (noiseTick <= 3 && r8 < 14)
+                            {
+                                Blend(p, px, py, lcdTint, 0.35f * alpha);
+                            }
+                        }
+                        else
+                        {
+                            int thresh = noiseTick == 2 ? 105 : noiseTick == 3 ? 84 : noiseTick == 4 ? 64 : 44;
+                            if (hotLine && r8 < thresh + 70)
+                                Blend(p, px, py, lcdTint, 0.42f * alpha);
+                            else if (r8 < thresh)
+                                Blend(p, px, py, lcdTint, ((r8 & 3) == 0 ? 0.52f : 0.22f) * alpha);
+                        }
+                        continue;
+                    }
+
+                    // Tick 6: 収束フレーム (正立アイコン確定 + 下端 1 本の微弱ノイズ残滓)
+                    if (IconAt(x, y))
+                    {
+                        var col = evenRow ? iconLo : iconHi;
+                        if (alpha >= 0.99f) p.Set(px, py, col); else Blend(p, px, py, col, alpha);
+                    }
+                    else if (IconAt(x - 1, y) || IconAt(x + 1, y) || IconAt(x, y - 1) || IconAt(x, y + 1))
+                    {
+                        Blend(p, px, py, lcdTint, 0.17f * alpha);
+                    }
+                    else if (y >= lcdY1 - 2 && r8 < 55)
+                    {
+                        Blend(p, px, py, lcdTint, 0.30f * alpha);
+                    }
+                }
+            }
+        }
 
         /// <summary>絵をマスの箱の真ん中に、 箱からはみ出す所を切って打つ (縮めない)。</summary>
         private static void Center(KitPix p, KitSrc s, RectInt box)
@@ -281,6 +830,25 @@ namespace UI.Game2D
             p.px[i] = new Color32((byte)(d.r + (c.r - d.r) * a), (byte)(d.g + (c.g - d.g) * a), (byte)(d.b + (c.b - d.b) * a), 255);
         }
 
+        private static void AddC(KitPix p, int x, int y, Color32 c, float a)
+        {
+            if (x < 0 || y < 0 || x >= p.w || y >= p.h || a <= 0.001f) return;
+            int i = (p.h - 1 - y) * p.w + x; var d = p.px[i];
+            p.px[i] = new Color32(
+                (byte)Mathf.Min(255, d.r + Mathf.RoundToInt(c.r * a)),
+                (byte)Mathf.Min(255, d.g + Mathf.RoundToInt(c.g * a)),
+                (byte)Mathf.Min(255, d.b + Mathf.RoundToInt(c.b * a)), 255);
+        }
+
+        private static Color32 Vivid(Color32 c)
+        {
+            int hi = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            int lo = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+            if (hi <= lo) return Brighten(c, 1.15f);
+            byte Ch(byte v) => (byte)Mathf.Clamp(Mathf.RoundToInt(lo * 0.65f + (v - lo) * 1.32f), 0, 255);
+            return new Color32(Ch(c.r), Ch(c.g), Ch(c.b), 255);
+        }
+
         /// <summary>半透明に重ねる (影)。 tint の色へ寄せてから a の割合で混ぜる。</summary>
         private static void Overlay(KitPix p, KitSrc s, RectInt box, Color32 tint, float a)
         {
@@ -306,28 +874,90 @@ namespace UI.Game2D
         {
             var st = St; if (st == null) return false;
             if (_confirmCell >= 0 && MetaBoard.OpenCost(st.boardOpenMask, _confirmCell) < 0) _confirmCell = -1;      // 確かめの間に開いた・順番が来ていない (操作の確認で見つけた)
-            // 盤 (台は 9 分割で大きさに合わせる)
-            p.NineSlice(MetaBoardArt.Get("board_plate", false), 18, Game2DKit.Off, PlateX, PlateY, PlateS, PlateS);
+            EvalInsertBoardOffset(out int bdx, out int bdy);
+            // 盤 (chip_panel 130×130 を 1:1 描画・開放済みソケットは盤面自体の窪みを見せる・案A着座時は盤全体が 1〜2px 沈む)
+            var panelArt = MetaBoardArt.Get("chip_panel", false);
+            if (panelArt != null) Blit(p, panelArt, PlateX + bdx, PlateY + bdy);
+            else p.NineSlice(MetaBoardArt.Get("board_plate", false), 18, Game2DKit.Off, PlateX + bdx, PlateY + bdy, PlateS, PlateS);
             for (int c = 0; c < MetaBoard.Cells; c++)
             {
-                var r = CellRect(c);
+                var r0 = CellRect(c);
+                var r = new RectInt(r0.x + bdx, r0.y + bdy, r0.width, r0.height);
                 bool open = (st.boardOpenMask & 1 << c) != 0;
                 if (!open)
                 {
+                    // 閉じたソケットを暗鉄プレートで塞いで開放済みと明確に区別する
+                    p.Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, new Color32(0x1c, 0x1a, 0x18, 255));
+                    for (int hy = r.y + 3; hy < r.yMax - 3; hy += 3) p.Rect(r.x + 3, hy, r.width - 6, 1, new Color32(0x12, 0x11, 0x10, 255));
                     Center(p, MetaBoardArt.Get("cell_locked"), r);
                     int cost = MetaBoard.OpenCost(st.boardOpenMask, c);
                     if (cost >= 0) { string s = cost.ToString(); int tw = Game2DKit.TextWidth(s); p.Rect(r.x + (r.width - tw) / 2 - 1, r.yMax - Game2DJpFont.Cell - 1, tw + 2, Game2DJpFont.Cell + 1, Game2DKit.Dark); p.Text(s, r.x + (r.width - tw) / 2, r.yMax - Game2DJpFont.Cell, Game2DKit.Amber); }
                 }
-                else Center(p, MetaBoardArt.Get(PanelAt(c) == null ? "cell_empty" : "cell_base"), r);
+                else if (panelArt == null)
+                {
+                    Center(p, MetaBoardArt.Get(PanelAt(c) == null ? "cell_empty" : "cell_base"), r);
+                }
             }
-            foreach (var q in st.ValidPlacements) { var d = MetaBoard.Get(q.id); if (d != null) DrawShape(p, MetaBoard.CellsOf(q), FaceOf(d), 1f, null, 0f); }
-            foreach (var q in st.ValidPlacements) { var d = MetaBoard.Get(q.id); var cells = MetaBoard.CellsOf(q); if (d != null && cells != null) { var m = ShapeMid(cells); Icon(p, d, m.x - 8, m.y - 8, Game2DKit.Ink, true); } }
-            // 影 (置こうとしている形: 面を半透明で塗り、 縁を明るく)
+            // 案A 基板溝バス通電 (chip_panel の溝 14/49/81/115 に沿って走る電流パルス・チップ下に敷く)
+            if (_insertAnimOn) DrawInsertBus(p, bdx, bdy);
+            int placedTick = PlacedNoiseTick();
+            bool hasLiveLcd = _insertAnimOn;
+            BoardPlacement insertPl = null;
+            BoardPanelDef insertDef = null;
+            foreach (var q in st.ValidPlacements)
+            {
+                var d = MetaBoard.Get(q.id);
+                if (d == null) continue;
+                if (_insertAnimOn && q.id == _insertPanelId)
+                {
+                    insertPl = q; insertDef = d;
+                    hasLiveLcd = true;
+                    continue;
+                }
+                int nt = (_placedNoiseId == q.id && placedTick >= 0) ? placedTick : -1;
+                DrawChipAt(p, d, q.rot, CellX + q.col * Pitch + bdx, CellY + q.row * Pitch + bdy, AccentOf(d), 1f, false, nt, _placedNoiseSeed, false, glintTick);
+                hasLiveLcd = true;
+            }
+            if (insertPl != null && insertDef != null)
+            {
+                DrawInsertChip(p, insertPl, insertDef, bdx, bdy, glintTick);
+                DrawInsertImpactFx(p, bdx, bdy);
+            }
+            else if (_insertAnimOn)
+            {
+                DrawInsertImpactFx(p, bdx, bdy);
+            }
+            // 持ち上げ中プレビュー: 下の差し込み先ソケットにガイド枠を出し、上にはピボット固定のまま持ち上げたチップを描く
             if (_ghostOn && Selected != null && !Unknown(Selected) && _confirmCell < 0)
             {
                 bool ok = GhostFits();
-                var cells = MetaBoard.CellsOf(Ghost);
-                if (cells != null) DrawShape(p, cells, ok ? FaceOf(Selected) : MetaBoardArt.Get("ghost_bad"), 0.5f, ok ? Game2DKit.Ivory : Game2DKit.Red, 0.9f);
+                var g = Ghost;
+                var cells = g != null ? MetaBoard.CellsOf(g) : null;
+                if (g != null && cells != null)
+                {
+                    hasLiveLcd = true;
+                    var acc = AccentOf(Selected);
+                    var guideCol = ok ? Game2DKit.Ivory : Game2DKit.Red;
+                    DrawTargetSlots(p, cells, guideCol);
+                    if (TryEvalRotAnim(out float relAngle, out float liftPx, out int rotNoiseFrame))
+                    {
+                        float pwx = _holdActive ? _holdX : ChipPivotWorld(Selected.shape, g.rot, g.row, g.col).x;
+                        float pwy = _holdActive ? _holdY : ChipPivotWorld(Selected.shape, g.rot, g.row, g.col).y;
+                        DrawChipRotated(p, Selected, g.rot, pwx, pwy, relAngle, liftPx, ok ? Brighten(acc, 1.12f) : Game2DKit.Red, !ok, rotNoiseFrame, _ghostNoiseSeed);
+                    }
+                    else if (_holdActive)
+                    {
+                        var pivL = MetaBoardArt.ChipPivotLocal(Selected.shape, g.rot);
+                        int ox = Mathf.RoundToInt(_holdX - pivL.x);
+                        int oy = Mathf.RoundToInt(_holdY - pivL.y) - 2;
+                        DrawChipAt(p, Selected, g.rot, ox, oy, ok ? Brighten(acc, 1.12f) : Game2DKit.Red, 1f, !ok, GhostNoiseTick(), _ghostNoiseSeed, liftedShadow: true, glintTick: glintTick);
+                    }
+                    else
+                    {
+                        DrawChip(p, g, Selected, ok ? Brighten(acc, 1.12f) : Game2DKit.Red, 1f, !ok, GhostNoiseTick(), _ghostNoiseSeed, glintTick);
+                        DrawGhostBrackets(p, g, Selected.shape, guideCol);
+                    }
+                }
             }
             // 盤全体の効果の合計 (全 BoardStats 18 項目 + 稼働中モジュール)
             DrawBoardSummary(p, st, _fx == Fx.Place && FxT < 20 && _fxChanged ? Game2DKit.Green : Game2DKit.Ink);      // はめて効果が変わった時は、 しばらく緑で出す
@@ -359,9 +989,8 @@ namespace UI.Game2D
                 var d = _list[i]; var r = ShelfRow(k);
                 bool sel = i == _sel, own = st.OwnsPanel(d.id), unknown = Unknown(d), placed = st.ValidPlacements.Exists(q => q.id == d.id);
                 Plate(p, sel ? "shelf_card_sel" : "shelf_card", r.x, r.y, r.width, r.height, 4);
-                var face = FaceOf(d);
-                var mean = Inner(face ?? MetaBoardArt.Get("face_gray"));
-                var shapeCol = unknown ? Game2DKit.Off : placed || own ? Brighten(mean, 1.25f) : Darken(mean, 0.7f);
+                var acc = AccentOf(d);
+                var shapeCol = unknown ? Game2DKit.Off : placed || own ? acc : Darken(acc, 0.55f);
                 MiniShape(p, d, r.x + 5, r.y + 3, shapeCol, unknown);
                 var ink = unknown ? Game2DKit.Faint : placed ? Game2DKit.Ivory : own ? Game2DKit.Ink : Game2DKit.Dim;
                 if (i == _hoverRow && !sel && !unknown) ink = Game2DKit.Ivory;
@@ -407,7 +1036,7 @@ namespace UI.Game2D
                 else p.TextC(i == 3 ? "買う" : labels[i], _btnR[i], col);
             }
             DrawFx(p);
-            return false;
+            return hasLiveLcd;
         }
 
         // ── 手応え: マスを開ける (白く光り、 錠が左右に割れて落ち、 金色の枠が広がる)・パネルを買う (行が白から金に光る)・
@@ -424,6 +1053,601 @@ namespace UI.Game2D
             int t = FxT; if (t >= FxLen) { _fx = Fx.None; return true; }
             if (t == _fxSeen) return false;
             _fxSeen = t; return true;
+        }
+
+        // ── 持ち上げ状態＋ピボット固定回転イージング (EaseOutBack 0.20s) + 内蔵液晶の走査線ノイズ再描画 ──
+        private const float RotAnimDur = 0.20f, RotFrameStep = 0.016f;
+        private bool _holdActive, _rotAnimOn;
+        private float _holdX, _holdY;
+        private float _rotAnimT0 = -10f, _rotAnimLastDraw = -10f;
+        private float _rotStartAngle;
+        private float _debugRotU = -1f;
+
+        private const float LcdTick = 0.036f;
+        private const int LcdNoiseLen = 7;
+        private float _ghostNoiseT0 = -10f, _placedNoiseT0 = -10f;
+        private int _ghostNoiseSeen = -1, _placedNoiseSeen = -1, _debugGhostNoiseTick = -1;
+        private uint _ghostNoiseSeed = 1u, _placedNoiseSeed = 101u;
+        private string _placedNoiseId;
+
+        private static Vector2 ChipPivotWorld(string shape, int rot, int row, int col)
+        {
+            var piv = MetaBoardArt.ChipPivotLocal(shape, rot);
+            return new Vector2(CellX + col * Pitch + piv.x, CellY + row * Pitch + piv.y);
+        }
+
+        /// <summary>持ち上げ中のピボット座標 (wx, wy) に最も近い 3×3 ソケット配置 (_ar, _ac) を選ぶ。</summary>
+        private void SnapAnchorToPivot(string shape, int rot, float wx, float wy)
+        {
+            var cells = MetaBoard.Rotated(shape, rot);
+            int maxR = 0, maxC = 0;
+            foreach (var c in cells) { if (c.r > maxR) maxR = c.r; if (c.c > maxC) maxC = c.c; }
+            int bestR = 0, bestC = 0;
+            float bestD2 = float.MaxValue;
+            for (int r = 0; r <= MetaBoard.Size - 1 - maxR; r++)
+                for (int c = 0; c <= MetaBoard.Size - 1 - maxC; c++)
+                {
+                    var pw = ChipPivotWorld(shape, rot, r, c);
+                    float d2 = (pw.x - wx) * (pw.x - wx) + (pw.y - wy) * (pw.y - wy);
+                    if (d2 < bestD2) { bestD2 = d2; bestR = r; bestC = c; }
+                }
+            _ar = bestR; _ac = bestC;
+        }
+
+        private static float EaseOutBack(float u)
+        {
+            const float s = 1.20f;
+            float f = u - 1f;
+            return 1f + (s + 1f) * f * f * f + s * f * f;
+        }
+
+        private bool TryEvalRotAnim(out float relAngleDeg, out float liftPx, out int noiseFrame)
+        {
+            relAngleDeg = liftPx = 0f; noiseFrame = 0;
+            if (!_rotAnimOn && _debugRotU < 0f) return false;
+            float u = _debugRotU >= 0f ? Mathf.Clamp01(_debugRotU) : (Time.unscaledTime - _rotAnimT0) / RotAnimDur;
+            if (_debugRotU < 0f && u >= 1f) return false;
+            float eRot = EaseOutBack(u);
+            relAngleDeg = _rotStartAngle * (1f - eRot);
+            liftPx = 2.0f + 1.5f * Mathf.Sin(Mathf.PI * u);
+            noiseFrame = Mathf.FloorToInt(u * 10f);
+            return true;
+        }
+
+        private void StartGhostNoise(int startTick = 0)
+        {
+            _debugGhostNoiseTick = -1;
+            _ghostNoiseT0 = Time.unscaledTime - startTick * LcdTick;
+            _ghostNoiseSeen = -1;
+            _ghostNoiseSeed++;
+        }
+
+        private void StartPlacedNoise(string id)
+        {
+            _placedNoiseId = id;
+            _placedNoiseT0 = Time.unscaledTime;
+            _placedNoiseSeen = -1;
+            _placedNoiseSeed++;
+        }
+
+        private int GhostNoiseTick()
+        {
+            if (_debugGhostNoiseTick >= 0) return _debugGhostNoiseTick;
+            if (_ghostNoiseT0 < 0f) return -1;
+            int t = Mathf.FloorToInt((Time.unscaledTime - _ghostNoiseT0) / LcdTick);
+            return t >= 0 && t < LcdNoiseLen ? t : -1;
+        }
+
+        private int PlacedNoiseTick()
+        {
+            if (string.IsNullOrEmpty(_placedNoiseId) || _placedNoiseT0 < 0f) return -1;
+            int t = Mathf.FloorToInt((Time.unscaledTime - _placedNoiseT0) / LcdTick);
+            return t >= 0 && t < LcdNoiseLen ? t : -1;
+        }
+
+        private bool LcdStep()
+        {
+            bool dirty = false;
+            if (_rotAnimOn)
+            {
+                float now = Time.unscaledTime;
+                if (now - _rotAnimT0 >= RotAnimDur)
+                {
+                    _rotAnimOn = false;
+                    // 回転着地の瞬間に走査線リフレッシュビーム (Tick 2) へ接続し、正立アイコンを浮かび上がらせる
+                    StartGhostNoise(startTick: 2);
+                    dirty = true;
+                }
+                else if (now - _rotAnimLastDraw >= RotFrameStep)
+                {
+                    _rotAnimLastDraw = now;
+                    dirty = true;
+                }
+            }
+            if (_ghostNoiseT0 >= 0f)
+            {
+                int t = Mathf.FloorToInt((Time.unscaledTime - _ghostNoiseT0) / LcdTick);
+                if (t >= LcdNoiseLen) { _ghostNoiseT0 = -10f; _ghostNoiseSeen = -1; dirty = true; }
+                else if (t != _ghostNoiseSeen) { _ghostNoiseSeen = t; dirty = true; }
+            }
+            if (_placedNoiseT0 >= 0f)
+            {
+                int t = Mathf.FloorToInt((Time.unscaledTime - _placedNoiseT0) / LcdTick);
+                if (t >= LcdNoiseLen) { _placedNoiseT0 = -10f; _placedNoiseSeen = -1; _placedNoiseId = null; dirty = true; }
+                else if (t != _placedNoiseSeen) { _placedNoiseSeen = t; dirty = true; }
+            }
+            if (_insertAnimOn)
+            {
+                float now = Time.unscaledTime;
+                float dur = _insertHeavy ? InsertAnimDurHeavy : InsertAnimDurStd;
+                if (now - _insertT0 >= dur)
+                {
+                    _insertAnimOn = false;
+                    _insertPanelId = null;
+                    dirty = true;
+                }
+                else if (now - _insertLastDraw >= InsertFrameStep)
+                {
+                    _insertLastDraw = now;
+                    dirty = true;
+                }
+            }
+            return dirty;
+        }
+
+        // ── 案A 差し込み演出 (メカニカル圧入＋盤面沈み＋chip_panel溝バス通電＋高圧アーク＋チップ色パーティクル＋液晶スキャンブート) ──
+        private struct PinPt { public int x, y, nx, ny; }
+        private struct BusPx { public byte x, y; public short dist; }
+        private struct InsertSpark { public float x0, y0, vx, vy, life, delay; public byte tier; }
+        private struct InsertArc { public float t0, dur; public Vector2Int[] pts; }
+
+        private const float InsertPressDur = 0.08f, InsertAnimDurStd = 0.42f, InsertAnimDurHeavy = 0.62f, InsertFrameStep = 0.016f;
+        private static readonly int[] BusLines = { 14, 49, 81, 115 };
+        private static readonly Vector2Int[] CornerNodes = { new Vector2Int(14, 14), new Vector2Int(115, 14), new Vector2Int(14, 115), new Vector2Int(115, 115) };
+
+        private bool _insertAnimOn, _insertHeavy;
+        private float _insertT0 = -10f, _insertLastDraw = -10f;
+        private string _insertPanelId;
+        private int _insertStartOx, _insertStartOy, _insertTargetOx, _insertTargetOy, _insertCellCount;
+        private Color32 _insertAccent, _insertVivid;
+        private uint _insertSeed = 1u;
+        private readonly List<PinPt> _insertPins = new List<PinPt>(64);
+        private readonly List<BusPx> _insertBus = new List<BusPx>(820);
+        private readonly bool[] _insertBusMask = new bool[PlateS * PlateS];
+        private readonly int[] _insertCornerDist = new int[4];
+        private readonly List<InsertSpark> _insertSparks = new List<InsertSpark>(64);
+        private readonly List<InsertArc> _insertArcs = new List<InsertArc>(16);
+
+        private static uint NextRng(ref uint s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+        private static float RngF(ref uint s, float lo, float hi) => lo + (NextRng(ref s) & 0xFFFFu) / 65535f * (hi - lo);
+
+        private void StartInsertAnim(BoardPlacement pl, BoardPanelDef d, int startOx, int startOy)
+        {
+            if (pl == null || d == null) return;
+            var rotCells = MetaBoard.Rotated(d.shape, pl.rot);
+            if (rotCells == null || rotCells.Length == 0) return;
+
+            _insertAnimOn = true;
+            _insertT0 = Time.unscaledTime;
+            _insertLastDraw = _insertT0;
+            _insertPanelId = d.id;
+            _insertStartOx = startOx;
+            _insertStartOy = startOy;
+            _insertTargetOx = CellX + pl.col * Pitch;
+            _insertTargetOy = CellY + pl.row * Pitch;
+            _insertCellCount = rotCells.Length;
+            _insertHeavy = _insertCellCount >= 4;
+            _insertAccent = AccentOf(d);
+            _insertVivid = Vivid(_insertAccent);
+            _insertSeed = (_insertSeed * 1664525u) + 1013904223u;
+
+            // 占有セル集合 (3×3)
+            var occ = new bool[3, 3];
+            for (int i = 0; i < rotCells.Length; i++)
+            {
+                int r = pl.row + rotCells[i].r, c = pl.col + rotCells[i].c;
+                if (r >= 0 && r < 3 && c >= 0 && c < 3) occ[r, c] = true;
+            }
+
+            // 1) 外周ピン接点 (chip_panel ローカル 0..129)
+            _insertPins.Clear();
+            int[] pinOffs = { 4, 10, 15, 21 };
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                {
+                    if (!occ[r, c]) continue;
+                    int cx0 = 20 + c * Pitch, cy0 = 20 + r * Pitch;
+                    int cx1 = cx0 + CellS - 1, cy1 = cy0 + CellS - 1;
+                    if (r == 0 || !occ[r - 1, c]) foreach (int o in pinOffs) _insertPins.Add(new PinPt { x = cx0 + o, y = cy0 - 1, nx = 0, ny = -1 });
+                    if (r == 2 || !occ[r + 1, c]) foreach (int o in pinOffs) _insertPins.Add(new PinPt { x = cx0 + o, y = cy1 + 1, nx = 0, ny = 1 });
+                    if (c == 0 || !occ[r, c - 1]) foreach (int o in pinOffs) _insertPins.Add(new PinPt { x = cx0 - 1, y = cy0 + o, nx = -1, ny = 0 });
+                    if (c == 2 || !occ[r, c + 1]) foreach (int o in pinOffs) _insertPins.Add(new PinPt { x = cx1 + 1, y = cy0 + o, nx = 1, ny = 0 });
+                }
+
+            // 2) chip_panel 溝ネットワーク (x,y in {14,49,81,115}, 範囲 14..115) への BFS 距離場
+            System.Array.Clear(_insertBusMask, 0, _insertBusMask.Length);
+            var dist = new short[PlateS * PlateS];
+            for (int i = 0; i < dist.Length; i++) dist[i] = -1;
+            for (int k = 0; k < BusLines.Length; k++)
+            {
+                int bl = BusLines[k];
+                for (int t = 14; t <= 115; t++)
+                {
+                    _insertBusMask[t * PlateS + bl] = true;
+                    _insertBusMask[bl * PlateS + t] = true;
+                }
+            }
+            var qx = new int[1024];
+            var qy = new int[1024];
+            int head = 0, tail = 0;
+            void SeedBus(int bx, int by)
+            {
+                int idx = by * PlateS + bx;
+                if (_insertBusMask[idx] && dist[idx] < 0) { dist[idx] = 0; qx[tail] = bx; qy[tail] = by; tail++; }
+            }
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                {
+                    if (!occ[r, c]) continue;
+                    int gx0 = BusLines[c], gx1 = BusLines[c + 1], gy0 = BusLines[r], gy1 = BusLines[r + 1];
+                    for (int x = gx0; x <= gx1; x++)
+                    {
+                        if (r == 0 || !occ[r - 1, c]) SeedBus(x, gy0);
+                        if (r == 2 || !occ[r + 1, c]) SeedBus(x, gy1);
+                    }
+                    for (int y = gy0; y <= gy1; y++)
+                    {
+                        if (c == 0 || !occ[r, c - 1]) SeedBus(gx0, y);
+                        if (c == 2 || !occ[r, c + 1]) SeedBus(gx1, y);
+                    }
+                }
+            int[] dxs = { 1, -1, 0, 0 }, dys = { 0, 0, 1, -1 };
+            while (head < tail)
+            {
+                int x = qx[head], y = qy[head]; head++;
+                short nd = (short)(dist[y * PlateS + x] + 1);
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    int nx = x + dxs[dir], ny = y + dys[dir];
+                    if (nx < 14 || nx > 115 || ny < 14 || ny > 115) continue;
+                    int nidx = ny * PlateS + nx;
+                    if (_insertBusMask[nidx] && dist[nidx] < 0) { dist[nidx] = nd; qx[tail] = nx; qy[tail] = ny; tail++; }
+                }
+            }
+            _insertBus.Clear();
+            for (int y = 14; y <= 115; y++)
+                for (int x = 14; x <= 115; x++)
+                {
+                    short d0 = dist[y * PlateS + x];
+                    if (d0 >= 0) _insertBus.Add(new BusPx { x = (byte)x, y = (byte)y, dist = d0 });
+                }
+            for (int k = 0; k < 4; k++)
+            {
+                int d0 = dist[CornerNodes[k].y * PlateS + CornerNodes[k].x];
+                _insertCornerDist[k] = d0 >= 0 ? d0 : 999;
+            }
+
+            // 3) チップ色クリスプ 1px/2px スパーク粒子
+            _insertSparks.Clear();
+            uint rng = _insertSeed ^ 0x9E3779B9u;
+            int sparkCount = _insertCellCount >= 4 ? 38 : (_insertCellCount == 3 ? 18 : (_insertCellCount == 2 ? 12 : 7));
+            if (_insertPins.Count > 0)
+            {
+                for (int i = 0; i < sparkCount; i++)
+                {
+                    var pp = _insertPins[(int)(NextRng(ref rng) % (uint)_insertPins.Count)];
+                    float tx = -pp.ny, ty = pp.nx;
+                    float spd = _insertHeavy ? RngF(ref rng, 32f, 82f) : RngF(ref rng, 22f, 52f);
+                    float spread = RngF(ref rng, -0.68f, 0.68f);
+                    float vx = (pp.nx + tx * spread) * spd;
+                    float vy = (pp.ny + ty * spread) * spd - (_insertHeavy ? RngF(ref rng, 10f, 26f) : RngF(ref rng, 5f, 14f));
+                    float life = _insertHeavy ? RngF(ref rng, 0.20f, 0.36f) : RngF(ref rng, 0.13f, 0.22f);
+                    float delay = _insertHeavy ? RngF(ref rng, 0f, 0.045f) : RngF(ref rng, 0f, 0.015f);
+                    byte tier = (byte)(_insertHeavy ? (i % 3 == 0 ? 2 : 1) : 0);
+                    _insertSparks.Add(new InsertSpark { x0 = pp.x, y0 = pp.y, vx = vx, vy = vy, life = life, delay = delay, tier = tier });
+                }
+            }
+            if (_insertHeavy)
+            {
+                int[] cdx = { -1, 1, -1, 1 }, cdy = { -1, -1, 1, 1 };
+                for (int k = 0; k < 4; k++)
+                {
+                    float arrT = _insertCornerDist[k] / 360f;
+                    float baseAng = Mathf.Atan2(cdy[k], cdx[k]);
+                    for (int s = 0; s < 3; s++)
+                    {
+                        float ang = baseAng + RngF(ref rng, -0.9f, 0.9f);
+                        float spd = RngF(ref rng, 26f, 54f);
+                        _insertSparks.Add(new InsertSpark
+                        {
+                            x0 = CornerNodes[k].x, y0 = CornerNodes[k].y,
+                            vx = Mathf.Cos(ang) * spd, vy = Mathf.Sin(ang) * spd - 8f,
+                            life = RngF(ref rng, 0.16f, 0.26f), delay = arrT, tier = 1,
+                        });
+                    }
+                }
+            }
+
+            // 4) 4 マス限定: ピン周辺の高圧 1px マイクロアーク
+            _insertArcs.Clear();
+            if (_insertHeavy && _insertPins.Count > 0)
+            {
+                for (int k = 0; k < 14; k++)
+                {
+                    var pp = _insertPins[(int)(NextRng(ref rng) % (uint)_insertPins.Count)];
+                    float t0 = RngF(ref rng, 0f, 0.11f);
+                    float dur = RngF(ref rng, 0.045f, 0.085f);
+                    int len = 6 + (int)(NextRng(ref rng) % 6u);
+                    float tx = -pp.ny, ty = pp.nx;
+                    var pts = new Vector2Int[len + 1];
+                    pts[0] = new Vector2Int(pp.x, pp.y);
+                    float cx = pp.x, cy = pp.y;
+                    for (int s = 1; s <= len; s++)
+                    {
+                        int jitter = (int)(NextRng(ref rng) % 3u) - 1;
+                        cx += pp.nx + tx * jitter * 0.85f;
+                        cy += pp.ny + ty * jitter * 0.85f;
+                        pts[s] = new Vector2Int(Mathf.RoundToInt(cx), Mathf.RoundToInt(cy));
+                    }
+                    _insertArcs.Add(new InsertArc { t0 = t0, dur = dur, pts = pts });
+                }
+            }
+        }
+
+        private void EvalInsertBoardOffset(out int bdx, out int bdy)
+        {
+            bdx = 0; bdy = 0;
+            if (!_insertAnimOn) return;
+            float t = Time.unscaledTime - _insertT0;
+            if (t < InsertPressDur) return;
+            float dt = t - InsertPressDur;
+            if (_insertHeavy)
+            {
+                if (dt < 0.032f) { bdy = 2; bdx = (((int)(dt * 120f)) & 1) == 0 ? -1 : 1; }
+                else if (dt < 0.072f) { bdy = 1; }
+            }
+            else if (_insertCellCount == 3)
+            {
+                if (dt < 0.036f) bdy = 1;
+            }
+        }
+
+        private void DrawInsertBus(KitPix p, int bdx, int bdy)
+        {
+            float t = Time.unscaledTime - _insertT0;
+            if (t < InsertPressDur) return;
+            float dt = t - InsertPressDur;
+            float maxReach = _insertHeavy ? 140f : (_insertCellCount == 3 ? 56f : (_insertCellCount == 2 ? 36f : 18f));
+            float speed = _insertHeavy ? 360f : (_insertCellCount >= 2 ? 240f : 170f);
+            float head1 = dt * speed;
+            float tailLen = _insertHeavy ? 32f : (_insertCellCount >= 2 ? 16f : 10f);
+            float head2 = _insertHeavy ? (dt - 0.075f) * (speed * 0.90f) : -999f;
+            float fadeAll = Mathf.Clamp01(1f - Mathf.Max(0f, dt - (_insertHeavy ? 0.30f : 0.16f)) / 0.18f);
+            if (fadeAll <= 0.01f) return;
+
+            var hotCol = MixC(_insertVivid, new Color32(255, 254, 245, 255), 0.72f);
+            float hotTail = _insertHeavy ? 6f : 3f;
+            float persistDur = _insertHeavy ? 0.18f : 0.09f;
+
+            for (int i = 0; i < _insertBus.Count; i++)
+            {
+                var bp = _insertBus[i];
+                if (bp.dist > maxReach) continue;
+                float inten = 0f, hot = 0f;
+                if (bp.dist <= head1 && head1 - bp.dist <= tailLen)
+                {
+                    float u = 1f - (head1 - bp.dist) / tailLen;
+                    inten = Mathf.Max(inten, Mathf.Pow(u, 0.70f) * (1f - bp.dist / (maxReach * 1.18f)));
+                    if (head1 - bp.dist <= hotTail) hot = Mathf.Max(hot, 1f - (head1 - bp.dist) / hotTail);
+                }
+                if (_insertHeavy && head2 > 0f && bp.dist <= head2 && head2 - bp.dist <= 22f)
+                {
+                    float u2 = 1f - (head2 - bp.dist) / 22f;
+                    inten = Mathf.Max(inten, 0.78f * Mathf.Pow(u2, 0.80f) * (1f - bp.dist / (maxReach * 1.18f)));
+                    if (head2 - bp.dist <= 3.5f) hot = Mathf.Max(hot, 0.70f * (1f - (head2 - bp.dist) / 3.5f));
+                }
+                if (bp.dist <= 2 && dt < persistDur)
+                {
+                    float g = 1f - dt / persistDur;
+                    inten = Mathf.Max(inten, g * (_insertHeavy ? 1f : 0.72f));
+                    if (dt < 0.05f) hot = Mathf.Max(hot, 1f - dt / 0.05f);
+                }
+                inten *= fadeAll;
+                if (inten <= 0.04f) continue;
+
+                int wx = PlateX + bp.x + bdx, wy = PlateY + bp.y + bdy;
+                var col = MixC(_insertVivid, hotCol, Mathf.Clamp01(hot));
+                AddC(p, wx, wy, col, Mathf.Min(1f, inten * (_insertHeavy ? 1.15f : 0.85f)));
+                if (_insertHeavy && inten > 0.32f)
+                {
+                    float ha = inten * 0.28f;
+                    int x = bp.x, y = bp.y;
+                    if (x + 1 < PlateS && !_insertBusMask[y * PlateS + (x + 1)]) AddC(p, wx + 1, wy, _insertVivid, ha);
+                    if (x - 1 >= 0 && !_insertBusMask[y * PlateS + (x - 1)]) AddC(p, wx - 1, wy, _insertVivid, ha);
+                    if (y + 1 < PlateS && !_insertBusMask[(y + 1) * PlateS + x]) AddC(p, wx, wy + 1, _insertVivid, ha);
+                    if (y - 1 >= 0 && !_insertBusMask[(y - 1) * PlateS + x]) AddC(p, wx, wy - 1, _insertVivid, ha);
+                }
+            }
+
+            if (_insertHeavy)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    int dn = _insertCornerDist[k];
+                    float delta = head1 - dn;
+                    if (delta < 0f || delta > 26f) continue;
+                    float cf = (1f - delta / 26f) * fadeAll;
+                    var ccol = MixC(_insertVivid, hotCol, cf * 0.75f);
+                    int cx = PlateX + CornerNodes[k].x + bdx, cy = PlateY + CornerNodes[k].y + bdy;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            AddC(p, cx + dx, cy + dy, ccol, cf * (dx == 0 && dy == 0 ? 1f : 0.52f));
+                }
+            }
+        }
+
+        private void DrawInsertChip(KitPix p, BoardPlacement pl, BoardPanelDef d, int bdx, int bdy, int glintTick)
+        {
+            float t = Time.unscaledTime - _insertT0;
+            if (t < InsertPressDur)
+            {
+                // ガイド枠を表示しつつ、持ち上げ位置から水平整列→垂直圧入
+                var cells = MetaBoard.CellsOf(pl);
+                if (cells != null) DrawTargetSlots(p, cells, MixC(_insertAccent, Game2DKit.Ivory, 0.55f));
+                float u = Mathf.Clamp01(t / InsertPressDur);
+                int cx, cy;
+                float lift;
+                bool dimLcd;
+                if (u < 0.38f)
+                {
+                    float uh = u / 0.38f;
+                    float e = 1f - (1f - uh) * (1f - uh);
+                    cx = Mathf.RoundToInt(Mathf.Lerp(_insertStartOx, _insertTargetOx, e));
+                    float startLift = Mathf.Clamp(_insertTargetOy - _insertStartOy, 3f, 8f);
+                    lift = Mathf.Lerp(startLift, 4f, e);
+                    cy = Mathf.RoundToInt(_insertTargetOy - lift);
+                    dimLcd = false;
+                }
+                else
+                {
+                    float uv = (u - 0.38f) / 0.62f;
+                    float e = uv * uv;
+                    cx = _insertTargetOx;
+                    lift = 4f * (1f - e);
+                    cy = Mathf.RoundToInt(_insertTargetOy - lift);
+                    dimLcd = true;
+                }
+                int sdx = Mathf.Max(1, Mathf.RoundToInt(lift * 0.45f));
+                int sdy = Mathf.Max(1, Mathf.RoundToInt(lift * 0.95f));
+                DrawChipAt(p, d, pl.rot, cx, cy, _insertAccent, 1f, false, -1, 0u, lift > 0.5f, glintTick, insertBootU: -1f, insertRimBoost: 0f, insertDimLcd: dimLcd, shadowDx: sdx, shadowDy: sdy);
+                return;
+            }
+
+            float dt = t - InsertPressDur;
+            float bootDur = _insertHeavy ? 0.22f : 0.16f;
+            float rimBoost = Mathf.Clamp01(1f - dt / (_insertHeavy ? 0.16f : 0.08f));
+            int tx = _insertTargetOx + bdx, ty = _insertTargetOy + bdy;
+            if (dt < 0.025f)
+            {
+                DrawChipAt(p, d, pl.rot, tx, ty, _insertAccent, 1f, false, -1, 0u, false, glintTick, insertBootU: -1f, insertRimBoost: 1f, insertDimLcd: true);
+            }
+            else if (dt < bootDur)
+            {
+                float bu = (dt - 0.025f) / (bootDur - 0.025f);
+                DrawChipAt(p, d, pl.rot, tx, ty, _insertAccent, 1f, false, -1, 0u, false, glintTick, insertBootU: bu, insertRimBoost: rimBoost, insertDimLcd: false);
+            }
+            else
+            {
+                DrawChipAt(p, d, pl.rot, tx, ty, _insertAccent, 1f, false, -1, 0u, false, glintTick, insertBootU: -1f, insertRimBoost: rimBoost * 0.5f, insertDimLcd: false);
+            }
+        }
+
+        private void DrawInsertImpactFx(KitPix p, int bdx, int bdy)
+        {
+            float t = Time.unscaledTime - _insertT0;
+            if (t < InsertPressDur) return;
+            float dt = t - InsertPressDur;
+            const int cX0 = PlateX - 2, cX1 = PlateX + PlateS + 1, cY0 = PlateY - 2, cY1 = PlateY + PlateS + 2;
+            var hotCol = MixC(_insertVivid, new Color32(255, 254, 246, 255), 0.72f);
+
+            // 1) 外周ピン接点フラッシュ
+            float pinDur = _insertHeavy ? 0.12f : 0.065f;
+            if (dt < pinDur)
+            {
+                float pf = 1f - dt / pinDur;
+                var pcol = MixC(_insertVivid, hotCol, pf);
+                for (int i = 0; i < _insertPins.Count; i++)
+                {
+                    var pp = _insertPins[i];
+                    int gx = PlateX + pp.x + bdx, gy = PlateY + pp.y + bdy;
+                    if (gx >= cX0 && gx <= cX1 && gy >= cY0 && gy <= cY1)
+                        AddC(p, gx, gy, pcol, pf * (_insertHeavy ? 1.05f : 0.75f));
+                    if (_insertHeavy && pf > 0.40f)
+                    {
+                        int gx2 = gx + pp.nx, gy2 = gy + pp.ny;
+                        if (gx2 >= cX0 && gx2 <= cX1 && gy2 >= cY0 && gy2 <= cY1)
+                            AddC(p, gx2, gy2, _insertVivid, (pf - 0.40f) * 1.25f);
+                    }
+                }
+            }
+
+            // 2) 4 マス限定 高圧 1px マイクロアーク
+            for (int i = 0; i < _insertArcs.Count; i++)
+            {
+                var arc = _insertArcs[i];
+                if (dt < arc.t0 || dt > arc.t0 + arc.dur || arc.pts == null) continue;
+                float af = 1f - (dt - arc.t0) / arc.dur;
+                for (int k = 0; k < arc.pts.Length; k++)
+                {
+                    int gx = PlateX + arc.pts[k].x + bdx, gy = PlateY + arc.pts[k].y + bdy;
+                    if (gx >= cX0 && gx <= cX1 && gy >= cY0 && gy <= cY1)
+                    {
+                        var acol = ((k & 1) == 0 && af > 0.35f) ? hotCol : _insertVivid;
+                        Blend(p, gx, gy, acol, Mathf.Min(1f, 0.65f + af * 0.35f));
+                    }
+                }
+            }
+
+            // 3) チップ色クリスプ 1px/2px スパーク粒子
+            float grav = _insertHeavy ? 85f : 60f;
+            for (int i = 0; i < _insertSparks.Count; i++)
+            {
+                var sp = _insertSparks[i];
+                float st = dt - sp.delay;
+                if (st < 0f || st > sp.life) continue;
+                float u = st / sp.life;
+                if (u > 0.80f && (((int)(st * 90f)) & 1) == 0) continue;
+                float drag = 1f - 0.38f * u;
+                float fx = sp.x0 + sp.vx * st * drag;
+                float fy = sp.y0 + sp.vy * st * drag + 0.5f * grav * st * st;
+                int ix = PlateX + Mathf.RoundToInt(fx) + bdx;
+                int iy = PlateY + Mathf.RoundToInt(fy) + bdy;
+
+                Color32 headCol, tailCol;
+                float sa;
+                if (u < 0.22f)
+                {
+                    headCol = MixC(_insertVivid, new Color32(255, 254, 246, 255), 0.72f * (1f - u / 0.22f));
+                    tailCol = _insertVivid;
+                    sa = 1f;
+                }
+                else if (u < 0.70f)
+                {
+                    headCol = Brighten(_insertVivid, 1.12f);
+                    tailCol = _insertVivid;
+                    sa = 0.96f;
+                }
+                else
+                {
+                    headCol = _insertAccent;
+                    tailCol = Darken(_insertAccent, 0.60f);
+                    sa = Mathf.Clamp01(1f - (u - 0.70f) / 0.30f);
+                }
+
+                if (ix >= cX0 && ix <= cX1 && iy >= cY0 && iy <= cY1)
+                    Blend(p, ix, iy, headCol, sa);
+
+                if (sp.tier >= 1 && u < 0.68f)
+                {
+                    float vmag = Mathf.Max(1f, Mathf.Sqrt(sp.vx * sp.vx + sp.vy * sp.vy));
+                    float ux = sp.vx / vmag, uy = sp.vy / vmag;
+                    int tx1 = PlateX + Mathf.RoundToInt(fx - ux) + bdx, ty1 = PlateY + Mathf.RoundToInt(fy - uy) + bdy;
+                    if (tx1 >= cX0 && tx1 <= cX1 && ty1 >= cY0 && ty1 <= cY1) Blend(p, tx1, ty1, tailCol, sa * 0.88f);
+                    if (sp.tier == 2)
+                    {
+                        int tx2 = PlateX + Mathf.RoundToInt(fx - ux * 2f) + bdx, ty2 = PlateY + Mathf.RoundToInt(fy - uy * 2f) + bdy;
+                        if (tx2 >= cX0 && tx2 <= cX1 && ty2 >= cY0 && ty2 <= cY1) Blend(p, tx2, ty2, tailCol, sa * 0.52f);
+                    }
+                }
+                if (sp.tier == 2 && u < 0.45f)
+                {
+                    float ha = sa * 0.34f;
+                    if (ix + 1 <= cX1 && ix + 1 >= cX0 && iy >= cY0 && iy <= cY1) AddC(p, ix + 1, iy, _insertVivid, ha);
+                    if (ix - 1 >= cX0 && ix - 1 <= cX1 && iy >= cY0 && iy <= cY1) AddC(p, ix - 1, iy, _insertVivid, ha);
+                    if (iy + 1 <= cY1 && iy + 1 >= cY0 && ix >= cX0 && ix <= cX1) AddC(p, ix, iy + 1, _insertVivid, ha);
+                    if (iy - 1 >= cY0 && iy - 1 <= cY1 && ix >= cX0 && ix <= cX1) AddC(p, ix, iy - 1, _insertVivid, ha);
+                }
+            }
         }
         private static void Flash(KitPix p, RectInt r, Color32 c, float a) { for (int y = r.y; y < r.yMax; y++) for (int x = r.x; x < r.xMax; x++) Blend(p, x, y, c, a); }
         private static void Outline(KitPix p, RectInt r, Color32 c) { p.Rect(r.x, r.y, r.width, 1, c); p.Rect(r.x, r.yMax - 1, r.width, 1, c); p.Rect(r.x, r.y, 1, r.height, c); p.Rect(r.xMax - 1, r.y, 1, r.height, c); }
@@ -451,16 +1675,7 @@ namespace UI.Game2D
             {
                 int k = _fxRow - _top; if (t < 4 && k >= 0 && k < ShelfRows) Flash(p, ShelfRow(k), t < 2 ? Game2DKit.Ivory : Game2DKit.Gold, 0.45f - 0.1f * t);
             }
-            else if (_fx == Fx.Place && _fxCells != null && _fxCells.Length > 0)
-            {
-                int x0 = int.MaxValue, y0 = int.MaxValue, x1 = 0, y1 = 0;
-                foreach (int c in _fxCells) { var r = CellRect(c); if (t < 3) Flash(p, r, Game2DKit.Ivory, 0.7f - 0.2f * t); x0 = Mathf.Min(x0, r.x); y0 = Mathf.Min(y0, r.y); x1 = Mathf.Max(x1, r.xMax); y1 = Mathf.Max(y1, r.yMax); }
-                if (t < 14)      // 四隅の印が外から締まる
-                {
-                    int g = Mathf.Max(0, 4 - t); x0 -= 2 + g; y0 -= 2 + g; x1 += 1 + g; y1 += 1 + g;
-                    for (int i = 0; i < 4; i++) { p.Set(x0 + i, y0, Game2DKit.Gold); p.Set(x0, y0 + i, Game2DKit.Gold); p.Set(x1 - i, y0, Game2DKit.Gold); p.Set(x1, y0 + i, Game2DKit.Gold); p.Set(x0 + i, y1, Game2DKit.Gold); p.Set(x0, y1 - i, Game2DKit.Gold); p.Set(x1 - i, y1, Game2DKit.Gold); p.Set(x1, y1 - i, Game2DKit.Gold); }
-                }
-            }
+            // Fx.Place の盤面演出は案A (DrawInsertBus / DrawInsertChip / DrawInsertImpactFx) へ統合済み
         }
         /// <summary>盤全体の BoardStats 全 18 項目 (0 以外) と稼働モジュール名を集める。</summary>
         private static void CollectBoardSummary(MetaProgressState st, List<string> parts, List<string> mods)
@@ -639,11 +1854,36 @@ namespace UI.Game2D
         private void Select(int i)
         {
             if (i == _sel) return;
-            _sel = i; _rot = 0; ClampAnchor();
+            _sel = i; _rot = 0; _rotAnimOn = false; _holdActive = false; ClampAnchor();
+            StartGhostNoise(startTick: 2);
             Game2DSfx.Play("ui_click");
         }
 
-        private void Rotate() { if (Selected == null || Unknown(Selected)) return; _rot = (_rot + 1) % 4; ClampAnchor(); _ghostOn = true; Game2DSfx.Play("ui_hover", 0.7f); }
+        private void Rotate()
+        {
+            var sel = Selected;
+            if (sel == null || Unknown(sel)) return;
+            if (!_holdActive)
+            {
+                var pw = ChipPivotWorld(sel.shape, _rot, _ar, _ac);
+                _holdX = pw.x; _holdY = pw.y; _holdActive = true;
+            }
+            float startAng = -90f;
+            if (_rotAnimOn && TryEvalRotAnim(out float curAng, out _, out _))
+                startAng = curAng - 90f;
+            // ピボット座標 (_holdX, _holdY) は一切動かさず、持ち上げたその場で純粋に 90° 回転する
+            _rot = (_rot + 1) % 4;
+            SnapAnchorToPivot(sel.shape, _rot, _holdX, _holdY);
+            _ghostOn = true;
+            _rotStartAngle = startAng;
+            _rotAnimT0 = Time.unscaledTime;
+            _rotAnimLastDraw = _rotAnimT0;
+            _rotAnimOn = true;
+            _debugRotU = -1f;
+            _ghostNoiseT0 = -10f;
+            _ghostNoiseSeed++;
+            Game2DSfx.Play("ui_hover", 0.7f);
+        }
 
         private void Place(bool searchIfBad = false)
         {
@@ -655,11 +1895,34 @@ namespace UI.Game2D
                 found: g = Ghost;
             }
             string sumBefore = SumText();
-            if (GhostFits() && Mgr.TryPlacePanel(g)) { Game2DSfx.Play("ui_confirm"); _ghostOn = false; _fxCells = MetaBoard.CellsOf(g); _fxChanged = SumText() != sumBefore; StartFx(Fx.Place, St.tokens); }
+            var d = MetaBoard.Get(g.id);
+            int startOx = CellX + g.col * Pitch;
+            int startOy = CellY + g.row * Pitch - 5;
+            if (_holdActive && d != null)
+            {
+                var pivL = MetaBoardArt.ChipPivotLocal(d.shape, g.rot);
+                startOx = Mathf.RoundToInt(_holdX - pivL.x);
+                startOy = Mathf.RoundToInt(_holdY - pivL.y) - 2;
+            }
+            if (GhostFits() && Mgr.TryPlacePanel(g))
+            {
+                bool heavy = d != null && d.CellCount >= 4;
+                Game2DSfx.Play("ui_confirm", heavy ? 1.15f : 0.95f);
+                _ghostOn = false; _holdActive = false; _rotAnimOn = false;
+                _fxCells = MetaBoard.CellsOf(g); _fxChanged = SumText() != sumBefore;
+                StartFx(Fx.Place, St.tokens);
+                StartInsertAnim(g, d, startOx, startOy);
+            }
             else Game2DSfx.Play("ui_error");
         }
 
-        private void Remove(string id) { if (id == null) return; Mgr.RemovePanel(id); Game2DSfx.Play("ui_click"); }
+        private void Remove(string id)
+        {
+            if (id == null) return;
+            if (_insertAnimOn && _insertPanelId == id) { _insertAnimOn = false; _insertPanelId = null; }
+            Mgr.RemovePanel(id);
+            Game2DSfx.Play("ui_click");
+        }
 
         private void Buy()
         {
@@ -684,7 +1947,7 @@ namespace UI.Game2D
 
         private int CellAt(int x, int y)
         {
-            for (int c = 0; c < MetaBoard.Cells; c++) { var r = CellRect(c); if (x >= r.x - 1 && y >= r.y - 1 && x < r.xMax + 1 && y < r.yMax + 1) return c; }
+            for (int c = 0; c < MetaBoard.Cells; c++) { var r = CellRect(c); if (x >= r.x - 2 && y >= r.y - 2 && x < r.xMax + 2 && y < r.yMax + 2) return c; }
             return -1;
         }
 
@@ -704,12 +1967,17 @@ namespace UI.Game2D
             int ht = -1; { int tx = RX; for (int i = 0; i < TabNames.Length; i++) { int w = Mathf.Max(26, Game2DKit.TextWidth(TabNames[i]) + 10); if (inside && new RectInt(tx, TabY, w, TabH).Contains(new Vector2Int(x, y))) ht = i; tx += w + 2; } }
             if (hb != _hoverBtn || hr != _hoverRow || ht != _hoverTab) { _hoverBtn = hb; _hoverRow = hr; _hoverTab = ht; dirty = true; }
             int cell = inside ? CellAt(x, y) : -1;
-            if (cell >= 0 && Selected != null && !Unknown(Selected) && (St?.OwnsPanel(Selected.id) ?? false))
-            {   // 影の左上 = ポインタのマス (盤に収まるように寄せる)
-                int r0 = cell / 3, c0 = cell % 3;
-                if (!_ghostOn || r0 != _ar || c0 != _ac) { _ar = r0; _ac = c0; ClampAnchor(); _ghostOn = true; dirty = true; }
+            bool onPlate = inside && x >= PlateX && x < PlateX + PlateS && y >= PlateY && y < PlateY + PlateS;
+            if (onPlate && Selected != null && !Unknown(Selected) && (St?.OwnsPanel(Selected.id) ?? false))
+            {   // 持ち上げたチップのピボットをポインタ位置へ追従させ、下の差し込み先ソケットを更新
+                if (!_ghostOn || !_holdActive || Mathf.Abs(local.x - _holdX) >= 0.5f || Mathf.Abs(local.y - _holdY) >= 0.5f)
+                {
+                    _holdX = local.x; _holdY = local.y; _holdActive = true; _ghostOn = true;
+                    SnapAnchorToPivot(Selected.shape, _rot, _holdX, _holdY);
+                    dirty = true;
+                }
             }
-            else if (_ghostOn && inside && cell < 0 && x < RX) { _ghostOn = false; dirty = true; }
+            else if (_ghostOn && inside && !onPlate && x < RX) { _ghostOn = false; _holdActive = false; _rotAnimOn = false; dirty = true; }
             if (inside && MouseDown(1)) { Rotate(); return true; }
             float wheel = Wheel();
             if (inside && wheel != 0f && x >= RX) { int t = Mathf.Clamp(_top - (int)Mathf.Sign(wheel), 0, Mathf.Max(0, _list.Count - ShelfRows)); if (t != _top) { _top = t; dirty = true; } }
@@ -728,8 +1996,14 @@ namespace UI.Game2D
                 }
                 // 置いたパネルの上を押したら外す (選んでいるパネルが同じ所に置いてあっても、 置き直しでなく外す・操作の確認で見つけた)
                 string pid = PanelAt(cell);
-                if (pid != null) { Remove(pid); _ghostOn = false; return true; }
+                if (pid != null) { Remove(pid); _ghostOn = false; _holdActive = false; _rotAnimOn = false; return true; }
                 if (Selected != null && St.OwnsPanel(Selected.id) && _ghostOn && GhostFits()) { Place(); return true; }
+                Game2DSfx.Play("ui_error");
+                return true;
+            }
+            if (onPlate && Selected != null && St != null && St.OwnsPanel(Selected.id) && _ghostOn)
+            {   // 溝の上 (T接合部・L内角・2×2中央など) にポインタがある状態でのクリックも素直に差し込む
+                if (GhostFits()) { Place(); return true; }
                 Game2DSfx.Play("ui_error");
                 return true;
             }
@@ -743,7 +2017,7 @@ namespace UI.Game2D
             if (c >= 0 && Mgr.TryOpenCell(c)) { Game2DSfx.Play("ui_confirm"); _fxCell = c; StartFx(Fx.Open, before); } else Game2DSfx.Play("ui_error");
         }
 
-        public bool Keys() { bool fx = FxStep(); return KeysCore() || fx; }
+        public bool Keys() { bool fx = FxStep(); bool lcd = LcdStep(); return KeysCore() || fx || lcd; }
 
         private bool KeysCore()
         {
@@ -760,9 +2034,12 @@ namespace UI.Game2D
             if (dx != 0 || dy != 0)
             {
                 if (Selected != null && !Unknown(Selected) && St.OwnsPanel(Selected.id))
-                {   // 影を動かす
+                {   // 影を動かす (キーボード操作時もピボット座標をソケットへ同期)
                     if (!_ghostOn) { _ghostOn = true; } else { _ar += dy; _ac += dx; }
-                    ClampAnchor(); Game2DSfx.Play("ui_hover", 0.7f); return true;
+                    ClampAnchor();
+                    var pw = ChipPivotWorld(Selected.shape, _rot, _ar, _ac);
+                    _holdX = pw.x; _holdY = pw.y; _holdActive = true;
+                    Game2DSfx.Play("ui_hover", 0.7f); return true;
                 }
                 if (dy != 0 && _list.Count > 0)
                 {   // 棚を選ぶ
@@ -787,8 +2064,10 @@ namespace UI.Game2D
         /// <summary>[確かめ用] 棚の選択と影の場所を置く (EditMode の確かめ・スクリーンショット)。</summary>
         internal void DebugGhost(string id, int rot, int row, int col)
         {
-            _tab = 0; Rebuild(); _sel = _list.FindIndex(d => d.id == id); _rot = rot; _ar = row; _ac = col; ClampAnchor(); _ghostOn = _sel >= 0;
+            _tab = 0; Rebuild(); _sel = _list.FindIndex(d => d.id == id); _rot = rot; _ar = row; _ac = col; ClampAnchor(); _ghostOn = _sel >= 0; _holdActive = false; _rotAnimOn = false; _debugRotU = -1f; _ghostNoiseT0 = -10f; _debugGhostNoiseTick = -1;
         }
+        /// <summary>[確かめ用] 影チップの内蔵液晶ノイズ演出コマを固定指定する (-1 = 通常)。</summary>
+        internal void DebugGhostNoise(int tick) { _debugGhostNoiseTick = tick; }
         /// <summary>[確かめ用] 開けますか？ の確かめを出す。</summary>
         internal void DebugConfirm(int cell) { _confirmCell = cell; }
     }

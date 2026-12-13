@@ -52,10 +52,15 @@ namespace UI.Game2D
         public const float CurveFit = 1f;
 
         /// <summary>走査線の形 (Game2D/LcdScreen のグローバル <c>_Game2DScanMode</c>・ビットの組: 1 = 半ドットの縞 / 2 = 明るい所ほど弱める / 4 = GUI の所を弱める)。
-        /// <b>既定 3 = 1+2</b> (2026-11-17・作者の決定: Full HD の実機で、 字の行ごとの明るさのばらつきが 15.9 → 7.4 に減った)。 4 は GUI の窓の場面で後で見比べる。
-        /// 置き場はこの 1 か所。 見比べは QA の口 <c>QaBattle.ScanMode(n)</c> (設定を変えるとここの値へ戻る)。 縞の濃さは設定の「走査線」(0 なら形に関係なく縞は出ない)。
-        /// 描くだけの値なので、 バッチ (画面なし)・BOT の測定には関わらない (この部品はバッチでは作らない)。</summary>
-        public const int ScanMode = 3;
+        /// <b>既定 7 = 1+2+4</b>: 背景・敵の CRT 走査線感を保ちつつ、GUI・カード・日本語テキスト上の走査線だけ 85% 弱めて視認性を確保する。
+        /// 置き場はこの 1 か所。 見比べは QA の口 <c>QaBattle.ScanMode(n)</c> (設定を変えるとここの値へ戻る)。 縞の濃さは設定の「走査線」(0 なら形に関係なく縞は出ない)。</summary>
+        public const int ScanMode = 7;
+
+        // 既定 (設定 50 = 標準) の基準キャリブレーション倍率: 既存 PlayerPrefs (50) でも色収差の赤青にじみと横線ノイズの過剰な視界妨害を抑えつつ、0〜100 の調整幅を保つ
+        private const float BaseScanMul = 0.80f;
+        private const float BaseChromaMul = 0.35f;
+        private const float BaseGrainMul = 0.55f;
+        private const float BaseNoiseGainMul = 0.35f;
         private static readonly int ScanModeId = Shader.PropertyToID("_Game2DScanMode");
         private static readonly int CurveFitId = Shader.PropertyToID("_CurveFit");
 
@@ -136,18 +141,18 @@ namespace UI.Game2D
             Game2DSfx.Volume = GameSettings.Se01;
             if (_lcdMat != null)
             {
-                _lcdMat.SetFloat(ScanId, Mathf.Clamp01(_scan0 * GameSettings.FxScale(GameSettings.Key.Scan)));
+                _lcdMat.SetFloat(ScanId, Mathf.Clamp01(_scan0 * BaseScanMul * GameSettings.FxScale(GameSettings.Key.Scan)));
                 _lcdMat.SetFloat(CurveId, Mathf.Clamp(_curve0 * GameSettings.FxScale(GameSettings.Key.Curve), 0f, 0.2f));
                 if (_lcdMat.HasProperty(CurveFitId)) _lcdMat.SetFloat(CurveFitId, CurveFit);
                 SyncPointerMaterial();
-                _lcdMat.SetFloat(ChromaId, Mathf.Clamp(_chroma0 * GameSettings.FxScale(GameSettings.Key.Chroma), 0f, 0.02f));
-                _lcdMat.SetFloat(GrainId, Mathf.Clamp(_grain0 * GameSettings.FxScale(GameSettings.Key.Noise), 0f, 0.3f));
+                _lcdMat.SetFloat(ChromaId, Mathf.Clamp(_chroma0 * BaseChromaMul * GameSettings.FxScale(GameSettings.Key.Chroma), 0f, 0.02f));
+                _lcdMat.SetFloat(GrainId, Mathf.Clamp(_grain0 * BaseGrainMul * GameSettings.FxScale(GameSettings.Key.Noise), 0f, 0.3f));
                 // ブルーム (2026-11-17): 面の光 _Bloom と縁の光 _Halo に倍率を掛ける (50 → ×1 = 今の値そのまま・0 → 両方 0 = 光らない)。 周りの明るさでの抑え方 (Game2DLcdGhost の形・k・thr) は変えない
                 float bs = GameSettings.FxScale(GameSettings.Key.Bloom);
                 _lcdMat.SetFloat(BloomId, Mathf.Clamp01(_bloom0 * bs));
                 _lcdMat.SetFloat(HaloId, Mathf.Clamp01(_halo0 * bs));
             }
-            if (_noise != null) _noise.gain = _gain0 * GameSettings.FxScale(GameSettings.Key.Noise);
+            if (_noise != null) _noise.gain = _gain0 * BaseNoiseGainMul * GameSettings.FxScale(GameSettings.Key.Noise);
             if (_fxMat != null)
             {
                 _fxMat.SetFloat(VigId, Mathf.Clamp01(_vig0 * GameSettings.FxScale(GameSettings.Key.Vignette)));

@@ -18,16 +18,31 @@ namespace UI.Game2D
     /// </summary>
     public static class EventPaging
     {
-        /// <summary>1 頁の本文の行数の上限 (標準の行送りで本文の板に入る 8 行)。 行間の設定で行送りが伸びた時は、 板に入る行数 (<see cref="EventLayout.BodyLinesFit"/>) まで減らす
-        /// (<see cref="LinesPerPage"/>・2026-11-16)。 文は切り捨てず、 頁が増える。</summary>
-        public const int TextLines = 8;
+        /// <summary>標準の行送り (14 dot) で本文ビューポートに同時表示できる行数 (4 行)。</summary>
+        public const int TextLines = 4;
 
-        /// <summary>行送り lineH の時の 1 頁の本文の行数 (<see cref="TextLines"/> と板に入る行数の小さい方・最低 1)。</summary>
-        public static int LinesPerPage(int lineH) => Math.Max(1, Math.Min(TextLines, EventLayout.BodyLinesFit(lineH)));
+        /// <summary>行送り lineH の時に本文ビューポートへ同時表示できる行数 (<see cref="EventLayout.BodyLinesFit"/>・最低 1)。</summary>
+        public static int LinesPerPage(int lineH) => Math.Max(1, EventLayout.BodyLinesFit(lineH));
+
+        /// <summary>縦スクロール用の全行リストを作る。 「／」で段落を分け、 段落間に空行 "" を 1 行挿み、
+        /// 各段落に台詞改行 (<see cref="JpTextLayout.DialogueBreaks"/>) と幅 <see cref="EventLayout.BodyW"/> 折り返しを掛ける。 1 行も落とさない。</summary>
+        public static List<string> BuildScrollLines(string text, Func<char, int> advance)
+        {
+            var lines = new List<string>();
+            if (string.IsNullOrEmpty(text)) return lines;
+            var paras = JpTextLayout.Paragraphs(text);
+            for (int p = 0; p < paras.Count; p++)
+            {
+                if (p > 0 && lines.Count > 0 && lines[lines.Count - 1].Length > 0) lines.Add("");
+                var broken = JpTextLayout.DialogueBreaks(paras[p]);
+                lines.AddRange(JpTextLayout.Lines(broken, EventLayout.BodyW, advance));
+            }
+            return lines;
+        }
 
         public sealed class Plan
         {
-            /// <summary>頁ごとの行 (折り返し済み)。 最低 1 頁。 最後の頁に選択肢を出す。</summary>
+            /// <summary>頁ごとの行 (折り返し済み)。 最低 1 頁。</summary>
             public List<List<string>> pages;
             public int Count => pages.Count;
             public bool IsLast(int page) => page >= pages.Count - 1;
@@ -38,10 +53,10 @@ namespace UI.Game2D
             public int Clamp(int page) => page < 0 ? 0 : page >= pages.Count ? pages.Count - 1 : page;
         }
 
-        /// <summary>導入の頁割り (lineH = 行送り・<see cref="Game2DJpFont.LineH"/>)。</summary>
+        /// <summary>導入の頁割り (互換用・lineH = 行送り)。</summary>
         public static Plan Intro(string flavor, Func<char, int> advance, int lineH) => Split(flavor, advance, lineH);
 
-        /// <summary>結果 (結果の行と選んだ後の文) の頁割り。</summary>
+        /// <summary>結果の頁割り (互換用)。</summary>
         public static Plan Result(string text, Func<char, int> advance, int lineH) => Split(text, advance, lineH);
 
         private static Plan Split(string text, Func<char, int> advance, int lineH)

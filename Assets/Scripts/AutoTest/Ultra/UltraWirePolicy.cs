@@ -266,13 +266,7 @@ namespace AutoTest
         public static bool HasNonBasicDeck(RunState run)
         {
             var dk = run?.terminalDeck;
-            if (dk == null) return false;
-            for (int i = 0; i < dk.Count; i++)
-            {
-                var d = TerminalCards.Get(dk[i]);
-                if (d != null && !d.basic) return true;
-            }
-            return false;
+            return dk != null && dk.Count > 0;
         }
 
         public static bool ShouldActivate(RunState run, string enemyId)

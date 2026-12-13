@@ -123,28 +123,14 @@ namespace GameLoop
         /// <summary>囮罠を今いる点に置けるか (航行中で・戦闘中でない)。 <see cref="TryPlaceLure"/> が true を返す条件と同じ (画面が品を暗く出すのに使う)。</summary>
         public bool CanPlaceLure => FreeMapForAction() != null;
 
-        /// <summary>〈前哨の旗〉を今いる点に立てられるか (持っていて、 この層でまだ立てていない・航行中)。
-        /// 層に 1 回なので「まだ拠点が無い」で見る (層の途中で旗を得た直後は、 回数が次の操作で入る)。</summary>
-        public bool CanUseOutpostFlag
-        {
-            get
-            {
-                var sim = FreeMapForAction();
-                return sim != null && NavItems.Has(Run, ItemIds.NavOutpostFlag) && sim.Beacon < 0;
-            }
-        }
+        /// <summary>現在追跡者との戦闘中か (〈狩人の誓約剣〉が読む)。</summary>
+        public bool InPursuerFight => _inPursuerFight;
 
-        /// <summary>〈前哨の旗〉(層に 1 回・ターンは使わない): 今いる点に偵察拠点を置く。 その層にいる間、 拠点から
-        /// <see cref="FreeMapPerks.beaconRange"/> 歩の点の種類と戦闘名・追跡者・使い魔を常に見せる。 人も BOT もここを叩く。</summary>
-        public bool UseOutpostFlag()
-        {
-            var sim = FreeMapForAction();
-            if (sim == null || !NavItems.Has(Run, ItemIds.NavOutpostFlag)) return false;
-            bool ok = false;
-            RunFreeMapOp(s => { ok = s.PlaceBeacon(); return FreeMapEvent.None; });
-            if (ok) Log($"〈{ItemIds.NavOutpostFlag}〉を立てた（ターンは使わない・この層にいる間、 {sim.Perks.beaconRange}歩先まで見張る）");
-            return ok;
-        }
+        /// <summary>旧〈前哨の旗〉(2026-12-11: 〈先陣の軍旗〉へリワーク済みのため航行中は使用しない)。</summary>
+        public bool CanUseOutpostFlag => false;
+
+        /// <summary>旧〈前哨の旗〉(2026-12-11: 〈先陣の軍旗〉へリワーク済みのため航行中は使用しない)。</summary>
+        public bool UseOutpostFlag() => false;
 
         /// <summary>MapNavigation 中に未解決の保留選択（挑戦カード・開幕秘宝・イベント提示・武器入替・端子報酬・入口回復待ち等）が残っているか。</summary>
         public bool HasPendingMapSelection

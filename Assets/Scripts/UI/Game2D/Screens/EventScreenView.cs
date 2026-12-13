@@ -6,22 +6,21 @@ using UnityEngine;
 namespace UI.Game2D
 {
     /// <summary>
-    /// イベントの画面の絵 (2026-11-16・作者が見本 Captures/event_layout/sheet_v2.png で承認した配置)。 液晶の中身 (480×270 の作図面) をまるごと描く:
-    /// 背景の絵 → 左下に本文の板 → 右に選択肢の列。 寸法は <see cref="EventLayout"/>。 液晶へ写すのは <see cref="Game2DEventScreen"/> (液晶の効果が掛かる)。
-    /// 中身 (題・頁・選択肢・ボタン) は <see cref="Game2DPhaseScreens"/> が詰める。 <b>見せ方だけ</b> ── 選ぶ・頁を送るは onAction で画面へ返す。
-    ///
-    /// <para>操作: 箱を押すと<b>選ぶだけ</b> (確定しない・誤って即決しないため)。 確定は操作の行の [選ぶ] (か数字のキー・<see cref="Game2DPhaseScreens"/>)。
-    /// 選べない箱も選べる (箱の下に理由を出す) が、 [選ぶ] は失敗の音を鳴らして何もしない。</para>
+    /// イベントの画面の絵 (v3: 上の帯 + 右上に選択肢列 + 下部 30% 全幅縦スクロール本文帯・アンティーク真鍮 K5b)。
+    /// 液晶の中身 (480×270 の作図面) をまるごと描き、 背景の絵 (x 0〜274, y 20〜176) を広く見せる。
+    /// 寸法は <see cref="EventLayout"/>。 液晶へ写すのは <see cref="Game2DEventScreen"/>。 中身は <see cref="Game2DPhaseScreens"/> が詰める。
     /// </summary>
     public sealed class EventScreenView
     {
-        // ── 色 (見本 mock2.py の色。 字の色だけ結末の画面と同じ対処で落とした) ──
-        //   読みやすさ (結末の画面 Game2DEndingScreen と同じ対処・2026-11-16): 液晶のにじみで字が読みにくくなるので、 液晶の効果は弱めずに字の側で抑える ──
-        //   ① 字の色を明るさ 8 割ほどに落とす (見本の白 240,244,245 → 結末の本文と同じ b4c8ce・白に近い字ほどにじみが広がる)
-        //   ② 字の周り 1 dot (8 方向) に地より暗い縁取り (Rim) を打ち、 にじみが字の間を埋めないようにする (<see cref="Text"/>)
-        private static readonly Color32 Ink = new Color32(0xb4, 0xc8, 0xce, 255), Rim = new Color32(0x02, 0x05, 0x07, 255), Dim = new Color32(140, 156, 164, 255), Edge = new Color32(70, 84, 96, 255),
-            PlateFill = new Color32(10, 14, 20, 255), SelFill = new Color32(52, 70, 90, 255), SelBar = new Color32(216, 228, 232, 255), ChipCol = new Color32(196, 206, 150, 255),
-            Gain = new Color32(132, 212, 148, 255), Warn = new Color32(236, 170, 90, 255), Bad = new Color32(214, 96, 86, 255), Off = new Color32(84, 94, 102, 255), NoBackdrop = new Color32(16, 20, 26, 255);
+        // ── 色 (アンティーク・チャコールセピア + 真鍮・琥珀 K5b パレット) ──
+        private static readonly Color32 Ink = new Color32(232, 220, 196, 255), Rim = new Color32(9, 6, 4, 255), Dim = new Color32(162, 146, 122, 255),
+            PlateFill = new Color32(20, 15, 11, 255), SelFill = new Color32(118, 86, 44, 255), SelBar = new Color32(255, 246, 214, 255),
+            ChipCol = new Color32(224, 198, 128, 255), Gain = new Color32(138, 214, 146, 255), Warn = new Color32(242, 178, 86, 255),
+            Bad = new Color32(246, 128, 114, 255), Off = new Color32(154, 144, 130, 255), NoBackdrop = new Color32(20, 15, 11, 255),
+            VignetteCol = new Color32(10, 8, 6, 255), HairlineShadow = new Color32(32, 24, 16, 255);
+
+        private static readonly RectInt ScrollRect = new RectInt(456, 200, 14, 60);
+        private const int ScrollBarX = 462, ScrollBarY = 202, ScrollBarW = 4, ScrollBarH = 54;
 
         /// <summary>結果ログ 1 行の種別 (語順整理・色分け共通): 0=判定/分岐, 1=得 (緑), 2=失/危険 (赤), 3=コスト/時間 (黄), 4=中立/案内。</summary>
         public static int ClassifyResultLog(string raw)
@@ -54,17 +53,14 @@ namespace UI.Game2D
         /// <summary>通常の本文色 (フレーバー行)。</summary>
         public static Color32 NarrativeColor => Ink;
 
-        /// <summary><b>板と箱の濃さ</b> (0〜255・地の色 <see cref="PlateFill"/> を背景の絵へ重ねる割合)。 ここ 1 か所で決める。
-        /// <b>140</b> (2026-11-16 作者の決定): 実機で 60 / 100 / 140 / 180 / 236 を撮り比べ、 板越しに背景の絵の形が分かり、 板の輪郭と箱の区切りも残る値を選んだ。
-        /// 字は 1 dot の暗い縁取り (<see cref="Rim"/>) があるので、 明るい背景の上でも 60 まで読めた (旧 236 = ほぼ不透明で、 背景の絵を隠していた)。
-        /// 確認中は <see cref="QaPlateAlpha"/> で上書きできる (エディタと開発ビルドだけ)。</summary>
-        public const byte PlateAlpha = 140;
+        /// <summary><b>板と箱の標準濃さ</b> (0〜255)。 確認中は <see cref="QaPlateAlpha"/> で上書きできる (エディタと開発ビルドだけ)。</summary>
+        public const byte PlateAlpha = 178;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        /// <summary>[確認用] 0 以上なら <see cref="PlateAlpha"/> の代わりに使う (<c>UI.Game2D.Battle.QaBattle.EventPlateAlpha</c> が立てる)。</summary>
+        /// <summary>[確認用] 0 以上なら板の濃さを上書きする (<c>UI.Game2D.Battle.QaBattle.EventPlateAlpha</c> が立てる)。</summary>
         public static int QaPlateAlpha = -1;
-        private static int Alpha => QaPlateAlpha >= 0 ? Mathf.Clamp(QaPlateAlpha, 0, 255) : PlateAlpha;
+        private static int ResolveAlpha(int fallback) => QaPlateAlpha >= 0 ? Mathf.Clamp(QaPlateAlpha, 0, 255) : fallback;
 #else
-        private static int Alpha => PlateAlpha;
+        private static int ResolveAlpha(int fallback) => fallback;
 #endif
 
         /// <summary>ターンの札の砂時計 (7×7・'#' を札の色で打つ)。 <b>仮の絵</b> (見本 mock2.py の HOURGLASS)。 アイコンのファイルへ差し替える時は
@@ -124,6 +120,8 @@ namespace UI.Game2D
             public bool dangerNote;
             /// <summary>選んでいる時に箱の下に出す説明 (改行で行を分ける・null = 板を出さない)。</summary>
             public string note;
+            /// <summary>2 個振りダイスチェック選択肢の仕様 (null = 通常選択肢)。</summary>
+            public EventDieCheckSpec? dieCheck;
         }
 
         public sealed class Btn { public string label, action; public bool primary; }
@@ -131,6 +129,8 @@ namespace UI.Game2D
         // ── 中身 (Game2DPhaseScreens が詰める) ──
         public string backdrop, title, pageMark, hint;
         public List<string> lines = new List<string>();
+        /// <summary>ダイスロール再生中に本文帯へ残す導入文 (着地フレームで自動的に lines へ切り替わる)。</summary>
+        public List<string> rollingLines;
         /// <summary>行ごとの色 (結果頁で得失を色分けする時に指定・null または範囲外は既定の本文色 Ink)。</summary>
         public List<Color32> lineColors;
         /// <summary>上の帯の値 (航行の数値・左から HP・物資・ゴールド・素材・ターン・捕捉中)。 null か空なら帯を出さない。</summary>
@@ -138,13 +138,21 @@ namespace UI.Game2D
         /// <summary>選択肢 (null か空 = 右の列を出さず背景を見せる)。</summary>
         public List<Choice> choices;
         public readonly List<Btn> buttons = new List<Btn>();
+        /// <summary>2 個振りダイス演出オーバーレイ (v8b)。</summary>
+        public readonly EventDieCheckOverlay dieOverlay = new EventDieCheckOverlay();
         /// <summary>選んでいる箱。 画面 (Game2DPhaseScreens) がイベントの替わり目で戻す。</summary>
         public int sel;
+        /// <summary>本文縦スクロールの先頭行番号 (0 起点)。</summary>
+        public int scrollLine;
         /// <summary>ボタンが押された (action, 選んでいる箱)。</summary>
         public System.Action<string, int> onAction;
+        /// <summary>左上バッグアイコン押下時のコールバック (持ち物を閲覧専用で開く)。</summary>
+        public System.Action onBag;
 
+        private static readonly RectInt BagRect = new RectInt(16, 24, 22, 22);
         private readonly List<RectInt> _boxR = new List<RectInt>(), _btnR = new List<RectInt>();
-        private int _hoverBox = -1, _hoverBtn = -1;
+        private int _hoverBox = -1, _hoverBtn = -1, _lastVisible = EventPaging.TextLines;
+        private bool _hoverScroll, _dragScroll, _hoverBag;
 
         // ── 絵 ──
 
@@ -153,80 +161,246 @@ namespace UI.Game2D
         {
             int LH = Game2DJpFont.LineH, cell = Game2DJpFont.Cell;
             Backdrop(p);
+            BottomVignette(p);
             TopBar(p, cell);
-            // 本文の板
-            int px = EventLayout.PlateX, py = EventLayout.PlateY, x0 = px + EventLayout.Pad;
-            Shade(p, px, py, EventLayout.PlateW, EventLayout.PlateH, PlateFill, Edge);
-            int markW = string.IsNullOrEmpty(pageMark) ? 0 : Game2DJpFont.Width(pageMark);
-            if (markW > 0) Text(p, pageMark, x0 + EventLayout.BodyW - markW, py + EventLayout.TitleDy, Dim);
-            Text(p, Game2DJpFont.Clip(title ?? "", EventLayout.BodyW - (markW > 0 ? markW + 8 : 0)), x0, py + EventLayout.TitleDy, Ink);
-            p.Rect(x0, py + EventLayout.RuleDy, EventLayout.BodyW, 1, Edge);
-            if (lines != null)
-                for (int i = 0; i < lines.Count && i < EventPaging.LinesPerPage(LH); i++)
-                {
-                    var col = lineColors != null && i < lineColors.Count ? lineColors[i] : Ink;
-                    Text(p, lines[i], x0, py + EventLayout.BodyDy + i * LH, col);
-                }
-            // 操作の行: 左に案内・右にボタン
-            int oy = EventLayout.OpY, ty = oy + EventLayout.TextDy(EventLayout.OpH, cell);
-            _btnR.Clear();
-            int bx = px + EventLayout.PlateW - EventLayout.Pad;
-            for (int i = buttons.Count - 1; i >= 0; i--)
-            {
-                int bw = Game2DJpFont.Width(buttons[i].label) + 2 * EventLayout.BtnPad; bx -= bw;
-                _btnR.Insert(0, new RectInt(bx, oy, bw, EventLayout.OpH)); bx -= EventLayout.BtnGap;
-            }
-            if (!string.IsNullOrEmpty(hint)) Text(p, Game2DJpFont.Clip(hint, bx - x0 - 4), x0, ty, Dim);
-            if (choices != null && choices.Count > 0) sel = Mathf.Clamp(sel, 0, choices.Count - 1);
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                var b = buttons[i]; var r = _btnR[i]; bool off = IsOff(b), hv = i == _hoverBtn && !off;
-                Shade(p, r.x, r.y, r.width, r.height, b.primary && !off ? SelFill : PlateFill, hv ? Ink : b.primary && !off ? Dim : Edge);
-                Text(p, b.label, r.x + EventLayout.BtnPad, ty, off ? Off : b.primary ? Ink : Dim);
-            }
-            // 選択肢の列
+            NarrativeBand(p, LH, cell);
+            // 選択肢の列 (右上・本文帯より上・ダイス演出中は隠す)
             _boxR.Clear();
-            if (choices != null && choices.Count > 0) Column(p, LH, cell);
+            if (!dieOverlay.IsActive && onBag != null) Game2DNavExtras.DrawBagButton(p, BagRect.x, BagRect.y, _hoverBag);
+            if (!dieOverlay.IsActive && choices != null && choices.Count > 0)
+            {
+                Column(p, LH, cell);
+                DrawHoverChoiceNote(p, LH);
+            }
+            if (dieOverlay.IsActive) dieOverlay.Draw(p);
             return false;
         }
 
-        /// <summary>上の帯 (2026-11-16): 画面の上辺に付けた 1 本。 板・箱と同じ作り (地を濃さ <see cref="PlateAlpha"/> で重ね・1 dot の縁)。
-        /// 値は間隔だけで左から並べる (ラベルは暗い字・値は明るい字・捕捉中は警告の色)。 幅に収まらない値は描かない (検算が最も長い値で収まりを見ている)。</summary>
+        /// <summary>ダイス演出のフレーム更新。再描画が必要なら true。</summary>
+        public bool TickOverlay(float dt) => dieOverlay.Tick(dt);
+
+        /// <summary>下部シネマティックビネット (y 158〜270・全幅 480px・alpha 32→232 へ滑らか遷移)。</summary>
+        private static void BottomVignette(KitPix p)
+        {
+            const int yStart = 158;
+            int yBand = EventLayout.PlateY;
+            int yEnd = p.h - 1;
+            int bandTopA = ResolveAlpha(184);
+            int bandBotA = ResolveAlpha(232);
+            for (int y = yStart; y < p.h; y++)
+            {
+                int a;
+                if (y < yBand)
+                {
+                    float t = (y - yStart) / (float)Mathf.Max(1, yBand - yStart);
+                    a = 32 + Mathf.RoundToInt(t * (bandTopA - 32));
+                }
+                else
+                {
+                    float t = (y - yBand) / (float)Mathf.Max(1, yEnd - yBand);
+                    a = bandTopA + Mathf.RoundToInt(t * (bandBotA - bandTopA));
+                }
+                int b = 255 - a;
+                int row = (p.h - 1 - y) * p.w;
+                for (int x = 0; x < p.w; x++)
+                {
+                    var c = p.px[row + x];
+                    p.px[row + x] = new Color32(
+                        (byte)((c.r * b + VignetteCol.r * a) / 255),
+                        (byte)((c.g * b + VignetteCol.g * a) / 255),
+                        (byte)((c.b * b + VignetteCol.b * a) / 255), 255);
+                }
+            }
+        }
+
+        /// <summary>下部 30% 全幅ナラティブ帯 (y 177〜262): 真鍮ヘアライン + コンパス星 + 見出し・右寄せボタン + 縦スクロール本文ビューポート。</summary>
+        private void NarrativeBand(KitPix p, int LH, int cell)
+        {
+            int py = EventLayout.PlateY;
+            // 上端真鍮ヘアライン + 下影ヘアライン
+            p.Rect(EventLayout.PlateX, py, 4, 1, Game2DKit.K5bGoldDim);
+            p.Rect(12, py, 456, 1, Game2DKit.K5bGoldMid);
+            p.Rect(468, py, 4, 1, Game2DKit.K5bGoldDim);
+            p.Rect(12, py + 1, 456, 1, HairlineShadow);
+            // 9×9 アンティークコンパス星 (中心 18, 189)
+            DrawCompassStar(p, 18, 189);
+            // 見出し行右寄せアクションボタン (選択肢列の真下・y 180)
+            bool rolling = dieOverlay.IsRolling;
+            int oy = EventLayout.OpY, ty = oy + EventLayout.TextDy(EventLayout.OpH, cell);
+            _btnR.Clear();
+            int bx = EventLayout.SafeR - 4;
+            if (!rolling)
+            {
+                for (int i = buttons.Count - 1; i >= 0; i--)
+                {
+                    int bw = Mathf.Max(28, Game2DJpFont.Width(buttons[i].label) + 2 * EventLayout.BtnPad);
+                    bx -= bw;
+                    _btnR.Insert(0, new RectInt(bx, oy, bw, EventLayout.OpH));
+                    bx -= EventLayout.BtnGap;
+                }
+            }
+            int btnLeft = _btnR.Count > 0 ? _btnR[0].x : EventLayout.SafeR - 4;
+            if (choices != null && choices.Count > 0) sel = Mathf.Clamp(sel, 0, choices.Count - 1);
+            if (!rolling)
+            {
+                for (int i = 0; i < buttons.Count; i++)
+                {
+                    var b = buttons[i]; var r = _btnR[i]; bool off = IsOff(b), hv = i == _hoverBtn && !off;
+                    var bTint = off ? Game2DKit.K5bGoldDim : hv ? Game2DKit.K5bAmberHi : b.primary ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid;
+                    int ba = b.primary && !off ? 218 : off ? 160 : 178;
+                    Shade(p, r.x, r.y, r.width, r.height, b.primary && !off ? SelFill : PlateFill, bTint, ba, shadow: true);
+                    int labelX = r.x + (r.width - Game2DJpFont.Width(b.label)) / 2;
+                    Text(p, b.label, labelX, ty, off ? Off : b.primary ? SelBar : Dim);
+                }
+            }
+            // 見出し題 (x 28, y 183) + 控えめな操作案内 (ボタン左へ綺麗に収める)
+            int titleX = 28, titleY = py + EventLayout.TitleDy;
+            int titleMaxW = Mathf.Max(60, btnLeft - titleX - 8);
+            int titleEnd = titleX + Text(p, Game2DJpFont.Clip(title ?? "", titleMaxW), titleX, titleY, Game2DKit.K5bAmberHi);
+            string showHint = rolling ? "クリック / Enter スキップ" : hint;
+            if (!string.IsNullOrEmpty(showHint))
+            {
+                int hintLeft = titleEnd + 12, hintRight = btnLeft - 10, avail = hintRight - hintLeft;
+                if (avail >= 28)
+                {
+                    string h = Game2DJpFont.Clip(showHint, avail);
+                    int hw = Game2DJpFont.Width(h);
+                    Text(p, h, hintRight - hw, titleY, Dim);
+                }
+            }
+            // 本文縦スクロールビューポート (x 20, y 202..258)
+            var activeLines = rolling && rollingLines != null && rollingLines.Count > 0 ? rollingLines : lines;
+            var activeCols = rolling ? null : lineColors;
+            int visible = EventPaging.LinesPerPage(LH);
+            _lastVisible = visible;
+            int total = activeLines != null ? activeLines.Count : 0;
+            int maxScroll = Mathf.Max(0, total - visible);
+            scrollLine = Mathf.Clamp(scrollLine, 0, maxScroll);
+            int bodyX = EventLayout.PlateX + EventLayout.Pad, bodyY = py + EventLayout.BodyDy;
+            for (int k = 0; k < visible && scrollLine + k < total; k++)
+            {
+                int idx = scrollLine + k;
+                string ln = activeLines[idx];
+                if (string.IsNullOrEmpty(ln)) continue;
+                var col = activeCols != null && idx < activeCols.Count ? activeCols[idx] : Ink;
+                Text(p, ln, bodyX, bodyY + k * LH, col);
+            }
+            if (total > visible)
+            {
+                p.ScrollBar(ScrollBarX, ScrollBarY, ScrollBarW, ScrollBarH, scrollLine, visible, total, _hoverScroll || _dragScroll);
+                if (scrollLine < maxScroll) DrawDownChevron(p, 464, 259);
+            }
+        }
+
+        /// <summary>9×9 アンティークコンパス星 (中心 cx, cy)。</summary>
+        private static void DrawCompassStar(KitPix p, int cx, int cy)
+        {
+            p.Set(cx, cy - 4, Game2DKit.K5bGoldDim); p.Set(cx, cy + 4, Game2DKit.K5bGoldDim);
+            p.Set(cx - 4, cy, Game2DKit.K5bGoldDim); p.Set(cx + 4, cy, Game2DKit.K5bGoldDim);
+            p.Set(cx, cy - 3, Game2DKit.K5bGoldMid); p.Set(cx, cy + 3, Game2DKit.K5bGoldMid);
+            p.Set(cx - 3, cy, Game2DKit.K5bGoldMid); p.Set(cx + 3, cy, Game2DKit.K5bGoldMid);
+            p.Set(cx, cy - 2, Game2DKit.K5bGoldHi); p.Set(cx, cy + 2, Game2DKit.K5bGoldHi);
+            p.Set(cx - 2, cy, Game2DKit.K5bGoldHi); p.Set(cx + 2, cy, Game2DKit.K5bGoldHi);
+            p.Set(cx - 2, cy - 2, Game2DKit.K5bGoldDim); p.Set(cx + 2, cy - 2, Game2DKit.K5bGoldDim);
+            p.Set(cx - 2, cy + 2, Game2DKit.K5bGoldDim); p.Set(cx + 2, cy + 2, Game2DKit.K5bGoldDim);
+            p.Set(cx - 1, cy - 1, Game2DKit.K5bGoldMid); p.Set(cx + 1, cy - 1, Game2DKit.K5bGoldMid);
+            p.Set(cx - 1, cy + 1, Game2DKit.K5bGoldMid); p.Set(cx + 1, cy + 1, Game2DKit.K5bGoldMid);
+            p.Set(cx, cy - 1, Game2DKit.K5bAmberHi); p.Set(cx, cy + 1, Game2DKit.K5bAmberHi);
+            p.Set(cx - 1, cy, Game2DKit.K5bAmberHi); p.Set(cx + 1, cy, Game2DKit.K5bAmberHi);
+            p.Set(cx, cy, SelBar);
+        }
+
+        /// <summary>スクロール下端の小さな下向き v シェブロン (中心 cx, cy)。</summary>
+        private static void DrawDownChevron(KitPix p, int cx, int cy)
+        {
+            var col = Game2DKit.K5bAmberHi;
+            p.Set(cx - 2, cy - 1, col); p.Set(cx + 2, cy - 1, col);
+            p.Set(cx - 1, cy, col); p.Set(cx + 1, cy, col);
+            p.Set(cx, cy + 1, col);
+        }
+
+        /// <summary>上の帯: 暖色 K5b 半透明板 (alpha 175・K5bGoldDim) にアイコン付き航行値を並べる。</summary>
         private void TopBar(KitPix p, int cell)
         {
             if (bar == null || bar.Count == 0) return;
-            Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PlateFill, Edge);
+            Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PlateFill, Game2DKit.K5bGoldDim, alpha: 175, shadow: false);
             int x = EventLayout.BarX + EventLayout.BarPadX, ty = EventLayout.BarY + EventLayout.TextDy(EventLayout.BarH, cell), right = EventLayout.BarX + EventLayout.BarW - EventLayout.BarPadX;
             foreach (var it in bar)
             {
                 int w = EventLayout.BarItemW(it, Game2DJpFont.Advance);
                 if (x + w > right) break;
                 int tx = x;
+                if (!string.IsNullOrEmpty(it.icon))
+                {
+                    DrawBarIcon(p, it.icon, tx, EventLayout.BarY, EventLayout.BarH);
+                    tx += EventLayout.BarIconW(it.icon) + EventLayout.BarIconGap;
+                }
                 if (!string.IsNullOrEmpty(it.label)) { Text(p, it.label, tx, ty, it.warn ? Warn : Dim); tx += Game2DJpFont.Width(it.label) + EventLayout.BarLabelGap; }
                 Text(p, it.value, tx, ty, it.warn ? Warn : Ink);
                 x += w + EventLayout.BarItemGap;
             }
         }
 
+        private static void DrawBarIcon(KitPix p, string icon, int x, int barY, int barH)
+        {
+            if (icon == "heart")
+            {
+                var ic = Game2DKit.HeartIcon(false);
+                if (ic != null) { p.Sprite(ic, x, barY + (barH - ic.h) / 2, ic.w, ic.h); return; }
+                p.Rect(x + 2, barY + (barH - 6) / 2, 8, 6, Bad);
+                return;
+            }
+            if (icon == "coin")
+            {
+                var ic = Game2DKit.UiIcon("coin");
+                if (ic != null) { p.Sprite(ic, x, barY + (barH - ic.h) / 2, ic.w, ic.h); return; }
+                p.Rect(x + 1, barY + (barH - 7) / 2, 7, 7, ChipCol);
+                return;
+            }
+            if (icon == "hourglass")
+            {
+                var ic = Game2DKit.UiIcon("hourglass");
+                if (ic != null) { p.Sprite(ic, x, barY + (barH - ic.h) / 2, ic.w, ic.h); return; }
+                DrawHourglass(p, x + 1, barY + (barH - 7) / 2, ChipCol);
+            }
+        }
+
         private void Column(KitPix p, int LH, int cell)
         {
-            int n = choices.Count, maxNote = 0;
-            foreach (var c in choices) maxNote = Mathf.Max(maxNote, NoteLinesOf(c).Count);
-            int y = EventLayout.ColumnTop(n, EventLayout.NoteH(maxNote, LH)), x = EventLayout.ColX, w = EventLayout.ColW;
+            int n = choices.Count, maxNoteH = 0;
+            foreach (var c in choices)
+                maxNoteH = Mathf.Max(maxNoteH, c.dieCheck.HasValue ? EventDieCheckOverlay.BreakdownCardH : EventLayout.NoteH(NoteLinesOf(c).Count, LH));
+            int y = EventLayout.ColumnTop(n, maxNoteH), x = EventLayout.ColX, w = EventLayout.ColW;
             sel = Mathf.Clamp(sel, 0, n - 1);
             for (int i = 0; i < n; i++)
             {
-                var c = choices[i]; bool on = i == sel, hv = i == _hoverBox;
+                var c = choices[i]; bool on = i == sel, hv = i == _hoverBox, isDie = c.dieCheck.HasValue;
                 var r = new RectInt(x, y, w, EventLayout.BoxH); _boxR.Add(r);
-                // 選んでいる箱 (2026-11-16 の実機: 液晶のにじみで細い明るい縁が弱く見えた): 縁に加えて、 地を一段明るく (SelFill) し、 左端に明るい帯 (SelBarW dot) を付ける。
-                //   払えない箱を選んだ時も見分けられるよう、 番号は明るい字・名前は暗い字より一段明るい字 (Dim) にする
-                Shade(p, r.x, r.y, r.width, r.height, on ? SelFill : PlateFill, on ? Ink : hv ? Dim : Edge);
-                if (on) p.Rect(r.x + 1, r.y + 1, EventLayout.SelBarW, r.height - 2, SelBar);
+                Color32 boxFill = isDie ? (on ? EventDieCheckOverlay.ChkSelFill : EventDieCheckOverlay.ChkFill) : (on ? SelFill : PlateFill);
+                Color32 boxEdge = isDie
+                    ? (on ? EventDieCheckOverlay.ChkBorderSel : hv ? Game2DKit.K5bAmberHi : EventDieCheckOverlay.ChkBorder)
+                    : (c.disabled ? (on ? Bad : Game2DKit.K5bGoldDim) : (on ? Game2DKit.K5bAmberHi : hv ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid));
+                Shade(p, r.x, r.y, r.width, r.height, boxFill, boxEdge, alpha: on ? (isDie ? 224 : 218) : (c.disabled ? 196 : isDie ? 196 : 178), shadow: true);
+                if (on) p.Rect(r.x + 2, r.y + (isDie ? 3 : 4), EventLayout.SelBarW, Mathf.Max(2, r.height - (isDie ? 6 : 8)), isDie ? EventDieCheckOverlay.ChkBar : SelBar);
                 int ty = y + EventLayout.TextDy(EventLayout.BoxH, cell);
-                Text(p, (i + 1).ToString(), x + EventLayout.NumDx, ty, on ? Ink : Dim);
-                // 札 (右寄せ・効果の並びの順)
+                Text(p, (i + 1).ToString(), x + EventLayout.NumDx, ty, c.disabled ? Off : on ? (isDie ? EventDieCheckOverlay.ChkBar : SelBar) : Dim);
+                // 札 (右寄せ: ダイスチェック時は右端に成功率%、その左に既存コスト札)
                 int cx = x + w - EventLayout.ChipR;
-                if (c.chips != null)
+                int rightUsed = 0;
+                if (isDie)
+                {
+                    var dc = c.dieCheck.Value;
+                    string pctTxt = Mathf.RoundToInt(Mathf.Clamp01(dc.chance) * 100f) + "%";
+                    int pw = Game2DJpFont.Width(pctTxt);
+                    cx -= pw;
+                    Text(p, pctTxt, cx, ty, c.disabled ? Bad : EventDieCheckOverlay.ChanceChipColor(dc.chance));
+                    cx -= EventLayout.ChipGap;
+                    rightUsed += pw;
+                }
+                if (c.chips != null && c.chips.Count > 0)
+                {
+                    if (rightUsed > 0) rightUsed += EventLayout.ChipGap;
+                    rightUsed += EventLayout.ChipsW(c.chips, Game2DJpFont.Advance);
                     for (int k = c.chips.Count - 1; k >= 0; k--)
                     {
                         var ch = c.chips[k];
@@ -237,30 +411,60 @@ namespace UI.Game2D
                         Text(p, ch.text, tx, ty, col);
                         cx -= EventLayout.ChipGap;
                     }
-                int room = EventLayout.NameRoom(EventLayout.ChipsW(c.chips, Game2DJpFont.Advance));
-                Text(p, Game2DJpFont.Clip(c.name ?? "", room), x + EventLayout.NameDx, ty, c.disabled ? (on ? Dim : Off) : Ink);
-                y += EventLayout.BoxH + EventLayout.BoxGap;
-                // 選んでいる箱の下の説明 (捕捉中の見込み・選べない理由)
+                }
+                int room = EventLayout.NameRoom(rightUsed);
+                Text(p, Game2DJpFont.Clip(c.name ?? "", room), x + EventLayout.NameDx, ty, c.disabled ? (on ? Dim : Off) : on ? SelBar : Ink);
+                // 選んでいる箱の直下の説明 (ダイスチェック時は 62px 内訳カード、通常は半透明凹み SubPane)
                 if (on)
                 {
+                    if (isDie)
+                    {
+                        y += EventLayout.BoxH + EventLayout.NoteGap;
+                        EventDieCheckOverlay.DrawBreakdownCard(p, x + 2, y, w - 4, c.dieCheck.Value, c.note);
+                        y += EventDieCheckOverlay.BreakdownCardH + EventLayout.BoxGap;
+                        continue;
+                    }
                     var nl = NoteLinesOf(c);
                     if (nl.Count > 0)
                     {
+                        y += EventLayout.BoxH + EventLayout.NoteGap;
                         int nh = EventLayout.NoteH(nl.Count, LH);
-                        Shade(p, x, y, w, nh, PlateFill, Edge);
-                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, (c.disabled || c.dangerNote) ? Bad : Warn);
+                        bool badNote = c.disabled || c.dangerNote;
+                        ShadeSubPane(p, x + 2, y, w - 4, nh, PlateFill, 214, badNote ? Bad : Game2DKit.K5bGoldDim);
+                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + 2 + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, badNote ? Bad : Warn);
                         y += nh + EventLayout.BoxGap;
+                        continue;
                     }
                 }
+                y += EventLayout.BoxH + EventLayout.BoxGap;
             }
         }
 
-        /// <summary>字を打つ: 先に周り 1 dot (8 方向) を暗い縁取り (<see cref="Rim"/>)、 その上に字 (結末の画面の本文と同じ対処)。</summary>
-        private static void Text(KitPix p, string s, int x, int y, Color32 c)
+        /// <summary>非選択の選択肢へマウスを乗せた時、左余白に注釈（不可理由・代償詳細）を浮かべて即座に確認できるようにする。</summary>
+        private void DrawHoverChoiceNote(KitPix p, int LH)
         {
-            if (string.IsNullOrEmpty(s)) return;
+            if (_hoverBox < 0 || _hoverBox == sel || choices == null || _hoverBox >= choices.Count || _hoverBox >= _boxR.Count) return;
+            var c = choices[_hoverBox];
+            var nl = NoteLinesOf(c);
+            if (nl.Count == 0) return;
+            int maxLineW = 0;
+            for (int i = 0; i < nl.Count; i++) maxLineW = Mathf.Max(maxLineW, Game2DJpFont.Width(nl[i]));
+            int nw = Mathf.Min(EventLayout.ColX - 18, maxLineW + EventLayout.NotePadX * 2 + 4);
+            int nh = EventLayout.NoteH(nl.Count, LH);
+            int nx = Mathf.Max(8, EventLayout.ColX - nw - 6);
+            int ny = Mathf.Clamp(_boxR[_hoverBox].y, 24, Mathf.Max(24, EventLayout.PlateY - nh - 4));
+            bool badNote = c.disabled || c.dangerNote;
+            ShadeSubPane(p, nx, ny, nw, nh, PlateFill, 226, badNote ? Bad : Game2DKit.K5bGoldHi);
+            for (int k = 0; k < nl.Count; k++)
+                Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, badNote ? Bad : Warn);
+        }
+
+        /// <summary>字を打つ: 先に周り 1 dot (8 方向) を暗い縁取り (<see cref="Rim"/>)、 その上に字 (結末の画面の本文と同じ対処)。 戻り値 = 幅。</summary>
+        private static int Text(KitPix p, string s, int x, int y, Color32 c)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
             Game2DJpFont.Draw((px, py) => p.Rect(px - 1, py - 1, 3, 3, Rim), s, x, y);
-            Game2DJpFont.Draw(p, s, x, y, c);
+            return Game2DJpFont.Draw(p, s, x, y, c);
         }
 
         private static List<string> NoteLinesOf(Choice c)
@@ -270,9 +474,11 @@ namespace UI.Game2D
             return l;
         }
 
-        /// <summary>砂時計の絵を打つ (左上 x, y・7×7)。 <b>読む所はここだけ</b> (アイコンのファイルへ差し替える時はここを直す)。</summary>
+        /// <summary>砂時計の絵を打つ (左上 x, y 相当・案4 カラー ui_hourglass 9×10 優先、未配置時のみ 7×7 フォールバック)。</summary>
         private static void DrawHourglass(KitPix p, int x, int y, Color32 c)
         {
+            var ic = Game2DKit.UiIcon("hourglass");
+            if (ic != null) { p.Sprite(ic, x - 1, y - 1, ic.w, ic.h); return; }
             for (int j = 0; j < Hourglass.Length; j++)
                 for (int i = 0; i < Hourglass[j].Length; i++)
                     if (Hourglass[j][i] == '#') p.Set(x + i, y + j, c);
@@ -291,10 +497,10 @@ namespace UI.Game2D
                 }
         }
 
-        /// <summary>板・箱: 地の色を <see cref="PlateAlpha"/> の濃さで重ね、 1 dot の縁を描く。</summary>
-        private static void Shade(KitPix p, int x, int y, int w, int h, Color32 fill, Color32 edge)
+        /// <summary>板・箱: 地の色を alpha の濃さで重ね、 K5b 1×1 dot 枠を描く。</summary>
+        private static void Shade(KitPix p, int x, int y, int w, int h, Color32 fill, Color32 edge, int alpha = PlateAlpha, bool shadow = true)
         {
-            int a = Alpha, b = 255 - a;
+            int a = ResolveAlpha(alpha), b = 255 - a;
             for (int j = 1; j < h - 1; j++)
                 for (int i = 1; i < w - 1; i++)
                 {
@@ -302,26 +508,94 @@ namespace UI.Game2D
                     int k = (p.h - 1 - Y) * p.w + X; var c = p.px[k];
                     p.px[k] = new Color32((byte)((c.r * b + fill.r * a) / 255), (byte)((c.g * b + fill.g * a) / 255), (byte)((c.b * b + fill.b * a) / 255), 255);
                 }
-            p.Rect(x, y, w, 1, edge); p.Rect(x, y + h - 1, w, 1, edge); p.Rect(x, y, 1, h, edge); p.Rect(x + w - 1, y, 1, h, edge);
+            p.DrawK5bFrame(x, y, w, h, null, edge, shadow);
+        }
+
+        /// <summary>半透明凹みサブペイン (注釈カード用・KitPix.SubPane 準拠の真鍮ベベル + 4 隅 2×2 角飾り)。</summary>
+        private static void ShadeSubPane(KitPix p, int x, int y, int w, int h, Color32 fill, int alpha, Color32 rim)
+        {
+            if (w <= 2 || h <= 2) return;
+            int a = ResolveAlpha(alpha), b = 255 - a;
+            for (int j = 1; j < h - 1; j++)
+                for (int i = 1; i < w - 1; i++)
+                {
+                    int X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= p.w || Y >= p.h) continue;
+                    int k = (p.h - 1 - Y) * p.w + X; var c = p.px[k];
+                    p.px[k] = new Color32((byte)((c.r * b + fill.r * a) / 255), (byte)((c.g * b + fill.g * a) / 255), (byte)((c.b * b + fill.b * a) / 255), 255);
+                }
+            var rimDark = new Color32((byte)(rim.r * 62 / 100), (byte)(rim.g * 62 / 100), (byte)(rim.b * 62 / 100), 255);
+            var corner = new Color32((byte)Mathf.Min(255, rim.r * 130 / 100), (byte)Mathf.Min(255, rim.g * 126 / 100), (byte)Mathf.Min(255, rim.b * 116 / 100), 255);
+            p.Rect(x, y, w, 1, Game2DKit.PlateEdge); p.Rect(x, y + h - 1, w, 1, Game2DKit.PlateEdge);
+            p.Rect(x, y, 1, h, Game2DKit.PlateEdge); p.Rect(x + w - 1, y, 1, h, Game2DKit.PlateEdge);
+            if (w < 6 || h < 6) return;
+            p.Rect(x + 1, y + 1, w - 2, 1, rim); p.Rect(x + 1, y + 1, 1, h - 2, rim);
+            p.Rect(x + 1, y + h - 2, w - 2, 1, rimDark); p.Rect(x + w - 2, y + 1, 1, h - 2, rimDark);
+            p.Set(x + 1, y + 1, corner); p.Set(x + 2, y + 1, corner); p.Set(x + 1, y + 2, corner);
+            p.Set(x + w - 2, y + 1, corner); p.Set(x + w - 3, y + 1, corner); p.Set(x + w - 2, y + 2, corner);
+            p.Set(x + 1, y + h - 2, corner); p.Set(x + 2, y + h - 2, corner); p.Set(x + 1, y + h - 3, corner);
+            p.Set(x + w - 2, y + h - 2, corner); p.Set(x + w - 3, y + h - 2, corner); p.Set(x + w - 2, y + h - 3, corner);
         }
 
         // ── 操作 ──
 
-        public bool Pointer(Vector2 local, bool inside, bool click)
+        /// <summary>本文を delta 行分スクロールする。 位置が変わった時だけ true。</summary>
+        public bool ScrollBy(int delta)
         {
-            int hb = -1, hk = -1;
-            if (inside)
+            if (lines == null || delta == 0) return false;
+            int vis = Mathf.Max(1, _lastVisible > 0 ? _lastVisible : EventPaging.LinesPerPage(Game2DJpFont.LineH));
+            int maxScroll = Mathf.Max(0, lines.Count - vis);
+            int next = Mathf.Clamp(scrollLine + delta, 0, maxScroll);
+            if (next == scrollLine) return false;
+            scrollLine = next;
+            return true;
+        }
+
+        public bool Pointer(Vector2 local, bool inside, bool click, float wheel = 0f, bool held = false)
+        {
+            if (dieOverlay.IsRolling)
             {
+                if (click) return dieOverlay.SkipToVerdict();
+                return false;
+            }
+            bool redraw = false;
+            int vis = Mathf.Max(1, _lastVisible > 0 ? _lastVisible : EventPaging.LinesPerPage(Game2DJpFont.LineH));
+            int maxScroll = lines != null ? Mathf.Max(0, lines.Count - vis) : 0;
+            bool canScroll = maxScroll > 0;
+            if (inside && canScroll && Mathf.Abs(wheel) > 0.01f)
+                redraw |= ScrollBy(wheel > 0f ? -1 : 1);
+
+            bool hs = inside && canScroll && Hit(local, ScrollRect);
+            if (hs != _hoverScroll) { _hoverScroll = hs; redraw = true; }
+            if (!held) _dragScroll = false;
+            if (click && hs) _dragScroll = true;
+            if (_dragScroll && canScroll)
+            {
+                float frac = Mathf.Clamp01((local.y - ScrollBarY) / (float)ScrollBarH);
+                int next = Mathf.Clamp(Mathf.RoundToInt(frac * maxScroll), 0, maxScroll);
+                if (next != scrollLine) { scrollLine = next; redraw = true; }
+                if (click) return true;
+            }
+
+            int hb = -1, hk = -1;
+            bool hBag = false;
+            if (inside && !_dragScroll)
+            {
+                hBag = onBag != null && Hit(local, BagRect);
                 for (int i = 0; i < _boxR.Count; i++) if (Hit(local, _boxR[i])) { hb = i; break; }
                 for (int i = 0; i < _btnR.Count && i < buttons.Count; i++) if (Hit(local, _btnR[i])) { hk = i; break; }
             }
-            bool redraw = false;
-            if (hb != _hoverBox || hk != _hoverBtn)
+            if (hb != _hoverBox || hk != _hoverBtn || hBag != _hoverBag)
             {
-                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn)) Game2DSfx.Play("ui_hover", 0.7f);
-                _hoverBox = hb; _hoverBtn = hk; redraw = true;
+                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn) || (hBag && !_hoverBag)) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverBox = hb; _hoverBtn = hk; _hoverBag = hBag; redraw = true;
             }
-            if (!click) return redraw;
+            if (!click || _dragScroll) return redraw;
+            if (hBag && onBag != null)
+            {
+                Game2DSfx.Play("ui_click");
+                onBag();
+                return true;
+            }
             if (hb >= 0)
             {
                 // 箱を押すと選ぶだけ (確定は [選ぶ])
@@ -345,6 +619,6 @@ namespace UI.Game2D
         private static bool Hit(Vector2 d, RectInt r) => d.x >= r.x && d.x < r.x + r.width && d.y >= r.y && d.y < r.y + r.height;
 
         /// <summary>替わり目 (別のイベント・導入 → 結果) で、 ホバーと選んでいる箱を戻す。 first = 最初に選んでおく箱。</summary>
-        public void ResetSelection(int first) { sel = first; _hoverBox = _hoverBtn = -1; }
+        public void ResetSelection(int first) { sel = first; _hoverBox = _hoverBtn = -1; _hoverScroll = _dragScroll = false; }
     }
 }

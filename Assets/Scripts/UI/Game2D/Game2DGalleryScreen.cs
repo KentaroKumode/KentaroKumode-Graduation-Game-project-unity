@@ -8,7 +8,7 @@ namespace UI.Game2D
     /// <b>液晶の中身を画面ごと切り替える</b> (背景は書庫の絵・液晶の効果が掛かる)。 絵と操作は <see cref="GalleryView"/>、 ここは写す板・入力・開け閉めだけを持つ。
     ///
     /// <para>写し方はイベントの画面 (<see cref="Game2DEventScreen"/>) と同じ (Game2D/LoadingBlend の網目で入る・閉じる時はすぐ消す) だが、 タイトルの間は
-    /// 地図の板のカメラ (GameplayContentCamera) が止まっているので、 板は<b>タイトルの中身のカメラ</b> (<see cref="UI.Codex.CodexView.contentCamera"/>・
+    /// 地図の板のカメラ (GameplayContentCamera) が止まっているので、 板は<b>タイトルの中身のカメラ</b> (<see cref="UI.Lcd.LcdScreen.contentCamera"/>・
     /// 層 LcdContent) の手前に置く。 板は深度を書くので、 後ろのタイトル (ロゴ・ボタン・背景) は隠れる。 シーンは触らない (実行時に足す)。</para>
     ///
     /// <para>出している間 (と閉じたフレーム) は <see cref="Blocking"/> が true: <see cref="Game2DModal.Active"/> が true を返し (Esc で設定の窓が開かない)、
@@ -36,6 +36,7 @@ namespace UI.Game2D
         private MeshRenderer _quad; private Texture2D _tex; private KitPix _pix; private MaterialPropertyBlock _mpb;
         private Game2DMapView _mv;
         private bool _dirty; private float _fadeT;
+        private bool _glintOn; private int _glintTick;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -104,10 +105,10 @@ namespace UI.Game2D
             if (_quad != null) return true;
             if (_mv == null) _mv = FindObjectOfType<Game2DMapView>();
             if (_mv == null || _mv.plotQuad == null) return false;
-            Camera cam = null;
-            var cv = FindObjectOfType<UI.Codex.CodexView>(true);
-            if (cv != null) cam = cv.contentCamera;
-            if (cam == null) { var lcd = FindObjectOfType<UI.Lcd.LcdScreen>(); if (lcd != null) cam = lcd.contentCamera; }
+            var lcd = FindObjectOfType<UI.Lcd.LcdScreen>();
+            Camera cam = lcd != null ? lcd.contentCamera : null;
+            if (cam == null) cam = GameObject.Find("ContentCamera")?.GetComponent<Camera>();
+            if (cam == null) cam = Camera.main;
             if (cam == null) return false;
             var src = _mv.plotQuad;
             int layer = LayerMask.NameToLayer("LcdContent");
@@ -143,6 +144,7 @@ namespace UI.Game2D
                 if (_view.Pointer(local, inside, click, wheel)) _dirty = true;
                 if (_view.closeRequested) { CloseNow(true); return; }
             }
+            if (_glintOn) { int g = (int)(Time.unscaledTime * 8f); if (g != _glintTick) { _glintTick = g; _dirty = true; } }
             if (_dirty) Redraw();
         }
 
@@ -150,7 +152,7 @@ namespace UI.Game2D
         {
             _dirty = false;
             if (_pix == null) return;
-            _view.Draw(_pix);
+            _glintOn = _view.Draw(_pix, _glintTick);
             _tex.SetPixels32(_pix.px); _tex.Apply(false);
         }
 

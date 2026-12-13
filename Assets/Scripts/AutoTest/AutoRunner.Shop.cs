@@ -562,7 +562,7 @@ namespace AutoTest
                     //   この入口で弾かれ、 **機構が 1 回も発動しない** (実測 170,000 ラン で 0 件)。
                     //   同じ判断を 2 箇所に置いた典型で、 2026-08-10 の WouldUpgrade と同じ形。
                     if (s == null || s.sold
-                        || s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res)
+                        || sm.EffectiveSlotPrice(i, run) > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res)
                         return false;
                     if (s.kind == ItemSystem.Shop.ShopSlotKind.Passive && BotHooks.BlocksFocusSlot(run, s.itemId)) return false;   // 寄せる軸の最後の枠を残す
                     if (BotHooks.IsBanned(s.itemId)) return false;   // 依存の測定 (botBanItemIds)
@@ -954,8 +954,9 @@ namespace AutoTest
                     pw = 0f;
                     var s = inv.slots[i];
                     if (s == null || s.sold) return false;
-                    // 兵站 r10 (物資払い) を織り込んだ支払い可能額。 深さ 7 は門の転移 300G を温存する。
-                    if (s.price > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res) return false;
+                    // 兵站 r10 (物資払い) を織り込んだ支払い可能額。 深さ 7 は門の転移 300G を温存する。 賽の下取り・合札は EffectiveSlotPrice で反映。
+                    int effPrice = sm.EffectiveSlotPrice(i, run);
+                    if (effPrice > GameLoop.ProvisionPayment.PolicyAffordable(run) - _shopReserve - d7Res) return false;
                     if (d7Res > 0 && s.kind == ShopSlotKind.Passive && GameLoop.GateBoons.IsDeadInVesca(s.itemId)) return false;
                     if (BotHooks.IsBanned(s.itemId)) return false;   // 依存の測定 (botBanItemIds)
                     // **武器は装備判定を通す** (2026-08-10)。 主経路にゲートが無く素通りしていた。
@@ -1033,7 +1034,7 @@ namespace AutoTest
                         if (s == null || s.sold) continue;
                         if (s.kind == ShopSlotKind.Weapon && run.coins > weaponGate
                             && WouldBuyWeapon(run, s.itemId)) Buy(i);
-                        else if (s.kind == ShopSlotKind.Dice && run.coins > s.price && WouldBuyDie(run, s.itemId)) Buy(i);
+                        else if (s.kind == ShopSlotKind.Dice && run.coins > sm.EffectiveSlotPrice(i, run) && WouldBuyDie(run, s.itemId)) Buy(i);
                         else if (s.kind == ShopSlotKind.Passive && run.coins > passiveGate) Buy(i);
                     }
                 }
@@ -1057,7 +1058,7 @@ namespace AutoTest
                         if (s == null || s.sold) continue;
                         bool p3 =
                             (s.kind == ShopSlotKind.Passive  && after > passiveGate) ||
-                            (s.kind == ShopSlotKind.Dice && after > s.price && WouldBuyDie(run, s.itemId)) ||
+                            (s.kind == ShopSlotKind.Dice && after > sm.EffectiveSlotPrice(i, run) && WouldBuyDie(run, s.itemId)) ||
                             (s.kind == ShopSlotKind.Weapon   && after > weaponGate
                                 && WouldBuyWeapon(run, s.itemId));
                         if (!p3) continue;

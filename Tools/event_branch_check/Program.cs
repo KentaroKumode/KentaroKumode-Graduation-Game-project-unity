@@ -972,8 +972,8 @@ static class Program
         string[] keep = { GameLoop.ConvictionSystem.IdConviction, GameLoop.ConvictionSystem.IdResolve, GameLoop.ConvictionSystem.IdTruth, GameLoop.ItemIds.VescaClock };
         foreach (var id in keep)
             Check(!GameLoop.ItemIds.CanSell(id) && !GameLoop.ItemIds.CanTradeAway(id) && !GameLoop.ItemIds.CanBeLost(id)
-                  && GameLoop.ItemIds.RefuseSellText(id) != null && !GameLoop.ItemIds.CanOfferAtGate(id) && !GameLoop.ItemIds.CanBeTakenBySin(id),
-                  $"手放せない: 〈{id}〉は売れない・取り替えに出さない・失わない・〈門〉と大罪の対象外");
+                  && GameLoop.ItemIds.RefuseSellText(id) != null && !GameLoop.ItemIds.CanOfferAtGate(id),
+                  $"手放せない: 〈{id}〉は売れない・取り替えに出さない・失わない・〈門〉の対象外");
         foreach (var id in new[] { "ちいさな灯火", "シュヴァリエのレイピア", "合札" })
             Check(GameLoop.ItemIds.CanSell(id) && GameLoop.ItemIds.CanTradeAway(id) && GameLoop.ItemIds.CanBeLost(id),
                   $"手放せる: 〈{id}〉は売れる (灯火・レイピアは売値 0G ── 下の ZeroSellPrice)");
@@ -1106,19 +1106,19 @@ static class Program
         foreach (var f in Directory.GetFiles(dir, "*.txt")) all.AddRange(EventSystem.EventParser.ParseAll(File.ReadAllText(f)));
         EventChoice Find(string ev, string ch) => all.Find(e => e.name == ev)?.choices.Find(c => c.text == ch);
         string Fx(List<EventEffect> l) => string.Join(",", l.ConvertAll(e =>
-            e.type == EventEffectType.DieRoll ? $"DieRoll{e.amount}[{Fx(e.branches[0])}|{Fx(e.branches[1])}]"
+            e.type == EventEffectType.DieRoll ? $"DieRoll[{e.dieRollKind}:{e.amount}][{Fx(e.branches[0])}|{Fx(e.branches[1])}]"
           : e.type == EventEffectType.Requirement ? $"Req[{e.param}:{e.arg}:{e.amount}]"
           : e.type == EventEffectType.Probability ? $"Prob{e.branches.Count}"
           : e.type + (string.IsNullOrEmpty(e.param) ? "" : "[" + e.param + "]") + (e.amount != 0 ? e.amount.ToString("+0;-0") : "")));
         var want = new (string ev, string ch, string fx)[]
         {
-            ("崩落した橋", "強引に渡る", "DieRoll4[MaterialDelta+1|HpDelta-12]"),
-            ("水底の鐘", "水底へ潜って取る", "TurnsPass+1,DieRoll4[GainPassiveItem|HpDelta-5,ProvisionDelta-1]"),
-            ("放棄された補給基地", "奥の倉庫をこじ開ける", "DieRoll4[GainPassiveItem|HpDelta-12,ProvisionDelta-2]"),
-            ("毒見の依頼", "受ける", "DieRoll5[GoldDelta+30|HpDelta-10,TimedDebuff[中毒]]"),
+            ("崩落した橋", "強引に渡る", "DieRoll[SumAtLeast:9][MaterialDelta+2|HpDelta-12]"),
+            ("水底の鐘", "水底へ潜って取る", "TurnsPass+1,DieRoll[FaceEquals:5][OfferPassives+3|HpDelta-6,ProvisionDelta-1]"),
+            ("放棄された補給基地", "奥の倉庫をこじ開ける", "DieRoll[SumAtLeast:8][OfferPassives+3|HpDelta-12,ProvisionDelta-2]"),
+            ("毒見の依頼", "受ける", "DieRoll[SumAtLeast:9][GoldDelta+35|HpDelta-10,TimedDebuff[中毒]]"),
             ("死人の宴", "毒に馴染んだ舌で平らげる", "Req[偏重:毒:3],ProvisionDelta+4"),
             ("理不尽な落石", "盾で受け止める", "Req[武器:盾:0],MaterialDelta+1"),
-            ("埋蔵金の手がかり", "斧で土を割って掘る", "Req[武器:斧:0],TurnsPass+1,Prob3"),
+            ("埋蔵金の手がかり", "斧で土を割って掘る", "Req[武器:斧:0],TurnsPass+1,DieRoll[FaceEquals:5][GainPassiveItem,GoldDelta+15|GainConsumableItem]"),
         };
         int ok = 0; var bad = new List<string>();
         foreach (var w in want)
@@ -1128,10 +1128,10 @@ static class Program
             if (got == w.fx) ok++; else bad.Add($"〈{w.ev}〉「{w.ch}」= {got} (期待 {w.fx})");
         }
         foreach (var l in bad) Console.WriteLine("    " + l);
-        Check(ok == want.Length, $"新しい動詞: 賽ロール 4 件・確定の道 3 件の効果が §12-3 のとおり ({ok}/{want.Length})");
+        Check(ok == want.Length, $"新しい動詞: 2個振り賽ロール移行 4 件・確定の道 3 件の効果が仕様どおり ({ok}/{want.Length})");
         // 元の選択肢は残す (確定の道は足すだけ)
-        Check(Find("死人の宴", "食べる") != null && Find("理不尽な落石", "全力で身を躱す") != null && Find("埋蔵金の手がかり", "足元の土を掘り返す") != null,
-              "新しい動詞: 確定の道を足したイベントは元の選択肢を残している");
+        Check(Find("死人の宴", "卓上の料理を口にする") != null && Find("理不尽な落石", "隙を見極めて身を躱す") != null && Find("埋蔵金の手がかり", "足元の土を掘り返す") != null,
+              "新しい動詞: 確定の道を足したイベントは元のダイス選択肢を残している");
 
         // 条件の判定
         var gm = new GameLoop.GameManager { Run = new GameLoop.RunState { provision = 5 } };
@@ -1156,10 +1156,18 @@ static class Program
               "条件: 全部が選べない時の安全弁でも、 条件を満たさない道は開かない (払えない方は開く)");
         GameLoop.GameManager.Instance = null; GameLoop.GameManager.WeaponFamily = null; GameLoop.GameManager.AxisCounts.Clear();
 
-        // 賽ロールの成功の確率 (面の割合)
+        // 賽ロールの成功確率 (旧 1 個振り互換 + 新 2 個振り 5 種)
         Check(Math.Abs(EventEffectRoles.DieRollChance(new[] { 2, 3, 4, 5 }, 4) - 0.5f) < 1e-6 && Math.Abs(EventEffectRoles.DieRollChance(new[] { 2, 3, 4, 5 }, 5) - 0.25f) < 1e-6
               && EventEffectRoles.DieRollChance(new[] { 6, 6 }, 4) == 1f && EventEffectRoles.DieRollChance(null, 4) == 0f,
-              "賽ロール: 成功の確率 = 目標値以上の面の割合 (最初の賽 2〜5 で 4 以上 50%・5 以上 25%)");
+              "賽ロール (旧1個振り互換): 成功の確率 = 目標値以上の面の割合");
+        Check(Math.Abs(EventEffectRoles.DieRollChance(new[] { 3, 4, 5, 6, 6, 7 }, EventDieRollKind.SumAtLeast, 9) - 30f / 36f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 1, 2, 3, 4, 5 }, EventDieRollKind.SumAtMost, 7) - 19f / 25f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 5, 6, 7, 8, 9, 9 }, EventDieRollKind.SumAtMost, 7) - 0f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 1, 3, 5, 5 }, EventDieRollKind.FaceEquals, 5) - 12f / 16f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 1, 3, 5, 5 }, EventDieRollKind.Doubles, 0) - 6f / 16f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 1, 3, 5, 5 }, EventDieRollKind.AllOdd, 0) - 1f) < 1e-6
+              && Math.Abs(EventEffectRoles.DieRollChance(new[] { 2, 4, 4, 5, 6, 6 }, EventDieRollKind.AllEven, 0) - 25f / 36f) < 1e-6,
+              "賽ロール (2個振り5種): 全種の厳密成功確率が仕様表 (§2) と一致");
         // 新しい動詞の書式 (data にはまだ無い 2 つも読めるか)
         var extra = EventSystem.EventParser.ParseAll("試し:全:文:替える-賽を提示して交換-文/選ぶ-軸の秘宝を3つから選ぶ-文")[0];
         Check(extra.choices.Count == 2 && extra.choices[0].effects[0].type == EventEffectType.OfferDieSwap

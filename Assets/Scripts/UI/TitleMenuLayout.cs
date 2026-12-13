@@ -21,15 +21,18 @@ namespace UI
     /// </summary>
     public static class TitleMenuLayout
     {
-        /// <summary>絵の中心の dot の y (案 r・作者 2026-11-16)。 間隔 27 dot。</summary>
-        public const int LogoY = 71, PlayY = 158, SkillY = 185, GalleryY = 212, SettingsY = 239;
+        /// <summary>絵の中心の dot の y (5 項目構成: 間隔 25 dot・SafeY1=259 内に収容)。</summary>
+        public const int LogoY = 63, PlayY = 144, SkillY = 169, GalleryY = 194, SettingsY = 219, ExitY = 244;
         /// <summary>タイトルの液晶のリグの 1 unit の dot 数と、 液晶の真ん中の dot の y。</summary>
         public const float DotsPerUnit = 16f, CenterY = 135f;
-        /// <summary>SETTINGS と META BOARD の絵の置き場 (Resources の下・*.png.bytes)・PPU。</summary>
+        /// <summary>SETTINGS / UPGRADES / EXIT の絵の置き場 (Resources の下・*.png.bytes)・PPU。</summary>
         public const string ArtDay = "Game2D/TitleMenu/settings_day.png", ArtNight = "Game2D/TitleMenu/settings_night.png";
+        public const string UpgradesDay = "Game2D/TitleMenu/upgrades_day.png", UpgradesNight = "Game2D/TitleMenu/upgrades_night.png";
         public const string MetaBoardDay = "Game2D/TitleMenu/meta_board_day.png", MetaBoardNight = "Game2D/TitleMenu/meta_board_night.png";
+        public const string ExitDay = "Game2D/TitleMenu/exit_day.png", ExitNight = "Game2D/TitleMenu/exit_night.png";
         public const float Ppu = 32f;
         public const string SettingsName = "SettingsButton";
+        public const string ExitName = "ExitButton";
 
         private static bool _done;
 
@@ -63,14 +66,16 @@ namespace UI
             FitCollider(play); FitCollider(gallery);
             WireHoverSfx(gallery);
             MakeSettings(gallery, menu, menuY, galleryX);
+            MakeExit(gallery, menu, menuY, galleryX);
         }
 
-        /// <summary>SkillTreeButton の昼夜スプライトを META BOARD へ差し替える (<see cref="TitleDayNight"/> の既存スロットも更新)。</summary>
+        /// <summary>SkillTreeButton の昼夜スプライトを UPGRADES (未配置時は META BOARD) へ差し替える (<see cref="TitleDayNight"/> の既存スロットも更新)。</summary>
         private static void ReplaceSkillArt(SpriteButton skill)
         {
             if (skill == null) return;
-            var day = LoadSprite(MetaBoardDay); var night = LoadSprite(MetaBoardNight);
-            if (day == null) { Debug.LogWarning("[TitleMenuLayout] Resources/" + MetaBoardDay + ".bytes を読めない (META BOARD へ差し替えない)"); return; }
+            var day = LoadSprite(UpgradesDay) ?? LoadSprite(MetaBoardDay);
+            var night = LoadSprite(UpgradesNight) ?? LoadSprite(MetaBoardNight);
+            if (day == null) { Debug.LogWarning("[TitleMenuLayout] Resources/" + UpgradesDay + ".bytes を読めない"); return; }
             var sr = skill.targetRenderer != null ? skill.targetRenderer : skill.GetComponent<SpriteRenderer>();
             if (sr == null) return;
             var dn = Object.FindObjectOfType<TitleDayNight>();
@@ -147,6 +152,43 @@ namespace UI
             if (cursor != null && btn != null) cursor.AddItem(btn);
         }
 
+        private static void MakeExit(SpriteButton gallery, Transform menu, float menuY, float galleryX)
+        {
+            if (menu.Find(ExitName) != null) return;
+            var day = LoadSprite(ExitDay); var night = LoadSprite(ExitNight);
+            if (day == null) { Debug.LogWarning("[TitleMenuLayout] Resources/" + ExitDay + ".bytes を読めない (EXIT を作らない)"); return; }
+            var go = Object.Instantiate(gallery.gameObject, menu, false);
+            go.name = ExitName;
+            var btn = go.GetComponent<SpriteButton>();
+            var sr = btn != null && btn.targetRenderer != null ? btn.targetRenderer : go.GetComponent<SpriteRenderer>();
+            var dn = Object.FindObjectOfType<TitleDayNight>();
+            bool isNight = dn != null && dn.mode == TitleDayNight.Mode.Night;
+            if (sr != null) sr.sprite = isNight && night != null ? night : day;
+            Place(go.transform, ExitY, menuY, galleryX);
+            FitCollider(btn);
+            if (btn != null)
+            {
+                btn.Clicked += OnExitClicked;
+                WireHoverSfx(btn);
+            }
+            if (dn != null && sr != null) dn.AddSlot(sr, day, night != null ? night : day);
+            var cursor = menu.GetComponent<MenuHoverCursor>() ?? Object.FindObjectOfType<MenuHoverCursor>();
+            if (cursor != null && btn != null) cursor.AddItem(btn);
+        }
+
+        private static void OnExitClicked()
+        {
+            var gm = GameLoop.GameManager.Instance;
+            if (gm != null && gm.CurrentPhase != GameLoop.GameManager.GamePhase.Title) return;
+            if (ClassSelect.ClassSelectView.BlocksSettings || Game2D.Game2DTicketSelectScreen.Blocking || Game2D.Game2DResumeScreen.Blocking) return;
+            if (Game2D.Game2DModal.Active) return;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
         private static void WireHoverSfx(SpriteButton b)
         {
             if (b == null) return;
@@ -163,7 +205,7 @@ namespace UI
         {
             var gm = GameLoop.GameManager.Instance;
             if (gm != null && gm.CurrentPhase != GameLoop.GameManager.GamePhase.Title) return;
-            if (ClassSelect.ClassSelectView.BlocksSettings) return;
+            if (ClassSelect.ClassSelectView.BlocksSettings || Game2D.Game2DTicketSelectScreen.Blocking || Game2D.Game2DResumeScreen.Blocking) return;
             if (!Game2D.Game2DSettingsPanel.OpenFromMenu()) Debug.LogWarning("[TitleMenuLayout] 設定の窓を開けない (ほかの窓が出ている・窓が無い)");
         }
 

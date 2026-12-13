@@ -16,7 +16,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class TemperTongs : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.DeckTongs;
-        public const int Damage = 3;
+        public const int Damage = 12;   // Phase 3 R2: 8 → 12
         public PassiveSkillTrigger[] Triggers => Rw.TerminalDispose;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {

@@ -15,7 +15,9 @@ namespace UI.Game2D
         {
             const int S = InventoryLayout.Cell, I = InventoryLayout.CellInner;
             bool glint = false;
-            p.Rect(x + 1, y + 1, I, I, Game2DKit.Off);
+            var fr = c.rarity >= 0 ? Game2DKit.RarityFrame((ItemSystem.ItemRarity)c.rarity) : null;
+            if (fr != null) p.Rect(x + 1, y + 1, I, I, Game2DKit.Off);
+            else p.SubPane(x, y, S, S, Game2DKit.Off, Game2DKit.K5bGoldDim);
             var ic = c.iconId != null ? Game2DKit.ItemIcon(c.iconId) : null;
             if (ic != null) p.Sprite(ic, x + 1, y + 1, I, I);
             else if (!string.IsNullOrEmpty(c.glyph))
@@ -26,16 +28,10 @@ namespace UI.Game2D
             }
             if (c.pips > 0)          // 下の辺に点を pips の数だけ
                 for (int k = 0; k < c.pips; k++) p.Rect(x + 1 + (I - (c.pips * 3 - 1)) / 2 + k * 3, y + S - 4, 2, 2, Game2DKit.Gold);
-            var fr = c.rarity >= 0 ? Game2DKit.RarityFrame((ItemSystem.ItemRarity)c.rarity) : null;
             if (fr != null)
             {
                 p.Sprite(fr, x, y, S, S);
                 if (c.rarity == (int)ItemSystem.ItemRarity.LEGENDARY) { Game2DKit.FrameGlint(p, fr, x, y, glintTick); glint = true; }
-            }
-            else
-            {
-                var e = Game2DKit.Dim;
-                p.Rect(x, y, S, 1, e); p.Rect(x, y + S - 1, S, 1, e); p.Rect(x, y, 1, S, e); p.Rect(x + S - 1, y, 1, S, e);
             }
             // 数 (2 以上): 右下に暗い縁取りの字で。 升目に入らない桁は印だけ (詳細の欄に「個数」で出る)
             if (c.count >= 2)
@@ -73,7 +69,7 @@ namespace UI.Game2D
             var texts = new List<string>(); foreach (var l in lines) texts.Add(l.text);
             InventoryLayout.TipSize(texts, Game2DJpFont.Advance, LH, out int w, out int h);
             var b = InventoryLayout.TipBox(anchor, w, h);
-            p.Box(b.x, b.y, b.w, b.h, Game2DKit.Dark, Game2DKit.Dim);
+            p.TipBox(b.x, b.y, b.w, b.h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
             for (int i = 0; i < lines.Count; i++)
                 if (lines[i].role == 0) Game2DJpFont.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Amber);
                 else TermText.Draw(p, lines[i].text, b.x + InventoryLayout.Pad, b.y + InventoryLayout.Pad + i * LH, Game2DKit.Ink, null);   // 用語は強調だけ (吹き出しは升目に付いて動くので乗せられない)
@@ -108,7 +104,7 @@ namespace UI.Game2D
         {
             int LH = Game2DJpFont.LineH, pad = InventoryLayout.Pad;
             _terms.Clear();
-            p.Box(b.x, b.y, b.w, b.h, Game2DKit.Well, Game2DKit.Faint);
+            p.SubPane(b.x, b.y, b.w, b.h, Game2DKit.Well, Game2DKit.K5bGoldMid);
             if (_card == null) { _pages = 1; _page = 0; Game2DJpFont.Wrap(p, emptyText, b.x + pad, b.y + pad, b.w - 2 * pad, Game2DKit.Dim); return; }
             var lines = _card.DetailLines(b.w - 2 * pad, Game2DJpFont.Advance);
             var pages = InventoryLayout.Pages(lines, InventoryLayout.PerPage(b.h, LH), l => l.text.Length == 0);

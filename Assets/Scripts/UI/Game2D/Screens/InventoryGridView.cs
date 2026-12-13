@@ -97,9 +97,7 @@ namespace UI.Game2D
                 if (max > 0)
                 {
                     int bx = g.Right - InventoryLayout.BarW;
-                    p.Rect(bx, g.y, InventoryLayout.BarW, g.h, Game2DKit.Off);
-                    int th = Mathf.Max(8, g.h * n / Mathf.Max(1, _lines.Count)), ty = g.y + (g.h - th) * _top / max;
-                    p.Rect(bx, ty, InventoryLayout.BarW, th, Game2DKit.Dim);
+                    p.ScrollBar(bx, g.y, InventoryLayout.BarW, g.h, _top, n, _lines.Count, false);
                 }
             }
             _pane.Draw(p, dbox);

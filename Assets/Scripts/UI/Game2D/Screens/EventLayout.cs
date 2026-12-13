@@ -15,71 +15,67 @@ namespace UI.Game2D
     public static class EventLayout
     {
         public const int ScreenW = 480, ScreenH = 270;
-        /// <summary>イベントの画面の左右の余白 (dot・<b>イベントだけの値</b>)。 板・列・字はこの内側。 背景の絵だけは画面いっぱい。
-        /// <para>液晶の安全域 (<see cref="LcdSafeArea"/>・左右 16) より 8 dot 狭い (2026-11-16・作者の承認): 液晶の外形を湾曲に合わせる今の既定 (_CurveFit = 1) では
-        /// 絵が 1 dot も画面の外へ出ないので、 左右の欠けを避ける余白は要らなくなった。 広げた分は本文の折り返しの幅と選択肢の名前の幅に回した。
-        /// 安全域そのもの (結末の画面などが読む) は作者が承認した配置のために変えないので、 イベントだけがこの値を持つ。
-        /// 上下は安全域のまま (板と列は上下の中央なので端に寄らない)。</para>
-        /// <para>経緯: 見本の配置 (端から 4 dot) は旧い合わせ方 (f = 0) の湾曲で左の字・右の札・下の縁が欠け、 一度は安全域 (16) まで寄せた。</para></summary>
+        /// <summary>イベントの画面の左右の余白 (dot・<b>イベントだけの値</b>)。 上の帯・下の本文帯・右上の選択肢列はこの内側。 背景の絵だけは画面いっぱい。</summary>
         public const int EdgeX = 8;
-        public const int SafeL = EdgeX, SafeR = ScreenW - EdgeX, SafeT = LcdSafeArea.T, SafeB = LcdSafeArea.B;
+        public const int SafeL = EdgeX, SafeR = ScreenW - EdgeX, SafeT = LcdSafeArea.T, SafeB = 262;
 
-        // ── 本文の板 (左下: 左の余白 EdgeX と下の余白 SafeB に付ける) ──
-        //   経緯 (どれも 2026-11-16): 見本どおり左下 → 作者の決定で上下の中央 (液晶の湾曲 (角ほど強い・旧い合わせ方 f = 0) で板の左の縁が斜めに倒れて見えたため)
-        //   → 作者の決定で左下へ戻した: 背景の絵 22 枚は「主役を上半分に置く」構図で作ってあり、 上下の中央の板が主役の大半を隠した (Captures/event_bg/ingame_sheet.png)。
-        //   液晶の外形を湾曲に合わせた今 (f = 1) は縁の倒れが弱まっている見込みなので、 絵を優先する。
-        //   四隅の楔 (f = 1 で画面の角が背景色になる所) との間: 板の左下の角 (8, 259) は画面の (17.3, 254.0) に見え、 楔の縁 (絵の外形) まで横 7・縦 9.6 dot 空く (k = 0.07)
-        public const int PlateW = 278, PlateH = 158;
-        public const int PlateX = SafeL, PlateY = SafeB - PlateH;
-        /// <summary>本文の板と選択肢の列の間。</summary>
-        public const int PlateColGap = 4;
-        /// <summary>板の内側の左右の余白。</summary>
-        public const int Pad = 8;
-        /// <summary>板の上端から: 題の字の上端・区切り線・本文の 1 行目の上端。</summary>
-        public const int TitleDy = 6, RuleDy = 21, BodyDy = 26;
-        /// <summary>操作の行 (左に案内の字・右にボタン) の高さと、 板の下端からの余白。</summary>
-        public const int OpH = 16, OpBottom = 4;
-        /// <summary>操作の行のボタンの左右の余白と、 ボタンの間。</summary>
-        public const int BtnPad = 6, BtnGap = 4;
+        // ── 上の帯 (航行の数値・K5b 枠 19px 高) ──
+        /// <summary>帯の上端・高さ・左右の内側の余白・値と値の間・ラベルと値の間・アイコンと値の間。</summary>
+        public const int BarY = 1, BarH = 19, BarPadX = 9, BarItemGap = 12, BarLabelGap = 4, BarIconGap = 3;
+        public const int BarX = SafeL, BarW = SafeR - SafeL;
 
-        /// <summary>本文の折り返しの幅。</summary>
-        public const int BodyW = PlateW - 2 * Pad;
-        public static int OpY => PlateY + PlateH - OpBottom - OpH;
+        // ── 下部 30% 全幅ナラティブ帯 (縦スクロール・y 177〜262) ──
+        public const int PlateX = SafeL, PlateW = SafeR - SafeL, PlateH = 85, PlateY = 177;
+        /// <summary>本文左端の余白 (x = PlateX + Pad = 20)。 右端はスクロールバー幅 (14px) と余白 (6px) を確保して BodyW = 432。</summary>
+        public const int Pad = 12, ScrollReserve = 14;
+        /// <summary>帯の上端から: 題の字の上端・本文の 1 行目の上端・下端余白。</summary>
+        public const int TitleDy = 6, BodyDy = 25, BodyBotPad = 4;
+        /// <summary>見出し行右端のボタン高さ・左右余白・ボタンの間。</summary>
+        public const int OpH = 18, BtnPad = 8, BtnGap = 4;
 
-        // ── 選択肢の列 (右) ──
-        /// <summary>列は本文の板の右から右の余白 (<see cref="SafeR"/>) まで。</summary>
-        public const int ColX = PlateX + PlateW + PlateColGap, ColW = SafeR - ColX;
+        /// <summary>本文の折り返しの幅 (464 - 12 - 14 - 6 = 432)。</summary>
+        public const int BodyW = PlateW - Pad - ScrollReserve - 6;
+        /// <summary>見出し行のアクションボタン上端 (選択肢列の真下右寄せ・y = 180)。</summary>
+        public static int OpY => PlateY + 3;
+
+        // ── 右上の選択肢列 (背景アート x 0〜274, y 20〜176 を広く開ける) ──
+        public const int ColX = 276, ColW = SafeR - ColX;
         /// <summary>箱の高さと箱の間。</summary>
-        public const int BoxH = 21, BoxGap = 4;
+        public const int BoxH = 20, BoxGap = 3;
         /// <summary>箱の左端から番号・名前の字の左端。 札は箱の右端から ChipR 内側で右寄せ。</summary>
-        public const int NumDx = 5, NameDx = 15, ChipR = 5;
+        public const int NumDx = 6, NameDx = 16, ChipR = 6;
         /// <summary>札と札の間・名前と札の間。</summary>
         public const int ChipGap = 5, NameChipGap = 4;
         /// <summary>砂時計の絵の幅と、 絵と数の間。</summary>
         public const int HourglassW = 7, HourglassGap = 2;
-        /// <summary>列の真ん中を置く高さ (本文の板の上端あたり・板を左下に置いた時と同じ考え方)。</summary>
-        public const int ColCenterY = PlateY + 20;
-        /// <summary>説明の板: 行数の上限・内側の余白 (上下・左右)。</summary>
-        public const int NoteLines = 2, NotePadY = 3, NotePadX = 6;
-        public const int NoteW = ColW - 2 * NotePadX;
-        /// <summary>選んでいる箱の左端の帯の幅 (液晶のにじみで細い縁が弱く見えても、 どれを選んでいるか分かる印)。</summary>
+        /// <summary>説明の板: 行数の上限・内側の余白 (上下・左右)・選択箱直下の隙間。</summary>
+        public const int NoteLines = 2, NotePadY = 2, NotePadX = 6, NoteGap = 2;
+        public const int NoteW = ColW - 4 - 2 * NotePadX;
+        /// <summary>選んでいる箱の左端の帯の幅。</summary>
         public const int SelBarW = 2;
+        /// <summary>選択肢列の上下安全域 (上の帯の下〜本文帯の上・利用可能高さ 153px)。</summary>
+        public const int ColSafeT = BarY + BarH + 2, ColSafeB = PlateY - 2;
+        /// <summary>選択肢列の縦中央基準。</summary>
+        public const int ColCenterY = (ColSafeT + ColSafeB) / 2;
 
-        // ── 上の帯 (航行の数値・2026-11-16 作者の承認) ──
-        //   画面の上辺に付ける (y 0・作者の指示「もっと上辺ギチギチまで」)。 液晶の外形を湾曲に合わせた今 (f = 1) は絵が画面の外へ出ないので、 y 0 の行も欠けない
-        //   (上辺の中央では絵の y 0 が画面の y 0 にちょうど重なる)。 左右はイベントの余白 (x 8〜472)。
-        //   四隅の楔との関係 (k = 0.07): 帯の左上の角 (8, 0) は画面の (18.9, 6.4)、 右上 (472, 0) は (461.1, 6.4) に見え (絵の角 (0, 0) は (12.0, 6.8))、 どちらも絵の外形 (楔の縁) の上に乗る
-        //   ── 絵の上端 (y 0) の行は外形そのものなので、 帯の上の縁は全長で外形に沿って弓なりに見え、 楔の色には掛からない (角を落とす必要は無い)。
-        /// <summary>帯の上端・高さ・左右の内側の余白・値と値の間・ラベルと値の間。</summary>
-        public const int BarY = 0, BarH = 16, BarPadX = 8, BarItemGap = 12, BarLabelGap = 4;
-        public const int BarX = SafeL, BarW = SafeR - SafeL;
+        /// <summary>帯に並べる値 1 つ。 icon = "heart"/"coin"/"hourglass" (null なら無し)・label = 暗い字・value = 明るい字・warn = 警告色。</summary>
+        public struct BarItem { public string icon, label, value; public bool warn; }
 
-        /// <summary>帯に並べる値 1 つ。 label = 暗い字 (null なら値だけ・ゴールド「36G」)・value = 明るい字・warn = 全部を警告の色 (捕捉中)。</summary>
-        public struct BarItem { public string label, value; public bool warn; }
+        /// <summary>帯アイコンの正確な描画幅 (heart = 12px・coin/hourglass = 9px)。</summary>
+        public static int BarIconW(string icon)
+        {
+            if (string.IsNullOrEmpty(icon)) return 0;
+            return icon == "heart" ? 12 : 9;
+        }
 
         /// <summary>値 1 つの幅。</summary>
         public static int BarItemW(BarItem it, Func<char, int> adv)
-            => (string.IsNullOrEmpty(it.label) ? 0 : Width(it.label, adv) + BarLabelGap) + Width(it.value, adv);
+        {
+            int iw = BarIconW(it.icon);
+            return (iw > 0 ? iw + BarIconGap : 0)
+                 + (string.IsNullOrEmpty(it.label) ? 0 : Width(it.label, adv) + BarLabelGap)
+                 + Width(it.value, adv);
+        }
 
         /// <summary>帯の中身の幅 (左右の余白を含む)。 これが <see cref="BarW"/> 以下なら収まる。</summary>
         public static int BarContentW(List<BarItem> items, Func<char, int> adv)
@@ -93,28 +89,28 @@ namespace UI.Game2D
         /// <summary>字を高さ h の箱の上下の真ん中に置く下げ幅 (cell = 字の高さ)。</summary>
         public static int TextDy(int h, int cell) => (h - cell + 1) / 2;
 
-        /// <summary>本文の板に入る本文の行数 (行送り lineH で、 本文の下端が操作の行より 2 dot 上に収まる数)。</summary>
-        public static int BodyLinesFit(int lineH) => (OpY - 2 - (PlateY + BodyDy)) / lineH;
+        /// <summary>本文ビューポートに同時表示できる行数 (56 / lineH: 標準 14 で 4 行・最大 16 で 3 行)。</summary>
+        public static int BodyLinesFit(int lineH) => (PlateY + PlateH - BodyBotPad - (PlateY + BodyDy)) / lineH;
 
         /// <summary>説明の板の高さ (行 0 = 板を出さない)。</summary>
         public static int NoteH(int lines, int lineH) => lines <= 0 ? 0 : lines * lineH + 2 * NotePadY;
 
-        /// <summary>列の高さ (箱 n 個 + 説明の板 noteH)。</summary>
-        public static int ColumnH(int n, int noteH) => n <= 0 ? 0 : n * BoxH + (n - 1) * BoxGap + (noteH > 0 ? BoxGap + noteH : 0);
+        /// <summary>列の高さ (箱 n 個 + 選択箱直下の説明板 noteH)。</summary>
+        public static int ColumnH(int n, int noteH) => n <= 0 ? 0 : n * BoxH + (n - 1) * BoxGap + (noteH > 0 ? NoteGap + noteH : 0);
 
-        /// <summary>列の上端。 列の真ん中を <see cref="ColCenterY"/> に置き、 安全域の上下 (<see cref="SafeT"/>・<see cref="SafeB"/>) にはみ出さないよう寄せる。
+        /// <summary>列の上端。 列の真ん中を <see cref="ColCenterY"/> に置き、 [<see cref="ColSafeT"/>, <see cref="ColSafeB"/>] 内に収める。
         /// maxNoteH = どの箱を選んでも足りるよう取る説明の板の高さ (選びかえで列の上端が動かないように)。</summary>
         public static int ColumnTop(int n, int maxNoteH)
         {
             int h = ColumnH(n, maxNoteH);
             int y = ColCenterY - h / 2;
-            if (y + h > SafeB) y = SafeB - h;
-            if (y < SafeT) y = SafeT;
+            if (y + h > ColSafeB) y = ColSafeB - h;
+            if (y < ColSafeT) y = ColSafeT;
             return y;
         }
 
-        /// <summary>列が画面に収まるか (上端を寄せても下にはみ出さない)。</summary>
-        public static bool ColumnFits(int n, int maxNoteH) => ColumnTop(n, maxNoteH) >= SafeT && ColumnTop(n, maxNoteH) + ColumnH(n, maxNoteH) <= SafeB;
+        /// <summary>列が上の帯と本文帯の間の安全域に収まるか。</summary>
+        public static bool ColumnFits(int n, int maxNoteH) => ColumnTop(n, maxNoteH) >= ColSafeT && ColumnTop(n, maxNoteH) + ColumnH(n, maxNoteH) <= ColSafeB;
 
         /// <summary>札 1 枚の幅。</summary>
         public static int ChipW(EventChoice.CostChip c, Func<char, int> adv) => (c.turns ? HourglassW + HourglassGap : 0) + Width(c.text, adv);

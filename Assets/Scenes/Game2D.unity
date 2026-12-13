@@ -873,7 +873,6 @@ Transform:
   - {fileID: 1824381607}
   - {fileID: 742196789}
   - {fileID: 69528574}
-  - {fileID: 1624570255}
   - {fileID: 301449560}
   m_Father: {fileID: 1677628794}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -2475,7 +2474,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_UiScaleMode: 0
   m_ReferencePixelsPerUnit: 100
-  m_ScaleFactor: 1.2481482
+  m_ScaleFactor: 1.3740741
   m_ReferenceResolution: {x: 800, y: 600}
   m_ScreenMatchMode: 0
   m_MatchWidthOrHeight: 0
@@ -3636,6 +3635,9 @@ MonoBehaviour:
   downNotches: []
   downGauge: 0
   downGaugeMax: 0
+  enemyShield: 0
+  enemyShieldMax: 0
+  enemyShieldReflectRate: 0
   downWeak: 0
   downNextWeak: 0
   downCracks: 
@@ -8172,85 +8174,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1624570254
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1624570255}
-  - component: {fileID: 1624570256}
-  m_Layer: 6
-  m_Name: Codex
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1624570255
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1624570254}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 127498218}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1624570256
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1624570254}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8a4b2f9426cb4e34db33cfc21b51a315, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  menuToHide: {fileID: 2034220902}
-  backButton: {fileID: 0}
-  galleryButton: {fileID: 605222117}
-  templateTmp: {fileID: 0}
-  contentCamera: {fileID: 681042264}
-  sortingLayer: Default
-  sortingOrder: 200
-  vignetteTitleSize: 6
-  bodyTitleSize: 10
-  bodySize: 7
-  lineHeightVignette: 1.4
-  bodyStartX: -5
-  bodyWidth: 22
-  bodyHeight: 14
-  scrollStep: 1.5
-  leftZoneMaxX: -12
-  leftVisibleCount: 10
-  leftListTopY: 6
-  leftListX: -13
-  backButtonLocalPos: {x: -11.5, y: 7.4}
-  backButtonHitMinSize: {x: 6, y: 3}
-  backButtonHitScale: {x: 3, y: 3}
-  backButtonShowHitArea: 1
-  backButtonHitAreaColor: {r: 0, g: 1, b: 0, a: 0.18}
-  headerCharSpacing: 0
-  vignetteCharSpacing: 0
-  vignetteLineSpacing: 0
-  bodyTitleCharSpacing: 1
-  bodyCharSpacing: 1
-  bodyLineSpacing: 20
-  librarySprite: {fileID: 21300000, guid: 786507e547e45084c85a62e6b50dd08f, type: 3}
-  gradientTopColor: {r: 0, g: 0, b: 0, a: 0}
-  gradientBottomColor: {r: 0, g: 0, b: 0, a: 1}
-  gradientResolution: 128
-  debugUnlockAll: 1
 --- !u!1 &1632714720
 GameObject:
   m_ObjectHideFlags: 0
@@ -8335,7 +8258,6 @@ GameObject:
   - component: {fileID: 1677628796}
   - component: {fileID: 1677628795}
   - component: {fileID: 1677628797}
-  - component: {fileID: 1677628798}
   - component: {fileID: 1677628799}
   m_Layer: 0
   m_Name: TitleLcdRig
@@ -8497,28 +8419,6 @@ MonoBehaviour:
   sortingOrder: 999
   textureHeight: 160
   scrollRowsPerSec: 240
---- !u!114 &1677628798
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1677628793}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c4fed9f29c285124dbb0cf1ba60ef8f7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  contentCamera: {fileID: 681042264}
-  titleSize: 2.6
-  subtitleSize: 1.4
-  gap: 1.6
-  yOffset: 0
-  sortingLayer: Default
-  sortingOrder: 1000
-  fadeIn: 0.4
-  hold: 3
-  fadeOut: 0.6
 --- !u!114 &1677628799
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8533,6 +8433,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   playButton: {fileID: 865612913}
   metaPanelButton: {fileID: 1555066385}
+  galleryButton: {fileID: 605222117}
   classSelect: {fileID: 1147240416}
   ignoreIfNotTitle: 1
 --- !u!1 &1689383848

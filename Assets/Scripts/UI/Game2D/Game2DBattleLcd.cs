@@ -48,14 +48,16 @@ namespace UI.Game2D
         private static readonly Color32 Bone = new Color32(242, 236, 216, 255), Gold = new Color32(244, 200, 92, 255), Gold2 = new Color32(255, 232, 160, 255),
             DimC = new Color32(150, 140, 128, 255), Edge = new Color32(10, 8, 10, 255), RedC = new Color32(228, 88, 64, 255), RedHi = new Color32(248, 140, 110, 255),
             BlueC = new Color32(110, 170, 236, 255), GreenC = new Color32(104, 170, 108, 255), GreenHi = new Color32(160, 214, 160, 255), Chg = new Color32(232, 190, 80, 255),
-            ChgDark = new Color32(92, 70, 24, 255), BarEmpty = new Color32(38, 30, 30, 255), CardBg = new Color32(26, 22, 24, 255), ArtBg = new Color32(20, 17, 19, 255),
-            SockBg = new Color32(14, 12, 13, 255), TipBg = new Color32(30, 26, 28, 255), Heavy = new Color32(0xff, 0xb3, 0x47, 255), Faint = new Color32(80, 60, 56, 255),
-            PipEmpty = new Color32(114, 96, 88, 255),
-            NotchDone = new Color32(0x6a, 0x5a, 0x48, 255), Amber = Game2DKit.Amber,
+            ChgDark = new Color32(92, 70, 24, 255), BarEmpty = new Color32(38, 30, 30, 255), ArtBg = new Color32(20, 17, 19, 255),
+            TipBg = new Color32(30, 26, 28, 255), Heavy = new Color32(0xff, 0xb3, 0x47, 255),
+            Amber = Game2DKit.Amber,
             // 板 (Plate) の色: 面・明るい帯・暗い帯・押せない時の帯・くぼみ・琥珀の面の上の字
             PlateBody = Game2DKit.Off, PlateHi = Game2DKit.Dim, PlateLo = new Color32(0x1a, 0x15, 0x0f, 255), PlateFaint = Game2DKit.Faint,
             WellC = new Color32(0x14, 0x10, 0x0c, 255), Ink = Game2DKit.Dark, AmberLo = new Color32(0x8a, 0x5a, 0x14, 255),
-            GreenLo = new Color32(70, 124, 78, 255), RedLo = new Color32(120, 40, 30, 255), ChgMid = new Color32(176, 128, 40, 255);
+            GreenLo = new Color32(70, 124, 78, 255), ChgMid = new Color32(176, 128, 40, 255),
+            // ヴェスカシールド青 K5b タグ (案2)
+            ShieldTagBody = new Color32(10, 22, 36, 255), ShieldTagRim = new Color32(78, 186, 236, 255),
+            ShieldTxt = new Color32(124, 232, 255, 255), ShieldCut = new Color32(66, 174, 236, 255), ShieldBreak = new Color32(248, 252, 255, 255);
         private static readonly Color32 CandEdge = Game2DTerminalLook.Mix(Game2DKit.Ivory, Game2DKit.Off, 0.45f), ChosenEdge = Game2DKit.Ivory,
             KeepMark = Game2DTerminalLook.Mix(Game2DKit.Amber, Game2DKit.Ivory, 0.3f), StopMark = Game2DTerminalLook.Mix(Game2DKit.Blue, Game2DKit.Ivory, 0.45f),
             SupportHudCol = new Color32(0xd0, 0xa4, 0xe8, 255);
@@ -66,12 +68,24 @@ namespace UI.Game2D
         private int _handOff = BattleLcdLayout.HandHide, _peekOff = BattleLcdLayout.HandPeek, _leftOff, _rightOff, _topOff, _goOff;
         private const int LeftHide = 100, RightHide = 70, TopHide = 30;
         private Vector2 _mouse; private bool _hasMouse;
-        private int _hoverCard = -1, _hoverRelic = -1, _hoverSupportRow = -9; private Zone _hoverZone;
-        /// <summary>出目を画面の中央へ集める割合 (1 = 振っている間・0 = 床)。 振り終わったら <see cref="GatherBack"/> 秒で床へ戻る。</summary>
+        private int _hoverCard = -1, _hoverRelic = -1; private Zone _hoverZone;
+        /// <summary>出目を画面の中央へ集める割合 (互換保持・統一待機帯では _bandOpen を使用)。</summary>
         private float _gather; private const float GatherBack = 0.25f;
+        // ── 統一待機帯 (v12 改: 敵 HP タグ下端 y=137 の下 y=139〜手札上端 y=192 の上 y=187 へ収容し、双方と完全非干渉) ──
+        private const int BandY0 = 139, BandY1 = 187, BandCy = 163, BandHalfH = 24;
+        private const int BandDieY = 152, BandFloorY = 164;
+        private const float BandDissolveDur = 0.12f, BandGlideDur = 0.28f, BandPeriphFadeDur = 0.55f;
+        private int _bandRollGen = -1;
+        private bool _bandCommitted;
+        private float _bandWaitT, _bandCommitT = 99f, _bandOpen;
+        private bool _bandRoleFxFired, _bandHasLastRole;
+        private RoleKind _bandLastRole;
+        private bool BandWaiting => _sim != null && _sim.phase == Game2DBattleSim.P.Wire && _sim.rolled && !_bandCommitted;
         private int _dragDie = -1, _pressDie = -1, _pressCard = -1, _dragCard = -1; private bool _moved; private Vector2 _pressDot;
         private bool _fleeArmed;
         private CombatManager.HudStats _hs; private bool _hsKnown;
+        private Game2DLiquidHpBar.SloshState _hpSlosh;
+        private int _trackedHp = -1, _trackedMaxHp = -1;
         private static int _releaseFrame = -10;
         private enum Zone { None, Head, Hp, Orb, Deck, Support }
 
@@ -125,16 +139,33 @@ namespace UI.Game2D
             _handOff = StepTo(_handOff, Mathf.RoundToInt(_spHand.Value(1f, 0f) * BattleLcdLayout.HandHide));
             // 手札は、 触っていない間は半顔出し位置へ下げる (前のコマのマウスの位置で決める)。 今の札の上の端より下にマウスがある・出目か札を押す/つかんでいる間は即展開する
             bool handTouch = _dragDie >= 0 || _pressDie >= 0 || _dragCard >= 0 || _pressCard >= 0
-                || (_hasMouse && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.Lift - 4);
+                || (_hasMouse && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.HoverLift - 4);
             _peekOff = Mathf.RoundToInt(_peekF = Mathf.SmoothDamp(_peekF, handTouch ? 0 : BattleLcdLayout.HandPeek, ref _peekVel, PeekEase, Mathf.Infinity, dt));      // 出だしと止まり際をゆるめる
             _gather = live && _sim.phase == Game2DBattleSim.P.PRoll ? 1f : Mathf.Max(0f, _gather - dt / GatherBack);      // 振っている間は中央・止まったら床へ戻る
             _leftOff = StepTo(_leftOff, Mathf.RoundToInt(ex * LeftHide)); _rightOff = StepTo(_rightOff, Mathf.RoundToInt(ex * RightHide));
             _topOff = StepTo(_topOff, Mathf.RoundToInt(ex * TopHide)); _goOff = StepTo(_goOff, Mathf.RoundToInt(_spStow.Value(1f, 0f) * RightHide));
-            if (!live) { CancelAll(); return; }
+            if (!live) { CancelAll(); ResetBandState(); _trackedHp = -1; _trackedMaxHp = -1; _relicBooted = false; _visRelics.Clear(); _relicFlashAt.Clear(); return; }
+            StepBandState(dt);
+            int curMax = Mathf.Max(1, _sim.playerMax), curHp = Mathf.Clamp(_sim.playerHp, 0, curMax);
+            float curRatio = curHp / (float)curMax;
+            if (_fx.IsIntro || _trackedHp < 0 || _trackedMaxHp != curMax)
+            {
+                _hpSlosh.Reset(curRatio);
+                _trackedHp = curHp; _trackedMaxHp = curMax;
+            }
+            else if (curHp != _trackedHp)
+            {
+                int delta = _trackedHp - curHp;
+                if (delta > 0) _hpSlosh.TriggerDamage(delta, curMax, curRatio, BattleLcdLayout.HpBarW);
+                else _hpSlosh.TriggerHeal(-delta, curMax, curRatio);
+                _trackedHp = curHp;
+            }
+            _hpSlosh.Step(dt, curRatio, BattleLcdLayout.HpBarW);
             // 自分のステータスは配線を決める間だけ読み直す (その後は本判定に取り込まれて二重に数えるので、 最後の値を出し続ける・旧画面と同じ)
             if (_sim.CanOperate && CombatManager.Instance != null) { _hs = CombatManager.Instance.PreviewHudStats(); _hsKnown = true; }
             if (!_sim.CanFlee) _fleeArmed = false;
             RefreshRelics();
+            StepRelics(Time.unscaledTime, dt);
 
             bool parry = Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry;
             bool ready = !Stowed && !Game2DModal.Active && !parry && _screen != null;
@@ -160,6 +191,77 @@ namespace UI.Game2D
         private float _peekF = BattleLcdLayout.HandPeek, _peekVel;
         private static int StepTo(int cur, int target) => cur + Mathf.Clamp(target - cur, -BattleLcdLayout.MaxStepPerFrame, BattleLcdLayout.MaxStepPerFrame);
 
+
+        private void ResetBandState()
+        {
+            _bandRollGen = -1;
+            _bandCommitted = false;
+            _bandWaitT = 0f;
+            _bandCommitT = 99f;
+            _bandOpen = 0f;
+            _bandRoleFxFired = false;
+            _bandHasLastRole = false;
+        }
+
+        private void StepBandState(float dt)
+        {
+            if (_sim == null) return;
+            if (_sim.rollGeneration != _bandRollGen)
+            {
+                _bandRollGen = _sim.rollGeneration;
+                _bandCommitted = false;
+                _bandWaitT = 0f;
+                _bandCommitT = 99f;
+                _bandOpen = 0f;
+                _bandRoleFxFired = false;
+                _bandHasLastRole = false;
+            }
+            if (_sim.phase == Game2DBattleSim.P.PRoll)
+            {
+                float openStart = Mathf.Max(0f, _sim.RollTotalDur - 0.10f);
+                _bandOpen = Mathf.Clamp01((_sim.t - openStart) / 0.10f);
+                if (_sim.roles.Count > 0) { _bandHasLastRole = true; _bandLastRole = _sim.roles[0]; }
+            }
+            else if (_sim.phase == Game2DBattleSim.P.Wire)
+            {
+                if (!_bandCommitted)
+                {
+                    if (_sim.roles.Count > 0) { _bandHasLastRole = true; _bandLastRole = _sim.roles[0]; }
+                    // キー操作 (1〜9 / Q) や自動配線で既にダイスが挿さっていれば即確定
+                    if (AnyPlugged()) { CommitRollBand(true); return; }
+                    _bandWaitT += dt;
+                    _bandOpen = Mathf.Min(1f, _bandOpen + dt / 0.08f);
+                }
+                else
+                {
+                    _bandCommitT += dt;
+                    _bandOpen = Mathf.Clamp01(1f - _bandCommitT / BandDissolveDur);
+                }
+            }
+            else
+            {
+                _bandOpen = 0f;
+                _bandCommitT = 99f;
+            }
+        }
+
+        /// <summary>統一待機帯を確定解除: 帯 0.12s 消去・他ダイス床滑空・成立役 FXB2 を 1 回再生する。</summary>
+        private void CommitRollBand(bool playRoleFx = true)
+        {
+            if (_bandCommitted) return;
+            _bandCommitted = true;
+            _bandCommitT = 0f;
+            if (_sim != null && _sim.roles.Count > 0)
+            {
+                _bandHasLastRole = true;
+                _bandLastRole = _sim.roles[0];
+                if (playRoleFx && !_bandRoleFxFired && _fx != null)
+                {
+                    _bandRoleFxFired = true;
+                    _fx.PlayRoleFx(_sim.roles[0]);
+                }
+            }
+        }
 
         private void CancelAll()
         {
@@ -187,34 +289,36 @@ namespace UI.Game2D
             }
             _hoverCard = HandUp ? CardAt(d, -1) : -1;
             _hoverRelic = ExtrasUp ? RelicAt(d) : -1;
-            int supRow = ExtrasUp && sim.CanOperate ? (SideOn(-10) && In(d, SideRect(-10)) ? -10 : SideOn(-9) && In(d, SideRect(-9)) ? -9 : 0) : 0;
-            _hoverSupportRow = supRow != 0 ? supRow : -9;
-            _hoverZone = supRow != 0 ? Zone.Support : In(d, HeadRect()) ? Zone.Head : ShowCharge && (In(d, ChargeRect()) || In(d, RerollRect())) ? Zone.Orb : In(d, HpRect()) ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
+            bool supHit = ExtrasUp && sim.CanOperate && sim.HasSupport && In(d, SupportGaugeRect());
+            _hoverZone = supHit ? Zone.Support : In(d, HeadRect()) ? Zone.Head : (ShowCharge && In(d, ChargeRect())) || (ShowReroll && In(d, RerollRect())) ? Zone.Orb : In(d, HpRect()) ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
             if (Input.GetMouseButtonDown(0))
             {
                 int die = HandUp ? DieAt(d) : -1;
                 if (die >= 0)
                 {
-                    if (sim.CanOperate) { _pressDie = die; _pressDot = d; _moved = false; }
+                    if (sim.CanOperate) { CommitRollBand(); _pressDie = die; _pressDot = d; _moved = false; }
                     else Game2DSfx.Play("ui_click");
                     return;
                 }
-                if (_hoverCard >= 0) { if (sim.CanOperate) { _pressCard = _hoverCard; _pressDot = d; _moved = false; } return; }
+                if (_hoverCard >= 0) { if (sim.CanOperate) { CommitRollBand(); _pressCard = _hoverCard; _pressDot = d; _moved = false; } return; }
                 if (ExtrasUp && In(d, InvRect())) { OpenInventory(); return; }
-                if (ExtrasUp && sim.CanOperate && ShowCharge && (In(d, ChargeRect()) || In(d, RerollRect()))) { if (sim.CanRerollNow) sim.Reroll(); else Game2DSfx.Play("ui_click"); return; }
+                if (ExtrasUp && sim.CanOperate && ShowReroll && In(d, RerollRect())) { if (sim.CanRerollNow) sim.Reroll(); else Game2DSfx.Play("ui_click"); return; }
                 if (ExtrasUp && sim.CanOperate)
                 {
-                    if (In(d, SideRect(0))) { sim.AutoWire(); return; }
                     if (In(d, SideRect(1))) { PressFlee(); return; }
-                    if (sim.HasReboot && In(d, SideRect(-1))) { sim.CycleReboot(); return; }
-                    if (sim.HasOverclock && In(d, SideRect(-2))) { sim.ToggleOverclock(); return; }
+                    if (!BandWaiting)
+                    {
+                        if (In(d, SideRect(0))) { CommitRollBand(); sim.AutoWire(); return; }
+                        if (sim.HasReboot && In(d, SideRect(-1))) { CommitRollBand(); sim.CycleReboot(); return; }
+                        if (sim.HasOverclock && In(d, SideRect(-2))) { CommitRollBand(); sim.ToggleOverclock(); return; }
+                    }
                 }
-                if (GoVisible && In(d, GoRect())) { if (sim.ButtonEnabled) { _fleeArmed = false; sim.Button(); } return; }
+                if (GoVisible && In(d, GoRect())) { if (sim.ButtonEnabled) { CommitRollBand(false); _fleeArmed = false; sim.Button(); } return; }
             }
             else if (Input.GetMouseButtonDown(1) && sim.CanOperate && HandUp)
             {
                 int die = DieAt(d);
-                if (die >= 0) { sim.CycleWire(die, -1); return; }
+                if (die >= 0) { CommitRollBand(); sim.CycleWire(die, -1); return; }
                 if (_hoverCard >= 0) { for (int i = 0; i < sim.slot.Length; i++) if (sim.slot[i] == _hoverCard) sim.Unplug(i); }      // 札を右クリック = 挿した出目を床へ戻す
             }
         }
@@ -281,8 +385,14 @@ namespace UI.Game2D
 
         private bool HasDie(int s) { for (int i = 0; i < _sim.slot.Length; i++) if (_sim.slot[i] == s && i != _dragDie) return true; return false; }
 
-        /// <summary>カード s の範囲 (持ち上げ・引っ込めを含む)。</summary>
-        private RectInt CardRect(int s)
+        /// <summary>手札が展開状態か (半顔出し中はホバー最前面リフト・左右逃げを掛けない)。</summary>
+        private bool HandExpanded => _peekOff <= 16;
+
+        /// <summary>現在最前面へ持ち上げて強調するカード番号 (-1 = なし)。</summary>
+        private int FocusCard => HandExpanded && _sim != null && _hoverCard >= 0 && _hoverCard < _sim.board.Count ? _hoverCard : -1;
+
+        /// <summary>ホバーによる左右逃げ・持ち上げを含めない基準のカード範囲 (ヒットテスト安定用)。</summary>
+        private RectInt CardRectBase(int s)
         {
             BattleLcdLayout.CardPos(s, _sim.board.Count, out int x, out int arc);
             bool die = HasDie(s);      // サイコロを挿した札は、 手札が下へ隠れている間も上に出したまま (挿した目が見える)
@@ -290,28 +400,65 @@ namespace UI.Game2D
             return new RectInt(x, y, BattleLcdLayout.CardW, BattleLcdLayout.CardH);
         }
 
-        private static RectInt SockRect(RectInt card, int k)
-            => new RectInt(card.x + BattleLcdLayout.SockX + k * BattleLcdLayout.SockStep, card.y + BattleLcdLayout.SockY, BattleLcdLayout.SockSize, BattleLcdLayout.SockSize);
+        /// <summary>カード s の表示範囲 (持ち上げ・ホバー最前面リフト・左右逃げ・引っ込めを含む)。</summary>
+        private RectInt CardRect(int s)
+        {
+            int focus = FocusCard;
+            int spread = focus >= 0 ? BattleLcdLayout.HoverSpread : 0;
+            BattleLcdLayout.CardPos(s, _sim.board.Count, focus, spread, out int x, out int arc);
+            bool die = HasDie(s);
+            int baseY = BattleLcdLayout.HandY + arc + (die ? _handOff - BattleLcdLayout.Lift : HandOff);
+            if (s == focus) baseY -= BattleLcdLayout.HoverLift;
+            return new RectInt(x, baseY, BattleLcdLayout.CardW, BattleLcdLayout.CardH);
+        }
 
-        /// <summary>d の下のカード (重なっている時は右の札が手前)。 except = つかんでいる札。</summary>
+        private static RectInt SockRect(RectInt card, int k, int cap = 1)
+            => new RectInt(card.x + BattleLcdLayout.SockXOf(k, cap), card.y + BattleLcdLayout.SockY, BattleLcdLayout.SockSize, BattleLcdLayout.SockSize);
+
+        /// <summary>d の下のカード (描画 Z 順の逆順。ホバー中カードはリフト後矩形で吸着し境界チラつきを防ぐ)。 except = つかんでいる札。</summary>
         private int CardAt(Vector2 d, int except)
         {
-            for (int s = _sim.board.Count - 1; s >= 0; s--) if (s != except && In(d, CardRect(s))) return s;
+            int count = _sim.board.Count;
+            int focus = FocusCard;
+            if (focus >= 0 && focus != except && In(d, CardRect(focus))) return focus;
+            if (!HandExpanded)
+            {
+                // 半顔出し時: 常時露出している挿し済み札が手前、半顔出し札が奥
+                for (int s = count - 1; s >= 0; s--) if (s != except && HasDie(s) && In(d, CardRectBase(s))) return s;
+                for (int s = count - 1; s >= 0; s--) if (s != except && !HasDie(s) && In(d, CardRectBase(s))) return s;
+                return -1;
+            }
+            for (int s = count - 1; s >= 0; s--) if (s != except && In(d, CardRectBase(s))) return s;
             return -1;
         }
 
-        /// <summary>出目 i の今の場所 (床 か 挿した札の差し口の中)。</summary>
+        /// <summary>統一待機帯上のダイス i (n 個中) の中心座標。</summary>
+        private static void BandDiePos(int i, int n, out int cx, out int cy)
+        {
+            int step = n > 1 ? Mathf.Min(58, 290 / (n - 1)) : 0;
+            cx = 240 + Mathf.RoundToInt((i - (n - 1) * 0.5f) * step);
+            cy = BandDieY;
+        }
+
+        /// <summary>出目 i の今の場所 (待機帯・床・挿した札の差し口の中)。</summary>
         private RectInt DieRect(int i)
         {
+            if (BandWaiting)
+            {
+                BandDiePos(i, _sim.DiceCount, out int bx, out int by);
+                return new RectInt(bx - 14, by - 14, 28, 28);
+            }
             int s = i < _sim.slot.Length ? _sim.slot[i] : -1;
             if (s >= 0 && s < _sim.board.Count)
             {
+                var td = TerminalCards.Get(_sim.board[s]);
+                int cap = td != null ? Mathf.Max(1, td.capacity) : 1;
                 int k = 0; for (int j = 0; j < i; j++) if (_sim.slot[j] == s) k++;
-                var sr = SockRect(CardRect(s), k);
+                var sr = SockRect(CardRect(s), k, cap);
                 return new RectInt(sr.x + 1, sr.y + 1, Game2DDiceRoll.Face, Game2DDiceRoll.Face);
             }
             BattleLcdLayout.FloorPos(i, out int x, out int y);
-            return new RectInt(x, y, Game2DDiceRoll.Face, Game2DDiceRoll.Face);
+            return new RectInt(x - 1, y - 1, 20, 20);
         }
 
         private int DieAt(Vector2 d)
@@ -321,49 +468,52 @@ namespace UI.Game2D
         }
 
         private RectInt ChargeRect() => new RectInt(BattleLcdLayout.LeftX + LeftOff, BattleLcdLayout.ChgY, BattleLcdLayout.LeftW, BattleLcdLayout.ChgH);
-        private RectInt RerollRect() => new RectInt(BattleLcdLayout.LeftX + LeftOff, BattleLcdLayout.RerollY, BattleLcdLayout.LeftW, BattleLcdLayout.RerollH);
+        private RectInt RerollRect() => new RectInt(BattleLcdLayout.LeftX + LeftOff, ShowCharge ? BattleLcdLayout.RerollY : BattleLcdLayout.ChgY, BattleLcdLayout.LeftW, BattleLcdLayout.RerollH);
         private static RectInt HpRect() => new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, BattleLcdLayout.LeftW, BattleLcdLayout.HpPlateH);
         private RectInt DeckRect() { int w = DeckLay(0, 0, false); return new RectInt(BattleLcdLayout.DeckRight - w + RightOff, BattleLcdLayout.DeckY + TopOff, w, BattleLcdLayout.DeckH); }
         private RectInt InvRect() => new RectInt(BattleLcdLayout.InvX + LeftOff, BattleLcdLayout.InvY + TopOff, BattleLcdLayout.InvSize, BattleLcdLayout.InvSize);
-        private RectInt HeadRect() => new RectInt(BattleMotion.EX - 70, HeadFeetNow + BattleLcdLayout.HeadNextDy - 2, 140, -BattleLcdLayout.HeadNextDy - 120 + 4);      // 前触れの行から棒の下まで
+        private RectInt HeadRect()
+        {
+            int top = HeadFeetNow + BattleLcdLayout.HeadNextDy - 3;
+            int bot = HeadFeetNow + BattleLcdLayout.EBarDy + BattleLcdLayout.EBarH + BattleLcdLayout.EGaugeH + 2;
+            return new RectInt(BattleMotion.EX - 70, top, 200, bot - top);      // 前触れの行からニキシー管・右シールドタグまで
+        }
         /// <summary>頭上の表示の基準の足もと (敵の頭の高さに付いていく・体の揺れは含めない)。</summary>
         private int HeadFeetNow => _fx != null ? _fx.HeadFeetNow : BattleMotion.FloorY;
 
         private static readonly string[] SideLabels = { "おまかせ", "逃げる" };
-        /// <summary>k = 0・1: おまかせ・逃げる (消耗品は持ち物の画面から使う) / −1: 【再起動】(〈二股の導線〉) / −2: 【オーバークロック】(〈雷鳴の太鼓〉)・仮置き (2026-11-21)。
-        /// −3: 【起爆】の見込み (〈蓋付きの毒指輪〉〈劇毒の火薬庫〉・押す札ではない・2026-11-21)。 −4: 【ジャスト防御】の見込み (防御/予告+許容幅・押す札ではない・2026-11-21)。
-        /// −4 は数を出さず、 左の印をランプにする (成立の見込みで点く・2026-12-06 作者の決定)。 −5: 出血の見込み (今の出血 + この配線の撃ごとの出血・押す札ではない・2026-11-21)。 −6: 臨界の爆発の見込み (今の臨界/閾値 + この配線の爆発の回数・押す札ではない・2026-11-21)。</summary>
-        private string SideLabel(int k) => k == -1 ? _sim.RebootLabel : k == -2 ? _sim.OverclockLabel : k == -3 ? _sim.DetonateLabel : k == -4 ? "ジャスト防御" : k == -5 ? _sim.BleedLabel : k == -6 ? _sim.HeatLabel : k == -7 ? _sim.CritLabel : k == -8 ? _sim.DeckLabel : k == -9 ? _sim.SupportLabel : k == -10 ? _sim.SupportForecastLabel : k == 1 && _fleeArmed ? "本当に?" : SideLabels[k];
-        /// <summary>k &gt;= 0: 同じ幅の板のボタン。 k &lt; 0: 見込みの行 ── 出ている物だけを、 ボタンの上へ下から詰めて積む (幅は字に合わせて右寄せ)。</summary>
+        /// <summary>k = 0・1: おまかせ・逃げる / −1: 【再起動】(〈二股の導線〉) / −2: 【オーバークロック】(〈雷鳴の太鼓〉)。予測パネルは廃止し操作ボタン専用とする。</summary>
+        private string SideLabel(int k) => k == -1 ? _sim.RebootLabel : k == -2 ? _sim.OverclockLabel : k == 1 && _fleeArmed ? "本当に?" : SideLabels[k];
+        /// <summary>k == 0: おまかせ (右下の主補助ボタン)。 k == 1: 逃げる (右上へ物理分離)。 k &lt; 0: 操作トグル (−1/−2・おまかせの上へ下から詰める)。</summary>
         private RectInt SideRect(int k)
         {
-            if (k >= 0) return new RectInt(BattleLcdLayout.SideX + RightOff, BattleLcdLayout.SideY + k * BattleLcdLayout.SideStep, BattleLcdLayout.SideW, BattleLcdLayout.SideH);
-            int pad = k == -9 ? 34 : k == -4 ? 12 : 10;
-            int w = Game2DJpFont.Width(SideLabel(k)) + pad, row = 0;
+            if (k == 1) return new RectInt(BattleLcdLayout.FleeX + RightOff, BattleLcdLayout.FleeY + TopOff, BattleLcdLayout.FleeW, BattleLcdLayout.FleeH);
+            if (k >= 0) return new RectInt(BattleLcdLayout.SideX + RightOff, BattleLcdLayout.SideY, BattleLcdLayout.SideW, BattleLcdLayout.SideH);
+            int w = Game2DJpFont.Width(SideLabel(k)) + 18, row = 0;
             for (int j = -1; j > k; j--) if (SideOn(j)) row++;
             return new RectInt(BattleLcdLayout.SideRight - w + RightOff, BattleLcdLayout.ReadY - row * BattleLcdLayout.ReadStep, w, BattleLcdLayout.ReadH);
         }
-        /// <summary>見込みの行 k (−1〜−10) を出すか。</summary>
+        /// <summary>右列の操作トグル k (−1・−2) を出すか。</summary>
         private bool SideOn(int k)
         {
             var s = _sim;
-            switch (k)
-            {
-                case -1: return s.HasReboot; case -2: return s.HasOverclock; case -3: return s.HasDetonate; case -4: return s.HasJustGuard; case -5: return s.HasBleedHits;
-                case -6: return s.HasHeat; case -7: return s.HasCrit; case -8: return s.HasDeckItems; case -9: return s.HasSupport; default: return s.HasSupportForecast;
-            }
+            return k == -1 ? s.HasReboot : k == -2 && s.HasOverclock;
         }
-        /// <summary>見込みの行 k が、 この配線で成り立つか (金で出す)。</summary>
+        /// <summary>右列の操作トグル k が有効化されているか (金で出す)。</summary>
         private bool SideLive(int k)
         {
             var s = _sim;
-            switch (k)
-            {
-                case -1: return s.RebootLive; case -2: return s.OverclockLive; case -3: return s.DetonateLive; case -4: return s.JustGuardLive; case -5: return s.BleedLive;
-                case -6: return s.HeatLive; case -7: return s.CritLive; case -8: return s.DeckLive; case -9: return s.SupportAmmoLive; default: return s.SupportForecastLive;
-            }
+            return k == -1 ? s.RebootLive : k == -2 && s.OverclockLive;
         }
-        private bool GoVisible => _sim.phase == Game2DBattleSim.P.Wire || _sim.phase == Game2DBattleSim.P.Won || _sim.phase == Game2DBattleSim.P.Lost;
+        /// <summary>左列の援護【装填】現在値ゲージの矩形 (射撃演出中の左側 (16, 86) と位置を統一)。</summary>
+        private RectInt SupportGaugeRect()
+        {
+            _sim.GetSupportAmmoGauge(out int ammo, out _, out int cap);
+            string lbl = "装填" + ammo + "/" + cap;
+            int rw = Mathf.Max(82, 34 + Game2DJpFont.Width(lbl) + 6);
+            return new RectInt(BattleLcdLayout.LeftX + LeftOff, 86, rw, 18);
+        }
+        private bool GoVisible => _sim.phase == Game2DBattleSim.P.Wire;
         private RectInt GoRect() => new RectInt(BattleLcdLayout.GoX + _goOff, BattleLcdLayout.GoY, BattleLcdLayout.GoW, BattleLcdLayout.GoH);
 
         /// <summary>手引きの強調 (issue #109) の範囲 (格子の dot)。 部品が無ければ null。 escalation = 「戦闘の長期化」(激化は敵の頭上)。</summary>
@@ -377,7 +527,7 @@ namespace UI.Game2D
                 case Part.Ports:
                 {
                     int n = Mathf.Max(1, _sim.DiceCount); int x0 = 999, y0 = 999, x1 = 0, y1 = 0;
-                    for (int i = 0; i < n; i++) { BattleLcdLayout.FloorPos(i, out int x, out int y); x0 = Mathf.Min(x0, x); y0 = Mathf.Min(y0, y); x1 = Mathf.Max(x1, x + 18); y1 = Mathf.Max(y1, y + 18); }
+                    for (int i = 0; i < n; i++) { var r = DieRect(i); x0 = Mathf.Min(x0, r.x); y0 = Mathf.Min(y0, r.y); x1 = Mathf.Max(x1, r.xMax); y1 = Mathf.Max(y1, r.yMax); }
                     return new RectInt(x0, y0, x1 - x0, y1 - y0);
                 }
                 case Part.Stat: return HpRect();
@@ -562,17 +712,41 @@ namespace UI.Game2D
                 }
         }
 
-        /// <summary>板: 黒い縁 1 + 帯 1 (上と左が hi・下と右が lo) + 面。 四隅は斜めに落とす (cut)。 半透明・拡大は使わない。</summary>
+        /// <summary>板: K5b 1×1 dot 枠 (Kenney #009) + 1px 黒影縁 + 面。 16×16 未満の極小板は 1px 枠へ安全フォールバック。</summary>
         private void Plate(int x, int y, int w, int h, Color32 body, Color32 hi, Color32 lo, int cut = 2)
+            => PlateTint(x, y, w, h, body, Game2DKit.K5bTintFromHi(hi));
+
+        /// <summary>板: K5b 1×1 dot 枠を任意の直接色 tint (青シールドタグ等) で描画する。</summary>
+        private void PlateTint(int x, int y, int w, int h, Color32 body, Color32 tint)
         {
+            if (w <= 2 || h <= 2) return;
+            var mask = Game2DKit.K5bMask1x;
+            if (mask == null || w < 16 || h < 16)
+            {
+                Rect(x, y, w, h, Edge);
+                Rect(x + 1, y + 1, w - 2, h - 2, body);
+                if (w >= 4 && h >= 4)
+                {
+                    Rect(x + 1, y + 1, w - 2, 1, tint); Rect(x + 1, y + h - 2, w - 2, 1, tint);
+                    Rect(x + 1, y + 1, 1, h - 2, tint); Rect(x + w - 2, y + 1, 1, h - 2, tint);
+                }
+                return;
+            }
+            Rect(x + 1, y + 1, w - 2, h - 2, body);
             for (int j = 0; j < h; j++)
                 for (int i = 0; i < w; i++)
                 {
-                    int d = Mathf.Min(Mathf.Min(i + j, (w - 1 - i) + j), Mathf.Min(i + (h - 1 - j), (w - 1 - i) + (h - 1 - j)));
-                    if (d < cut) continue;
-                    bool edge = i == 0 || j == 0 || i == w - 1 || j == h - 1 || d == cut;
-                    Px(x + i, y + j, edge ? Edge : i == 1 || j == 1 || (d == cut + 1 && i + j == cut + 1) ? hi : i == w - 2 || j == h - 2 ? lo : body);
+                    if (!Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j)) continue;
+                    Px(x + i + 1, y + j, Edge);
+                    Px(x + i, y + j + 1, Edge);
+                    Px(x + i + 1, y + j + 1, Edge);
+                    Px(x + i - 1, y + j, Edge);
+                    Px(x + i, y + j - 1, Edge);
                 }
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                    if (Game2DKit.SampleK5b(mask, 24, 5, w, h, i, j))
+                        Px(x + i, y + j, tint);
         }
         private void Plate(RectInt r, Color32 body, Color32 hi, Color32 lo, int cut = 2) => Plate(r.x, r.y, r.width, r.height, body, hi, lo, cut);
         /// <summary>くぼみ: 上と左に暗い縁。</summary>
@@ -582,7 +756,73 @@ namespace UI.Game2D
         {
             for (int j = 0; j < m.Length; j++) for (int i = 0; i < m[j].Length; i++) if (m[j][i] != ' ') Px(x + i, y + j, c);
         }
-        private static readonly string[] HeartPx = { "## ##", "#####", "#####", " ### ", "  #  " }, BoltPx = { " ##", "## ", "###", " ##", "## " };
+        /// <summary>BSprite (上の行が先頭・RGBA) を _keep / _dark 対応で 1 dot ずつ打つ (mul = RGB 明度倍率)。</summary>
+        private void StampSprite(BSprite s, int x, int y, float mul = 1f)
+        {
+            if (s == null) return;
+            for (int j = 0; j < s.h; j++)
+                for (int i = 0; i < s.w; i++)
+                {
+                    int k = (j * s.w + i) * 4;
+                    byte a = s.d[k + 3];
+                    if (a < 8) continue;
+                    if (a >= 250)
+                        Px(x + i, y + j, ScaleRgb(new Color32(s.d[k], s.d[k + 1], s.d[k + 2], 255), mul));
+                    else if (Kept(x + i, y + j))
+                    {
+                        float d = _dark * mul;
+                        _c.Put(x + i, y + j, d >= 0.999f ? new Col(s.d[k], s.d[k + 1], s.d[k + 2]) : new Col(s.d[k] * d, s.d[k + 1] * d, s.d[k + 2] * d), a / 255f);
+                    }
+                }
+        }
+        private static readonly string[] BoltPx = { " ##", "## ", "###", " ##", "## " };
+
+        // 激化 5×5 ダイヤ灯火パレット (段階 1..5: 淡金→金橙→橙→炎→真紅白熱)
+        private static readonly Color32 PipOffEdge = new Color32(42, 38, 44, 255), PipOffHi = new Color32(88, 82, 90, 255), PipOffMid = new Color32(66, 62, 68, 255);
+        private static readonly Color32[] PipHi   = { new Color32(248, 232, 168, 255), new Color32(255, 230, 144, 255), new Color32(255, 222, 122, 255), new Color32(255, 212, 120, 255), new Color32(255, 252, 232, 255) };
+        private static readonly Color32[] PipTop  = { new Color32(224, 196, 118, 255), new Color32(248, 182,  66, 255), new Color32(252, 152,  54, 255), new Color32(248,  94,  56, 255), new Color32(255, 138,  60, 255) };
+        private static readonly Color32[] PipMid  = { new Color32(176, 146,  78, 255), new Color32(208, 128,  32, 255), new Color32(224,  94,  26, 255), new Color32(214,  38,  42, 255), new Color32(232,  38,  44, 255) };
+        private static readonly Color32[] PipDark = { new Color32(108,  86,  44, 255), new Color32(136,  72,  18, 255), new Color32(152,  48,  16, 255), new Color32(140,  18,  28, 255), new Color32(150,  16,  30, 255) };
+
+        /// <summary>激化段階の 5×5 ダイヤ灯火 (案4: フチなし＋右下 1px 半透明暗影・段階 0..5 で冷鉄→淡金→橙→炎→真紅白熱＋段階 5 火花)。</summary>
+        private void DrawDiamondPip(int cx, int cy, int idx, bool lit, bool maxSpark)
+        {
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++)
+                {
+                    int md = Mathf.Abs(dx) + Mathf.Abs(dy);
+                    if (md == 3)
+                    {
+                        if (dx >= 0 && dy >= 0 && Kept(cx + dx, cy + dy))
+                            _c.Put(cx + dx, cy + dy, new Col(14f * _dark, 12f * _dark, 18f * _dark), 0.72f);
+                    }
+                    else if (md <= 2)
+                    {
+                        Color32 col;
+                        if (!lit)
+                        {
+                            if (md == 2) col = PipOffEdge;
+                            else if ((dx == 0 && dy == -1) || (dx == -1 && dy == 0)) col = PipOffHi;
+                            else col = PipOffMid;
+                        }
+                        else
+                        {
+                            int k = Mathf.Clamp(idx, 0, PipHi.Length - 1);
+                            if (dx == 0 && dy == 0) col = PipHi[k];
+                            else if ((dx == 2 && dy == 0) || (dx == 1 && dy == 1) || (dx == 0 && dy == 2)) col = PipDark[k];
+                            else if ((dx == 1 && dy == 0) || (dx == 0 && dy == 1)) col = PipMid[k];
+                            else col = PipTop[k];
+                        }
+                        Px(cx + dx, cy + dy, col);
+                    }
+                }
+            if (maxSpark)
+            {
+                Px(cx, cy - 3, new Color32(255, 242, 184, 255));
+                Px(cx - 2, cy - 2, new Color32(248, 126, 48, 255));
+                Px(cx + 2, cy - 2, new Color32(248, 126, 48, 255));
+            }
+        }
 
         private void Frame1(int x, int y, int w, int h, Color32 c)
         {
@@ -600,8 +840,9 @@ namespace UI.Game2D
             int yI = feet + BattleLcdLayout.HeadIntentDy, yN = feet + BattleLcdLayout.HeadNextDy, xr;
             if (m.intent > 0)
             {
-                int tw = Game2DJpFont.Width(m.atk.ToString()), w = 12 + 3 + tw; xr = cx - w / 2 + w + 3;      // Game2DBattleFx.DrawMarks と同じ幅
-                if (s.burst > 0) { string b = "+" + s.burst; Txt(b, xr, yI, Heavy); xr += Game2DJpFont.Width(b) + 3; }      // 〈業火〉の烈炎の分 (軽減無視)
+                int iw = _fx.IconWidth(m.intent == 2 ? "heavy" : "attack");
+                int tw = Game2DJpFont.Width(m.atk.ToString()), w = iw + 2 + tw; xr = cx - w / 2 + w + 4;      // Game2DBattleFx.DrawMarks と同じ幅
+                if (s.burst > 0) { string b = "+" + s.burst; Txt(b, xr, yI, Heavy); xr += Game2DJpFont.Width(b) + 4; }      // 〈業火〉の烈炎の分 (軽減無視)
             }
             else
             {
@@ -610,16 +851,15 @@ namespace UI.Game2D
                          : s.charging ? (s.tenyo > 0 ? "チャージ " + TenyoHeavy.NameOf((TenyoHeavy.Gift)s.tenyo) : "チャージ")
                          : s.heavyIn == 0 && s.tenyo > 0 && s.eatk == 0 ? TenyoHeavy.NameOf((TenyoHeavy.Gift)s.tenyo) : null;
                 if (t == null) { xr = cx + 4; }
-                else { int w = Game2DJpFont.Width(t); Txt(t, cx - w / 2, yI, Heavy); xr = cx - w / 2 + w + 3; }
+                else { int w = Game2DJpFont.Width(t); Txt(t, cx - w / 2, yI, Heavy); xr = cx - w / 2 + w + 4; }
             }
-            // 激化の段 (数字は出さない・小さな四角を 5 つ・点いている数が段)。 ラン指定で隠せる (チュートリアル・RunSpec.hide)
+            // 激化の段 (5×5 ダイヤ灯火・段階 0..5)。 ラン指定で隠せる (チュートリアル・RunSpec.hide)
             for (int i = 0; !RunSpec.Hides(RunSpec.HideEscalation) && i < BattleLcdLayout.PipMax; i++)
             {
-                int px = xr + i * BattleLcdLayout.PipStep, py = yI + 4;
-                Rect(px - 1, py - 1, BattleLcdLayout.PipSize + 2, BattleLcdLayout.PipSize + 2, Edge);
-                Rect(px, py, BattleLcdLayout.PipSize, BattleLcdLayout.PipSize, i < s.Stage ? RedC : PipEmpty);
+                int pcx = xr + 3 + i * BattleLcdLayout.PipStep, pcy = yI + 5;
+                DrawDiamondPip(pcx, pcy, i, i < s.Stage, s.Stage >= BattleLcdLayout.PipMax && i == BattleLcdLayout.PipMax - 1);
             }
-            // 前触れの行 (2026-12-06・作者: 文は要らない・記号 + 数字): 絵 (無ければ短い名) と数だけを並べる。 大技前触れは琥珀色＋T で通常攻撃の剣・数値と明確に分離する。
+            // 前触れの行 (2026-12-06・作者: 文は要らない・記号 + 数字): 絵 (無ければ短い名) と数だけを並べる。 大技アイコンは元の銀刃+赤柄 PNG のまま描画。
             var parts = new List<HeadTok>(4);
             if (s.downPending > 0) parts.Add(new HeadTok(null, s.downNextKind == (int)CombatSystem.DownKind.Resisted ? "次 無効" : s.downNextKind == (int)CombatSystem.DownKind.Stagger || (s.downNextKind < 0 && s.downNextWeak) ? "次 よろめき" : "次 ダウン", Heavy));
             else
@@ -628,20 +868,37 @@ namespace UI.Game2D
                 if (s.heavyIn >= 1 && (s.heavyIn == 1 || s.HasDown))
                 {
                     var hc = s.heavyIn == 1 ? Heavy : Amber;
-                    parts.Add(new HeadTok("heavy", s.heavyIn + "T", hc, hc));      // 大技まで何ターンか (琥珀アイコン + 単位 T)
+                    parts.Add(new HeadTok("heavy", s.heavyIn + "T", hc));
                 }
             }
             if (LethalParry.DesperateCountNow > 0) parts.Add(new HeadTok(null, "決死+" + LethalParry.DesperateBonusPctNow + "%", Heavy));
             if (s.down && (!s.downWeak || BossDown.TakenMulNow)) parts.Add(new HeadTok(null, "×" + BossDown.MulNow.ToString("0.0#"), Heavy));
             else if (s.crackBreakTurn >= 0) parts.Add(new HeadTok(null, "亀裂" + Mathf.Max(0, s.crackBreakTurn - s.turn + 1), Heavy));      // 割れるまでのターン (0 = このターン)
             else if (s.downNotchHp >= 0 && s.downCracks != null && s.downBroken < s.downCracks.Length && s.downCracks[s.downBroken] >= 0) parts.Add(new HeadTok(null, "亀裂", Heavy));
-            const int gap = 6, iconW = 12 + 2;
-            int total = -gap; foreach (var p in parts) total += gap + (p.icon != null ? iconW : 0) + Game2DJpFont.Width(p.text);
+            const int gap = 6;
+            int total = -gap;
+            foreach (var p in parts) total += gap + (p.icon != null ? _fx.IconWidth(p.icon) + 2 : 0) + Game2DJpFont.Width(p.text);
             int x = cx - total / 2;
             foreach (var p in parts)
             {
-                if (p.icon != null) { _fx.StampIcon(p.icon, x, yN, p.iconTint); x += iconW; }
+                if (p.icon != null)
+                {
+                    int iw = _fx.IconWidth(p.icon), ih = _fx.IconHeight(p.icon);
+                    _fx.StampIcon(p.icon, x, yN + (Game2DJpFont.Cell - ih) / 2, p.iconTint);
+                    x += iw + 2;
+                }
                 Txt(p.text, x, yN, p.textCol); x += Game2DJpFont.Width(p.text) + gap;
+            }
+            // 敵名 (常時表示: 前触れが無い時は yN、ある時はその 13px 上へ配置。上段秘宝 y=10..28 とは非干渉)
+            var enemy = s.DisplayedEnemy ?? (CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy);
+            if (enemy != null && !string.IsNullOrEmpty(enemy.displayName))
+            {
+                string ename = Game2DJpFont.Clip(enemy.displayName, 160);
+                int nameY = parts.Count == 0 ? yN : (yN - 13 >= 30 ? yN - 13 : -1);
+                if (nameY >= 28)
+                {
+                    TxtC(ename, cx, nameY, new Color32(226, 214, 192, 255), true);
+                }
             }
         }
         private readonly struct HeadTok
@@ -668,47 +925,48 @@ namespace UI.Game2D
             if (_dark <= 0.02f || _keep <= 0f) { _keep = 1f; return; }
             int ehp = _fx.EnemyHp, emax = Mathf.Max(1, _fx.EnemyMax);
             int x = BattleMotion.EX + BattleLcdLayout.EBarDx, y = HeadFeetNow + BattleLcdLayout.EBarDy, w = BattleLcdLayout.EBarW, h = BattleLcdLayout.EBarH;
-            int inner = w - 2;
-            Rect(x - 3, y - 1, w + 6, h + 2, Edge); Rect(x - 2, y, 2, h, PlateHi); Rect(x + w, y, 2, h, PlateHi);      // 両端の留め具
+            int chipHp = Mathf.Max(_sim.ComboDock != null ? _sim.ComboDock.EnemyChipHp : 0, _fx.SupportChipHp);
+            // この手で削れる分 = 見込みの攻撃値。 シールドがある時はシールド吸収分と超過 HP 削れ分へ分割する
+            int rawCut = _sim.CanOperate ? _sim.GetWired().atk : 0;
+            _sim.SplitEnemyCut(rawCut, out int shieldCut, out int hpCut);
+            hpCut = Mathf.Min(ehp, hpCut);
+            int sh = _sim.enemyShield, shMax = _sim.enemyShieldMax;
+
+            // 敵 HP バー (v3 案A: 6px 液体ガラス管 × 真鍮枠＆真鍮留め具 + 燻し金チップ + 透過金削れ + ヴェスカシアン被膜連動)
+            Game2DLiquidHpBar.DrawEnemyLiquidBar1x(_c, x, y, w, h, ehp, emax, chipHp, hpCut, sh, shMax, shieldCut, _hpSlosh.time, _dark, _keep);
+
+            // ボス混乱 (ダウン) ゲージ: 平常時フィラメント可視ニキシー管 (全高 5px・HP バー直下へ一体収容)
             if (_sim.downGaugeMax > 0)
             {
-                int gy = y + h, gh = BattleLcdLayout.EGaugeH, gf = Mathf.Clamp(Mathf.RoundToInt(inner * _sim.downGauge / (float)_sim.downGaugeMax), 0, inner);      // 上の枠は HP の棒の下の枠と重ねる
-                Rect(x, gy - 1, w, gh, Edge); Rect(x + 1, gy, inner, gh - 2, BarEmpty);
-                if (gf > 0) Rect(x + 1, gy, gf, gh - 2, _sim.down ? Gold2 : Gold);
+                Game2DLiquidHpBar.DrawNixieGauge1x(_c, x, y + h, w, _sim.downGauge / (float)_sim.downGaugeMax, _sim.down, _hpSlosh.time, _dark, _keep);
             }
-            Rect(x, y, w, h, Edge); Rect(x + 1, y + 1, inner, h - 2, BarEmpty);
-            int chipHp = Mathf.Max(_sim.ComboDock != null ? _sim.ComboDock.EnemyChipHp : 0, _fx.SupportChipHp);
-            if (chipHp > ehp)
-            {
-                int chipW = Mathf.Clamp(Mathf.CeilToInt(inner * chipHp / (float)emax), 1, inner);
-                Rect(x + 1, y + 1, chipW, h - 2, Gold2);
-            }
-            int fill = Mathf.Clamp(Mathf.CeilToInt(inner * ehp / (float)emax), ehp > 0 ? 1 : 0, inner);
-            if (fill > 0) { Rect(x + 1, y + 1, fill, h - 2, RedC); Rect(x + 1, y + 1, fill, 1, RedHi); }
-            // この手で削れる分 = 見込みの攻撃値 (Game2DBattleSim.GetWired の atk)。 判断の間だけ。
-            //   2026-11-16 作者の決定「すべては攻撃力に統合」: 本体に見込みの関数は足さず、 敵の防御・会心・倍率の前の攻撃の値のまま出す (仮置きではない)
-            int cut = _sim.CanOperate ? Mathf.Min(ehp, _sim.GetWired().atk) : 0;
-            if (cut > 0 && fill > 0)
-            {
-                int cw = Mathf.Clamp(Mathf.RoundToInt(inner * cut / (float)emax), 1, fill);
-                for (int i = 0; i < cw; i++) Rect(x + 1 + fill - cw + i, y + 1, 1, h - 2, ((i / 3) & 1) == 0 ? Gold : Gold2);
-            }
-            var m = _fx.marks;
-            if (m.notches != null)
-                for (int i = 0; i < m.notches.Length; i++)
-                {
-                    int nx = x + 1 + Mathf.Clamp(Mathf.RoundToInt(inner * m.notches[i]), 1, inner - 2);
-                    bool cracked = i >= m.notchBroken && m.cracks != null && i < m.cracks.Length && m.cracks[i] >= 0;
-                    if (cracked) { Rect(nx, y - 2, 1, 3, Heavy); Rect(nx, y + h - 1, 1, 3, Heavy); }
-                    else { Rect(nx - 1, y - 2, 3, h + 4, Edge); Rect(nx, y - 1, 1, h + 2, i < m.notchBroken ? NotchDone : Gold2); }
-                }
+
+            // 右端 K5b 数値タグ (h = 16 で真鍮/青 K5b 角スタッド発火)
             int tx = x + w + BattleLcdLayout.ENumGap, ty = y + BattleLcdLayout.ENumDy;
-            // 数は棒の右の小さい板の中 (今の HP と −削れる分)
-            string hp = ehp.ToString(), cs = cut > 0 ? "-" + cut : null;
-            int pw = Game2DJpFont.Width(hp) + (cs != null ? Game2DJpFont.Width(cs) + 4 : 0) + 8;
-            Plate(tx, ty, pw, 15, WellC, PlateFaint, PlateLo, 1);
-            Txt(hp, tx + 4, ty + 1, Bone, false);
-            if (cs != null) Txt(cs, tx + 8 + Game2DJpFont.Width(hp), ty + 1, Gold2, false);
+            if (sh > 0)
+            {
+                // ヴェスカシールド案2: 青 K5b 枠 + 水色文字 (#7CE8FF) でシールド残量上書き + 反射アイコン (% 文字なし)
+                string shTxt = sh.ToString();
+                string cs = shieldCut > 0 ? "-" + shieldCut : null;
+                int pw = Mathf.Max(16, Game2DJpFont.Width(shTxt) + (cs != null ? Game2DJpFont.Width(cs) + 4 : 0) + 10);
+                PlateTint(tx, ty, pw, BattleLcdLayout.ENumH, ShieldTagBody, ShieldTagRim);
+                Txt(shTxt, tx + 5, ty + 2, ShieldTxt, false);
+                if (cs != null) Txt(cs, tx + 9 + Game2DJpFont.Width(shTxt), ty + 2, shieldCut >= sh ? ShieldBreak : ShieldCut, false);
+                if (_sim.enemyShieldReflectRate > 0f)
+                {
+                    var refl = Game2DBattleFx.GetIcon(_sim.enemyShieldReflectRate > 1.5f ? "reflect_200" : "reflect_100");
+                    if (refl != null) StampSprite(refl, tx + pw + 3, ty + (BattleLcdLayout.ENumH - refl.h) / 2);
+                }
+            }
+            else
+            {
+                string hpCur = ehp.ToString(), cs = hpCut > 0 ? "-" + hpCut : null;
+                int curW = Game2DJpFont.Width(hpCur);
+                int pw = Mathf.Max(16, curW + (cs != null ? Game2DJpFont.Width(cs) + 4 : 0) + 10);
+                Plate(tx, ty, pw, BattleLcdLayout.ENumH, WellC, PlateHi, PlateLo, 1);
+                Txt(hpCur, tx + 5, ty + 2, Bone, false);
+                if (cs != null) Txt(cs, tx + 9 + curW, ty + 2, Gold2, false);
+            }
         }
 
         // ── 画面の残り (手札・床の出目・左下・右下・右上・左上・説明の帯) ──
@@ -719,44 +977,58 @@ namespace UI.Game2D
             if (!Drawing || _sim == null || _fx == null || _fx.IsIntro) return;
             _c = c; _dark = _fx.LcdDark; _keep = 1f; if (_dark <= 0.02f) return;
             var s = _sim;
+            if (_spHand.tgt < 0.5f) DrawBandBackdrop();      // 統一待機帯の下地を HUD の奥へ描き、右列ボタン・状態を暗転させない
             DrawPlayer();
             // 引っ込んだ部品は、 ずれで液晶の外へ出る。 1 コマの動きは MaxStepPerFrame まで (残像が 2 段に見えないように)
             if (_topOff < TopHide) { DrawRelics(); DrawInvAndDeck(); }
             if (_leftOff < LeftHide) DrawLeftCtl();
             DrawRight();
-            if (_handOff < BattleLcdLayout.HandHide && s.board.Count > 0) for (int k = 0; k < s.board.Count; k++) DrawCard(k);
-            if (_spHand.tgt < 0.5f) DrawFloor();      // 床の出目は札と一緒には動かさない (振り始めから見せる)
+            if (_handOff < BattleLcdLayout.HandHide && s.board.Count > 0) DrawHandCards();
+            if (_spHand.tgt < 0.5f) DrawFloor();      // 鋭角 3D 出目・役バッジ
             if (s.ComboDock != null && s.ComboDock.Active) s.ComboDock.Draw(_c, _dark);
             DrawHint();
-            DrawDragGhost();
-            if (s.ComboDock == null || !s.ComboDock.Active) DrawTip();
         }
 
-        /// <summary>左下: HP の板 (ハート・今/最大・食われる見込み・棒)。 棒の上の赤い縞 = 食われる分・青 = 覆った分。 解決の間・大技の格納の間も残す。</summary>
+        /// <summary>ドラッグ中ダイス・吹き出し (役 FXB2 シートより前面に描く)。</summary>
+        public void DrawDragAndTip(BattleCanvas c)
+        {
+            if (!Drawing || _sim == null || _fx == null || _fx.IsIntro) return;
+            _c = c; _dark = _fx.LcdDark; _keep = 1f; if (_dark <= 0.02f) return;
+            DrawDragGhost();
+            if (_sim.ComboDock == null || !_sim.ComboDock.Active) DrawTip();
+        }
+
+        /// <summary>左下: HP の板 (K5b + 透明感液体バー + 大ダメージ 3 割超スロッシュ揺れ + ラストスタンド発光切り口)。 解決の間・大技の格納の間も残す。</summary>
         private void DrawPlayer()
         {
             var s = _sim; int max = Mathf.Max(1, s.playerMax), hp = Mathf.Clamp(s.playerHp, 0, max);
-            int px = BattleLcdLayout.LeftX, pw = BattleLcdLayout.LeftW, ny = BattleLcdLayout.MNumY;
-            Plate(px, BattleLcdLayout.HpPlateY, pw, BattleLcdLayout.HpPlateH, PlateBody, PlateHi, PlateLo);
-            Mask(HeartPx, px + 4, ny + 3, RedC);
-            string hs = hp.ToString(); Txt(hs, px + 12, ny, Bone, false);
-            int bx = BattleLcdLayout.HpBarX, by = BattleLcdLayout.MBarY, bw = BattleLcdLayout.HpBarW; const int bh = 5;
-            Well(bx - 1, by - 1, bw + 2, bh + 2, BarEmpty);
-            int e = Mathf.Clamp(Mathf.RoundToInt(bw * hp / (float)max), hp > 0 ? 1 : 0, bw);
-            if (e > 0) { Rect(bx, by, e, bh, GreenC); Rect(bx, by, e, 1, GreenHi); Rect(bx, by + bh - 1, e, 1, GreenLo); }
-            // 食われる分 (仮): 予告の攻撃値 (防御の後・ブロックの前) + 〈業火〉の烈炎。 覆った分 (仮): 見込みのブロック + シールド。 判断の間だけ
+            bool lastStand = LastStand.IsActive(GameManager.Instance?.Run);
+            int sx = _hpSlosh.ShakeOffsetX(), sy = _hpSlosh.ShakeOffsetY();
+            int px = BattleLcdLayout.LeftX + sx, pw = BattleLcdLayout.LeftW, ny = BattleLcdLayout.MNumY + sy;
+            Plate(px, BattleLcdLayout.HpPlateY + sy, pw, BattleLcdLayout.HpPlateH, PlateBody, lastStand ? Gold : PlateHi, PlateLo);
+            // 共通フラットハート (Kenney (39,10) 12×10・K5b 左上 4×4 角スタッド y=232..236 非干渉で y=237..246 配置)
+            var heartIc = Game2DBattleFx.GetIcon(lastStand ? "heart_gold" : "heart_red");
+            if (heartIc != null) StampSprite(heartIc, px + 3, ny + 1);
+            string hs = hp.ToString(); Txt(hs, px + 15, ny, lastStand ? Gold2 : Bone, false);
+            int bx = BattleLcdLayout.HpBarX + sx, by = BattleLcdLayout.MBarY + sy, bw = BattleLcdLayout.HpBarW; const int bh = 6;
+            int effW = lastStand ? bw / 2 : bw;
+            Well(bx - 1, by - 1, effW + 2, bh + 2, BarEmpty);
+            Game2DLiquidHpBar.DrawSmall1x(_c, bx, by, effW, bh, hp / (float)max, lastStand, ref _hpSlosh, _dark);
+            int e = Mathf.Clamp(Mathf.RoundToInt(effW * hp / (float)max), hp > 0 ? 1 : 0, effW);
+            // 食われる分 (bite) と 守り覆い (cover): Sheet 3 案A (v15 液体ガラス管透過維持の暗ワイン変調 + シアン結晶被膜)
             int bite = !s.CanOperate || s.down || s.charging ? 0 : Mathf.Max(0, s.eatk) + Mathf.Max(0, s.burst);
             string net = null; Color32 netCol = RedC;
             if (bite > 0)
             {
                 int cover = Guard();
-                int wd = Mathf.Clamp(Mathf.RoundToInt(bw * Mathf.Min(bite, hp) / (float)max), 1, Mathf.Max(1, e));
-                for (int j = 0; j < bh; j++) for (int i = 0; i < wd; i++) Px(bx + e - wd + i, by + j, (i + j) % 3 != 0 ? RedC : RedLo);
-                if (cover > 0) { int cw = Mathf.Clamp(Mathf.RoundToInt(bw * Mathf.Min(cover, Mathf.Min(bite, hp)) / (float)max), 1, wd); Rect(bx + e - cw, by - 1, cw, bh + 2, BlueC); Rect(bx + e - cw, by - 1, cw, 1, Bone); }
-                net = "-" + Mathf.Max(0, bite - cover); netCol = bite > cover ? RedC : BlueC;
+                int wd = Mathf.Clamp(Mathf.RoundToInt(effW * Mathf.Min(bite, hp) / (float)max), 1, Mathf.Max(1, e));
+                int cw = cover > 0 ? Mathf.Clamp(Mathf.RoundToInt(effW * Mathf.Min(cover, Mathf.Min(bite, hp)) / (float)max), 1, wd) : 0;
+                Game2DLiquidHpBar.DrawPlayerPreviewOverlay1x(_c, bx, by, effW, bh, e, wd, cw, lastStand, _dark);
+                net = "-" + Mathf.Max(0, bite - cover); netCol = bite > cover ? RedHi : ShieldTxt;
             }
-            int right = px + pw - 4, mx = px + 13 + Game2DJpFont.Width(hs); string ms = "/" + max;
-            if (mx + Game2DJpFont.Width(ms) <= right - (net != null ? Game2DJpFont.Width(net) + 3 : 0)) Txt(ms, mx, ny, PlateHi, false);      // 入らない時は最大を省く
+            if (lastStand) Game2DLiquidHpBar.DrawLastStandSeam1x(_c, bx + effW, by, bh, _hpSlosh.time, _dark);
+            int right = px + pw - 3, mx = px + 15 + Game2DJpFont.Width(hs); string ms = "/" + max;
+            if (mx + Game2DJpFont.Width(ms) <= right - (net != null ? Game2DJpFont.Width(net) : 0)) Txt(ms, mx, ny, PlateHi, false);      // 入らない時は最大を省く
             if (net != null) TxtR(net, right, ny, netCol, false);
         }
 
@@ -766,8 +1038,9 @@ namespace UI.Game2D
         /// <summary>左下の残り: 「振り直す」の板・充電の板、 その上にシールド・与ダメの補正 (消耗品・〈徒労〉) の行。 大技の格納の間は左へ。</summary>
         private void DrawLeftCtl()
         {
-            var s = _sim; int x = BattleLcdLayout.LeftX + LeftOff, w = BattleLcdLayout.LeftW; bool chg = ShowCharge;
-            int rowY = (chg ? BattleLcdLayout.RerollY : BattleLcdLayout.HpPlateY) - BattleLcdLayout.LeftRowStep - 1;
+            var s = _sim; int x = BattleLcdLayout.LeftX + LeftOff, w = BattleLcdLayout.LeftW; bool chg = ShowCharge, showRr = ShowReroll;
+            int topPlateY = chg && showRr ? BattleLcdLayout.RerollY : (chg || showRr ? BattleLcdLayout.ChgY : BattleLcdLayout.HpPlateY);
+            int rowY = topPlateY - BattleLcdLayout.LeftRowStep - 1;
             int sh = Shield;
             if (sh > 0) { Txt("シールド " + sh, x, rowY, BlueC); rowY -= BattleLcdLayout.LeftRowStep; }
             if (_hsKnown && (_hs.consOutgoingPct > 0 || _hs.toilCutPct > 0))
@@ -776,115 +1049,138 @@ namespace UI.Game2D
                            + (_hs.toilCutPct > 0 ? (_hs.consOutgoingPct > 0 ? " " : "") + EventSystem.TimedEffects.BattleBoonRule.ToilName + "−" + _hs.toilCutPct + "%" : "");
                 Txt(Game2DJpFont.Clip(add, 78), x, rowY, Gold2);
             }
-            // 出番の無い時 (山札に充電の端子が無く充電も 0) は充電も振り直すも出さない
-            if (!chg) return;
-            // 振り直す: キーの絵 + 字 + 払う充電
-            bool can = s.CanRerollNow; var rr = RerollRect(); var rc = can ? Bone : DimC;
-            Plate(rr, PlateBody, can ? PlateHi : PlateFaint, PlateLo);
-            Txt(KeyGlyph.E, rr.x + 3, rr.y + 2, rc, false); Txt("振り直す", rr.x + 18, rr.y + 2, rc, false);
-            if (s.canReroll) TxtR("-" + s.rerollCost, rr.x + w - 4, rr.y + 2, can ? Chg : DimC, false);
-            // 充電: 数の窓 + ランプ 10 個。 ランプ 1 個の明るさ = その位置を何巡ぶん満たしたか (0〜3・充電 30 で全部が満ちる)。 右の点 3 つ = 巡った回数
+            if (showRr)
+            {
+                bool can = s.CanRerollNow; var rr = RerollRect(); var rc = can ? Bone : DimC;
+                bool rrHover = can && _hasMouse && ExtrasUp && _dragDie < 0 && _dragCard < 0 && In(_mouse, rr);
+                bool bandCue = BandWaiting && can;
+                Plate(rr, PlateBody, rrHover ? Gold2 : (bandCue ? Amber : (can ? PlateHi : PlateFaint)), PlateLo);
+                Txt(KeyGlyph.E, rr.x + 5, rr.y + 4, bandCue ? Gold2 : rc, false); Txt("振り直す", rr.x + 19, rr.y + 4, rc, false);
+                if (s.canReroll)
+                {
+                    if (s.rerollsLeft > 0) TxtR("×" + s.rerollsLeft, rr.x + w - 5, rr.y + 4, can ? Chg : DimC, false);
+                    else if (s.gambleDie) TxtR("HP-" + DiePassives.GambleHpCost, rr.x + w - 5, rr.y + 4, can ? RedHi : DimC, false);
+                }
+            }
+            if (!chg) { DrawLeftResourceGauges(); return; }
+            // 充電: 数の窓 + 10 室区切り金プラズマ液体ガラス管 + 枠付き 3 周ドット (充電 > 0 または充電軸所持時のみ表示)
             var cr = ChargeRect(); int cy = cr.y, c = s.charge;
             Plate(cr, PlateBody, PlateHi, PlateLo);
-            Mask(BoltPx, cr.x + 4, cy + 6, Chg);
-            Well(cr.x + 9, cy + 3, 15, 12, WellC); TxtC(c.ToString(), cr.x + 17, cy + 3, Gold2, false);
-            for (int i = 0; i < 10; i++)
-            {
-                int lx = cr.x + 27 + i * 4, lv = (c > i ? 1 : 0) + (c > 10 + i ? 1 : 0) + (c > 20 + i ? 1 : 0);
-                Rect(lx, cy + 4, 3, 10, Edge); Rect(lx, cy + 5, 3, 8, lv == 0 ? ChgDark : lv == 1 ? ChgMid : lv == 2 ? Gold2 : Bone);
-                if (lv >= 2) Px(lx, cy + 5, Bone);
-            }
-            for (int t = 0; t < 3; t++) Rect(cr.x + 69, cy + 4 + t * 4, 4, 2, t < Mathf.Min(3, (c + 9) / 10) ? Chg : ChgDark);
+            var boltIc = Game2DBattleFx.GetIcon("ui_bolt");
+            if (boltIc != null) StampSprite(boltIc, cr.x + 2, cy + 4);
+            else Mask(BoltPx, cr.x + 4, cy + 8, Chg);
+            Well(cr.x + 10, cy + 4, 14, 13, WellC); TxtC(c.ToString(), cr.x + 18, cy + 5, Gold2, false);
+            Game2DLiquidHpBar.DrawChargeCells1x(_c, cr.x + 25, cy + 5, c, _hpSlosh.time, _dark);
+            DrawLeftResourceGauges();
         }
 
-        /// <summary>右の列の 1 個。 k &gt;= 0 = 板のボタン (on = 押せる)。 k &lt; 0 = 見込みの行: 左に色の印 (on = 成り立つ時は金)・押せる行 (再起動・オーバークロック) は板の面、 表示だけの行は暗い面。</summary>
+        /// <summary>左列の自側リソース現在値ゲージ (援護【装填】・臨界メーターのみ。予測値は出さず現在値だけ表示)。</summary>
+        private void DrawLeftResourceGauges()
+        {
+            var s = _sim;
+            if (!s.CanOperate) return;
+            int x = BattleLcdLayout.LeftX + LeftOff;
+            int y = 86;
+            if (s.HasSupport)
+            {
+                s.GetSupportAmmoGauge(out int ammo, out _, out int cap);
+                var r = SupportGaugeRect();
+                bool hv = _hoverZone == Zone.Support;
+                Plate(r.x, r.y, r.width, r.height, PlateBody, hv ? Bone : PlateHi, PlateLo, 1);
+                Game2DLiquidHpBar.DrawSupportAmmoLiquid1x(_c, r.x + 5, r.y + 6, 24, 6, ammo, ammo, cap, false, _hpSlosh.time, _dark);
+                Txt("装填" + ammo + "/" + cap, r.x + 34, r.y + 3, ammo >= cap ? Gold2 : Bone, false);
+                y += 20;
+            }
+            if (s.HasHeat)
+            {
+                s.GetHeatGauge(out int meter, out int thresh);
+                string lbl = "臨界" + meter + "/" + thresh;
+                int rw = Mathf.Max(82, 34 + Game2DJpFont.Width(lbl) + 6);
+                Plate(x, y, rw, 18, PlateBody, PlateHi, PlateLo, 1);
+                Well(x + 5, y + 5, 24, 8, BarEmpty);
+                int fw = thresh > 0 ? Mathf.Clamp(Mathf.RoundToInt(22f * meter / thresh), meter > 0 ? 1 : 0, 22) : 0;
+                if (fw > 0) Rect(x + 6, y + 6, fw, 6, meter >= thresh ? Gold2 : Heavy);
+                Txt(lbl, x + 34, y + 3, meter >= thresh ? Gold2 : Bone, false);
+            }
+        }
+
+        /// <summary>右の列の 1 個。 k == 0 = おまかせ (K5b ボタン) / k == 1 = 逃げる (右上へ物理分離した控えめな暗紅ボタン) / k == -1,-2 = 押せるトグル (K5b)。</summary>
         private void DrawSideItem(int k, Color32 col, bool on)
         {
             var r = SideRect(k);
-            if (k >= 0) { Plate(r, PlateBody, on ? PlateHi : PlateFaint, PlateLo); Txt(SideLabel(k), r.x + 5, r.y + 2, col, false); return; }
-            bool supHover = (k == -9 || k == -10) && _hoverZone == Zone.Support;
-            Plate(r, k >= -2 ? PlateBody : WellC, supHover ? Bone : (k >= -2 ? PlateHi : (on ? Gold : PlateFaint)), PlateLo, 1);
-            if (k == -9)
+            bool canHover = _hasMouse && ExtrasUp && _dragDie < 0 && _dragCard < 0 && In(_mouse, r);
+            if (k == 0)
             {
-                DrawSupportAmmoBar(r.x + 3, r.y + 4);
-                Txt(SideLabel(k), r.x + 31, r.y + 1, col, false);
+                Plate(r, PlateBody, on && canHover ? Amber : (on ? PlateHi : PlateFaint), PlateLo);
+                TxtC(SideLabel(k), r.x + r.width / 2, r.y + 4, col, false);
                 return;
             }
-            if (k == -4) { Rect(r.x + 2, r.y + 4, 4, 6, Edge); Rect(r.x + 3, r.y + 5, 2, 4, on ? Gold2 : ChgDark); if (on) Px(r.x + 3, r.y + 5, Bone); }      // ランプ
-            else Rect(r.x + 2, r.y + 2, 2, r.height - 4, on ? Gold2 : PlateFaint);
-            Txt(SideLabel(k), r.x + (k == -4 ? 8 : 6), r.y + 1, col, false);
+            if (k == 1)
+            {
+                // 逃げる: 右上へ分離・暗紅ユーティリティボタン (通常は控えめ、2 度押し待機時は明紅警告)
+                var body = _fleeArmed ? new Color32(72, 22, 22, 255) : new Color32(34, 20, 20, 255);
+                var rim = _fleeArmed ? RedHi : (on && canHover ? RedHi : (on ? new Color32(148, 72, 66, 255) : PlateFaint));
+                Rect(r.x + 1, r.y + r.height, r.width, 1, Edge);
+                Rect(r.x + r.width, r.y + 1, 1, r.height, Edge);
+                Box(r.x, r.y, r.width, r.height, body, Edge);
+                Frame1(r.x + 1, r.y + 1, r.width - 2, r.height - 2, rim);
+                TxtC(SideLabel(k), r.x + r.width / 2, r.y + 3, _fleeArmed ? Bone : (on ? new Color32(236, 178, 168, 255) : DimC), false);
+                return;
+            }
+            bool togHover = (k == -1 || k == -2) && canHover;
+            Plate(r, PlateBody, togHover ? Amber : PlateHi, PlateLo, 1);
+            Game2DLiquidHpBar.DrawForecastCapsule1x(_c, r.x + 5, r.y + 2, on, _hpSlosh.time, _dark);
+            Txt(SideLabel(k), r.x + 12, r.y + 2, col, false);
         }
 
-        /// <summary>援護の【装填】24dot ゲージ (上限 12 なら 1 装填 = 2dot、〈攻城の巨砲〉上限 24 なら 1 装填 = 1dot)。 配線見込みの増減も色分けして重ねる。</summary>
-        private void DrawSupportAmmoBar(int gx, int gy)
-        {
-            _sim.GetSupportAmmoGauge(out int ammo, out int ammoAfter, out int cap);
-            const int inner = 24;
-            Well(gx, gy, inner + 2, 6, BarEmpty);
-            if (cap <= 0) return;
-            int curW = Mathf.Clamp(Mathf.RoundToInt(inner * ammo / (float)cap), ammo > 0 ? 1 : 0, inner);
-            int aftW = Mathf.Clamp(Mathf.RoundToInt(inner * ammoAfter / (float)cap), ammoAfter > 0 ? 1 : 0, inner);
-            int baseW = Mathf.Min(curW, aftW);
-            var fillCol = ammo >= cap ? Gold2 : Chg;
-            if (baseW > 0)
-            {
-                Rect(gx + 1, gy + 1, baseW, 4, fillCol);
-                Rect(gx + 1, gy + 1, baseW, 1, Gold2);
-            }
-            if (aftW > curW)
-            {
-                Rect(gx + 1 + curW, gy + 1, aftW - curW, 4, GreenHi);
-            }
-            else if (curW > aftW)
-            {
-                Rect(gx + 1 + aftW, gy + 1, curW - aftW, 4, RedHi);
-            }
-            if (cap > CombatSystem.SupportCore.DefaultCap)
-            {
-                Px(gx + 1 + inner / 2, gy, PlateHi);
-                Px(gx + 1 + inner / 2, gy + 5, PlateHi);
-            }
-        }
-
-        /// <summary>右: 操作のボタン (おまかせ・逃げる)・その上の見込みの行・「決める」(主のボタン)。</summary>
+        /// <summary>右: 操作ボタン専用 (逃げる / 待機帯解除後におまかせ・再起動・オーバークロック / 決める)。</summary>
         private void DrawRight()
         {
             var s = _sim;
             if (s.CanOperate && _rightOff < RightHide)
             {
-                DrawSideItem(0, Bone, true);
-                DrawSideItem(1, _fleeArmed ? RedC : s.CanFlee ? Bone : DimC, s.CanFlee);
-                // 見込みの行: 成り立つ時は金。 成り立たない時 ── 再起動・オーバークロックは選んでいれば白・選んでいなければ暗く / 起爆・ジャスト防御は暗く / ほかは白
-                for (int k = -1; k >= -10; k--)
+                DrawSideItem(1, _fleeArmed ? RedHi : s.CanFlee ? Bone : DimC, s.CanFlee);
+                if (!BandWaiting)
                 {
-                    if (!SideOn(k)) continue;
-                    bool live = SideLive(k);
-                    DrawSideItem(k, live ? Gold2 : k == -1 ? (s.rebootSel >= 0 ? Bone : DimC) : k == -2 ? (s.overclockOn ? Bone : DimC) : k >= -4 ? DimC : Bone, live);
+                    DrawSideItem(0, Bone, true);
+                    for (int k = -1; k >= -2; k--)
+                    {
+                        if (!SideOn(k)) continue;
+                        bool live = SideLive(k);
+                        DrawSideItem(k, live ? Gold2 : k == -1 ? (s.rebootSel >= 0 ? Bone : DimC) : (s.overclockOn ? Bone : DimC), live);
+                    }
                 }
             }
             if (!GoVisible) return;
             bool en = s.ButtonEnabled;
             bool ready = en && (s.phase != Game2DBattleSim.P.Wire || AnyPlugged());
             var gr = GoRect(); var ink = ready ? Ink : en ? Bone : DimC; int cx = gr.x + gr.width / 2;
-            Plate(gr, ready ? Amber : PlateBody, ready ? Gold2 : en ? PlateHi : PlateFaint, ready ? AmberLo : PlateLo, 3);
-            for (int j = -4; j <= 4; j++) Rect(cx - 3, gr.y + 13 + j, 6 - Mathf.Abs(j), 1, ink);      // 進む印 (右向きの三角)
-            TxtC(s.ButtonLabel, cx, gr.y + 26, ink, false);
+            bool goHover = en && _hasMouse && _dragDie < 0 && _dragCard < 0 && In(_mouse, gr);
+            var readyBody = new Color32(236, 178, 66, 255);
+            Plate(gr, ready ? readyBody : PlateBody, goHover ? (ready ? Bone : Amber) : (ready ? Gold2 : en ? PlateHi : PlateFaint), ready ? AmberLo : PlateLo, 3);
+            for (int j = -4; j <= 4; j++) Rect(cx - 3, gr.y + 14 + j, 6 - Mathf.Abs(j), 1, ink);      // 進む印 (右向きの三角)
+            TxtC(s.ButtonLabel, cx, gr.y + 27, ink, false);
         }
 
         private bool AnyPlugged() { foreach (var v in _sim.slot) if (v >= 0) return true; return false; }
 
-        /// <summary>充電の玉と「振り直す」を出すか (2026-11-24・docs/GAME.md §23-35): 今の充電が 1 以上か、 ランの山札に充電の種類の端子がある時だけ。 出番の無いゲージは見せない。</summary>
+        /// <summary>充電ゲージを出すか (充電 > 0 または充電軸の秘宝/専用カード所持時のみ表示)。</summary>
         private bool ShowCharge
         {
             get
             {
                 if (_sim.charge > 0) return true;
-                var deck = GameManager.Instance?.Run?.terminalDeck;
-                if (deck == null) return true;      // ランが無い戦闘 (単体の確認) は今までどおり出す
-                foreach (var id in deck) if (TerminalCards.Get(id)?.kind == TerminalKind.Charge) return true;
+                var run = GameManager.Instance?.Run;
+                if (run == null) return false;
+                if (ItemSystem.PassiveSkills.AxisRules.Count(run, ItemSystem.PassiveSkills.AxisRules.Charge) > 0) return true;
+                var deck = run.terminalDeck;
+                if (deck != null) foreach (var id in deck) if (TerminalCards.Get(id)?.axis == ItemSystem.PassiveSkills.AxisRules.Charge) return true;
                 return false;
             }
         }
+
+        /// <summary>振り直しボタンを出すか (残り無料回数 > 0 または〈賭場の賽〉所持時)。</summary>
+        private bool ShowReroll => _sim != null && (_sim.rerollsLeft > 0 || _sim.gambleDie);
 
         // ── ラン指定の光る枠 (2026-11-24・チュートリアル・RunSpec.hints) ──
         //   今の敵・ターン (またはチャージ / 大技のターン) に合う行の部品を、 並びの順に 1 つずつ光らせる。 済んだ部品は飛ばす:
@@ -913,7 +1209,7 @@ namespace UI.Game2D
                         case RunSpec.PartDice: done = AnyPlugged(); break;
                         case RunSpec.PartAttack: done = KindPlugged(TerminalKind.Attack); break;
                         case RunSpec.PartBlock: done = KindPlugged(TerminalKind.Block); break;
-                        case RunSpec.PartCharge: done = KindPlugged(TerminalKind.Charge); break;
+                        case RunSpec.PartCharge: done = KindPlugged(TerminalKind.Support); break;
                         case RunSpec.PartReroll: done = (ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context?.rerollsThisTurn ?? 0) > 0; break;
                         default: done = false; break;
                     }
@@ -940,9 +1236,10 @@ namespace UI.Game2D
                 {
                     var dr = FocusRect(Part.Ports, false);
                     if (blink && dr.HasValue) DrawHintFrame(dr.Value);
-                    const string text1 = "1/3 床のダイスをつかむ";
-                    int bx = dr.HasValue ? dr.Value.x : BattleLcdLayout.FloorX;
-                    int by = (dr.HasValue ? dr.Value.y : BattleLcdLayout.FloorY) - h - (s.rolled && s.roles.Count > 0 ? 18 : 6);
+                    string text1 = BandWaiting ? "1/3 ダイスをつかむ" : "1/3 床のダイスをつかむ";
+                    int w1 = Game2DJpFont.Width(text1) + 14;
+                    int bx = BandWaiting ? 240 - w1 / 2 : (dr.HasValue ? dr.Value.x : BattleLcdLayout.FloorX);
+                    int by = BandWaiting ? BandY0 - h - 6 : (dr.HasValue ? dr.Value.y : BattleLcdLayout.FloorY) - h - (s.rolled && s.roles.Count > 0 ? 18 : 6);
                     DrawHintBanner(text1, bx, by);
                     return;
                 }
@@ -959,13 +1256,13 @@ namespace UI.Game2D
                     if (hr.HasValue) DrawHintFrame(hr.Value);
                 }
                 const string text2 = "2/3 カードへ挿す";
-                int w2 = Game2DJpFont.Width(text2) + 10;
+                int w2 = Game2DJpFont.Width(text2) + 14;
                 DrawHintBanner(text2, (BattleLcdLayout.HandX0 + BattleLcdLayout.HandX1 - w2) / 2, BattleLcdLayout.HandY - BattleLcdLayout.Lift - h - 6);
                 return;
             }
             if (blink && GoVisible) DrawHintFrame(GoRect());
             const string text3 = "3/3 「決める」を押す";
-            int w3 = Game2DJpFont.Width(text3) + 10;
+            int w3 = Game2DJpFont.Width(text3) + 14;
             int topY = BattleLcdLayout.SideY;
             for (int k = -1; k >= -10; k--) if (SideOn(k)) topY = Mathf.Min(topY, SideRect(k).y);
             DrawHintBanner(text3, BattleLcdLayout.SafeX1 + 1 - w3, topY - h - 5);
@@ -973,21 +1270,28 @@ namespace UI.Game2D
 
         private void DrawHintFrame(RectInt r)
         {
-            Frame1(r.x - 3, r.y - 3, r.width + 6, r.height + 6, Edge);
-            Frame1(r.x - 2, r.y - 2, r.width + 4, r.height + 4, Amber);
+            int fx = r.x - 2, fy = r.y - 2, fw = r.width + 4, fh = r.height + 4;
+            int arm = Mathf.Clamp(Mathf.Min(fw, fh) / 4, 4, 7);
+            // 外側 1px 暗影 + 琥珀 1px ガイド線
+            Frame1(fx - 1, fy - 1, fw + 2, fh + 2, Edge);
+            Frame1(fx, fy, fw, fh, Amber);
+            // 四隅の 2px 厚アンティーク金 L 字ブラケット + 角端 1px ハイライト
+            Rect(fx, fy, arm, 2, Gold2); Rect(fx, fy, 2, arm, Gold2); Px(fx, fy, Bone);
+            Rect(fx + fw - arm, fy, arm, 2, Gold2); Rect(fx + fw - 2, fy, 2, arm, Gold2); Px(fx + fw - 1, fy, Bone);
+            Rect(fx, fy + fh - 2, arm, 2, Gold2); Rect(fx, fy + fh - arm, 2, arm, Gold2); Px(fx, fy + fh - 1, Bone);
+            Rect(fx + fw - arm, fy + fh - 2, arm, 2, Gold2); Rect(fx + fw - 2, fy + fh - arm, 2, arm, Gold2); Px(fx + fw - 1, fy + fh - 1, Bone);
         }
 
         private void DrawHintBanner(string text, int x, int y)
         {
-            int w = Game2DJpFont.Width(text) + 10;
+            int w = Game2DJpFont.Width(text) + 14;
             int h = Game2DJpFont.Cell + 6;
             x = Mathf.Clamp(x, BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - w);
             y = Mathf.Clamp(y, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
             var bar = BarZone();
             if (new RectInt(x, y, w, h).Overlaps(bar)) y = Mathf.Clamp(bar.yMax + 2, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
-            Rect(x - 1, y - 1, w + 2, h + 2, Edge);
-            Box(x, y, w, h, TipBg, Amber);
-            Txt(text, x + 5, y + 3, Gold2, false);
+            Plate(x, y, w, h, TipBg, Amber, PlateLo);
+            Txt(text, x + 7, y + 3, Gold2, false);
         }
 
         /// <summary>種類 k の札に出目を挿しているか。</summary>
@@ -1010,7 +1314,7 @@ namespace UI.Game2D
                 case RunSpec.PartGo: if (GoVisible) yield return GoRect(); yield break;
                 case RunSpec.PartAttack: k = TerminalKind.Attack; break;
                 case RunSpec.PartBlock: k = TerminalKind.Block; break;
-                case RunSpec.PartCharge: k = TerminalKind.Charge; break;
+                case RunSpec.PartCharge: k = TerminalKind.Support; break;
                 default: yield break;
             }
             for (int c = 0; c < _sim.board.Count; c++) if (TerminalCards.Get(_sim.board[c])?.kind == k) yield return CardRect(c);
@@ -1021,8 +1325,16 @@ namespace UI.Game2D
         {
             var dr = DeckRect();
             if (dr.width > 0) { Plate(dr, PlateBody, PlateHi, PlateLo); DeckLay(dr.x, dr.y, true); }
+            // コンボ演出中は BattleComboDock が同じ左上バッグ位置 (InvX, InvY) でパルス描画するため二重描画を防ぐ
+            if (_sim != null && _sim.ComboDock != null && _sim.ComboDock.Active) return;
             var ir = InvRect(); bool can = !GameHooks.BotDriving;
             Plate(ir, PlateBody, can && _hasMouse && In(_mouse, ir) ? Amber : PlateHi, PlateLo);
+            var bagIc = Game2DBattleFx.GetIcon("ui_bag");
+            if (bagIc != null)
+            {
+                StampSprite(bagIc, ir.x + (ir.width - bagIc.w) / 2, ir.y + (ir.height - bagIc.h) / 2, can ? 1f : 0.45f);
+                return;
+            }
             var m = Game2DKit.MonoIcon("bag"); var ic = can ? Bone : PlateFaint;
             if (m == null) TxtC("袋", ir.x + ir.width / 2, ir.y + 4, ic, false);
             else
@@ -1032,25 +1344,40 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>山の板の中身を左上 (x0, y) から並べ、 板の幅を返す (draw = false は幅だけ)。 山の印 + 山の数 | 捨 数 (| 外 数)。</summary>
+        /// <summary>山の板の中身を左上 (x0, y) から並べ、 板の幅を返す (draw = false は幅だけ)。 山・捨て札 (・除外) のアイコン + 枚数。</summary>
         private int DeckLay(int x0, int y, bool draw)
         {
             var dk = CombatManager.Instance?.TerminalDeck; if (dk == null) return 0;
-            int x = x0 + 4;
-            if (draw) for (int j = 0; j < 3; j++) Rect(x, y + 4 + j * 3, 5, 1, PlateHi);
-            x = DeckSeg(null, dk.draw.Count, x + 8, y, draw);
-            x = DeckSeg("捨", dk.discard.Count, x, y, draw);
-            if (dk.exiled.Count > 0) x = DeckSeg("外", dk.exiled.Count, x, y, draw);
-            return x + 4 - x0;
+            int x = x0 + 5;
+            x = DeckSeg("ui_deck", null, dk.draw.Count, x, y, draw, false);
+            x = DeckSeg("ui_discard", "捨", dk.discard.Count, x, y, draw, true);
+            if (dk.exiled.Count > 0) x = DeckSeg("ui_exile", "外", dk.exiled.Count, x, y, draw, true);
+            return x + 5 - x0;
         }
-        private int DeckSeg(string label, int n, int x, int y, bool draw)
+        private int DeckSeg(string iconName, string fallbackLabel, int n, int x, int y, bool draw, bool sep)
         {
-            if (label != null)
+            if (sep)
             {
-                if (draw) { Rect(x + 3, y + 3, 1, 9, PlateFaint); Txt(label, x + 7, y + 2, PlateHi, false); }
-                x += 9 + Game2DJpFont.Width(label);
+                if (draw) Rect(x + 2, y + 5, 1, 9, PlateFaint);
+                x += 5;
             }
-            string s = n.ToString(); if (draw) Txt(s, x, y + 2, Bone, false);
+            var ic = Game2DBattleFx.GetIcon(iconName);
+            if (ic != null)
+            {
+                if (draw) StampSprite(ic, x, y + (BattleLcdLayout.DeckH - ic.h) / 2);
+                x += ic.w + 2;
+            }
+            else if (fallbackLabel == null)
+            {
+                if (draw) for (int j = 0; j < 3; j++) Rect(x + 1, y + 6 + j * 3, 5, 1, PlateHi);
+                x += 8;
+            }
+            else
+            {
+                if (draw) Txt(fallbackLabel, x + 2, y + 4, PlateHi, false);
+                x += 4 + Game2DJpFont.Width(fallbackLabel);
+            }
+            string s = n.ToString(); if (draw) Txt(s, x, y + 4, Bone, false);
             return x + Game2DJpFont.Width(s);
         }
 
@@ -1083,24 +1410,378 @@ namespace UI.Game2D
             return _art[id] = px;
         }
 
-        /// <summary>カードの枠 (<b>仮</b>: 見本の card() と同じ単純な枠)。 枠の絵が決まったらここだけを差し替える (寸法は BattleLcdLayout)。</summary>
-        private void DrawCardFrame(RectInt r, Color32 edge, Color32 band, string name, Color32 nameCol)
+        // ── 新カード枠パレット (sheet.png 準拠の渋色メタル 3 種別 + レア用アンティーク金装飾) ──
+        private readonly struct CardPal
         {
-            Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2, Edge);
-            Rect(r.x, r.y, r.width, r.height, edge); Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2, CardBg);
-            Rect(r.x + 1, r.y + 1, r.width - 2, BattleLcdLayout.BandH - 1, band);
-            TxtC(Game2DJpFont.Clip(name, r.width - 4), r.x + r.width / 2, r.y + 1, nameCol, false);
-            Rect(r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, ArtBg);
+            public readonly Color32 deep, band, bandMid, body, mid, hi;
+            public CardPal(Color32 deep, Color32 band, Color32 bandMid, Color32 body, Color32 mid, Color32 hi)
+            { this.deep = deep; this.band = band; this.bandMid = bandMid; this.body = body; this.mid = mid; this.hi = hi; }
+        }
+        private static readonly CardPal CardPalAttack = new CardPal(
+            new Color32(30, 10, 10, 255), new Color32(54, 19, 19, 255), new Color32(76, 28, 25, 255),
+            new Color32(104, 36, 30, 255), new Color32(146, 66, 58, 255), new Color32(198, 122, 114, 255));
+        private static readonly CardPal CardPalBlock = new CardPal(
+            new Color32(11, 18, 34, 255), new Color32(22, 36, 58, 255), new Color32(33, 52, 82, 255),
+            new Color32(46, 72, 104, 255), new Color32(72, 104, 138, 255), new Color32(125, 168, 197, 255));
+        private static readonly CardPal CardPalSupport = new CardPal(
+            new Color32(12, 32, 15, 255), new Color32(23, 54, 27, 255), new Color32(34, 76, 40, 255),
+            new Color32(46, 94, 54, 255), new Color32(75, 138, 84, 255), new Color32(129, 197, 138, 255));
+        private static readonly Color32 RareGoldDk = new Color32(96, 66, 22, 255), RareGoldMd = new Color32(176, 132, 50, 255),
+            RareGoldHi = new Color32(232, 194, 108, 255), RareGoldGl = new Color32(255, 244, 196, 255),
+            RareTitleCol = new Color32(250, 238, 198, 255),
+            WellFloor = new Color32(24, 19, 21, 255), WellSh1 = new Color32(9, 7, 9, 255),
+            WellSh2 = new Color32(16, 13, 15, 255), WellGroove = new Color32(36, 29, 32, 255);
+
+        private static readonly string[] RareCrownRows =
+        {
+            ".......E.......",
+            "....EE.G.EE....",
+            "..EEMGMHMGMEE..",
+            ".EMHGHHHHGHME..",
+            "..EEDMDMDMDEE..",
+        };
+
+        private static CardPal KindCardPal(TerminalKind kind)
+            => kind == TerminalKind.Attack ? CardPalAttack : kind == TerminalKind.Block ? CardPalBlock : CardPalSupport;
+
+        private static Color32 ScaleCol(Color32 c, float m)
+            => new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r * m), 0, 255),
+                           (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * m), 0, 255),
+                           (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * m), 0, 255), 255);
+
+        /// <summary>差し込み口に表示する純粋なダイス目制限の短縮表記。状況効果条件 (前T被弾・予告等) はソケットには出さない。</summary>
+        private static string SocketCondShort(TerminalCond cond)
+        {
+            switch (cond)
+            {
+                case TerminalCond.AtMost3: return "3-";
+                case TerminalCond.AtMost4: return "4-";
+                case TerminalCond.AtLeast4: return "4+";
+                case TerminalCond.AtLeast5: return "5+";
+                case TerminalCond.AtLeast6: return "6";
+                case TerminalCond.Even: return "偶";
+                case TerminalCond.Odd: return "奇";
+                case TerminalCond.SameElsewhere: return "同";
+                case TerminalCond.PairSame: return "揃";
+                default: return null;
+            }
         }
 
-        private static Color32 Half(Color32 c) => new Color32((byte)(c.r / 2), (byte)(c.g / 2), (byte)(c.b / 2), 255);
+        private void RectAlpha(int x, int y, int w, int h, Color32 col, float a)
+        {
+            if (w <= 0 || h <= 0 || a <= 0.001f) return;
+            _c.Rect(x, y, w, h, C(col), a);
+        }
+
+        /// <summary>手札全枚を Z 順どおりに描画する: 半顔出し時は挿し済み札が最前面、展開時はホバー／ドラッグ対象が最前面。</summary>
+        private void DrawHandCards()
+        {
+            int count = _sim.board.Count;
+            if (!HandExpanded)
+            {
+                for (int k = 0; k < count; k++) if (!HasDie(k)) DrawCard(k, false);
+                for (int k = 0; k < count; k++) if (HasDie(k)) DrawCard(k, false);
+                return;
+            }
+            int focus = FocusCard;
+            for (int k = 0; k < count; k++) if (k != focus) DrawCard(k, false);
+            if (focus >= 0 && focus < count) DrawCard(focus, true);
+        }
+
+        /// <summary>72×68 重厚メタルカード枠 (案1 コンパクト充実ボトム + sheet.png 渋色パレット + 立体銘板タイトル帯 + レア金装飾 + 落ち影)。</summary>
+        private void DrawCardFrame(RectInt r, CardPal pal, bool rare, int capacity, bool dim, bool stopped, bool isFocus, Color32? outerHighlight, string name, Color32 nameCol, bool castLeftShadow)
+        {
+            float mul = stopped ? 0.48f : dim ? 0.62f : 1f;
+            var deep = ScaleCol(pal.deep, mul);
+            var band = ScaleCol(pal.band, mul);
+            var bandMid = ScaleCol(pal.bandMid, mul);
+            var body = ScaleCol(pal.body, mul);
+            var mid = ScaleCol(pal.mid, mul);
+            var hi = ScaleCol(pal.hi, mul);
+            if (isFocus && !stopped && !dim)
+            {
+                hi = Game2DTerminalLook.Mix(hi, Bone, 0.30f);
+                mid = Game2DTerminalLook.Mix(mid, Bone, 0.16f);
+            }
+            float gMul = stopped ? 0.52f : dim ? 0.65f : 1f;
+            var gDk = ScaleCol(RareGoldDk, gMul);
+            var gMd = ScaleCol(RareGoldMd, gMul);
+            var gHi = ScaleCol(RareGoldHi, gMul);
+            var gGl = ScaleCol(RareGoldGl, gMul);
+
+            int x = r.x, y = r.y, w = r.width, h = r.height;
+            // 0) 重なり用の柔らかい落ち影
+            if (castLeftShadow)
+            {
+                RectAlpha(x - 3, y + 2, 3, h - 1, new Color32(6, 4, 8, 255), 0.52f);
+                RectAlpha(x - 1, y + 1, 1, h, new Color32(6, 4, 8, 255), 0.76f);
+            }
+            if (isFocus)
+            {
+                RectAlpha(x - 4, y + 4, 4, h, new Color32(6, 4, 8, 255), 0.60f);
+                RectAlpha(x + w, y + 4, 3, h, new Color32(6, 4, 8, 255), 0.48f);
+            }
+
+            // 1) 外周輪郭 (ホバー／候補ハイライト時はレア金冠より先に描き冠が欠けないようにする)
+            var rimCol = outerHighlight ?? Edge;
+            Rect(x + 1, y - 1, w - 2, h + 2, rimCol);
+            Rect(x - 1, y + 1, w + 2, h - 2, rimCol);
+            if (outerHighlight.HasValue)
+            {
+                Rect(x + 1, y - 2, w - 2, 1, Edge);
+                Rect(x + 1, y + h + 1, w - 2, 1, Edge);
+                Rect(x - 2, y + 1, 1, h - 2, Edge);
+                Rect(x + w + 1, y + 1, 1, h - 2, Edge);
+            }
+            Rect(x, y, w, h, Edge);
+
+            // 2) 重厚な種別メタル本体 (四隅 1px 面取り)
+            Rect(x + 2, y, w - 4, h, body);
+            Rect(x, y + 2, w, h - 4, body);
+            Rect(x + 1, y + 1, w - 2, h - 2, body);
+
+            // 3) 外周ベベル (上/左にハイライト、右/下に深い影)
+            Rect(x + 2, y, w - 4, 1, hi);
+            Rect(x + 2, y + 1, w - 4, 1, mid);
+            Rect(x, y + 2, 1, h - 4, mid);
+            Rect(x + 1, y + 2, 1, h - 4, body);
+            Rect(x + w - 1, y + 2, 1, h - 4, deep);
+            Rect(x + w - 2, y + 2, 1, h - 4, band);
+            Rect(x + 2, y + h - 1, w - 4, 1, deep);
+            Rect(x + 2, y + h - 2, w - 4, 1, band);
+
+            // 左右柱の縦彫り溝＋リベット
+            Rect(x + 2, y + 18, 1, h - 22, deep);
+            Rect(x + w - 3, y + 18, 1, h - 22, deep);
+            int[] rivets = { 22, 35, 48 };
+            for (int ri = 0; ri < rivets.Length; ri++)
+            {
+                Px(x + 2, y + rivets[ri], rare ? gHi : hi);
+                Px(x + w - 3, y + rivets[ri], rare ? gMd : mid);
+            }
+
+            // 4) 立体銘板タイトル帯 (x+3..w-4, y+3..y+15: ベタ塗り解消・彫り込み陰影＋中央金属光沢＋両端リベット)
+            var bandDk = Game2DTerminalLook.Mix(band, deep, 0.45f);
+            var bandSheen = Game2DTerminalLook.Mix(bandMid, mid, 0.28f);
+            var bandBotCatch = Game2DTerminalLook.Mix(body, rare ? gMd : mid, rare ? 0.35f : 0.20f);
+            Rect(x + 3, y + 2, w - 6, 1, deep);
+            Rect(x + 3, y + 3, w - 6, 13, band);
+            // 銘板の上端落ち影 (y+3..4) と下端彫り溝 (y+14..15)
+            Rect(x + 3, y + 3, w - 6, 1, deep);
+            Rect(x + 4, y + 4, w - 8, 1, bandDk);
+            // 中央の水平プレート光沢帯 (両端は暗めに落として銘板の丸みを出す)
+            Rect(x + 9, y + 5, w - 18, 8, bandMid);
+            Rect(x + 12, y + 5, w - 24, 1, bandSheen);
+            Rect(x + 14, y + 7, w - 28, 4, Game2DTerminalLook.Mix(bandMid, bandSheen, 0.30f));
+            Rect(x + 4, y + 13, w - 8, 1, bandDk);
+            Rect(x + 4, y + 14, w - 8, 1, bandBotCatch);
+            Rect(x + 3, y + 15, w - 6, 1, deep);
+            // 左右の段差溝＋銘板両端の固定鋲 (5〜6文字の長い名前で干渉する場合は鋲を自動省略)
+            Rect(x + 3, y + 3, 1, 13, deep);
+            Rect(x + w - 4, y + 3, 1, 13, deep);
+            Rect(x + 4, y + 5, 1, 8, bandDk);
+            Rect(x + w - 5, y + 5, 1, 8, bandDk);
+            string clippedName = Game2DJpFont.Clip(name, w - 10);
+            if (Game2DJpFont.Width(clippedName) <= w - 20)
+            {
+                if (rare)
+                {
+                    Px(x + 6, y + 8, gHi); Px(x + 6, y + 9, gMd); Px(x + 5, y + 8, gDk); Px(x + 7, y + 8, gGl);
+                    Px(x + w - 7, y + 8, gHi); Px(x + w - 7, y + 9, gMd); Px(x + w - 8, y + 8, gGl); Px(x + w - 6, y + 8, gDk);
+                }
+                else
+                {
+                    Px(x + 6, y + 8, hi); Px(x + 6, y + 9, deep);
+                    Px(x + w - 7, y + 8, mid); Px(x + w - 7, y + 9, deep);
+                }
+            }
+
+            // 名前帯と絵窓の区切りモールディング
+            Rect(x + 2, y + 16, w - 4, 1, rare ? gMd : mid);
+            Rect(x + 4, y + 17, w - 8, 1, Edge);
+
+            // 5) 絵窓 (62×36)
+            Rect(x + BattleLcdLayout.ArtX - 1, y + BattleLcdLayout.ArtY - 1, BattleLcdLayout.ArtW + 2, BattleLcdLayout.ArtH + 2, Edge);
+            Rect(x + BattleLcdLayout.ArtX, y + BattleLcdLayout.ArtY, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, ArtBg);
+
+            // 6) 下部充実メタル底板 (案1: 空洞を排したソリッド段付き金属板 + 1口/2口両対応の留め具装飾)
+            Rect(x + 4, y + 55, w - 8, 1, rare ? gMd : mid);
+            Rect(x + 4, y + 56, w - 8, 10, body);
+            Rect(x + 5, y + 57, w - 10, 1, rare ? gHi : hi);
+            Rect(x + 5, y + 58, w - 10, 6, Game2DTerminalLook.Mix(body, mid, 0.35f));
+            Rect(x + 5, y + 64, w - 10, 1, deep);
+            Rect(x + 4, y + 65, w - 8, 1, band);
+            if (capacity <= 1)
+            {
+                // 1口用: 左右に幅 14px の埋め込み小銘板＋リベット (レアは中央金インレイ)
+                int[] fxList = { x + 7, x + w - 21 };
+                for (int fi = 0; fi < fxList.Length; fi++)
+                {
+                    int fx0 = fxList[fi];
+                    Rect(fx0, y + 59, 14, 4, band);
+                    Rect(fx0, y + 59, 14, 1, deep);
+                    Rect(fx0, y + 62, 14, 1, rare ? gMd : mid);
+                    Px(fx0 + 2, y + 60, rare ? gHi : hi);
+                    Px(fx0 + 11, y + 60, rare ? gHi : hi);
+                    if (rare)
+                    {
+                        Rect(fx0 + 5, y + 60, 4, 2, gMd);
+                        Px(fx0 + 6, y + 60, gGl); Px(fx0 + 7, y + 60, gHi);
+                    }
+                }
+            }
+            else
+            {
+                // 2口用: 外側フランク (x+5..10 / x+w-11..w-6) に小型留め具プレート＋鋲 + 中央ブリッジに連結スタッド
+                int[] fxList = { x + 5, x + w - 10 };
+                for (int fi = 0; fi < fxList.Length; fi++)
+                {
+                    int fx0 = fxList[fi];
+                    Rect(fx0, y + 59, 5, 4, band);
+                    Rect(fx0, y + 59, 5, 1, deep);
+                    Rect(fx0, y + 62, 5, 1, rare ? gMd : mid);
+                    Px(fx0 + 2, y + 60, rare ? gGl : hi);
+                    Px(fx0 + 2, y + 61, rare ? gMd : mid);
+                    Px(fx0 + 1, y + 60, rare ? gHi : mid);
+                    Px(fx0 + 3, y + 60, rare ? gHi : mid);
+                }
+                // 2連ソケット中央ブリッジ (x+34..37) の上下連結スタッド
+                int bx = x + w / 2 - 1;
+                Rect(bx, y + 59, 2, 4, band);
+                Px(bx, y + 60, rare ? gGl : hi); Px(bx + 1, y + 60, rare ? gHi : mid);
+                Px(bx, y + 61, rare ? gMd : deep); Px(bx + 1, y + 61, rare ? gDk : deep);
+            }
+
+            // 7) 四隅金具 & レア金冠装飾
+            if (rare)
+            {
+                DrawRareGoldOrnaments(x, y, w, h, gDk, gMd, gHi, gGl);
+            }
+            else
+            {
+                Px(x + 1, y + 1, hi); Px(x + 2, y + 1, mid); Px(x + 1, y + 2, mid);
+                Px(x + w - 2, y + 1, mid); Px(x + w - 3, y + 1, body); Px(x + w - 2, y + 2, body);
+                Px(x + 1, y + h - 2, mid); Px(x + w - 2, y + h - 2, deep);
+            }
+
+            // 8) カード名 (立体銘板の中央へ 1×1 ビットマップ字)
+            TxtC(clippedName, x + w / 2, y + 3, nameCol, false);
+        }
+
+        private void DrawRareGoldOrnaments(int x, int y, int w, int h, Color32 gDk, Color32 gMd, Color32 gHi, Color32 gGl)
+        {
+            // 左上金金具
+            Px(x + 1, y, gHi); Px(x + 2, y, gHi); Px(x + 3, y, gHi); Px(x + 4, y, gMd); Px(x + 5, y, gDk);
+            Px(x, y + 1, gHi); Px(x + 1, y + 1, gGl); Px(x + 2, y + 1, gHi); Px(x + 3, y + 1, gDk);
+            Px(x, y + 2, gHi); Px(x + 1, y + 2, gHi); Px(x + 2, y + 2, gDk);
+            Px(x, y + 3, gMd); Px(x + 1, y + 3, gDk); Px(x, y + 4, gDk);
+            // 右上金金具
+            Px(x + w - 2, y, gHi); Px(x + w - 3, y, gHi); Px(x + w - 4, y, gMd); Px(x + w - 5, y, gMd); Px(x + w - 6, y, gDk);
+            Px(x + w - 1, y + 1, gMd); Px(x + w - 2, y + 1, gHi); Px(x + w - 3, y + 1, gMd); Px(x + w - 4, y + 1, gDk);
+            Px(x + w - 1, y + 2, gMd); Px(x + w - 2, y + 2, gMd); Px(x + w - 3, y + 2, gDk);
+            Px(x + w - 1, y + 3, gDk); Px(x + w - 2, y + 3, gDk); Px(x + w - 1, y + 4, gDk);
+            // 左下金金具
+            Px(x + 1, y + h - 1, gMd); Px(x + 2, y + h - 1, gMd); Px(x + 3, y + h - 1, gMd); Px(x + 4, y + h - 1, gDk);
+            Px(x, y + h - 2, gHi); Px(x + 1, y + h - 2, gHi); Px(x + 2, y + h - 2, gDk);
+            Px(x, y + h - 3, gMd); Px(x + 1, y + h - 3, gDk); Px(x, y + h - 4, gDk);
+            // 右下金金具
+            Px(x + w - 2, y + h - 1, gDk); Px(x + w - 3, y + h - 1, gMd); Px(x + w - 4, y + h - 1, gMd); Px(x + w - 5, y + h - 1, gDk);
+            Px(x + w - 1, y + h - 2, gMd); Px(x + w - 2, y + h - 2, gMd); Px(x + w - 3, y + h - 2, gDk);
+            Px(x + w - 1, y + h - 3, gDk); Px(x + w - 2, y + h - 3, gDk); Px(x + w - 1, y + h - 4, gDk);
+            // 上辺の金ヘアライン
+            Rect(x + 6, y, w - 12, 1, gMd);
+            Px(x + 12, y, gHi); Px(x + w - 13, y, gHi);
+            // 上端中央アンティーク金冠 (半顔出し状態でも最上端で即判別可)
+            int cx = x + w / 2;
+            for (int r = 0; r < RareCrownRows.Length; r++)
+            {
+                string row = RareCrownRows[r];
+                int rx0 = cx - row.Length / 2;
+                for (int i = 0; i < row.Length; i++)
+                {
+                    char ch = row[i];
+                    if (ch == '.') continue;
+                    Color32 cc = ch == 'E' ? Edge : ch == 'D' ? gDk : ch == 'M' ? gMd : ch == 'H' ? gHi : gGl;
+                    Px(rx0 + i, y - 3 + r, cc);
+                }
+            }
+        }
+
+        /// <summary>案B 改: 四隅クランプ端子爪 + 左右の明るい金属レール接続 + 真の彫り込みくぼみ。</summary>
+        private void DrawStyleBSocket(RectInt sr, Color32 rimDk, Color32 rimMd, Color32 rimHi, Color32 rimGl, Color32 wellCatch, int pluggedVal, float dieBright, string condShort)
+        {
+            int sx = sr.x, sy = sr.y, sz = sr.width;
+            // 外周黒縁 (四隅爪と左右レールの背景分離)
+            Rect(sx - 1, sy - 1, sz + 2, sz + 2, Edge);
+            // 上辺・下辺の彫り込み縁
+            Rect(sx, sy, sz, 1, rimDk);
+            Rect(sx, sy + sz - 1, sz, 1, rimHi);
+            // 左辺・右辺の明るい金属レール (暗抜け解消: 爪同士を明るい金属レール＋中央接点ラグで接続)
+            Rect(sx, sy + 2, 1, sz - 4, rimHi);
+            Rect(sx + sz - 1, sy + 2, 1, sz - 4, rimHi);
+            Px(sx, sy + 3, rimGl); Px(sx, sy + sz - 4, rimMd);
+            Px(sx + sz - 1, sy + 3, rimGl); Px(sx + sz - 1, sy + sz - 4, rimMd);
+            // 水平導線と噛み合う左右中央の明るい端子接点ラグ (sy+8..sy+11)
+            Rect(sx - 1, sy + 8, 2, 4, rimHi);
+            Px(sx - 1, sy + 9, rimGl); Px(sx, sy + 9, rimGl); Px(sx - 1, sy + 10, rimMd);
+            Rect(sx + sz - 1, sy + 8, 2, 4, rimHi);
+            Px(sx + sz, sy + 9, rimGl); Px(sx + sz - 1, sy + 9, rimGl); Px(sx + sz, sy + 10, rimMd);
+
+            // 内側くぼみ (18×18): 上2px・左1px の深い落ち影＋暖暗鉄底面＋下/右内縁反射光
+            int ix = sx + 1, iy = sy + 1, iw = sz - 2, ih = sz - 2;
+            Rect(ix, iy, iw, ih, WellFloor);
+            Rect(ix, iy, iw, 1, WellSh1);
+            Rect(ix, iy + 1, iw, 1, WellSh2);
+            Rect(ix, iy, 1, ih, WellSh1);
+            Rect(ix + 2, iy + ih - 1, iw - 2, 1, wellCatch);
+            Rect(ix + iw - 1, iy + 2, 1, ih - 2, ScaleCol(wellCatch, 0.85f));
+
+            if (pluggedVal > 0)
+            {
+                DrawDie(ix, iy, pluggedVal, dieBright);
+            }
+            else
+            {
+                // 空スロット底面の機械端子接点溝
+                int cx = ix + iw / 2, cy = iy + ih / 2;
+                Rect(cx - 2, iy + 2, 4, 1, WellGroove);
+                Rect(cx - 2, iy + ih - 3, 4, 1, WellGroove);
+                Rect(ix + 3, cy - 1, 3, 1, WellGroove);
+                Rect(ix + iw - 6, cy - 1, 3, 1, WellGroove);
+                Rect(ix + 3, cy + 1, 3, 1, WellGroove);
+                Rect(ix + iw - 6, cy + 1, 3, 1, WellGroove);
+                Rect(cx - 1, cy - 1, 2, 2, new Color32(32, 26, 29, 255));
+                if (!string.IsNullOrEmpty(condShort))
+                    TxtC(condShort, cx, iy + 3, rimHi, true);
+            }
+
+            // 四隅クランプ端子爪 (挿したダイスの四隅をしっかり抱え込む)
+            DrawSocketClaw(sx, sy, 1, 1, rimGl, rimHi, rimMd, rimDk);
+            DrawSocketClaw(sx + sz - 1, sy, -1, 1, rimHi, rimMd, rimMd, rimDk);
+            DrawSocketClaw(sx, sy + sz - 1, 1, -1, rimHi, rimMd, rimMd, rimDk);
+            DrawSocketClaw(sx + sz - 1, sy + sz - 1, -1, -1, rimMd, rimMd, rimDk, rimDk);
+        }
+
+        private void DrawSocketClaw(int cx, int cy, int sx, int sy, Color32 cGl, Color32 cHi, Color32 cMd, Color32 cDk)
+        {
+            // 外黒縁
+            Px(cx - 2 * sx, cy - 1 * sy, Edge); Px(cx - 1 * sx, cy - 2 * sy, Edge);
+            Px(cx, cy - 2 * sy, Edge); Px(cx + 1 * sx, cy - 2 * sy, Edge); Px(cx + 2 * sx, cy - 2 * sy, Edge);
+            Px(cx - 2 * sx, cy, Edge); Px(cx - 2 * sx, cy + 1 * sy, Edge); Px(cx - 2 * sx, cy + 2 * sy, Edge);
+            // 金属爪本体
+            Px(cx - 1 * sx, cy - 1 * sy, cGl); Px(cx, cy - 1 * sy, cHi); Px(cx + 1 * sx, cy - 1 * sy, cHi); Px(cx + 2 * sx, cy - 1 * sy, cMd);
+            Px(cx - 1 * sx, cy, cHi); Px(cx, cy, cMd); Px(cx + 1 * sx, cy, cDk);
+            Px(cx - 1 * sx, cy + 1 * sy, cHi); Px(cx, cy + 1 * sy, cDk);
+            Px(cx - 1 * sx, cy + 2 * sy, cMd);
+        }
+
         private readonly List<int> _cardDiceBuf = new List<int>(4);
 
-        private void DrawCard(int s)
+        private void DrawCard(int s, bool isFocus)
         {
             var sim = _sim; var d = TerminalCards.Get(sim.board[s]); if (d == null) return;
             var r = CardRect(s);
-            var kc = Game2DTerminalLook.KindColor(d.kind);
+            var pal = KindCardPal(d.kind);
             bool stopped = sim.IsStopped(s);
             bool dragging = _dragDie >= 0;
             int bumped = -1;
@@ -1110,102 +1791,385 @@ namespace UI.Game2D
             bool plugged = HasDie(s);
             var o = sim.ActivePreview; bool fires = o != null && o.fired.Contains(s);
             bool chosen = false, cand = sim.CanOperate && sim.IsTargetCandidate(s, out chosen);
-            Color32 edge = kc, band = Game2DTerminalLook.Mix(kc, Game2DKit.Dark, 0.55f), nameCol = Bone;
-            if (dim) { edge = Half(edge); band = Half(band); nameCol = DimC; }
-            if (stopped) { edge = Faint; band = Game2DTerminalLook.Mix(kc, Game2DKit.Dark, 0.85f); }
-            if (cand) edge = chosen ? ChosenEdge : CandEdge;
-            if (targetDrop) edge = _hoverCard == s ? Game2DTerminalLook.Mix(ChosenEdge, Game2DKit.Ivory, 0.4f) : ChosenEdge;
-            if (dragging && fits && _hoverCard == s) edge = Game2DTerminalLook.Mix(kc, Game2DKit.Ivory, 0.5f);
-            else if (!dragging && _dragCard < 0 && _hoverCard == s) edge = Bone;      // 触っている札
-            DrawCardFrame(r, edge, band, d.DisplayName, nameCol);
-            // 絵 (Resources/Game2D/CardArt/*.png・万一欠落時のみ種別文字フォールバック。CardArt は下の行から並ぶため bottomUp: true)
+
+            Color32? outerHi = null;
+            if (cand) outerHi = chosen ? ChosenEdge : CandEdge;
+            if (targetDrop) outerHi = _hoverCard == s ? Game2DTerminalLook.Mix(ChosenEdge, Game2DKit.Ivory, 0.4f) : ChosenEdge;
+            if (dragging && fits && _hoverCard == s) outerHi = Gold2;
+            else if (!dragging && _dragCard < 0 && isFocus && !stopped) outerHi = d.rare ? RareGoldGl : Bone;
+
+            Color32 nameCol = stopped ? DimC : dim ? DimC : (d.rare ? RareTitleCol : Bone);
+            int cap = Mathf.Max(1, d.capacity);
+            DrawCardFrame(r, pal, d.rare, cap, dim, stopped, isFocus, outerHi, d.DisplayName, nameCol, s > 0 || isFocus);
+
+            // 絵 (Resources/Game2D/CardArt/*.png・62×36 無拡縮 1:1)
             var art = CardArt(d.id);
-            float k = dim ? 0.5f : 1f;
+            float k = stopped ? 0.45f : dim ? 0.55f : 1f;
             if (art != null) Stamp(art, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, k, bottomUp: true);
             else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2 - 4, dim ? DimC : Bone, false);
-            // 差し口 (2 個挿せる札は 2 つ・仮)。 空なら出目の条件・挿すと出目
-            int cap = Mathf.Max(1, d.capacity);
+
+            // 中央下差し口 (1口 or 2口中央対称・案B 改)
             var dice = _cardDiceBuf; dice.Clear();
             for (int i = 0; i < sim.slot.Length; i++) if (sim.slot[i] == s && i != _dragDie) dice.Add(i);
+
+            float sMul = stopped ? 0.50f : dim ? 0.62f : 1f;
+            Color32 baseDk = ScaleCol(d.rare ? RareGoldDk : pal.deep, sMul);
+            Color32 baseMd = ScaleCol(d.rare ? RareGoldMd : pal.mid, sMul);
+            Color32 baseHi = ScaleCol(d.rare ? RareGoldHi : pal.hi, sMul);
+            Color32 baseGl = ScaleCol(d.rare ? RareGoldGl : Game2DTerminalLook.Mix(pal.hi, Bone, 0.35f), sMul);
+            Color32 wellCatch = ScaleCol(d.rare ? RareGoldDk : pal.body, 0.72f * sMul);
+            string condShort = SocketCondShort(d.cond);
+
             for (int q = 0; q < cap; q++)
             {
-                var sr = SockRect(r, q);
-                Color32 sc = dim ? Half(kc) : kc;
+                var sr = SockRect(r, q, cap);
                 bool swapSock = dragging && fits && bumped >= 0 && q < dice.Count && dice[q] == bumped;
-                if (dragging && fits && (dice.Count <= q || swapSock)) sc = _hoverCard == s ? Gold2 : Amber;      // 挿せる口・差し替え対象の口
-                Rect(sr.x - 1, sr.y - 1, sr.width + 2, sr.height + 2, Edge);
-                Box(sr.x, sr.y, sr.width, sr.height, SockBg, sc);
+                bool targetSock = dragging && fits && (dice.Count <= q || swapSock);
+                int pVal = 0;
+                float dBright = 1f;
+                bool roleHighlight = false;
                 if (q < dice.Count)
                 {
-                    int i = dice[q];
-                    if (sim.phase != Game2DBattleSim.P.PRoll) DrawDie(sr.x + 1, sr.y + 1, sim.pd[i], plugged && !fires ? 0.6f : 1f);      // 挿したが発動しない = 暗く。 振っている間は、 挿した出目も画面の中央で回る (DrawFloor)
-                    if (sim.IsRoleDie(i) && !swapSock) Frame1(sr.x, sr.y, sr.width, sr.height, Game2DKit.Gold);
+                    int di = dice[q];
+                    if (sim.phase != Game2DBattleSim.P.PRoll)
+                    {
+                        pVal = sim.pd[di];
+                        // 未発動 (不発・2口の1個目途中など) でも灰色にくすみすぎないよう 0.90f に留め、発動時は完全 1.0f で床ダイスと同等の鮮やかさを維持
+                        dBright = plugged && !fires ? 0.90f : 1f;
+                    }
+                    roleHighlight = sim.IsRoleDie(di) && !swapSock;
                 }
-                else if (q == 0 && !string.IsNullOrEmpty(d.condLabel)) Txt(d.condLabel, sr.x + 2, sr.y + 4, dim ? Half(kc) : kc, false);
+                Color32 rDk = baseDk, rMd = baseMd, rHi = baseHi, rGl = baseGl;
+                if (targetSock)
+                {
+                    var tc = _hoverCard == s ? Gold2 : Amber;
+                    rDk = RareGoldDk; rMd = Amber; rHi = tc; rGl = Bone;
+                }
+                else if (roleHighlight)
+                {
+                    rDk = RareGoldDk; rMd = RareGoldMd; rHi = Game2DKit.Gold; rGl = RareGoldGl;
+                }
+                string qCond = (q == 0 || (cap >= 2 && d.cond == TerminalCond.PairSame)) ? condShort : null;
+                DrawStyleBSocket(sr, rDk, rMd, rHi, rGl, wellCatch, pVal, dBright, qCond);
             }
-            if (stopped) Rect(r.x + 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2, r.width - 4, 1, StopMark);      // 止まっている = 横切る 1 本の線
-            //   撃の番号 (仮・2026-11-25): 攻撃の端子は挿した順に当たる。 絵の窓の左上に小さな札で 1 2 3 (液晶の字に ①②③ が無いので数字)
+
+            if (stopped) Rect(r.x + 6, r.y + BattleLcdLayout.ArtY + 13, r.width - 12, 1, StopMark);      // 止まっている = 横切る 1 本の線
+            // 撃の番号 (左上・重なり非干渉)
             int hitNo = d.kind == TerminalKind.Attack && (plugged || (sim.HasDragPreview && _hoverCard == s)) ? sim.HitNo(s) : 0;
-            if (hitNo > 0) { int bx = r.x + BattleLcdLayout.ArtX + 1, by = r.y + BattleLcdLayout.ArtY + 1, bw = Game2DJpFont.Width(hitNo.ToString()) + 3; Box(bx, by, bw, Game2DJpFont.Cell + 2, Edge, Gold2); TxtC(hitNo.ToString(), bx + bw / 2, by + 1, Gold2, false); }
-            // 札の上の印 (仮の字): 停止 / 対象・候補 / 不発 / 残す / 残り (2 個挿せる札)
+            int labelX = r.x + BattleLcdLayout.LabelLeft;
+            if (hitNo > 0)
+            {
+                int bx = r.x + BattleLcdLayout.ArtX + 1, by = r.y + BattleLcdLayout.ArtY + 1, bw = Game2DJpFont.Width(hitNo.ToString()) + 4;
+                Rect(bx - 1, by - 1, bw + 2, Game2DJpFont.Cell + 2, Edge);
+                Rect(bx, by, bw, Game2DJpFont.Cell, new Color32(28, 22, 18, 255));
+                Rect(bx, by, bw, 1, RareGoldHi); Rect(bx, by + Game2DJpFont.Cell - 1, bw, 1, RareGoldMd);
+                Rect(bx, by, 1, Game2DJpFont.Cell, RareGoldHi); Rect(bx + bw - 1, by, 1, Game2DJpFont.Cell, RareGoldMd);
+                TxtC(hitNo.ToString(), bx + bw / 2, by, RareGoldGl, false);
+                labelX = bx + bw + 3;
+            }
+            // 札の印 (左寄せ: 右隣カードと重なっても読める)
             bool kept = sim.CanOperate && sim.IsKept(s);
             string label = stopped ? "停止" : cand ? (chosen ? "対象" : "候補") : plugged && !fires ? "不発" : kept ? "残す" : cap >= 2 && sim.Remaining(s) > 0 && plugged ? "残" + sim.Remaining(s) : null;
-            if (label != null) TxtR(label, r.x + BattleLcdLayout.LabelRight, r.y + BattleLcdLayout.LabelY, stopped ? StopMark : kept ? Gold2 : cand && chosen ? Bone : label == "不発" ? DimC : KeepMark);      // 絵の窓の右上 (札の中)
+            if (label != null)
+            {
+                Txt(label, labelX, r.y + BattleLcdLayout.LabelY, stopped ? StopMark : kept ? Gold2 : cand && chosen ? Bone : label == "不発" ? DimC : KeepMark);
+            }
+            else if (hitNo == 0)
+            {
+                // 未配線時の特性バッジ (充電コスト / 使い捨て / 常設): ホバー前でも手札の戦略特性を一目で識別できる
+                string prop = d.chargeCost > 0 ? (d.disposable ? "充" + d.chargeCost + "使" : "充" + d.chargeCost)
+                            : d.disposable ? "使"
+                            : d.permanent ? "常"
+                            : null;
+                if (prop != null)
+                {
+                    Color32 propCol = d.chargeCost > 0 ? Gold2 : d.disposable ? Heavy : BlueC;
+                    int px = r.x + BattleLcdLayout.ArtX + 1, py = r.y + BattleLcdLayout.ArtY + 1;
+                    int pw = Game2DJpFont.Width(prop) + 4;
+                    Rect(px - 1, py - 1, pw + 2, Game2DJpFont.Cell + 1, Edge);
+                    Rect(px, py, pw, Game2DJpFont.Cell - 1, new Color32(22, 18, 20, 255));
+                    Frame1(px, py, pw, Game2DJpFont.Cell - 1, ScaleCol(propCol, 0.72f));
+                    TxtC(prop, px + pw / 2, py, propCol, false);
+                }
+            }
         }
 
-        // ── 床の出目 ──
+        // ── 統一待機帯 ＋ 鋭角 3D 立方体ダイス (v12 Sharp SSAA 1:1 承認版) ──
 
-        private readonly Color32[] _rollBuf = new Color32[Game2DDiceRoll.TexSize * Game2DDiceRoll.TexSize];
+        private static DiceSkin CurrentDiceSkin()
+            => Game2DDiceSkins.Of(EquippedDie.IdOf(GameManager.Instance?.Run));
 
-        /// <summary>回っている出目 (Game2DDiceRoll の 1 コマ・TexSize 四方・下の行から) を、 18×18 の左上 (x, y) に中心を合わせて打つ。</summary>
-        private void DrawRolling(int i, int x, int y, bool rim = false)
+        private static int CurrentRoleHealBonus()
+            => DiePassives.RoleHealBonus(GameManager.Instance?.Run);
+
+        /// <summary>統一待機帯の下地・役周辺オーバーレイ (DrawRight・手札の奥に描き、右列ボタンや状態バッジを暗転させない)。</summary>
+        private void DrawBandBackdrop()
         {
-            var s = _sim; if (s.rollSeq == null || i >= s.rollSeq.Length) { if (rim) DieRim(Game2DDiceRoll.FaceImg(s.pd[i]), Game2DDiceRoll.Face, Game2DDiceRoll.Face, x, y, false); DrawDie(x, y, s.pd[i]); return; }
-            Game2DDiceRoll.Render(_rollBuf, s.rollSeq[i], s.RollTime, Game2DDiceRoll.DurOf(i), false);
-            int n = Game2DDiceRoll.TexSize, ox = x + Game2DDiceRoll.Face / 2 - Game2DDiceRoll.Reach, oy = y + Game2DDiceRoll.Face / 2 - Game2DDiceRoll.Reach;
-            if (rim) DieRim(_rollBuf, n, n, ox, oy, true);
-            for (int j = 0; j < n; j++)
-                for (int k = 0; k < n; k++) { var c = _rollBuf[(n - 1 - j) * n + k]; if (c.a >= 128) Px(ox + k, oy + j, c); }
+            var s = _sim; int n = s.DiceCount; if (n == 0) return;
+            bool rollPhase = s.phase == Game2DBattleSim.P.PRoll;
+            bool wirePhase = s.phase == Game2DBattleSim.P.Wire;
+            bool hasRole = s.roles.Count > 0;
+            RoleKind? activeRole = hasRole ? (RoleKind?)s.roles[0] : null;
+            var th = Game2DBattleFx.RoleThemeOf(activeRole);
+
+            // 1) 大役リーチ (コマ回転タメ 0.38..0.94s) の集中ビネット OR 成立役カラーの控えめな 2×2 周辺 Bayer オーバーレイ
+            if (rollPhase && s.IsBigReachRoll && s.t >= 0.34f && s.t < 0.96f)
+            {
+                float fIn = Mathf.Clamp01((s.t - 0.34f) / 0.10f);
+                float fOut = s.t < 0.84f ? 1f : Mathf.Clamp01(1f - (s.t - 0.84f) / 0.12f);
+                BandDiePos(2, n, out int r2x, out int r2y);
+                Game2DBattleFx.ApplyReachFocusVignette2x(_c, r2x, r2y, fIn * fOut);
+            }
+            if ((hasRole || _bandHasLastRole) && (rollPhase || wirePhase))
+            {
+                RoleKind periphRole = hasRole ? s.roles[0] : _bandLastRole;
+                bool big = YachtRoles.IsBig(periphRole);
+                float baseStr = big ? 0.78f : 0.60f;
+                float intensity = 0f;
+                if (rollPhase && hasRole)
+                {
+                    float start = Mathf.Max(0f, s.RollTotalDur - 0.08f);
+                    intensity = Mathf.Clamp01((s.t - start) / 0.08f) * baseStr;
+                }
+                else if (BandWaiting && hasRole)
+                {
+                    intensity = baseStr * (0.90f + 0.10f * Mathf.Sin(_bandWaitT * 4.2f));
+                }
+                else if (_bandCommitted && _bandCommitT < BandPeriphFadeDur)
+                {
+                    intensity = baseStr * (1f - _bandCommitT / BandPeriphFadeDur);
+                }
+                if (intensity > 0.02f)
+                    Game2DBattleFx.ApplyRolePeripheralOverlay2x(_c, periphRole, intensity, Time.unscaledTime);
+            }
+
+            // 2) クリーンな統一待機帯 (背景線ゼロ・役なしでも必ず表示・掴みで 0.12s 消去)
+            if (_bandOpen > 0.02f && (rollPhase || wirePhase))
+                DrawUnifiedWaitingBand(activeRole, th, _bandOpen);
         }
 
         private void DrawFloor()
         {
             var s = _sim; int n = s.DiceCount; if (n == 0) return;
+            var skin = CurrentDiceSkin();
+            bool rollPhase = s.phase == Game2DBattleSim.P.PRoll;
+            bool wirePhase = s.phase == Game2DBattleSim.P.Wire;
+            bool hasRole = s.roles.Count > 0;
+            RoleKind? activeRole = hasRole ? (RoleKind?)s.roles[0] : null;
+            var th = Game2DBattleFx.RoleThemeOf(activeRole);
+
+            // 3) 大役リーチ時の 1〜2 個目の下 2×2 待機リング (0.38..0.94s)
+            if (rollPhase && s.IsBigReachRoll && s.t >= 0.38f && s.t < 0.96f)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(s.t * 16f);
+                for (int ri = 0; ri < 2 && ri < n; ri++)
+                {
+                    BandDiePos(ri, n, out int rx, out _);
+                    Game2DBattleFx.DrawReachRing2x(_c, rx, BandFloorY, 15f + pulse * 3f, 5.2f + pulse * 1.1f, th.hi, th.mid, pulse);
+                }
+            }
+
+            // 4) 全ダイスを鋭角 3D 立方体で描画 (飛行 / コマ回転タメ / 帯上待機 24px / 床滑空 24→19px / 床静止 19px)
             for (int i = 0; i < n; i++)
             {
-                bool rollPhase = s.phase == Game2DBattleSim.P.PRoll;
                 if (i == _dragDie || (!rollPhase && i < s.slot.Length && s.slot[i] >= 0)) continue;
-                BattleLcdLayout.FloorPos(i, out int x, out int y);
-                if (_gather > 0f)
+                BandDiePos(i, n, out int bx, out int by);
+                int faceVal = Mathf.Clamp(s.pd[i], 1, 9);
+                int[] cubeFaces = (s.rollCubeFaces != null && i < s.rollCubeFaces.Length) ? s.rollCubeFaces[i] : null;
+
+                if (rollPhase)
                 {
-                    BattleLcdLayout.RollPos(i, n, out int gx, out int gy); float u = _gather * _gather * (3f - 2f * _gather);
-                    x = Mathf.RoundToInt(Mathf.Lerp(x, gx, u)); y = Mathf.RoundToInt(Mathf.Lerp(y, gy, u));
+                    float tLand = s.DieLandTime(i);
+                    bool isBigDie2 = s.IsBigReachRoll && i == 2;
+                    if (isBigDie2)
+                    {
+                        DrawBigReachDie2(skin, cubeFaces, faceVal, bx, by, s.t, th);
+                    }
+                    else if (s.t < tLand)
+                    {
+                        float u = Mathf.Clamp01(s.t / Mathf.Max(0.01f, tLand));
+                        float sx0 = bx - 88f + i * 28f, sy0 = by - 72f;
+                        float cx = Mathf.Lerp(sx0, bx, u);
+                        float arcH = u < 0.72f ? Mathf.Sin(u / 0.72f * Mathf.PI) * 42f : Mathf.Sin((u - 0.72f) / 0.28f * Mathf.PI) * 9f;
+                        float cy = Mathf.Lerp(sy0, by, u) - arcH;
+                        float rem = 1f - u;
+                        float ang = (540f + i * 90f) * rem * rem;
+                        var axis = (i & 1) == 0 ? new Vector3(0.85f, 0.72f, 0.28f) : new Vector3(-0.78f, 0.82f, -0.24f);
+                        var rMat = BattleDiceCube3D.Mat3.Mul(BattleDiceCube3D.Mat3.AxisAngle(axis, ang), BattleDiceCube3D.RRest);
+                        float shK = Mathf.Clamp01(1f - arcH / 70f);
+                        BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12f * (0.55f + 0.45f * shK), 3.6f * (0.55f + 0.45f * shK), 0.36f * shK);
+                        if (cubeFaces != null)
+                            BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                        else
+                            BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                    }
+                    else
+                    {
+                        float dtL = s.t - tLand;
+                        int bounceY = dtL < 0.06f ? 2 : dtL < 0.11f ? -1 : 0;
+                        float flK = dtL < 0.10f ? (1f - dtL / 0.10f) * 0.55f : 0f;
+                        BattleDiceCube3D.DrawEllipticalShadow(_c, bx, BandFloorY, 12.5f, 3.6f, 0.38f);
+                        Game2DBattleFx.DrawLandingDust2x(_c, bx, BandFloorY, dtL, 0.85f);
+                        BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, bx, by + bounceY, flashCol: Bone, flashK: flK, darkMul: _dark);
+                    }
+                    continue;
                 }
-                // 床の影 (網点・見本の楕円の影の代わり)
-                for (int q = -1; q < Game2DDiceRoll.Face + 1; q++) if (((q + y) & 1) == 0) Px(x + q, y + Game2DDiceRoll.Face + 1, Edge);
-                bool rim = BattleReadability.Outline;      // 読みやすさの A: 出目の周りに暗い縁と 1 ドットの落ち影
-                if (s.Rolling(i)) DrawRolling(i, x, y, rim);
-                else if (!s.rolled && s.phase != Game2DBattleSim.P.PRoll) { if (rim) { Rect(x - 1, y - 1, 20, 20, Edge); Rect(x + 1, y + 1, 19, 19, Edge); } Box(x, y, 18, 18, Game2DKit.Ivory, Edge); TxtC("?", x + 9, y + 3, Edge, false); }
-                else { if (rim) DieRim(Game2DDiceRoll.FaceImg(s.pd[i]), Game2DDiceRoll.Face, Game2DDiceRoll.Face, x, y, false); DrawDie(x, y, s.pd[i]); }
-                if (s.IsRoleDie(i)) Frame1(x - 1, y - 1, 20, 20, Game2DKit.Gold);
-                if (_hoverCard < 0 && _hasMouse && In(_mouse, new RectInt(x, y, 18, 18)) && s.CanOperate) Frame1(x - 1, y - 1, 20, 20, Bone);
+
+                if (!s.rolled)
+                {
+                    BattleLcdLayout.FloorPos(i, out int fx, out int fy);
+                    Box(fx, fy, 18, 18, Game2DKit.Ivory, Edge); TxtC("?", fx + 9, fy + 3, Edge, false);
+                    continue;
+                }
+
+                if (BandWaiting)
+                {
+                    bool hover = _hoverCard < 0 && _hasMouse && In(_mouse, DieRect(i)) && s.CanOperate;
+                    int lift = hover ? -2 : 0;
+                    float flK = _bandWaitT < 0.10f ? (1f - _bandWaitT / 0.10f) * 0.45f : 0f;
+                    BattleDiceCube3D.DrawEllipticalShadow(_c, bx, BandFloorY, 12.5f, 3.6f, hover ? 0.28f : 0.38f);
+                    if (_bandWaitT < 0.22f) Game2DBattleFx.DrawLandingDust2x(_c, bx, BandFloorY, _bandWaitT, 0.85f);
+                    Color32? halo = hover ? (Color32?)Bone : (s.IsRoleDie(i) ? (Color32?)th.hi : null);
+                    BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, bx, by + lift, flashCol: hasRole ? th.hi : Bone, flashK: flK, haloCol: halo, darkMul: _dark);
+                    continue;
+                }
+
+                // 確定済み: 他ダイスは 0.28s で帯 (24px) → 床 (19px) へ滑空。押下中未ドラッグのダイスはその場に留める
+                BattleLcdLayout.FloorPos(i, out int fx0, out int fy0);
+                int flCx = fx0 + 9, flCy = fy0 + 9;
+                if (_pressDie == i && _dragDie < 0)
+                {
+                    int holdX = _bandCommitT < 0.08f ? bx : flCx;
+                    int holdY = _bandCommitT < 0.08f ? by - 2 : flCy - 2;
+                    float holdEdge = _bandCommitT < 0.08f ? 24f : 19f;
+                    BattleDiceCube3D.DrawEllipticalShadow(_c, holdX, holdY + 12, holdEdge * 0.48f, 3.2f, 0.30f);
+                    BattleDiceCube3D.DrawSettled(_c, skin, faceVal, holdEdge, holdX, holdY, haloCol: Bone, darkMul: _dark);
+                    continue;
+                }
+                if (_bandCommitT < BandGlideDur)
+                {
+                    float u = Mathf.Clamp01(_bandCommitT / BandGlideDur);
+                    float e = 1f - (1f - u) * (1f - u);
+                    float arc = Mathf.Sin(u * Mathf.PI) * 14f;
+                    int cx = Mathf.RoundToInt(Mathf.Lerp(bx, flCx, e));
+                    int cy = Mathf.RoundToInt(Mathf.Lerp(by, flCy, e) - arc);
+                    float edgePx = Mathf.Lerp(24f, 19f, e);
+                    int shY = Mathf.RoundToInt(Mathf.Lerp(BandFloorY, flCy + 10, e));
+                    BattleDiceCube3D.DrawEllipticalShadow(_c, cx, shY, edgePx * 0.48f, 3.2f, 0.32f);
+                    Color32? halo = s.IsRoleDie(i) ? (Color32?)th.hi : null;
+                    BattleDiceCube3D.DrawSettled(_c, skin, faceVal, edgePx, cx, cy, haloCol: halo, darkMul: _dark);
+                }
+                else
+                {
+                    bool hover = _hoverCard < 0 && _hasMouse && In(_mouse, DieRect(i)) && s.CanOperate;
+                    BattleDiceCube3D.DrawEllipticalShadow(_c, flCx, flCy + 10, 9.5f, 2.8f, hover ? 0.28f : 0.36f);
+                    Color32? halo = hover ? (Color32?)Bone : (s.IsRoleDie(i) ? (Color32?)th.hi : null);
+                    BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 19f, flCx, flCy + (hover ? -1 : 0), haloCol: halo, darkMul: _dark);
+                }
             }
-            // 役 (仮): 床の出目の上に名前 (出目は金の縁)
-            if (s.rolled && s.roles.Count > 0)
+
+            // 5) 確定後・床ダイス上のコンパクト役バッジ (実数値準拠 ShortBadge)
+            if (s.rolled && _bandCommitted && hasRole)
             {
-                var k = s.roles[0]; int face = YachtRoles.FaceOf(k);
-                string t = k == RoleKind.Straight ? "役 " + YachtRoles.NameOf(k)
-                         : "役 " + YachtRoles.NameOf(k) + " (" + face + "・" + face + (YachtRoles.IsTriple(k) ? "・" + face : "") + ")";
+                var k = s.roles[0];
+                string badge = YachtRoles.ShortBadge(k, CurrentRoleHealBonus());
                 BattleLcdLayout.FloorPos(Mathf.Max(0, n - 1), out _, out int ty);
-                Txt(t, BattleLcdLayout.FloorX, Mathf.Min(BattleLcdLayout.FloorY, ty) - 15, Gold);
+                int by = Mathf.Min(BattleLcdLayout.FloorY, ty) - 17;
+                int bw = Game2DJpFont.Width(badge) + 10;
+                int bx = BattleLcdLayout.FloorX;
+                _c.Rect(bx, by, bw, 14, C(th.bg), 0.88f, false);
+                Frame1(bx, by, bw, 14, th.mid);
+                Txt(badge, bx + 5, by + 2, th.hi, false);
             }
+        }
+
+        private void DrawBigReachDie2(DiceSkin skin, int[] cubeFaces, int faceVal, int bx, int by, float t, Game2DBattleFx.RoleTheme th)
+        {
+            const float tFly = 0.38f, tSpinEnd = 0.82f, tCollapseEnd = 1.00f;
+            if (t < tFly)
+            {
+                float u = Mathf.Clamp01(t / tFly);
+                BattleDiceCube3D.TopSpinPose(0f, 24f, bx, BandFloorY, out var rSpin0, out float sxEnd, out float syEnd, out _);
+                float cx = Mathf.Lerp(bx + 115f, sxEnd, u);
+                float cy = Mathf.Lerp(by - 72f, syEnd, u) - Mathf.Sin(u * Mathf.PI) * 34f;
+                float rem = 1f - u;
+                var rTumble = BattleDiceCube3D.Mat3.Mul(BattleDiceCube3D.Mat3.AxisAngle(new Vector3(0.75f, 0.88f, 0.30f), 420f * rem * rem), rSpin0);
+                var rMat = u > 0.70f ? BattleDiceCube3D.Mat3.Slerp(rTumble, rSpin0, (u - 0.70f) / 0.30f) : rTumble;
+                float shK = Mathf.Clamp01(0.45f + 0.55f * u);
+                BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12f * shK, 3.6f * shK, 0.34f * shK);
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+            }
+            else if (t < tSpinEnd)
+            {
+                float u = Mathf.Clamp01((t - tFly) / (tSpinEnd - tFly));
+                BattleDiceCube3D.TopSpinPose(u, 24f, bx, BandFloorY, out var rMat, out float cx, out float cy, out float wobDeg);
+                BattleDiceCube3D.DrawEllipticalShadow(_c, bx, BandFloorY, 11f + wobDeg * 0.14f, 4.0f, 0.42f);
+                BattleDiceCube3D.DrawViewfinderCorners(_c, bx, Mathf.RoundToInt(cy), 21, 21, th.hi, 6);
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+            }
+            else
+            {
+                float s = Mathf.Clamp01((t - tSpinEnd) / (tCollapseEnd - tSpinEnd));
+                BattleDiceCube3D.TopSpinPose(1f, 24f, bx, BandFloorY, out var rEnd, out float xEnd, out float yEnd, out _);
+                BattleDiceCube3D.CollapsePose(s, rEnd, xEnd, yEnd, bx, by, out var rMat, out float cx, out float cy);
+                BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12.5f, 3.8f, 0.40f);
+                float flK = s > 0.88f ? (s - 0.88f) / 0.12f * 0.55f : 0f;
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), flashCol: th.hi, flashK: flK, darkMul: _dark);
+                else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), flashCol: th.hi, flashK: flK, darkMul: _dark);
+            }
+        }
+
+        private void DrawUnifiedWaitingBand(RoleKind? role, Game2DBattleFx.RoleTheme th, float openK)
+        {
+            float e = openK * openK * (3f - 2f * openK);
+            int halfH = Mathf.Max(2, Mathf.RoundToInt(BandHalfH * e));
+            int y0 = BandCy - halfH, y1 = BandCy + halfH;
+            int h = y1 - y0;
+            // 背景線ゼロのクリーンな暗半透明帯＋上下 3px 役カラー縁
+            _c.Rect(0, y0, BattleCanvas.W, h, C(th.bg), 0.84f * e, false);
+            var cOut = C(Edge);
+            var cHi = C(th.hi);
+            var cMid = C(th.mid);
+            _c.Rect(0, y0 - 1, BattleCanvas.W, 1, cOut, e, false);
+            _c.Rect(0, y0, BattleCanvas.W, 1, cHi, e, false);
+            _c.Rect(0, y0 + 1, BattleCanvas.W, 1, cMid, 0.85f * e, false);
+            _c.Rect(0, y1 - 2, BattleCanvas.W, 1, cMid, 0.85f * e, false);
+            _c.Rect(0, y1 - 1, BattleCanvas.W, 1, cHi, e, false);
+            _c.Rect(0, y1, BattleCanvas.W, 1, cOut, e, false);
+
+            if (openK < 0.65f) return;
+            string title, sub;
+            Color32 titleCol = th.hi, subCol = Bone;
+            if (!role.HasValue)
+            {
+                title = "役なし";
+                sub = "ダイスをつかんでカードへ挿す";
+                subCol = DimC;
+            }
+            else
+            {
+                var k = role.Value;
+                if (k == RoleKind.Straight) title = "《 連番 》 連なり";
+                else title = (YachtRoles.IsTriple(k) ? "《 ゾロ目 》 " : "《 対 》 ") + YachtRoles.ThemeOf(YachtRoles.FaceOf(k));
+                sub = Game2DJpFont.Clip(YachtRoles.DescribeEffect(k, CurrentRoleHealBonus()), 456);
+            }
+            TxtC(title, 240, BandY0 + 26, titleCol, true);
+            TxtC(sub, 240, BandY0 + 37, subCol, true);
         }
 
         private void DrawDragGhost()
         {
             if (!_hasMouse) return;
             int mx = Mathf.FloorToInt(_mouse.x), my = Mathf.FloorToInt(_mouse.y);
-            if (_dragDie >= 0 && _dragDie < _sim.DiceCount) DrawDie(mx - 9, my - 9, _sim.pd[_dragDie]);
+            if (_dragDie >= 0 && _dragDie < _sim.DiceCount)
+            {
+                var skin = CurrentDiceSkin();
+                Color32? halo = _sim.IsRoleDie(_dragDie) && _sim.roles.Count > 0 ? (Color32?)Game2DBattleFx.RoleThemeOf(_sim.roles[0]).hi : (Color32?)Bone;
+                BattleDiceCube3D.DrawEllipticalShadow(_c, mx + 2, my + 12, 11f, 3.2f, 0.32f);
+                BattleDiceCube3D.DrawSettled(_c, skin, _sim.pd[_dragDie], 22f, mx, my, haloCol: halo, darkMul: _dark);
+            }
             else if (_dragCard >= 0 && _dragCard < _sim.board.Count)
             {
                 var d = TerminalCards.Get(_sim.board[_dragCard]); if (d == null) return;
@@ -1218,12 +2182,13 @@ namespace UI.Game2D
 
         // ── 説明の帯 ──
 
-        /// <summary>敵の頭上の棒と、 その右の数 (今の HP・−削れる分) の範囲。 説明の帯はここに被せない。</summary>
+        /// <summary>敵の頭上の棒と、 その右の K5b 数値タグ (・反射アイコン) とニキシー管の範囲。 説明の帯はここに被せない。</summary>
         private RectInt BarZone()
         {
             int x = BattleMotion.EX + BattleLcdLayout.EBarDx, y = HeadFeetNow + BattleLcdLayout.EBarDy;
-            int top = Mathf.Min(y - 3, y + BattleLcdLayout.ENumDy) - 1, bottom = Mathf.Max(y + BattleLcdLayout.EBarH + 3, y + BattleLcdLayout.ENumDy + Game2DJpFont.Cell + 2);
-            return new RectInt(x - 2, top, BattleLcdLayout.EBarW + BattleLcdLayout.ENumGap + 64, bottom - top);
+            int top = Mathf.Min(y - 2, y + BattleLcdLayout.ENumDy - 1);
+            int bottom = Mathf.Max(y + BattleLcdLayout.EBarH + BattleLcdLayout.EGaugeH + 2, y + BattleLcdLayout.ENumDy + BattleLcdLayout.ENumH + 1);
+            return new RectInt(x - 5, top, BattleLcdLayout.EBarW + BattleLcdLayout.ENumGap + 104, bottom - top);
         }
 
         private void DrawTip()
@@ -1235,9 +2200,10 @@ namespace UI.Game2D
                 var d = TerminalCards.Get(_sim.board[_hoverCard]); if (d == null) return;
                 lines = CardTipLines(_hoverCard, d, out head); edge = headCol = Game2DTerminalLook.KindColor(d.kind); anchor = CardRect(_hoverCard); dimCaps = true;
             }
-            else if (_hoverRelic >= 0 && _hoverRelic < _relics.Count && ExtrasUp)
+            else if (_hoverRelic >= 0 && _hoverRelic < _visRelics.Count && ExtrasUp)
             {
-                lines = RelicTipLines(_relics[_hoverRelic], out head); edge = headCol = Chg; anchor = RelicRect(_hoverRelic); above = false; dimCaps = true;
+                var vr = _visRelics[_hoverRelic];
+                lines = RelicTipLines(vr.id, out head); edge = headCol = Chg; anchor = RelicAnimRect(vr); above = false; dimCaps = true;
             }
             else if (_hoverZone == Zone.Head) { lines = EnemyTipLines(out bool hasEnemyName); edge = RedC; headCol = hasEnemyName ? Gold2 : Bone; anchor = HeadRect(); above = false; }
             else if (_hoverZone == Zone.Hp) { lines = HpTipLines(); edge = GreenC; headCol = Bone; anchor = HpRect(); }
@@ -1247,8 +2213,8 @@ namespace UI.Game2D
             {
                 lines = _sim.SupportTipLines();
                 edge = headCol = _sim.SupportLive ? Gold2 : SupportHudCol;
-                anchor = SideRect(_hoverSupportRow == -10 && SideOn(-10) ? -10 : -9);
-                above = true;
+                anchor = SupportGaugeRect();
+                above = false;
             }
             if (lines == null || lines.Count == 0) return;
             int n = Mathf.Min(BattleLcdLayout.TipLinesMax, lines.Count), lh = Game2DJpFont.LineH;
@@ -1257,15 +2223,35 @@ namespace UI.Game2D
             int x = Mathf.Clamp(anchor.x + anchor.width / 2 - w / 2, BattleLcdLayout.SafeX0, BattleLcdLayout.SafeX1 + 1 - w);
             int y = above ? anchor.y - h - 3 : anchor.y + anchor.height + 3;
             y = Mathf.Clamp(y, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
-            // 敵の頭上の棒 (と右の数) に被るなら、 棒の上へ逃がす (2026-11-16・実機確認で行の多い帯が棒に被った)。 頭上の予告の行には被せない (体には重なってよい)
+            // 待機帯のロール直後にカードへ触った時、3 個のダイスと役テキストに吹き出しが被らないよう帯の上へ逃がす
+            if (BandWaiting && _hoverCard >= 0)
+            {
+                var band = new RectInt(0, BandY0 - 2, BattleCanvas.W, BandY1 - BandY0 + 4);
+                if (new RectInt(x, y, w, h).Overlaps(band))
+                {
+                    y = Mathf.Clamp(BandY0 - h - 4, BattleLcdLayout.SafeY0, BattleLcdLayout.SafeY1 + 1 - h);
+                }
+            }
+            // 敵の頭上の棒 (と右の数) に被るなら、 横または上へ逃がす (待機帯中は下へ落とさず横か上へ逃がす)
             var bar = BarZone();
             if (new RectInt(x, y, w, h).Overlaps(bar))
             {
-                y = bar.y - h - 2;
-                var hr = HeadRect();
-                if (new RectInt(x, y, w, h).Overlaps(hr)) y = hr.yMax + 1;
+                if (BandWaiting && _hoverCard >= 0 && bar.x - w - 3 >= BattleLcdLayout.SafeX0 && anchor.x + anchor.width / 2 < BattleMotion.EX)
+                {
+                    x = bar.x - w - 3;
+                }
+                else
+                {
+                    y = Mathf.Max(BattleLcdLayout.SafeY0, bar.y - h - 2);
+                    var hr = HeadRect();
+                    if (new RectInt(x, y, w, h).Overlaps(hr))
+                    {
+                        if (hr.y - h - 2 >= BattleLcdLayout.SafeY0) y = hr.y - h - 2;
+                        else if (!BandWaiting) y = hr.yMax + 1;
+                    }
+                }
             }
-            Rect(x - 1, y - 1, w + 2, h + 2, Edge); Box(x, y, w, h, TipBg, edge);
+            DrawTipBox(x, y, w, h, TipBg, edge);
             int[] capOff = null;
             bool[] capMask = dimCaps ? BuildCapDimMask(lines, head, n, out capOff) : null;
             for (int i = 0; i < n; i++)
@@ -1273,6 +2259,30 @@ namespace UI.Game2D
                 if (i < head) Txt(lines[i], x + 5, y + 4 + i * lh, headCol, false);
                 else TxtTerms(lines[i], x + 5, y + 4 + i * lh, Bone, capMask, capOff != null ? capOff[i] : 0);
             }
+        }
+
+        /// <summary>浮遊ツールチップ用のアンティーク真鍮ベベル＋1px 落影枠 (KitPix.TipBox と同系)。</summary>
+        private void DrawTipBox(int x, int y, int w, int h, Color32 fill, Color32 rim)
+        {
+            if (w <= 2 || h <= 2) return;
+            // 右下 1px 落影
+            Rect(x + 1, y + h, w, 1, Edge);
+            Rect(x + w, y + 1, 1, h, Edge);
+            // 外枠 1px 暗縁 + 内側塗り
+            Box(x, y, w, h, fill, Edge);
+            if (w < 6 || h < 6) return;
+            var rimDark = new Color32((byte)(rim.r * 62 / 100), (byte)(rim.g * 62 / 100), (byte)(rim.b * 62 / 100), 255);
+            var corner = new Color32((byte)Mathf.Min(255, rim.r * 130 / 100), (byte)Mathf.Min(255, rim.g * 126 / 100), (byte)Mathf.Min(255, rim.b * 116 / 100), 255);
+            // 内側ベベル (上・左を明、下・右を暗)
+            Rect(x + 1, y + 1, w - 2, 1, rim);
+            Rect(x + 1, y + 1, 1, h - 2, rim);
+            Rect(x + 1, y + h - 2, w - 2, 1, rimDark);
+            Rect(x + w - 2, y + 1, 1, h - 2, rimDark);
+            // 四隅の 2×2 明るめ角飾り (KitPix.SubPane と同一配置)
+            Px(x + 1, y + 1, corner); Px(x + 2, y + 1, corner); Px(x + 1, y + 2, corner);
+            Px(x + w - 2, y + 1, corner); Px(x + w - 3, y + 1, corner); Px(x + w - 2, y + 2, corner);
+            Px(x + 1, y + h - 2, corner); Px(x + 2, y + h - 2, corner); Px(x + 1, y + h - 3, corner);
+            Px(x + w - 2, y + h - 2, corner); Px(x + w - 3, y + h - 2, corner); Px(x + w - 2, y + h - 3, corner);
         }
 
         /// <summary>カードの全文 (旧画面の説明の帯と同じ中身): 名前 → 印 (種類・条件・レア・使い捨て・常設・軸) → 効果 → 止まっている / 残す / 対象。</summary>
@@ -1315,7 +2325,14 @@ namespace UI.Game2D
             var dice = new List<string>(); for (int i = 0; i < s.enemyDiceCount; i++) dice.Add(s.ed[i].ToString());
             l.Add("敵の出目 " + string.Join("・", dice) + " (計 " + s.EnemyDiceSum + ")");
             l.Add("攻撃 " + s.eatk + (s.burst > 0 ? " + 烈炎 " + s.burst : "") + "  防御 " + s.edef);
-            l.Add("HP " + (_fx != null ? _fx.EnemyHp + "/" + _fx.EnemyMax : "-"));
+            string hpLine = "HP " + (_fx != null ? _fx.EnemyHp + "/" + _fx.EnemyMax : "-");
+            if (s.enemyShield > 0)
+            {
+                hpLine += "  シールド " + s.enemyShield;
+                if (s.enemyShieldReflectRate > 0f)
+                    hpLine += " (反射 " + Mathf.RoundToInt(s.enemyShieldReflectRate * 100f) + "%)";
+            }
+            l.Add(hpLine);
             l.Add("ターン " + s.turn + "  激化 " + s.Stage + (s.NextStageIn >= 0 ? " (次まで " + s.NextStageIn + ")" : " (最大)"));
             if (s.downGaugeMax > 0) l.Add("混乱 " + s.downGauge + "/" + s.downGaugeMax + " (満ちるまで " + Mathf.Max(0, s.downGaugeMax - s.downGauge) + ")"
                 + (s.downBreakNowKind == (int)CombatSystem.DownKind.Big ? " 今満たすと ダウン" : s.downBreakNowKind == (int)CombatSystem.DownKind.Stagger ? " 今満たすと よろめき"
@@ -1331,8 +2348,9 @@ namespace UI.Game2D
             var s = _sim; var l = new List<string> { "HP " + s.playerHp + "/" + s.playerMax + (Shield > 0 ? "  シールド " + Shield : "") };
             if (_hsKnown)
             {
-                l.Add("会心 " + Mathf.RoundToInt(_hs.critRate * 100f) + "% " + _hs.critMul.ToString("0.0") + "倍");
+                l.Add("会心 " + Mathf.RoundToInt(_hs.critRate * 100f) + "% " + _hs.critMul.ToString("0.0") + "倍" + (s.CurrentRenki > 0 ? "  練気 " + s.CurrentRenki : ""));
                 l.Add("攻撃 " + _hs.attack + "  防御 " + _hs.defense + "  貫通 " + _hs.pen);
+                if (s.HasDeckItems && s.CurrentDisposed > 0) l.Add("使い捨て使用 " + s.CurrentDisposed + "回");
                 if (_hs.consOutgoingPct > 0) l.Add("与ダメ +" + _hs.consOutgoingPct + "% (消耗品)");
                 if (_hs.toilCutPct > 0) l.Add(EventSystem.TimedEffects.BattleBoonRule.ToilName + " 与えるダメージ −" + _hs.toilCutPct + "%");
             }
@@ -1342,8 +2360,11 @@ namespace UI.Game2D
 
         private List<string> OrbTipLines()
         {
-            var s = _sim; var l = new List<string> { "充電 " + s.charge };
-            l.Add(s.canReroll ? "振り直す: 充電 " + s.rerollCost + " を払って全部の出目を振り直す (E)" : "いまは振り直せない");
+            var s = _sim; var l = new List<string>();
+            if (ShowCharge) l.Add("充電 " + s.charge);
+            if (s.canReroll && s.rerollsLeft > 0) l.Add("振り直す: 残り " + s.rerollsLeft + " 回 (E)");
+            else if (s.canReroll && s.gambleDie) l.Add("振り直す: HP −" + DiePassives.GambleHpCost + " で振り直す (E)");
+            else l.Add("いまは振り直せない");
             return l;
         }
 
@@ -1356,15 +2377,44 @@ namespace UI.Game2D
             return l;
         }
 
-        // ── 秘宝の列 (#320 の左上の列を液晶の中へ移した・仮置き) ──
-        //   中身は旧画面 (2026-11-16 に削除) の秘宝の列のまま。
-        //   見え方は本体 (ItemSystem.PassiveSkills.RelicLookup) が品ごとに返す: 状態 = 光っている間は縁を光らせ絵を少し明るく・数・使用済みは暗く /
-        //   出来事に反応する品 = 0.5 秒 (1 秒 8 コマの 4 コマ) 縁が光る / 【規則】の品 = 光らせない。
+        // ── 秘宝の列 (2.A 発動中のみ表示 + 18×18 RarityFrame + 2px 間隔 + ポップイン/退出/左詰め) ──
+        //   RelicMode.State: !v.spent && (v.lit || v.count > 0) の間のみ表示。1 戦闘 1 回消費時は 0.30s 暗転通知 → フェード退出 → 残存秘宝が滑らかに左詰め。
+        //   RelicMode.Pulse: RelicFireProbe 発火時に白金フラッシュでポップイン → 約 0.85s 保持 → フェード退出。
+        //   RelicMode.Quiet (【規則】) および未発動品: 上段へは出さず、全所持一覧は左上バッグから閲覧する。
+
+        private sealed class RelicSlotAnim
+        {
+            public string id;
+            public float x;            // RelicX からの現在相対 x (dot・滑らかに左詰め補間)
+            public float enterAt;      // ポップイン開始時刻 (初期シード時は -10f)
+            public float exitAt;       // 退出開始時刻 (<0 ならアクティブ)
+            public float flareAt;      // 1px 拡張フラッシュ輪の開始時刻
+            public bool spentExit;     // 1 戦闘 1 回消費による 0.30s 暗転→退出か
+            public bool isPulse;
+            public bool isSpent;
+            public int count;
+            public int lastCount;
+            public bool percent;
+            public float glow;
+            public ItemSystem.ItemRarity? rarity;
+            public int targetSlot;     // 0..RelicSlots-1 (-1 = フェード退出中または溢れ)
+        }
+
+        private const float RelicPopInSec = 0.18f;
+        private const float RelicPulseHoldSec = 0.85f;
+        private const float RelicSpentDimSec = 0.30f;
+        private const float RelicFadeOutSec = 0.26f;
+        private const float RelicFlareSec = 0.24f;
+        private const float RelicSlideSpeed = 95f;     // 20px / 95 ≈ 0.21s (60fps で ~1.6px/frame <= MaxStepPerFrame)
 
         private readonly List<string> _relics = new List<string>();
         private readonly Dictionary<string, float> _relicFlashAt = new Dictionary<string, float>();
-        private int _relicSig = -1; private bool _relicHooked;
-        private static readonly Color32 RelicGlow = new Color32(0xf0, 0xb4, 0x5a, 255);
+        private readonly List<RelicSlotAnim> _visRelics = new List<RelicSlotAnim>(24);
+        private readonly HashSet<string> _activeScratch = new HashSet<string>();
+        private int _relicSig = -1; private bool _relicHooked; private bool _relicBooted;
+        private int _relicOverflowCount; private bool _relicOverflowLit;
+        private static readonly Color32 RelicGlow = new Color32(0xf6, 0xce, 0x66, 255);
+        private static readonly Color32 RelicPulseCol = new Color32(0xff, 0xf6, 0xbc, 255);
 
         private void OnRelicFired(string id)
         {
@@ -1389,7 +2439,7 @@ namespace UI.Game2D
             if (own != null) unchecked { foreach (var id in own) sig = sig * 31 + (id ?? "").GetHashCode(); sig = sig * 31 + own.Count; }
             if (sig == _relicSig) return;
             _relicSig = sig; _relics.Clear();
-            if (own == null) return;
+            if (own == null) { _visRelics.Clear(); _relicBooted = false; return; }
             var db = ItemSystem.ItemDatabase.Instance;
             foreach (var id in own)
             {
@@ -1397,64 +2447,333 @@ namespace UI.Game2D
                 if (data != null && data.category == ItemSystem.ItemCategory.Weapon) continue;      // 武器は攻撃の絵で見えるので並べない
                 if (!_relics.Contains(id)) _relics.Add(id);
             }
+            for (int i = _visRelics.Count - 1; i >= 0; i--)
+                if (!_relics.Contains(_visRelics[i].id)) _visRelics.RemoveAt(i);
+            if (_relics.Count == 0) _relicBooted = false;
         }
 
-        private static int RelicSlots => (BattleLcdLayout.RelicRight - BattleLcdLayout.RelicX) / BattleLcdLayout.RelicPitch;
-        private RectInt RelicRect(int i) => new RectInt(BattleLcdLayout.RelicX + i * BattleLcdLayout.RelicPitch + LeftOff, BattleLcdLayout.RelicY + TopOff, 16, 16);
+        private static int RelicSlots => Mathf.Max(1, (BattleLcdLayout.RelicRight - BattleLcdLayout.RelicX) / BattleLcdLayout.RelicPitch);
+        private RectInt RelicRect(int i) => new RectInt(BattleLcdLayout.RelicX + i * BattleLcdLayout.RelicPitch + LeftOff, BattleLcdLayout.RelicY + TopOff, 18, 18);
+        private RectInt RelicAnimRect(RelicSlotAnim vr) => new RectInt(BattleLcdLayout.RelicX + Mathf.RoundToInt(vr.x) + LeftOff, BattleLcdLayout.RelicY + TopOff, 18, 18);
+
         private int RelicAt(Vector2 d)
         {
-            int shown = _relics.Count <= RelicSlots ? _relics.Count : RelicSlots - 1;
-            for (int i = 0; i < shown; i++) if (In(d, RelicRect(i))) return i;
+            for (int i = 0; i < _visRelics.Count; i++)
+            {
+                var vr = _visRelics[i];
+                if (vr.targetSlot < 0) continue;
+                if (In(d, RelicAnimRect(vr))) return i;
+            }
             return -1;
         }
 
-        private float RelicFlash(string id)
+        private RelicSlotAnim FindVisRelic(string id)
         {
-            if (!_relicFlashAt.TryGetValue(id, out var t0)) return 0f;
-            int step = (int)((Time.unscaledTime - t0) * 8f);
-            return step < 0 || step >= 4 ? 0f : (4 - step) / 4f;
+            for (int i = 0; i < _visRelics.Count; i++) if (_visRelics[i].id == id) return _visRelics[i];
+            return null;
+        }
+
+        private void StepRelics(float now, float dt)
+        {
+            if (_relics.Count == 0) { _visRelics.Clear(); _relicOverflowCount = 0; return; }
+            var env = Env();
+            var db = ItemSystem.ItemDatabase.Instance;
+            _activeScratch.Clear();
+
+            // 1) 発動中の State / Pulse を走査して追加・更新 (Quiet と非発動は除外)
+            for (int i = 0; i < _relics.Count; i++)
+            {
+                var id = _relics[i];
+                var mode = ItemSystem.PassiveSkills.RelicLookup.ModeOf(id, env, out var v);
+                if (mode == ItemSystem.PassiveSkills.RelicMode.Quiet) continue;
+
+                bool active = false;
+                bool isPulse = mode == ItemSystem.PassiveSkills.RelicMode.Pulse;
+                float glow = 0f;
+                float pulseT0 = -10f;
+                if (!isPulse)
+                {
+                    active = !v.spent && (v.lit || v.count > 0);
+                    glow = v.lit ? 0.65f : (v.count > 0 ? 0.45f : 0f);
+                }
+                else if (_relicFlashAt.TryGetValue(id, out pulseT0))
+                {
+                    float age = now - pulseT0;
+                    if (age >= 0f && age < RelicPulseHoldSec)
+                    {
+                        active = true;
+                        glow = Mathf.Lerp(1.0f, 0.55f, age / RelicPulseHoldSec);
+                    }
+                }
+
+                if (!active) continue;
+                _activeScratch.Add(id);
+
+                var slot = FindVisRelic(id);
+                var data = db != null ? db.GetItem(id) : null;
+                ItemSystem.ItemRarity? rar = data != null ? (ItemSystem.ItemRarity?)data.rarity : null;
+
+                if (slot == null)
+                {
+                    slot = new RelicSlotAnim
+                    {
+                        id = id,
+                        x = -1f,      // 後段で初期スロット位置を確定
+                        enterAt = isPulse ? pulseT0 : (_relicBooted ? now : -10f),
+                        exitAt = -1f,
+                        flareAt = (_relicBooted || isPulse) ? (isPulse ? pulseT0 : now) : -10f,
+                        spentExit = false,
+                        isPulse = isPulse,
+                        isSpent = false,
+                        count = isPulse ? -1 : v.count,
+                        lastCount = isPulse ? -1 : v.count,
+                        percent = !isPulse && v.percent,
+                        glow = glow,
+                        rarity = rar,
+                        targetSlot = -1,
+                    };
+                    _visRelics.Add(slot);
+                }
+                else
+                {
+                    bool reviving = slot.exitAt >= 0f;
+                    slot.exitAt = -1f;
+                    slot.spentExit = false;
+                    slot.isSpent = false;
+                    slot.isPulse = isPulse;
+                    slot.rarity = rar;
+                    slot.glow = glow;
+                    if (reviving) { slot.enterAt = now; slot.flareAt = isPulse ? pulseT0 : now; }
+                    if (isPulse)
+                    {
+                        if (pulseT0 > slot.flareAt + 0.01f) slot.flareAt = pulseT0;
+                        slot.count = -1;
+                        slot.percent = false;
+                    }
+                    else
+                    {
+                        if (v.count > slot.lastCount && slot.lastCount >= 0 && _relicBooted) slot.flareAt = now;
+                        slot.count = v.count;
+                        slot.lastCount = v.count;
+                        slot.percent = v.percent;
+                    }
+                }
+            }
+
+            // 2) 非発動になったエントリの退出開始＆完了削除
+            for (int i = _visRelics.Count - 1; i >= 0; i--)
+            {
+                var sl = _visRelics[i];
+                if (_activeScratch.Contains(sl.id)) continue;
+                if (sl.exitAt < 0f)
+                {
+                    var mode = ItemSystem.PassiveSkills.RelicLookup.ModeOf(sl.id, env, out var v);
+                    bool spent = mode == ItemSystem.PassiveSkills.RelicMode.State && v.spent;
+                    sl.exitAt = now;
+                    sl.spentExit = spent;
+                    sl.isSpent = spent;
+                    sl.glow = 0f;
+                }
+                float exitDur = sl.spentExit ? (RelicSpentDimSec + RelicFadeOutSec) : RelicFadeOutSec;
+                if (now - sl.exitAt >= exitDur)
+                    _visRelics.RemoveAt(i);
+            }
+
+            // 3) 整列順: State を先・Pulse を右端側へ (同種内は既存順維持)
+            //    スロット確保対象 = アクティブ中 + spentExit の暗転保持 0.30s 中
+            int maxSlots = RelicSlots;
+            int totalKeep = 0;
+            for (int i = 0; i < _visRelics.Count; i++)
+            {
+                var sl = _visRelics[i];
+                bool holdsSlot = sl.exitAt < 0f || (sl.spentExit && (now - sl.exitAt) < RelicSpentDimSec);
+                if (holdsSlot) totalKeep++;
+            }
+            int shownCap = totalKeep <= maxSlots ? maxSlots : maxSlots - 1;
+            _relicOverflowCount = Mathf.Max(0, totalKeep - shownCap);
+            _relicOverflowLit = false;
+
+            int assign = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool wantPulse = pass == 1;
+                for (int i = 0; i < _visRelics.Count; i++)
+                {
+                    var sl = _visRelics[i];
+                    if (sl.isPulse != wantPulse) continue;
+                    bool holdsSlot = sl.exitAt < 0f || (sl.spentExit && (now - sl.exitAt) < RelicSpentDimSec);
+                    if (!holdsSlot) { sl.targetSlot = -1; continue; }
+                    if (assign < shownCap)
+                    {
+                        sl.targetSlot = assign++;
+                        float targetX = sl.targetSlot * BattleLcdLayout.RelicPitch;
+                        if (sl.x < 0f || !_relicBooted) sl.x = targetX;
+                        else sl.x = Mathf.MoveTowards(sl.x, targetX, RelicSlideSpeed * dt);
+                    }
+                    else
+                    {
+                        sl.targetSlot = -1;
+                        if (sl.glow > 0f) _relicOverflowLit = true;
+                    }
+                }
+            }
+            _relicBooted = true;
         }
 
         private void DrawRelics()
         {
-            if (_relics.Count == 0) return;
-            int slots = RelicSlots, n = _relics.Count, shown = n <= slots ? n : slots - 1, more = n - shown;
-            var env = Env(); bool anyHidden = false;
-            for (int i = 0; i < n; i++)
+            if (_visRelics.Count == 0) return;
+            float now = Time.unscaledTime;
+            int glintTick = Mathf.FloorToInt(now * 24f);
+            int maxSlots = RelicSlots;
+            int shownSlots = _relicOverflowCount > 0 ? maxSlots - 1 : maxSlots;
+
+            // 先に退出フェード中を描き、アクティブ・左詰め中の秘宝を前面に重ねる
+            for (int layer = 0; layer < 2; layer++)
             {
-                var id = _relics[i];
-                var mode = ItemSystem.PassiveSkills.RelicLookup.ModeOf(id, env, out var v);
-                float glow = mode == ItemSystem.PassiveSkills.RelicMode.State ? (v.lit ? 0.75f : 0f) : mode == ItemSystem.PassiveSkills.RelicMode.Pulse ? RelicFlash(id) : 0f;
-                if (i >= shown) { if (glow > 0f) anyHidden = true; continue; }
-                var r = RelicRect(i);
-                var icon = Game2DKit.ItemIcon(id);
-                float k = mode == ItemSystem.PassiveSkills.RelicMode.State && v.spent ? 0.45f : glow > 0f ? 1f + 0.15f * glow : 1f;
-                Rect(r.x - 1, r.y - 1, 18, 18, Edge);
-                if (icon != null) StampSrc(icon, r.x, r.y, 16, 16, k);
-                else { string nm = ItemSystem.ItemDatabase.DisplayNameOf(id) ?? id; Txt(nm.Length > 0 ? nm.Substring(0, 1) : "?", r.x + 2, r.y + 2, Bone, false); }
-                if (glow > 0f && !(mode == ItemSystem.PassiveSkills.RelicMode.State && v.spent))
+                bool drawActiveLayer = layer == 1;
+                for (int i = 0; i < _visRelics.Count; i++)
                 {
-                    var gc = C(RelicGlow);
-                    _c.Rect(r.x - 1, r.y - 1, 18, 1, gc, glow, true);
-                    _c.Rect(r.x - 1, r.y + 16, 18, 1, gc, glow, true);
-                    _c.Rect(r.x - 1, r.y, 1, 16, gc, glow, true);
-                    _c.Rect(r.x + 16, r.y, 1, 16, gc, glow, true);
+                    var sl = _visRelics[i];
+                    bool isFadingOut = sl.exitAt >= 0f && (!sl.spentExit || (now - sl.exitAt) >= RelicSpentDimSec);
+                    if (isFadingOut == drawActiveLayer) continue;
+                    if (!isFadingOut && sl.targetSlot < 0) continue;
+                    if (sl.x < 0f) continue;
+
+                    float alpha = 1f;
+                    float yOff = 0f;
+                    if (sl.exitAt >= 0f)
+                    {
+                        float eAge = now - sl.exitAt;
+                        if (sl.spentExit && eAge < RelicSpentDimSec)
+                        {
+                            alpha = 0.92f;
+                            yOff = 0f;
+                        }
+                        else
+                        {
+                            float fAge = sl.spentExit ? (eAge - RelicSpentDimSec) : eAge;
+                            float u = Mathf.Clamp01(fAge / RelicFadeOutSec);
+                            alpha = 1f - u;
+                            yOff = u * 4f;
+                        }
+                    }
+                    else
+                    {
+                        float inAge = now - sl.enterAt;
+                        if (inAge >= 0f && inAge < RelicPopInSec)
+                        {
+                            float u = inAge / RelicPopInSec;
+                            float eu = 1f - (1f - u) * (1f - u) * (1f - u);
+                            alpha = Mathf.Lerp(0.35f, 1f, eu);
+                            yOff = -(1f - eu) * 5f;
+                        }
+                    }
+                    if (alpha <= 0.02f) continue;
+
+                    float flare = 0f;
+                    float flAge = now - sl.flareAt;
+                    if (flAge >= 0f && flAge < RelicFlareSec && !sl.isSpent)
+                        flare = 1f - flAge / RelicFlareSec;
+
+                    int xi = BattleLcdLayout.RelicX + Mathf.RoundToInt(sl.x) + LeftOff;
+                    int yi = BattleLcdLayout.RelicY + Mathf.RoundToInt(yOff) + TopOff;
+
+                    // 1) ポップイン / Pulse 発火 / 数増加時の 1px 拡張フラッシュ輪
+                    if (flare > 0.05f)
+                    {
+                        int ex = Mathf.RoundToInt((1f - flare) * 4f);
+                        var fc = C(RelicPulseCol);
+                        float fa = flare * 0.78f * alpha;
+                        _c.Rect(xi - 1 - ex, yi - 1 - ex, 20 + ex * 2, 1, fc, fa, true);
+                        _c.Rect(xi - 1 - ex, yi + 18 + ex, 20 + ex * 2, 1, fc, fa, true);
+                        _c.Rect(xi - 1 - ex, yi - ex, 1, 18 + ex * 2, fc, fa, true);
+                        _c.Rect(xi + 18 + ex, yi - ex, 1, 18 + ex * 2, fc, fa, true);
+                    }
+
+                    // 2) 控えめな落影 + 18×18 暗井戸 (明暗どちらの背景でも視認性確保)
+                    _c.Rect(xi + 1, yi + 1, 18, 18, C(Edge), 0.62f * alpha, false);
+                    _c.Rect(xi, yi, 18, 18, new Col(16, 14, 18), 0.90f * alpha, false);
+
+                    // 3) 16×16 秘宝アイコン本体
+                    var icon = Game2DKit.ItemIcon(sl.id);
+                    float bright = sl.isSpent ? 0.48f : (sl.isPulse ? 1.12f : (sl.glow > 0f ? 1.06f : 1f));
+                    if (icon != null) StampSrcAlpha(icon, xi + 1, yi + 1, 16, 16, bright, alpha);
+                    else if (alpha > 0.35f)
+                    {
+                        string nm = ItemSystem.ItemDatabase.DisplayNameOf(sl.id) ?? sl.id;
+                        Txt(nm.Length > 0 ? nm.Substring(0, 1) : "?", xi + 3, yi + 3, Bone, false);
+                    }
+
+                    // 4) 18×18 RarityFrame (銅/銀/金/伝説 + 伝説回転光沢)
+                    var frame = sl.rarity.HasValue ? Game2DKit.RarityFrame(sl.rarity.Value) : null;
+                    if (frame != null)
+                    {
+                        StampSrcAlpha(frame, xi, yi, 18, 18, sl.isSpent ? 0.58f : (1f + 0.14f * sl.glow), alpha);
+                        if (sl.rarity.Value == ItemSystem.ItemRarity.LEGENDARY && !sl.isSpent && alpha > 0.7f)
+                        {
+                            // 18×18 枠外周を走る控えめな伝説ハイライト光点
+                            int per = (glintTick + i * 11) % 68;
+                            int gx = per < 18 ? per : per < 35 ? 17 : per < 52 ? 17 - (per - 35) : 0;
+                            int gy = per < 18 ? 0 : per < 35 ? per - 17 : per < 52 ? 17 : 17 - (per - 51);
+                            _c.Put(xi + gx, yi + gy, new Col(255, 252, 232), 0.85f * alpha, true);
+                        }
+                    }
+                    else
+                    {
+                        var ec = C(Edge);
+                        _c.Rect(xi, yi, 18, 1, ec, alpha, false);
+                        _c.Rect(xi, yi + 17, 18, 1, ec, alpha, false);
+                        _c.Rect(xi, yi + 1, 1, 16, ec, alpha, false);
+                        _c.Rect(xi + 17, yi + 1, 1, 16, ec, alpha, false);
+                    }
+
+                    // 5) 発動中の金発光リム + ポップイン瞬間の白金フラッシュ
+                    if (sl.glow > 0.02f && !sl.isSpent)
+                    {
+                        var gc = C(flare > 0.25f ? RelicPulseCol : RelicGlow);
+                        float ga = sl.glow * alpha * 0.62f;
+                        _c.Rect(xi, yi, 18, 1, gc, ga, true);
+                        _c.Rect(xi, yi + 17, 18, 1, gc, ga, true);
+                        _c.Rect(xi, yi + 1, 1, 16, gc, ga, true);
+                        _c.Rect(xi + 17, yi + 1, 1, 16, gc, ga, true);
+                    }
+                    if (flare > 0.45f)
+                        _c.Rect(xi + 1, yi + 1, 16, 16, new Col(255, 250, 224), (flare - 0.45f) * 0.85f * alpha, true);
+
+                    // 6) State カウント数値 (右下・消費済みや透過退出終盤は非表示)
+                    if (!sl.isPulse && !sl.isSpent && sl.count >= 0 && alpha > 0.35f)
+                        TxtR(sl.count + (sl.percent ? "%" : ""), xi + 18, yi + 8, Gold2);
+
+                    // 7) ホバー下線
+                    if (_hoverRelic == i && !isFadingOut)
+                        Rect(xi + 1, yi + 18, 16, 1, Bone);
                 }
-                if (mode == ItemSystem.PassiveSkills.RelicMode.State && v.count >= 0) TxtR(v.count + (v.percent ? "%" : ""), r.x + 18, r.y + 7, Gold2);
-                if (_hoverRelic == i) Rect(r.x, r.y + 17, 16, 1, Bone);
             }
-            if (more > 0) Txt("+" + more, RelicRect(shown).x, RelicRect(shown).y + 2, anyHidden ? Chg : DimC);
+
+            if (_relicOverflowCount > 0)
+            {
+                var or = RelicRect(shownSlots);
+                Txt("+" + _relicOverflowCount, or.x, or.y + 3, _relicOverflowLit ? Chg : DimC);
+            }
         }
 
-        /// <summary>KitSrc (上の行から) を w×h へ打つ (同じ大きさなら写すだけ・拡大縮小しない)。</summary>
-        private void StampSrc(KitSrc s, int x, int y, int w, int h, float k)
+        /// <summary>KitSrc (上の行から) を w×h へアルファ付きで打つ (2.A 秘宝列のフェード・RarityFrame 合成用)。</summary>
+        private void StampSrcAlpha(KitSrc s, int x, int y, int w, int h, float k, float alpha)
         {
+            if (alpha <= 0.01f) return;
             for (int j = 0; j < h; j++)
+            {
+                int sy = (j * s.h / h) * s.w;
                 for (int i = 0; i < w; i++)
                 {
-                    var c = s.px[(j * s.h / h) * s.w + (i * s.w / w)]; if (c.a < 128) continue;
-                    Px(x + i, y + j, ScaleRgb(c, k));
+                    var c = s.px[sy + (i * s.w / w)];
+                    if (c.a < 16) continue;
+                    float fa = (c.a / 255f) * alpha;
+                    if (fa >= 0.99f) Px(x + i, y + j, ScaleRgb(c, k));
+                    else _c.Put(x + i, y + j, C(ScaleRgb(c, k)), fa, false);
                 }
+            }
         }
 
         private static List<string> RelicTipLines(string id, out int head)

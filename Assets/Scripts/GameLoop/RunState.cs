@@ -372,6 +372,8 @@ namespace GameLoop
         public int RunEarnedTokens => runEarnedTokens;
         /// <summary>ラン敗北時の死因 1 行サマリー（UI 参照用・null 非返却）。</summary>
         public string DeathSummary => runDeathSummary ?? "";
+        /// <summary>整備盤スナップショットを設定する（テスト・復元用。RunSave.Schema() 互換のためフィールド自体は internal のまま維持）。</summary>
+        public void SetMetaBoardSnapshot(MetaProgression.MetaBoardSnapshot snapshot) => metaBoardSnapshot = snapshot;
         /// <summary>カードを受けた後に呼ぶ (種類ごとの値を作り直させる)。</summary>
         public void InvalidateCardChallenge() => _cardMap = null;
         /// <summary>カードのランなら受けたカード (種類 → カード)、 そうでなければ null。</summary>

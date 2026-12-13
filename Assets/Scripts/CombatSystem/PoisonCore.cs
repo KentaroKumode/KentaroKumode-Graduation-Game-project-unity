@@ -42,22 +42,22 @@ namespace CombatSystem
         /// <summary>〈劇毒の火薬庫〉: 1 ターンに与えた毒の合計がこれ以上、かつ敵の毒が <see cref="MagazineMinPoison"/> 以上になったら即座に起爆 (2026-11-27 即時化)。</summary>
         public const int MagazineGiven = 8, MagazineMinPoison = 18;
         /// <summary>〈遅効の毒刃〉: この戦闘で起爆した回数 1 回につき、 起爆のダメージ +% (最大 +150%・2026-11-26 上限追加) / 劇症後の即死ライン倍率 (毒 × 2、ボスは半分 = × 1)。</summary>
-        public const int SlowBladePctPerDetonate = 30, SlowBladeMaxPct = 150, SlowBladeKillMul = 2;
+        public const int SlowBladePctPerDetonate = 15, SlowBladeMaxPct = 60, SlowBladeKillMul = 2;   // Phase 3 R2: 20/80 → 15/60
         /// <summary>〈骨溶かしの黒油〉: ダウン中の毒のダメージ・起爆の倍率。</summary>
         public const int OilDownMul = 2;
         /// <summary>【起爆】でボスの次の目盛りを上げる割合 (起爆のダメージの %) / 〈骨溶かしの黒油〉: ボスをダウンさせたとき敵に与える毒 (2026-11-25 neon answer_gauge)。</summary>
         public const int OilDownPoison = 8;
-        /// <summary>〈瘴気の外套〉: 受けるダメージ −35% の毒 / ターンの終わりの消費しない起爆 (威力 50%) の毒。</summary>
-        public const int MantleNeed = 15, MantleCutPct = 35, MantleEchoNeed = 25, MantleEchoPct = 50;
+        /// <summary>〈瘴気の外套〉: 受けるダメージ −25% の毒 (8) / ターンの終わりの消費しない起爆 (威力 50%) の毒 (15) (2026-12-11: 15/35/25 → 8/25/15)。</summary>
+        public const int MantleNeed = 8, MantleCutPct = 25, MantleEchoNeed = 15, MantleEchoPct = 50;
         /// <summary>〈毒溜まりの主〉: ターン開始の毒のダメージが 2 回になる毒。</summary>
-        public const int PoolNeed = 20;
+        public const int PoolNeed = 10;
         /// <summary>出来事 OnPoisonTick を配っている間 1: この毒のダメージの後に毒が減る (ターン開始の 1 回目だけ・〈瘴気溜まりの壺〉が読む)。
         /// 〈廃庭の霧吹き〉の分・〈毒溜まりの主〉の 2 回目は 0。</summary>
         public const string DecayTickKey = "psn.decayTick";
         /// <summary>〈麻痺の吹き矢〉: 敵の防御を全部無視する毒。</summary>
         public const int BlowpipeIgnoreAt = 12;
         /// <summary>5d の量: 〈緑染みの小刀〉毒 / 回数 ・〈蛇血瓶〉毒 / 目 / 回数・〈毒見役の小匙〉毒 / HP・〈毒棘の小盾〉ブロック。</summary>
-        public const int KnifePoison = 3, KnifeMax = 3, SerpentPoison = 4, SerpentFace = 4, SerpentMax = 3, TasterPoison = 3, TasterHeal = 1, ThornBlock = 6;
+        public const int KnifePoison = 2, KnifeMax = 3, SerpentPoison = 3, SerpentFace = 4, SerpentMax = 3, TasterPoison = 3, TasterHeal = 1, ThornBlock = 6;   // Phase 3 R2: 小刀 3→2・蛇血瓶 4→3
 
         /// <summary>起爆で消費する毒 (1/3・切り上げ)。</summary>
         public static int Spend(int poison) => poison > 0 ? (poison + SpendDiv - 1) / SpendDiv : 0;

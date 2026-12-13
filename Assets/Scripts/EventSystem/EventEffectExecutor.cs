@@ -34,6 +34,14 @@ namespace EventSystem
             /// 画面 (選んだ後の文) と戦記 (記録の文) が分岐ごとの文を選ぶのに使う (<c>EventChoice.PostFlavorFor</c> / <c>DigestFor</c>)。
             /// 1 選択肢に確率分岐は 1 つ (解析がそう作る) なので、 最初に引いたものを残す。</summary>
             public int pickedBranch = -1;
+            /// <summary>賽ロールの詳細結果 (UI の v8b 2 個振り演出へ渡す・2026-12-12)。</summary>
+            public bool hasDieRoll;
+            public string dieRollDieId;
+            public EventDieRollKind dieRollKind;
+            public int dieRollTarget;
+            public int dieRollD1;
+            public int dieRollD2;
+            public bool dieRollSuccess;
             /// <summary>不安定化 (2026-11-13・GAME.md §5-12): この実行で得た秘宝の数 (秘宝を得る・N つから選ぶ・止まらない時計・品の指定で秘宝)。</summary>
             public int relicsGained;
             /// <summary>不安定化: この実行で起きた、 秘宝のほかの<b>持ち物が増える</b>得の効果の数 (<see cref="NoteGain"/> 経由・
@@ -556,15 +564,50 @@ namespace EventSystem
             return best;
         }
 
-        /// <summary>賽ロール (2026-11-20): 装備中の賽を 1 回振る (面は一様・戦闘の振り方と同じ)。 目標値以上なら branches[0] (成功)、 未満なら branches[1] (失敗)。
-        /// 引いた側を pickedBranch に渡す (選んだ後の文・記録の文を「||」で成功・失敗に分けられる)。</summary>
+        /// <summary>賽ロール (2026-11-20 / 2026-12-12 2 個振り 5 種拡張):
+        /// SingleAtLeast は旧 1 回振り、それ以外は装備中の賽を独立一様に 2 回振り (<c>"event.dieRoll"</c> を 2 回消費)、
+        /// 条件を満たせば branches[0] (成功)、満たさなければ branches[1] (失敗) を実行する。
+        /// 結果の d1/d2/成否を ExecutionResult へ格納し、UI が v8b 演出を再生できるようにする。</summary>
         private static void ExecuteDieRoll(EventEffect eff, RunState run, ExecutionResult result)
         {
             if (eff.branches == null || eff.branches.Count == 0) return;
-            var faces = GameLoop.EquippedDie.FacesOf(GameLoop.EquippedDie.IdOf(run));
-            int face = faces[GameLoop.GameRng.Range(0, faces.Length, "event.dieRoll")];
-            int picked = face >= eff.amount ? 0 : 1;
-            result.log.Add($"〈{GameLoop.EquippedDie.Label(GameLoop.EquippedDie.IdOf(run))}〉を振った: {face}（{eff.amount} 以上で成功）→ {(picked == 0 ? "成功" : "失敗")}");
+            string dieId = GameLoop.EquippedDie.IdOf(run);
+            var faces = GameLoop.EquippedDie.FacesOf(dieId);
+            string label = GameLoop.EquippedDie.Label(dieId);
+            int picked;
+            if (eff.dieRollKind == EventDieRollKind.SingleAtLeast)
+            {
+                int face = faces[GameLoop.GameRng.Range(0, faces.Length, "event.dieRoll")];
+                bool ok = face >= eff.amount;
+                picked = ok ? 0 : 1;
+                result.hasDieRoll = true;
+                result.dieRollDieId = dieId;
+                result.dieRollKind = eff.dieRollKind;
+                result.dieRollTarget = eff.amount;
+                result.dieRollD1 = face;
+                result.dieRollD2 = face;
+                result.dieRollSuccess = ok;
+                result.log.Add($"〈{label}〉を振った: {face}（{eff.amount} 以上で成功）→ {(ok ? "成功" : "失敗")}");
+            }
+            else
+            {
+                int d1 = faces[GameLoop.GameRng.Range(0, faces.Length, "event.dieRoll")];
+                int d2 = faces[GameLoop.GameRng.Range(0, faces.Length, "event.dieRoll")];
+                bool ok = EventEffectRoles.EvaluateDieRoll2(d1, d2, eff.dieRollKind, eff.amount);
+                picked = ok ? 0 : 1;
+                result.hasDieRoll = true;
+                result.dieRollDieId = dieId;
+                result.dieRollKind = eff.dieRollKind;
+                result.dieRollTarget = eff.amount;
+                result.dieRollD1 = d1;
+                result.dieRollD2 = d2;
+                result.dieRollSuccess = ok;
+                string cond = EventEffectRoles.DieRollConditionShort(eff.dieRollKind, eff.amount);
+                string rollDesc = (eff.dieRollKind == EventDieRollKind.SumAtLeast || eff.dieRollKind == EventDieRollKind.SumAtMost)
+                    ? $"{d1}・{d2}（計 {d1 + d2} / {cond}）"
+                    : $"{d1}・{d2}（{cond}）";
+                result.log.Add($"〈{label}〉を振った: {rollDesc}→ {(ok ? "成功" : "失敗")}");
+            }
             ExecutePickedBranch(eff, picked, run, result);
         }
 

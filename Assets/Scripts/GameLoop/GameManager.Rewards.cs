@@ -695,6 +695,16 @@ namespace GameLoop
         public bool HasPendingRewardChoice
             => CurrentPhase == GamePhase.Reward && rewardChoiceIndex < pendingRewardChoices.Count;
 
+        /// <summary>未解決のドロップの択の残り数。</summary>
+        public int PendingRewardChoiceCount
+            => CurrentPhase == GamePhase.Reward ? System.Math.Max(0, pendingRewardChoices.Count - rewardChoiceIndex) : 0;
+
+        /// <summary>残っているドロップの択をすべて見送る (吊り下げ報酬ボードのスキップ操作用)。</summary>
+        public void SkipPendingRewardChoices()
+        {
+            if (CurrentPhase == GamePhase.Reward) rewardChoiceIndex = pendingRewardChoices.Count;
+        }
+
         /// <summary>現在提示中の択のアイテムID (最大 <see cref="RewardOfferSize"/>)。残っていなければ空。</summary>
         public System.Collections.Generic.IReadOnlyList<string> CurrentRewardChoice
             => HasPendingRewardChoice ? pendingRewardChoices[rewardChoiceIndex] : (System.Collections.Generic.IReadOnlyList<string>)System.Array.Empty<string>();

@@ -55,11 +55,11 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>呼雷粉: 振り直しを 1 回行うたび、 充電 +4 (1 ターン最大 2 回)。 振り直しは OnPostRoll より前に済む。</summary>
+    /// <summary>呼雷粉: 振り直しを 1 回行うたび、 充電 +8 (1 ターン最大 2 回)。 振り直しは OnPostRoll より前に済む。</summary>
     public class ThunderPowder : IPassiveSkillEffect
     {
         public string SkillId => "呼雷粉";
-        public const int Per = 4, MaxPerTurn = 2;
+        public const int Per = 8, MaxPerTurn = 2;
         public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -72,7 +72,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ChargedCuirass : IPassiveSkillEffect
     {
         public string SkillId => "帯電の胸甲";
-        public const int Every = 5, Block = 5, MaxPerTurn = 3;
+        public const int Every = 4, Block = 6, MaxPerTurn = 3;
         public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
             => Chg.Block(ctx, Block * Chg.NewSteps(ctx, "chg.cuirass", Every, MaxPerTurn), SkillId);
@@ -100,16 +100,16 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>継ぎ足しの蓄電瓶: 充電の端子に挿したダイス 1 個につき、 充電 +3。</summary>
+    /// <summary>継ぎ足しの蓄電瓶: 防御または補助のカードに挿したダイス 1 個につき、 充電 +2 (1 ターン最大 +4)。</summary>
     public class ToppedJar : IPassiveSkillEffect
     {
         public string SkillId => "継ぎ足しの蓄電瓶";
-        public const int PerDie = 3;
+        public const int PerDie = 2, MaxPerTurn = 4;
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
-            int n = Rw.Count(ctx, MutualKeys.ChargeDiceCount);
-            if (n > 0) ctx.AddCharge(PerDie * n);
+            int n = Rw.Count(ctx, MutualKeys.BlockDiceCount) + Rw.Count(ctx, MutualKeys.SpecialDiceCount);
+            if (n > 0) ctx.AddCharge(System.Math.Min(MaxPerTurn, PerDie * n));
         }
     }
 
@@ -138,7 +138,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class FlintNeedle : IPassiveSkillEffect
     {
         public string SkillId => "火打ちの針";
-        public const int Per = 2, MaxPerTurn = 3;
+        public const int Per = 3, MaxPerTurn = 3;
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -210,7 +210,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class StorageGauntlet : IPassiveSkillEffect
     {
         public string SkillId => "蓄電の小手";
-        public const int Every = 5, Atk = 4;
+        public const int Every = 4, Atk = 5;
         public PassiveSkillTrigger[] Triggers => Rw.ChargeSpend;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -219,15 +219,17 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>引き直しの撃鉄: 振り直すたび、 このターンの次の 1 撃の基礎攻撃 +7 (そのターン累積・最初の 1 撃へ・ctx.firstHitAttackBonus)。</summary>
+    /// <summary>引き直しの撃鉄: 【再起動】を行うたび、 そのターンの攻撃の撃の基礎攻撃 +7 (そのターン累積・OnWired で反映)。</summary>
     public class RerollHammer : IPassiveSkillEffect
     {
         public string SkillId => "引き直しの撃鉄";
         public const int AtkPerReroll = 7;
-        public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
+        public PassiveSkillTrigger[] Triggers => Rw.Wired;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
-            if (ctx.rerollsThisTurn > 0) ctx.firstHitAttackBonus += AtkPerReroll * ctx.rerollsThisTurn;
+            int rebs = (int)ctx.GetAccumulated(ChargeCore.RebootsTurnNumKey) == ctx.currentTurn
+                     ? (int)ctx.GetAccumulated(ChargeCore.RebootsTurnKey) : 0;
+            if (rebs > 0) ctx.AddPlayerAttackOrDiceBonus(AtkPerReroll * rebs);
         }
     }
 
@@ -289,7 +291,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ScorchedWire : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.ChargeScorchedWire;
-        public const int Mul = 4, MaxPerTurn = 90, RebootCapAdd = 30, RebootZap = 16;
+        public const int Mul = 5, MaxPerTurn = 110, RebootCapAdd = 30, RebootZap = 22;
         public const string HeldKey = "chg.scorch.held";
         private const string Key = "chg.scorch";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnChargeSpend };
@@ -342,7 +344,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ThunderSpear : IPassiveSkillEffect
     {
         public string SkillId => "雷神槍";
-        public const int Need = 8, PctPer = 6;
+        public const int Need = 4, PctPer = 10;
         public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -372,12 +374,12 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>溜め撃ちの誘導コイル (2026-11-26 再起動累計型へ変更): この戦闘で充電を消費した回数を数え、 3 回ごとに「20 + この戦闘の【再起動】累計回数 × 12」(最大 140) の防御無視ダメージと、
-    /// このターンの【再起動】の撃すべてと次の 1 撃の最終与ダメージ +50% (1 ターン最大 2 回)。</summary>
+    /// <summary>溜め撃ちの誘導コイル (2026-12-11: 回数 3 回 → 累計充電 8 消費ごと): この戦闘で充電を累計 8 消費するたび、
+    /// 「20 + この戦闘の【再起動】累計回数 × 12」(最大 140) の防御無視ダメージと、このターンの【再起動】の撃すべてと次の 1 撃の最終与ダメージ +50% (1 ターン最大 2 回)。</summary>
     public class FourthStrikeCore : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.ChargeFourthCoil;
-        public const int Every = 3, BaseDmg = 20, PerRebootDmg = 12, MaxDmg = 140, NextPct = 50, MaxPerTurn = 2;
+        public const int Every = 6, BaseDmg = 30, PerRebootDmg = 18, MaxDmg = 180, NextPct = 65, MaxPerTurn = 2;
         public const string CountKey = "chg.four";
         private const string PendingKey = "chg.four.next", TurnKey = "chg.four.turn";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnChargeSpend, PassiveSkillTrigger.OnPreDealDamage };
@@ -400,26 +402,33 @@ namespace ItemSystem.PassiveSkills.Effects
                 ctx.hitFinalDamagePct += NextPct;
                 return;
             }
-            int c = Rw.Count(ctx, CountKey) + 1;
-            ctx.accumulatedValues[CountKey] = c;
-            if (c % Every != 0) return;
+            int spentNow = Kw.EventAmount(ctx);
+            if (spentNow <= 0) return;
+            int prev = Rw.Count(ctx, CountKey);
+            int next = prev + spentNow;
+            ctx.accumulatedValues[CountKey] = next;
+            int triggers = next / Every - prev / Every;
+            if (triggers <= 0) return;
             int done = Chg.TurnN(ctx, TurnKey);
-            if (done >= MaxPerTurn) return;
-            Chg.SetTurnN(ctx, TurnKey, done + 1);
             int reboots = (int)ctx.GetAccumulated(ChargeCore.RebootsBattleKey);
             int dmg = DamageFor(reboots);
-            if (dmg > 0 && ctx.enemyCurrentHP > 0) Kw.DamageEnemy(ctx, dmg);
-            Kw.Add(ctx, PendingKey, 1);
-            Rw.Log($"[溜め撃ちの誘導コイル] 充電を使った {c} 回目 (再起動累計 {reboots}) → {dmg} (防御無視)・再起動撃と次の 1 撃 +50%");
+            for (int k = 0; k < triggers && done < MaxPerTurn; k++)
+            {
+                done++;
+                Chg.SetTurnN(ctx, TurnKey, done);
+                if (dmg > 0 && ctx.enemyCurrentHP > 0) Kw.DamageEnemy(ctx, dmg);
+                Kw.Add(ctx, PendingKey, 1);
+                Rw.Log($"[溜め撃ちの誘導コイル] 累計充電消費 {next} (再起動累計 {reboots}) → {dmg} (防御無視)・再起動撃と次の 1 撃 +50%");
+            }
         }
     }
 
-    /// <summary>黒錫のライデン瓶: 1 ターンに充電を 15 以上消費して終了したとき、 消費した量 × 1% (最大 12%) の敵の最大 HP の防御無視ダメージと、
-    /// 次のダウンの受けるダメージの倍率 +0.5 (上限 +1.0)・そのダウンの開始時に充電 +10 (CombatManager.BuffNextBossDown・2026-11-25 neon answer_gauge・旧: ひびを直接割る)。 1 ターン 1 回 (ターン終了時に 1 回だけ見る)。</summary>
+    /// <summary>黒錫のライデン瓶: 1 ターンに充電を 10 以上消費して終了したとき (2026-12-11: 15 → 10)、 消費した量 × 1% (最大 12%) の敵の最大 HP の防御無視ダメージと、
+    /// 次のダウンの受けるダメージの倍率 +0.5 (上限 +1.0)・そのダウンの開始時に充電 +10 (CombatManager.BuffNextBossDown)。 1 ターン 1 回 (ターン終了時に 1 回だけ見る)。</summary>
     public class ThunderReliquary : IPassiveSkillEffect
     {
         public string SkillId => "黒錫のライデン瓶";
-        public const int Need = 15, MaxPct = 12, DownBonusPct = 50, DownCharge = 10;
+        public const int Need = 10, MaxPct = 12, DownBonusPct = 50, DownCharge = 10;
         public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {

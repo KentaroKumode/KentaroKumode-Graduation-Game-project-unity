@@ -12,8 +12,8 @@ namespace UI.Game2D
     /// </summary>
     public partial class Game2DMapView
     {
-        // ── HTML の cfg ──
-        private const float WedgeA = 1.05f, ReconFlashMs = 380, ReconMinR = 3, ReconDensity = 11, ReconSweepMs = 1400;
+        // ── 測量・天候の定数 ──
+        private const float ReconWashArc = 0.55f, ReconFlashMs = 380, ReconMinR = 4, ReconSweepMs = 1400;
         private const int ReconTicks = 12;
         private const float FogInner = 70, FogOuter = 260, FogMax = 0.30f, FogDrift = 5,
                             HailRate = 7, ShakeMs = 380, RippleEveryMs = 1250, RippleLifeMs = 1900, RippleReach = 26;
@@ -43,47 +43,112 @@ namespace UI.Game2D
         }
 
         // =====================================================================
-        //  測量 (旧 偵察の RECONFX・2026-11-24): 測量で書き込んだ範囲 (道の歩数を距離の目安に) を 1 周なぞる
+        //  測量 (アナログ古地図コンパス製図スキャン): 測量範囲を細い製図針と淡いインク弧で 1 周なぞる (二重外罫内にクリップ)
         // =====================================================================
 
         private void ReconFx()
         {
             float rr = FreeMapParams.SurveyRange * _hopUnit * _ls;
             var center = Sp(_reconAnchor.x, _reconAnchor.y);
+            int R = Mathf.RoundToInt(rr), cx0 = Mathf.RoundToInt(center.x), cy0 = Mathf.RoundToInt(center.y);
             if (!_reconActive)
             {
                 float u0 = (_now - _reconDoneAt) * 1000f / ReconFlashMs;
                 if (u0 >= 0 && u0 < 1)
                 {
-                    var col = u0 < 0.5f ? InkHot : InkHi;
-                    int steps = Mathf.Max(16, Mathf.RoundToInt(2 * Mathf.PI * rr / 2));
-                    for (int s = 0; s < steps; s++) { float ang = s * 2 * Mathf.PI / steps; Rect(Mathf.RoundToInt(center.x + Mathf.Cos(ang) * rr), Mathf.RoundToInt(center.y + Mathf.Sin(ang) * rr), 2, 2, col); }
+                    float fade = 1f - u0;
+                    var col = Mix(_lc.hi, ColLanternCore, fade);
+                    int nDone = Mathf.Max(24, Mathf.CeilToInt(Mathf.PI * 2f * rr * 2f));
+                    int dlx = int.MinValue, dly = int.MinValue;
+                    for (int s = 0; s < nDone; s++)
+                    {
+                        float ang = s * 2f * Mathf.PI / nDone;
+                        int px = Mathf.FloorToInt(center.x + Mathf.Cos(ang) * rr);
+                        int py = Mathf.FloorToInt(center.y + Mathf.Sin(ang) * rr);
+                        if (px == dlx && py == dly) continue;
+                        dlx = px; dly = py;
+                        PutChartA(px, py, col, fade * 0.85f);
+                    }
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float ang = k * Mathf.PI * 0.5f - Mathf.PI * 0.5f;
+                        for (int d = 0; d < 5; d++)
+                            PutChartA(Mathf.RoundToInt(cx0 + Mathf.Cos(ang) * (R - d)), Mathf.RoundToInt(cy0 + Mathf.Sin(ang) * (R - d)), ColLanternCore, fade * 0.80f);
+                    }
                 }
                 return;
             }
             float progress = (_now - _reconT0) * 1000f / ReconSweepMs;
             if (progress >= 1f) { _reconActive = false; _reconDoneAt = _now; return; }
-            int R = Mathf.RoundToInt(rr), cx0 = Mathf.RoundToInt(center.x), cy0 = Mathf.RoundToInt(center.y);
-            float th = -Mathf.PI / 2 + progress * Mathf.PI * 2;                              // 12 時から時計回りに 1 周
-            Ellipse(center, rr, rr, 0, _lc.hi, new[] { 1, 1 });                              // 測量の範囲の輪 (1 dot おき)
-            for (int k = 0; k < ReconTicks; k++)                                              // 縁の目盛り
+            float th = -Mathf.PI * 0.5f + progress * Mathf.PI * 2f;                         // 12 時から時計回りに 1 周
+
+            // 外周リング: 通過済みは繊細なインク弧、未通過は控えめな点線ガイド
+            int nRing = Mathf.Max(24, Mathf.CeilToInt(Mathf.PI * 2f * rr * 2f));
+            int lx = int.MinValue, ly = int.MinValue, rIdx = 0;
+            for (int k = 0; k < nRing; k++)
             {
-                float ang = (float)k / ReconTicks * Mathf.PI * 2 - Mathf.PI / 2;
-                for (int d = 0; d < 4; d++) Put(Mathf.RoundToInt(cx0 + Mathf.Cos(ang) * (R - d)), Mathf.RoundToInt(cy0 + Mathf.Sin(ang) * (R - d)), k % 3 == 0 ? InkHi : InkDim);
+                float u = (float)k / nRing;
+                float a = -Mathf.PI * 0.5f + u * Mathf.PI * 2f;
+                int px = Mathf.FloorToInt(center.x + Mathf.Cos(a) * rr);
+                int py = Mathf.FloorToInt(center.y + Mathf.Sin(a) * rr);
+                if (px == lx && py == ly) continue;
+                lx = px; ly = py;
+                if (u <= progress) PutChartA(px, py, InkHi, 0.72f);
+                else if ((rIdx % 3) == 0) PutChartA(px, py, _lc.landE, 0.42f);
+                rIdx++;
             }
-            int y0 = Mathf.Max(-R, -cy0), y1 = Mathf.Min(R, H - 1 - cy0), x0 = Mathf.Max(-R, -cx0), x1 = Mathf.Min(R, W - 1 - cx0);
+
+            // 内側半半径の淡い補助点線円
+            float rIn = rr * 0.5f;
+            int nIn = Mathf.Max(16, Mathf.CeilToInt(Mathf.PI * 2f * rIn * 2f));
+            lx = int.MinValue; ly = int.MinValue; rIdx = 0;
+            for (int k = 0; k < nIn; k++)
+            {
+                float a = (float)k / nIn * Mathf.PI * 2f;
+                int px = Mathf.FloorToInt(center.x + Mathf.Cos(a) * rIn);
+                int py = Mathf.FloorToInt(center.y + Mathf.Sin(a) * rIn);
+                if (px == lx && py == ly) continue;
+                lx = px; ly = py;
+                if ((rIdx++ % 4) == 0) PutChartA(px, py, _lc.landE, 0.30f);
+            }
+
+            // 12 方位の控えめな古地図目盛り
+            for (int k = 0; k < ReconTicks; k++)
+            {
+                float ang = (float)k / ReconTicks * Mathf.PI * 2f - Mathf.PI * 0.5f;
+                int tlen = k % 3 == 0 ? 4 : 2;
+                var tc = k % 3 == 0 ? InkHi : _lc.landE;
+                for (int d = 0; d < tlen; d++)
+                    PutChartA(Mathf.RoundToInt(cx0 + Mathf.Cos(ang) * (R - d)), Mathf.RoundToInt(cy0 + Mathf.Sin(ang) * (R - d)), tc, 0.65f);
+            }
+
+            // 製図針の後方に残る極薄の透過ウォッシュ (旧電子レーダーの Bayer 網点扇形を廃止)
+            int y0 = Mathf.Max(-R, ChartMinY - cy0), y1 = Mathf.Min(R, ChartMaxY - cy0);
+            int x0 = Mathf.Max(-R, ChartMinX - cx0), x1 = Mathf.Min(R, ChartMaxX - cx0);
+            float invR = 1f / Mathf.Max(1f, R), minR2 = ReconMinR * ReconMinR, maxR2 = R * R;
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
                     float r2 = x * x + y * y;
-                    if (r2 > R * R || r2 < ReconMinR * ReconMinR) continue;
-                    float behind = th - Mathf.Atan2(y, x); behind = ((behind % (Mathf.PI * 2)) + Mathf.PI * 2) % (Mathf.PI * 2);
-                    if (behind >= WedgeA) continue;
-                    float lv = Mathf.Pow(1 - behind / WedgeA, 1.6f) * ReconDensity * (0.45f + 0.55f * Mathf.Sqrt(r2) / R);
-                    int px = cx0 + x, py = cy0 + y;
-                    if (lv > Bayer[(py & 3) * 4 + (px & 3)] + 0.5f) Put(px, py, behind < WedgeA * 0.2f ? InkMid : InkDim);
+                    if (r2 > maxR2 || r2 < minR2) continue;
+                    float behind = th - Mathf.Atan2(y, x);
+                    behind = ((behind % (Mathf.PI * 2f)) + Mathf.PI * 2f) % (Mathf.PI * 2f);
+                    if (behind >= ReconWashArc) continue;
+                    float t = 1f - behind / ReconWashArc;
+                    float radK = 0.25f + 0.75f * Mathf.Sqrt(r2) * invR;
+                    PutChartA(cx0 + x, cy0 + y, InkHi, t * t * 0.14f * radK);
                 }
-            for (int r = (int)ReconMinR; r <= R; r++) Put(Mathf.RoundToInt(cx0 + Mathf.Cos(th) * r), Mathf.RoundToInt(cy0 + Mathf.Sin(th) * r), r > R - 3 ? InkHot : InkHi);   // 走査線
+
+            // 細い製図コンパス針 + 外周の暖金ペン先
+            float cTh = Mathf.Cos(th), sTh = Mathf.Sin(th);
+            for (int r = (int)ReconMinR + 1; r < R; r++)
+                PutChartA(Mathf.RoundToInt(cx0 + cTh * r), Mathf.RoundToInt(cy0 + sTh * r), InkHi, r <= R - 10 ? 0.42f : 0.78f);
+            int tipX = Mathf.RoundToInt(cx0 + cTh * R), tipY = Mathf.RoundToInt(cy0 + sTh * R);
+            PutChartA(tipX, tipY, ColLanternCore, 0.95f);
+            PutChartA(tipX - 1, tipY, ColLanternCore, 0.50f);
+            PutChartA(tipX + 1, tipY, ColLanternCore, 0.50f);
+            PutChartA(tipX, tipY - 1, ColLanternCore, 0.50f);
+            PutChartA(tipX, tipY + 1, ColLanternCore, 0.50f);
         }
 
         // =====================================================================
@@ -129,7 +194,7 @@ namespace UI.Game2D
                 int x = Mathf.RoundToInt((cx0 + Mathf.Cos(a) * qx) / B) * B, y = Mathf.RoundToInt((cy0 + Mathf.Sin(a) * qy) / B) * B;
                 if (x == lx && y == ly) continue;
                 lx = x; ly = y;
-                if ((k++ & 1) == 0) Rect(x, y, B, B, col);
+                if ((k++ & 1) == 0) RectChart(x, y, B, B, col);
             }
         }
 
@@ -177,7 +242,7 @@ namespace UI.Game2D
                     var p = _sand[i]; p.x += p.v * dt; if (p.x > W) { p.x = -p.len; p.y = Rnd() * H; }
                     _sand[i] = p;
                     int y = Mathf.FloorToInt(p.y + Mathf.Sin(t * 2 + p.ph) * 0.6f);
-                    Rect(Mathf.FloorToInt(p.x), y, (int)p.len, 1, p.len > 3 ? InkMid : InkDim);
+                    RectChart(Mathf.FloorToInt(p.x), y, (int)p.len, 1, p.len > 3 ? InkMid : InkDim);
                 }
             }
 
@@ -189,7 +254,7 @@ namespace UI.Game2D
                     var p = _snow[i]; p.y += p.v * dt; if (p.y > H + 2) { p.y = -2; p.x = Rnd() * W; }
                     _snow[i] = p;
                     int x = Mathf.FloorToInt(p.x + Mathf.Sin(t * 0.7f + p.ph) * p.amp);
-                    Rect(x, Mathf.FloorToInt(p.y), p.big ? 2 : 1, p.big ? 2 : 1, col);
+                    RectChart(x, Mathf.FloorToInt(p.y), p.big ? 2 : 1, p.big ? 2 : 1, col);
                 }
             }
 
@@ -201,15 +266,15 @@ namespace UI.Game2D
                     var h = _hail[i]; h.x += h.vx * dt; h.y += h.vy * dt;
                     if (h.y >= h.gy) { h.dead = true; _hits.Add(new Hit { x = h.x, y = h.gy, t0 = tNow }); _hail[i] = h; continue; }
                     _hail[i] = h;
-                    Rect(Mathf.FloorToInt(h.x - h.vx * 0.03f), Mathf.FloorToInt(h.y - h.vy * 0.03f), 1, 2, InkDim);
-                    Rect(Mathf.FloorToInt(h.x), Mathf.FloorToInt(h.y), 2, 2, InkHot);
+                    RectChart(Mathf.FloorToInt(h.x - h.vx * 0.03f), Mathf.FloorToInt(h.y - h.vy * 0.03f), 1, 2, InkDim);
+                    RectChart(Mathf.FloorToInt(h.x), Mathf.FloorToInt(h.y), 2, 2, InkHot);
                 }
                 _hail.RemoveAll(h => h.dead);
                 foreach (var h in _hits)
                 {
                     float u = (tNow - h.t0) / 220f; if (u >= 1) continue;
                     int r = 1 + Mathf.FloorToInt(u * 3); var col = u < 0.5f ? InkHi : InkMid; int hx = Mathf.FloorToInt(h.x), hy = Mathf.FloorToInt(h.y);
-                    Put(hx - r, hy, col); Put(hx + r, hy, col); Put(hx, hy - r, col); Put(hx, hy + r, col); Put(hx + r, hy - r, col); Put(hx - r, hy - r, col);
+                    PutChart(hx - r, hy, col); PutChart(hx + r, hy, col); PutChart(hx, hy - r, col); PutChart(hx, hy + r, col); PutChart(hx + r, hy - r, col); PutChart(hx - r, hy - r, col);
                 }
                 _hits.RemoveAll(h => tNow - h.t0 >= 220);
             }
@@ -222,7 +287,7 @@ namespace UI.Game2D
                 {
                     var p = _dust[i]; p.y += p.v * dt; if (p.y > H + 2) { p.y = -2; p.x = Rnd() * W; }
                     _dust[i] = p;
-                    Rect(Mathf.FloorToInt(p.x + Mathf.Sin(t * 0.9f + p.ph) * 3), Mathf.FloorToInt(p.y), p.big ? 2 : 1, 1, col);
+                    RectChart(Mathf.FloorToInt(p.x + Mathf.Sin(t * 0.9f + p.ph) * 3), Mathf.FloorToInt(p.y), p.big ? 2 : 1, 1, col);
                 }
                 if (_nextShake == 0) _nextShake = tNow + Rr(3800, 6200);
                 if (tNow >= _nextShake) { _shakeUntil = tNow + ShakeMs; _nextShake = tNow + Rr(3800, 6200); }
@@ -241,22 +306,22 @@ namespace UI.Game2D
                 float x = r.x + _lox, y = r.y + _loy, rr0 = 2 + Mathf.Floor(u * 8) / 8 * r.reach;
                 BlockRing(x, y, rr0, rr0 * 0.5f, u < 0.5f ? InkMid : _lc.landE);
                 if (u > 0.25f) BlockRing(x, y, rr0 * 0.55f, rr0 * 0.28f, u < 0.6f ? _lc.landE : _lc.grid);
-                if (u < 0.12f) Rect(Mathf.RoundToInt(x), Mathf.RoundToInt(y), 2, 2, InkHi);
+                if (u < 0.12f) RectChart(Mathf.RoundToInt(x), Mathf.RoundToInt(y), 2, 2, InkHi);
             }
             _ripples.RemoveAll(r => tNow - r.t0 >= RippleLifeMs);
         }
 
-        /// <summary>霧: 自艦から離れるほど濃くなる、 ゆっくり流れる点のかすみ (ディザ)。</summary>
+        /// <summary>霧: 自艦から離れるほど濃くなる、 ゆっくり流れる点のかすみ (ディザ・古地図内枠にクリップ)。</summary>
         private void Fog(float tNow)
         {
             var col = Mix(_lc.fill2, _lc.landE, 0.85f);
             int sh = Mathf.FloorToInt(tNow / 1000f * FogDrift);
             float cx0 = _me.x, cy0 = _me.y;
             int bx = -(int)_lox, by = -(int)_loy;           // 視点の動き (模様を地図に固定する)
-            for (int y = 0; y < H; y++)
+            for (int y = ChartMinY; y <= ChartMaxY; y++)
             {
                 float dy = y - cy0, dy2 = dy * dy;
-                for (int x = 0; x < W; x++)
+                for (int x = ChartMinX; x <= ChartMaxX; x++)
                 {
                     float dx = x - cx0, r = Mathf.Sqrt(dx * dx + dy2);
                     if (r <= FogInner) continue;

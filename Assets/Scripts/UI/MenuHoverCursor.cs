@@ -58,7 +58,17 @@ namespace UI
                 foreach (var it in items)
                     if (it != null) it.PointerOverChanged += OnHover;
 
-            SetVisible(false);
+            SortItemsTopDown();
+            if (items != null && items.Length > 0 && items[0] != null)
+            {
+                _current = items[0];
+                Place(_current);
+                SetVisible(HasCursorArt());
+            }
+            else
+            {
+                SetVisible(false);
+            }
         }
 
         private void OnDisable()
@@ -70,14 +80,38 @@ namespace UI
             SetVisible(false);
         }
 
-        /// <summary>実行時に作った項目を足す (ホーム画面の SETTINGS・<see cref="TitleMenuLayout"/>・2026-11-16)。 有効な間に足したらすぐ購読する。</summary>
+        /// <summary>実行時に作った項目を足す (ホーム画面の SETTINGS / EXIT・<see cref="TitleMenuLayout"/>)。 有効な間に足したらすぐ購読して上から順に並べる。</summary>
         public void AddItem(SpriteButton b)
         {
             if (b == null) return;
             var list = new System.Collections.Generic.List<SpriteButton>(items ?? new SpriteButton[0]);
             if (list.Contains(b)) return;
             list.Add(b); items = list.ToArray();
-            if (isActiveAndEnabled) { b.PointerOverChanged -= OnHover; b.PointerOverChanged += OnHover; }
+            SortItemsTopDown();
+            if (isActiveAndEnabled)
+            {
+                b.PointerOverChanged -= OnHover; b.PointerOverChanged += OnHover;
+                if (_current == null && items.Length > 0 && items[0] != null)
+                {
+                    _current = items[0];
+                    Place(_current);
+                    SetVisible(HasCursorArt());
+                }
+            }
+        }
+
+        private bool HasCursorArt() => (_left != null && _left.sprite != null) || (_right != null && _right.sprite != null);
+
+        private void SortItemsTopDown()
+        {
+            if (items == null || items.Length <= 1) return;
+            System.Array.Sort(items, (a, b) =>
+            {
+                if (a == b) return 0;
+                if (a == null) return 1;
+                if (b == null) return -1;
+                return b.transform.position.y.CompareTo(a.transform.position.y);
+            });
         }
 
         private void OnHover(SpriteButton b, bool over)
@@ -86,19 +120,67 @@ namespace UI
             {
                 _current = b;
                 Place(b);
-                SetVisible((_left != null && _left.sprite != null) || (_right != null && _right.sprite != null));
+                SetVisible(HasCursorArt());
             }
-            else if (_current == b)
+            // ポインタが外れても最後の選択フォーカス (既定は最上段 ENTER THE HOLLOW) を維持して現在位置を見失わない
+        }
+
+        private bool CanKeyboardNav()
+        {
+            if (items == null || items.Length == 0 || SpriteButton.InputLocked) return false;
+            var gm = GameLoop.GameManager.Instance;
+            if (gm != null && gm.CurrentPhase != GameLoop.GameManager.GamePhase.Title) return false;
+            if (Game2D.Game2DBoot.Busy || Game2D.Game2DModal.Active) return false;
+            if (ClassSelect.ClassSelectView.BlocksSettings || Game2D.Game2DTicketSelectScreen.Blocking || Game2D.Game2DResumeScreen.Blocking) return false;
+            return true;
+        }
+
+        private void Update()
+        {
+            if (!CanKeyboardNav()) return;
+            if (_current == null && items.Length > 0)
             {
-                _current = null;
-                SetVisible(false);
+                _current = items[0];
+                if (_current != null) { Place(_current); SetVisible(HasCursorArt()); }
+            }
+            int dir = (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) ? 1
+                    : (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) ? -1 : 0;
+            if (dir != 0 && items.Length > 0)
+            {
+                SortItemsTopDown();
+                int idx = System.Array.IndexOf(items, _current);
+                if (idx < 0) idx = 0;
+                else idx = (idx + dir + items.Length) % items.Length;
+                var next = items[idx];
+                if (next != null)
+                {
+                    _current = next;
+                    Place(_current);
+                    SetVisible(HasCursorArt());
+                    Game2D.Game2DSfx.Play("ui_hover", 0.7f);
+                }
+                return;
+            }
+            if (_current != null && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)))
+            {
+                Game2D.Game2DSfx.Play("ui_click");
+                _current.TriggerClick();
             }
         }
 
         private void LateUpdate()
         {
+            if (_current == null && items != null && items.Length > 0)
+            {
+                SortItemsTopDown();
+                _current = items[0];
+            }
             // 項目が動く場合（パララックス等）に追従。
-            if (_current != null) Place(_current);
+            if (_current != null)
+            {
+                Place(_current);
+                SetVisible(HasCursorArt());
+            }
         }
 
         private void Place(SpriteButton b)
