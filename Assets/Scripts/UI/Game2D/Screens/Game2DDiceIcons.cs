@@ -131,47 +131,15 @@ namespace UI.Game2D
 
         private static void ApplyIcon16Accent(Color32[] px, DiceSkin skin)
         {
-            switch (skin.Decor)
+            // 余分な外縁発光・錆点等は撤去し、時計の賽の真鍮ベベル枠（材質色そのもの）のみ維持する
+            if (skin.Decor == DiceDecorKind.Clock)
             {
-                case DiceDecorKind.Clock:
-                    // 黒硝子＋黄金の真鍮外縁 (上辺・下辺・左右端の 1px のみ)
-                    for (int x = 6; x <= 9; x++) { PaintSafe(px, x, 0, skin.Rim); PaintSafe(px, x, 14, skin.RimDark); }
-                    for (int y = 4; y <= 11; y++) { PaintSafe(px, 1, y, skin.Rim); PaintSafe(px, 14, y, skin.RimDark); }
-                    PaintSafe(px, 4, 1, skin.Rim); PaintSafe(px, 5, 1, skin.Rim);
-                    PaintSafe(px, 10, 1, skin.Rim); PaintSafe(px, 11, 1, skin.Rim);
-                    PaintSafe(px, 4, 13, skin.RimDark); PaintSafe(px, 5, 13, skin.RimDark);
-                    PaintSafe(px, 10, 13, skin.RimDark); PaintSafe(px, 11, 13, skin.RimDark);
-                    break;
-                case DiceDecorKind.Ember:
-                case DiceDecorKind.Curse:
-                    // ピップから完全に離れた下端・角の 3px のみ発光ライン
-                    PaintSafe(px, 1, 10, skin.Accent);
-                    PaintSafe(px, 2, 11, skin.Accent);
-                    PaintSafe(px, 13, 11, skin.Accent);
-                    break;
-                case DiceDecorKind.Rust:
-                case DiceDecorKind.Patina:
-                    PaintSafe(px, 1, 5, skin.Accent);
-                    PaintSafe(px, 1, 9, skin.Accent);
-                    PaintSafe(px, 14, 10, skin.Accent);
-                    break;
-                case DiceDecorKind.Ring:
-                    PaintSafe(px, 13, 3, skin.Accent);
-                    PaintSafe(px, 14, 4, skin.Accent);
-                    break;
-                case DiceDecorKind.SilverLine:
-                    PaintSafe(px, 6, 0, skin.Accent);
-                    PaintSafe(px, 9, 0, skin.Accent);
-                    PaintSafe(px, 1, 7, skin.Accent);
-                    PaintSafe(px, 14, 7, skin.Accent);
-                    break;
-                case DiceDecorKind.Lacquer:
-                case DiceDecorKind.Brass:
-                case DiceDecorKind.Metal:
-                    PaintSafe(px, 6, 0, skin.Accent);
-                    PaintSafe(px, 7, 0, skin.Accent);
-                    PaintSafe(px, 4, 1, skin.Accent);
-                    break;
+                for (int x = 6; x <= 9; x++) { PaintSafe(px, x, 0, skin.Rim); PaintSafe(px, x, 14, skin.RimDark); }
+                for (int y = 4; y <= 11; y++) { PaintSafe(px, 1, y, skin.Rim); PaintSafe(px, 14, y, skin.RimDark); }
+                PaintSafe(px, 4, 1, skin.Rim); PaintSafe(px, 5, 1, skin.Rim);
+                PaintSafe(px, 10, 1, skin.Rim); PaintSafe(px, 11, 1, skin.Rim);
+                PaintSafe(px, 4, 13, skin.RimDark); PaintSafe(px, 5, 13, skin.RimDark);
+                PaintSafe(px, 10, 13, skin.RimDark); PaintSafe(px, 11, 13, skin.RimDark);
             }
         }
     }

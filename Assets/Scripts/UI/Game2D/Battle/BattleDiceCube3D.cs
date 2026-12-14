@@ -143,19 +143,19 @@ namespace UI.Game2D.Battle
         private static float _yawMatch, _totalSpinTop;
 
         private static readonly Color32[] _cubeBuf = new Color32[MaxSz * MaxSz];
-        private static readonly sbyte[] _faceIdxBuf = new sbyte[MaxSz * MaxSz];
-        private static readonly byte[] _tierBuf = new byte[MaxSz * MaxSz];
-        private static readonly byte[] _clsBuf = new byte[MaxSz * MaxSz];
         private static readonly bool[] _alphaTmp = new bool[MaxSz * MaxSz];
-        private static readonly byte[][] _faceClsTmp = new byte[6][];
-        private static readonly byte[] _faceTierTmp = new byte[6];
+        private static readonly float[] _dSlabTmp = new float[13];
+        private static readonly float[] _origDotTmp = new float[13];
+        private static readonly Color32[] _slabColTmp = new Color32[26];
+        private static readonly float[] _faceNzTmp = new float[6];
+        private static readonly float[] _faceLamTmp = new float[6];
 
         private static void EnsureGeo()
         {
             if (_geoInit) return;
             _geoInit = true;
-            // 3D 回転の着地終端を正面 (-Z) へ合わせ、A-3 整数格子着地スプライトへ滑らかに接続する
-            _rRest = Mat3.Identity;
+            // 3D ベベル回転の着地終端を -11° (底面わずかに露出) へ合わせ、S-B 底厚み付き着地スプライトへ滑らかに接続する
+            _rRest = Mat3.AxisAngle(Vector3.right, -11f);
             _rStand = Mat3.AlignVec(new Vector3(1f, 1f, 1f), Vector3.up);
             float bestPhi = 0f, bestTr = -99f;
             for (int d10 = 0; d10 < 3600; d10++)
@@ -197,14 +197,15 @@ namespace UI.Game2D.Battle
             cy = yTopEnd + (targetY - yTopEnd) * gs;
         }
 
-        /// <summary>静止状態の着地ダイス (回転中 3D 立方体の正面テクスチャ・鋭角外形と 1:1 一致。帯 24×24 / 床 18×18・GC ゼロ)。</summary>
+        /// <summary>静止状態の着地ダイス (B-1 細ベベル＋S-B 底厚み付き完全凸型・帯 24×24+3 / 床 18×18+2・GC ゼロ)。</summary>
         public static void DrawSettled(BattleCanvas dst, DiceSkin skin, int faceVal, float edgePx, int centerX, int centerY,
             Color32? flashCol = null, float flashK = 0f, Color32? haloCol = null, float darkMul = 1f)
         {
             if (dst == null || skin == null) return;
             int v = Mathf.Clamp(faceVal, 1, 9);
             int fw = edgePx >= 21.5f ? 24 : 18;
-            var sp = skin.SettledA3(v, fw, 0);
+            int th = edgePx >= 21.5f ? 3 : 2;
+            var sp = skin.SettledA3(v, fw, th);
             int pad = haloCol.HasValue ? 1 : 0;
             int bw = sp.w + pad * 2, bh = sp.h + pad * 2;
             int n = bw * bh;
@@ -260,7 +261,7 @@ namespace UI.Game2D.Battle
             }
 
             var fb = dst.FB;
-            int x0 = centerX - (bw >> 1), y0 = centerY - (bh >> 1);
+            int x0 = centerX - (bw >> 1), y0 = centerY - (bh >> 1) + (th >> 1);
             bool dim = darkMul < 0.999f;
             for (int sy = 0; sy < bh; sy++)
             {
@@ -279,7 +280,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>任意の回転姿勢 rMat の鋭角 3D 立方体を BattleCanvas へ直接描画する (GC ゼロ)。</summary>
+        /// <summary>任意の回転姿勢 rMat の 13 スラブ・ベベル 3D 立方体を BattleCanvas へ直接描画する (ヒビ割れなし・GC ゼロ)。</summary>
         public static void RenderToCanvas(
             BattleCanvas dst, DiceSkin skin, int[] faceVals, in Mat3 rMat, float edgePx, int sz,
             int centerX, int centerY, Color32? flashCol = null, float flashK = 0f, Color32? haloCol = null, float darkMul = 1f)
@@ -289,116 +290,139 @@ namespace UI.Game2D.Battle
             if (sz > MaxSz) sz = MaxSz;
             int n = sz * sz;
             Array.Clear(_cubeBuf, 0, n);
-            for (int i = 0; i < n; i++) _faceIdxBuf[i] = -1;
 
             int half = sz >> 1;
             float h = edgePx * 0.5f;
+            float b = h * Game2DDiceRoll.BevelFrac;
+            float hFace = h - b;
             const float perspDist = 175f;
             var origLocal = rMat.MulTranspose(new Vector3(0f, 0f, -perspDist));
 
-            byte[] plate0 = skin.Cls(0);
-            for (int fi = 0; fi < 6; fi++) _faceClsTmp[fi] = fi == 0 ? plate0 : skin.Cls(faceVals[fi]);
+            var slabs = Game2DDiceRoll.BevelSlabs;
+            float dEdge = (2f * h - b) * Game2DDiceRoll.InvSqrt2;
+            float dCorner = (3f * h - Game2DDiceRoll.CornerK * b) * Game2DDiceRoll.InvSqrt3;
 
-            int frontVal = Mathf.Clamp(faceVals[0], 1, 9);
-            int[] frontPips = Game2DDiceRoll.Pips[frontVal];
-            float pipGrid = frontVal >= 7 ? 0.56f : 0.54f;
-            float pipRadSq = (frontVal == 1 ? 2.55f : frontVal >= 7 ? 1.45f : 1.75f) * (edgePx / 18f);
-            pipRadSq *= pipRadSq;
-
-            for (int fi = 0; fi < 6; fi++)
+            for (int si = 0; si < 13; si++)
             {
-                Vector3 nl = fi == 0 ? Vector3.back : fi == 1 ? Vector3.forward : fi == 2 ? Vector3.left : fi == 3 ? Vector3.right : fi == 4 ? Vector3.down : Vector3.up;
-                float lam = Vector3.Dot(rMat.Mul(nl), LightDir);
-                _faceTierTmp[fi] = lam > 0.65f ? (byte)0 : lam > 0.36f ? (byte)1 : lam > 0.10f ? (byte)2 : (byte)3;
+                var sn = slabs[si];
+                _dSlabTmp[si] = si < 3 ? h : si < 9 ? dEdge : dCorner;
+                _origDotTmp[si] = origLocal.x * sn.x + origLocal.y * sn.y + origLocal.z * sn.z;
+                var nwPos = rMat.Mul(sn);
+                float lamPos = nwPos.x * LightDir.x + nwPos.y * LightDir.y + nwPos.z * LightDir.z;
+                float lamNeg = -lamPos;
+                if (si < 3)
+                {
+                    int fiNeg = si == 2 ? 0 : si == 0 ? 2 : 4;
+                    int fiPos = fiNeg + 1;
+                    _faceNzTmp[fiNeg] = -nwPos.z;
+                    _faceNzTmp[fiPos] = nwPos.z;
+                    _faceLamTmp[fiNeg] = lamNeg;
+                    _faceLamTmp[fiPos] = lamPos;
+                    _slabColTmp[si * 2]     = skin.FaceColor(lamNeg);
+                    _slabColTmp[si * 2 + 1] = skin.FaceColor(lamPos);
+                }
+                else
+                {
+                    _slabColTmp[si * 2]     = skin.BevelColor(lamNeg);
+                    _slabColTmp[si * 2 + 1] = skin.BevelColor(lamPos);
+                }
             }
+
+            float radScale = Mathf.Max(h * 0.80f, hFace) / 9.2f;
+            float hiOff = 0.45f * radScale;
+            float hiRadSq = (0.52f * radScale) * (0.52f * radScale);
+            float boundR = h * 1.74f * perspDist / (perspDist - h * 1.74f) + 2f;
+            float boundRSq = boundR * boundR;
 
             for (int sy = 0; sy < sz; sy++)
             {
                 float py = sy - half + 0.5f;
+                float py2 = py * py;
                 int rowOff = sy * sz;
                 for (int sx = 0; sx < sz; sx++)
                 {
                     float px = sx - half + 0.5f;
-                    var dirW = new Vector3(px, py, perspDist).normalized;
+                    if (px * px + py2 > boundRSq) continue;
+
+                    float invLen = 1f / Mathf.Sqrt(px * px + py2 + perspDist * perspDist);
+                    var dirW = new Vector3(px * invLen, py * invLen, perspDist * invLen);
                     var dr = rMat.MulTranspose(dirW);
 
                     float tn = float.NegativeInfinity, tf = float.PositiveInfinity;
-                    int ax = -1, sg = 0;
+                    int hitSi = -1, hitSgn = 0;
                     bool miss = false;
-                    for (int a = 0; a < 3; a++)
+                    for (int si = 0; si < 13; si++)
                     {
-                        float oa = a == 0 ? origLocal.x : a == 1 ? origLocal.y : origLocal.z;
-                        float da = a == 0 ? dr.x : a == 1 ? dr.y : dr.z;
-                        if (Mathf.Abs(da) < 1e-6f) { if (Mathf.Abs(oa) > h) { miss = true; break; } continue; }
-                        float t1 = (-h - oa) / da, t2 = (h - oa) / da;
+                        var sn = slabs[si];
+                        float d = _dSlabTmp[si];
+                        float on = _origDotTmp[si];
+                        float dn = dr.x * sn.x + dr.y * sn.y + dr.z * sn.z;
+                        if (Mathf.Abs(dn) < 1e-6f)
+                        {
+                            if (Mathf.Abs(on) > d) { miss = true; break; }
+                            continue;
+                        }
+                        float invDn = 1f / dn;
+                        float t1 = (-d - on) * invDn, t2 = (d - on) * invDn;
                         int sgn = -1;
                         if (t1 > t2) { float sw = t1; t1 = t2; t2 = sw; sgn = 1; }
-                        if (t1 > tn) { tn = t1; ax = a; sg = sgn; }
+                        if (t1 > tn) { tn = t1; hitSi = si; hitSgn = sgn; }
                         if (t2 < tf) tf = t2;
+                        if (tn > tf) { miss = true; break; }
                     }
-                    if (miss || ax < 0 || tn > tf) continue;
+                    if (miss || hitSi < 0 || tn > tf) continue;
 
-                    Vector3 hitP = origLocal + dr * tn;
-                    int fi = ax == 2 ? (sg < 0 ? 0 : 1) : ax == 0 ? (sg < 0 ? 2 : 3) : (sg < 0 ? 4 : 5);
-                    float pu = ax == 0 ? hitP.z : hitP.x;
-                    float pv = ax == 1 ? hitP.z : hitP.y;
-                    int u = Mathf.Clamp((int)((pu + h) / edgePx * 18f), 0, 17);
-                    int v = Mathf.Clamp((int)((pv + h) / edgePx * 18f), 0, 17);
-                    byte cls = _faceClsTmp[fi][v * 18 + u];
+                    Color32 col = _slabColTmp[hitSi * 2 + (hitSgn < 0 ? 0 : 1)];
 
-                    if (fi == 0)
+                    if (hitSi < 3)
                     {
-                        for (int pi = 0; pi < frontPips.Length; pi++)
+                        int fi = hitSi == 2 ? (hitSgn < 0 ? 0 : 1) : hitSi == 0 ? (hitSgn < 0 ? 2 : 3) : (hitSgn < 0 ? 4 : 5);
+                        if (_faceNzTmp[fi] < -0.36f)
                         {
-                            int pk = frontPips[pi];
-                            float cxl = ((pk % 3) - 1) * pipGrid * h;
-                            float cyl = ((pk / 3) - 1) * pipGrid * h;
-                            float ddx = hitP.x - cxl, ddy = hitP.y - cyl;
-                            if (ddx * ddx + ddy * ddy <= pipRadSq)
+                            int val = Mathf.Clamp(faceVals[fi], 1, 9);
+                            var pips = Game2DDiceRoll.Pips[val];
+                            float hitX = origLocal.x + dr.x * tn;
+                            float hitY = origLocal.y + dr.y * tn;
+                            float hitZ = origLocal.z + dr.z * tn;
+                            float pu = hitSi == 0 ? hitZ : hitX;
+                            float pv = hitSi == 1 ? hitZ : hitY;
+
+                            float grid = (val <= 6 ? 0.59f : 0.62f) * hFace;
+                            float rPip = (val == 1 ? 2.95f : val >= 7 ? 1.78f : 2.02f) * radScale;
+                            float rPipSq = rPip * rPip;
+                            float lamF = _faceLamTmp[fi];
+                            float pipDim = (fi == 0 || lamF > 0.36f) ? 1f : lamF > 0.10f ? 0.84f : 0.72f;
+
+                            for (int pi = 0; pi < pips.Length; pi++)
                             {
-                                cls = DiceSkin.Pip;
-                                if (frontVal <= 6)
+                                int pk = pips[pi];
+                                float cxl = ((pk % 3) - 1) * grid;
+                                float cyl = ((pk / 3) - 1) * grid;
+                                float ddx = pu - cxl, ddy = pv - cyl;
+                                if (ddx * ddx + ddy * ddy <= rPipSq)
                                 {
-                                    float hx = hitP.x - (cxl + 0.50f), hy = hitP.y - (cyl + 0.50f);
-                                    if (hx * hx + hy * hy <= 0.18f) cls = DiceSkin.PipHi;
+                                    var pcol = skin.PipCol;
+                                    if (val <= 6 && pipDim >= 0.99f)
+                                    {
+                                        float hx = pu - (cxl + hiOff), hy = pv - (cyl + hiOff);
+                                        if (hx * hx + hy * hy <= hiRadSq) pcol = skin.PipHiCol;
+                                    }
+                                    col = pipDim >= 0.99f
+                                        ? pcol
+                                        : new Color32((byte)(pcol.r * pipDim), (byte)(pcol.g * pipDim), (byte)(pcol.b * pipDim), 255);
+                                    break;
                                 }
-                                break;
                             }
                         }
                     }
 
-                    byte tier = _faceTierTmp[fi];
-                    bool odd = (((sx >> 1) + (sy >> 1)) & 1) != 0;
-                    int idx = rowOff + sx;
-                    _faceIdxBuf[idx] = (sbyte)fi;
-                    _tierBuf[idx] = tier;
-                    _clsBuf[idx] = cls;
-                    _cubeBuf[idx] = skin.Color(cls, tier, odd);
+                    _cubeBuf[rowOff + sx] = col;
                 }
             }
 
-            // ベベル稜線ハイライト (+18)
-            for (int sy = 0; sy < sz - 1; sy++)
-            {
-                int row = sy * sz;
-                for (int sx = 0; sx < sz - 1; sx++)
-                {
-                    int idx = row + sx;
-                    sbyte fi = _faceIdxBuf[idx];
-                    if (fi < 0 || _tierBuf[idx] != 0) continue;
-                    byte cls = _clsBuf[idx];
-                    if (cls == DiceSkin.Pip || cls == DiceSkin.PipHi) continue;
-                    bool ridge = (_faceIdxBuf[idx + 1] >= 0 && _faceIdxBuf[idx + 1] != fi)
-                              || (_faceIdxBuf[idx + sz] >= 0 && _faceIdxBuf[idx + sz] != fi);
-                    if (!ridge) continue;
-                    var c = _cubeBuf[idx];
-                    _cubeBuf[idx] = new Color32((byte)Mathf.Min(255, c.r + 18), (byte)Mathf.Min(255, c.g + 18), (byte)Mathf.Min(255, c.b + 18), 255);
-                }
-            }
-
-            // 1px 暗縁取り (14, 12, 14)
+            // 1px 暗縁取り (OutlineCol 統一)
             for (int i = 0; i < n; i++) _alphaTmp[i] = _cubeBuf[i].a > 0;
-            var outCol = new Color32(14, 12, 14, 255);
+            var outCol = Game2DDiceRoll.OutlineCol;
             for (int sy = 0; sy < sz; sy++)
             {
                 int row = sy * sz;

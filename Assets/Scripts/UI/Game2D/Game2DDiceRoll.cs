@@ -67,6 +67,32 @@ namespace UI.Game2D
 
         internal static readonly Color32 OutlineCol = new Color32(14, 12, 16, 255);
 
+        // ── 13 スラブ解析ベベル立方体 共通法線 (6 面 + 12 辺 45° 面取り + 8 頂点面取り・GC ゼロ) ──
+        internal const float BevelFrac = 0.165f; // B-1 細ベベル (着地 2px 枠と一致)
+        internal const float CornerK = 1.82f;
+        internal const float InvSqrt2 = 0.70710678f;
+        internal const float InvSqrt3 = 0.57735027f;
+
+        internal static readonly Vector3[] BevelSlabs =
+        {
+            // 0..2: 主 6 面 (軸方向)
+            new Vector3(1f, 0f, 0f),
+            new Vector3(0f, 1f, 0f),
+            new Vector3(0f, 0f, 1f),
+            // 3..8: 12 辺 45° 面取り
+            new Vector3(InvSqrt2,  InvSqrt2, 0f),
+            new Vector3(InvSqrt2, -InvSqrt2, 0f),
+            new Vector3(InvSqrt2, 0f,  InvSqrt2),
+            new Vector3(InvSqrt2, 0f, -InvSqrt2),
+            new Vector3(0f, InvSqrt2,  InvSqrt2),
+            new Vector3(0f, InvSqrt2, -InvSqrt2),
+            // 9..12: 8 頂点面取り
+            new Vector3(InvSqrt3,  InvSqrt3,  InvSqrt3),
+            new Vector3(InvSqrt3,  InvSqrt3, -InvSqrt3),
+            new Vector3(InvSqrt3, -InvSqrt3,  InvSqrt3),
+            new Vector3(InvSqrt3, -InvSqrt3, -InvSqrt3),
+        };
+
         private static DiceSkin Skin() => Game2DDiceSkins.Of(GameLoop.EquippedDie.IdOf(GameLoop.GameManager.Instance?.Run));
 
         /// <summary>カード挿込用: 出目 v (1〜9) の 18×18 A-3 正面絵 (上の行から)。</summary>
@@ -248,8 +274,16 @@ namespace UI.Game2D
         public readonly DiceDecorKind Decor;
 
         private readonly Color32 _sideDark;
+        private readonly Color32 _rimHi;
         private readonly Color32 _rimMid;
+        private readonly Color32 _rimDeep;
         private readonly Color32 _wellShadow;
+        private readonly Color32 _wellTopSh;
+        private readonly Color32 _wellLeftSh;
+        private readonly Color32 _wellBotLip;
+        private readonly Color32 _sideHi;
+        private readonly Color32 _sideLo;
+        private readonly Color32 _sideBot;
         private readonly byte[][] _cls = new byte[10][];
         private readonly Color32[][] _img18 = new Color32[10][];
         private readonly Dictionary<int, KitSrc> _a3Cache = new Dictionary<int, KitSrc>(30);
@@ -268,9 +302,19 @@ namespace UI.Game2D
             Accent = accent;
             Decor = decor;
 
-            _sideDark = Mix(side, new Color32(0, 0, 0, 255), 0.34f);
-            _rimMid = Mix(rim, side, 0.42f);
-            _wellShadow = Mix(well, side, 0.55f);
+            var black = new Color32(0, 0, 0, 255);
+            var white = new Color32(255, 255, 255, 255);
+            _sideDark = Mix(side, black, 0.34f);
+            _rimHi = Mix(rim, white, 0.24f);
+            _rimMid = Mix(rim, rimDark, 0.48f);
+            _rimDeep = Mix(rimDark, black, 0.22f);
+            _wellShadow = Mix(well, side, 0.52f);
+            _wellTopSh = Mix(well, black, 0.18f);
+            _wellLeftSh = Mix(well, black, 0.11f);
+            _wellBotLip = Mix(well, rim, 0.22f);
+            _sideHi = Mix(side, rim, 0.24f);
+            _sideLo = Mix(side, black, 0.24f);
+            _sideBot = Mix(side, black, 0.14f);
         }
 
         internal static Color32 Mix(Color32 a, Color32 b, float t)
@@ -282,9 +326,15 @@ namespace UI.Game2D
                 (byte)Mathf.Clamp(Mathf.RoundToInt(a.b * it + b.b * t), 0, 255), 255);
         }
 
-        private static float Lum(Color32 c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+        /// <summary>13 スラブ 3D 回転用: 主 6 面 (清潔な無地 Well) の 4 段シェーディング。</summary>
+        public Color32 FaceColor(float lam)
+            => lam > 0.65f ? Well : lam > 0.36f ? _wellShadow : lam > 0.10f ? Side : _sideDark;
 
-        /// <summary>3D 回転演出＆着地共通の 18×18 画素種別 (外周 2px 枠のみ全 20 種の装飾・中央出目盤は完全無地)。</summary>
+        /// <summary>13 スラブ 3D 回転用: 辺・頂点ベベルの 5 段シェーディング (正面右下角 -0.086 は RimDark で縁取り同化を防止)。</summary>
+        public Color32 BevelColor(float lam)
+            => lam > 0.86f ? _rimHi : lam > 0.56f ? Rim : lam > 0.34f ? _rimMid : lam > -0.22f ? RimDark : _rimDeep;
+
+        /// <summary>互換 18×18 画素種別 (ヒビ割れ・外周ノイズなし)。</summary>
         public byte[] Cls(int v)
         {
             if (v < 1 || v >= _cls.Length) v = 0;
@@ -292,7 +342,6 @@ namespace UI.Game2D
             const int n = Game2DDiceRoll.Face;
             var a = new byte[n * n];
 
-            // 外周 2px の材質枠 (上・左 = 1 枠明、下・右 = 2 枠暗、中央 2..15 = 0 清潔な出目盤)
             for (int y = 0; y < n; y++)
             {
                 for (int x = 0; x < n; x++)
@@ -302,7 +351,6 @@ namespace UI.Game2D
                     a[y * n + x] = (byte)(x < 2 || y < 2 ? 1 : 2);
                 }
             }
-            ApplyPlateDecor18(a, n);
 
             if (v >= 1 && v <= 9)
             {
@@ -333,73 +381,7 @@ namespace UI.Game2D
             return _cls[v] = a;
         }
 
-        private void ApplyPlateDecor18(byte[] a, int n)
-        {
-            void S(int x, int y, byte cls) { if (x >= 0 && x < n && y >= 0 && y < n) a[y * n + x] = cls; }
-            switch (Decor)
-            {
-                case DiceDecorKind.Chip:
-                    S(n - 2, 0, 3); S(n - 1, 1, 3); S(0, n - 2, 3);
-                    break;
-                case DiceDecorKind.Pores:
-                    S(4, 0, 3); S(10, 0, 3); S(n - 1, 5, 3); S(0, 11, 3); S(6, n - 1, 3); S(13, n - 1, 3);
-                    break;
-                case DiceDecorKind.Rust:
-                    S(0, 2, 7); S(0, 3, 7); S(1, 2, 7); S(n - 1, 12, 7); S(n - 2, 13, 7); S(n - 1, 14, 7); S(3, n - 1, 7);
-                    break;
-                case DiceDecorKind.Dent:
-                    S(2, 0, 6); S(3, 0, 6); S(4, 0, 6); S(n - 2, 1, 6); S(n - 3, n - 1, 3);
-                    break;
-                case DiceDecorKind.Metal:
-                case DiceDecorKind.Brass:
-                    S(2, 0, 6); S(3, 0, 6); S(4, 0, 6); S(0, 2, 6); S(0, 3, 6); S(0, 4, 6);
-                    break;
-                case DiceDecorKind.Ember:
-                case DiceDecorKind.Curse:
-                    S(0, 2, 7); S(1, 1, 7); S(2, 0, 7);
-                    S(n - 1, n - 3, 7); S(n - 2, n - 2, 7); S(n - 3, n - 1, 7);
-                    break;
-                case DiceDecorKind.Wave:
-                    for (int x = 2; x < n - 3; x += 4) { S(x, 0, 6); S(x + 1, 0, 6); }
-                    break;
-                case DiceDecorKind.Moon:
-                    S(2, 0, 7); S(3, 0, 7); S(0, 2, 7); S(0, 3, 7); S(n - 3, 0, 7);
-                    break;
-                case DiceDecorKind.Diag:
-                    S(2, 0, 6); S(3, 0, 6); S(0, 2, 6); S(0, 3, 6); S(n - 3, n - 1, 6); S(n - 1, n - 3, 6);
-                    break;
-                case DiceDecorKind.Patina:
-                    S(0, 2, 7); S(1, 1, 7); S(2, 0, 7); S(3, 0, 7); S(n - 2, n - 2, 7); S(n - 3, n - 1, 7); S(n - 1, 10, 7);
-                    break;
-                case DiceDecorKind.Ring:
-                    S(n - 3, 0, 7); S(n - 2, 0, 7); S(n - 2, 1, 7); S(n - 1, 2, 7);
-                    break;
-                case DiceDecorKind.Porcelain:
-                    S(4, 1, 7); S(9, 1, 7); S(13, 1, 7); S(4, n - 2, 7); S(9, n - 2, 7); S(13, n - 2, 7);
-                    break;
-                case DiceDecorKind.Dew:
-                    S(3, 0, 6); S(4, 0, 6); S(0, 4, 6); S(n - 4, 0, 6);
-                    break;
-                case DiceDecorKind.Crack:
-                    S(n - 3, 0, 3); S(n - 2, 1, 3); S(0, 12, 3); S(1, 11, 3); S(2, n - 1, 7); S(3, n - 1, 7);
-                    break;
-                case DiceDecorKind.Swirl:
-                    S(2, 0, 6); S(3, 0, 6); S(1, 1, 6); S(n - 3, n - 1, 6); S(n - 4, n - 1, 6);
-                    break;
-                case DiceDecorKind.Clock:
-                    S(1, 1, 6); S(n - 2, 1, 6); S(1, n - 2, 6); S(n - 2, n - 2, 6);
-                    break;
-                case DiceDecorKind.Lacquer:
-                    S(2, 0, 6); S(3, 0, 6); S(4, 0, 6); S(1, 1, 6); S(0, 2, 6); S(0, 3, 6);
-                    break;
-                case DiceDecorKind.SilverLine:
-                    for (int x = 2; x < n - 2; x += 2) S(x, 0, 6);
-                    for (int y = 2; y < n - 2; y += 2) S(0, y, 6);
-                    break;
-            }
-        }
-
-        /// <summary>3D 回転演出＆着地共通の 4 段面シェーディング色 (回転中と着地で完全一致)。</summary>
+        /// <summary>互換 4 段面シェーディング色。</summary>
         public Color32 Color(int cls, int tier, bool odd)
         {
             switch (cls)
@@ -408,51 +390,87 @@ namespace UI.Game2D
                 case PipHi: return PipHiCol;
                 case 7: return Accent;
                 case 3: return tier == 0 ? RimDark : _sideDark;
-                case 6: return tier == 0 ? Mix(Rim, new Color32(255, 255, 255, 255), 0.25f) : _rimMid;
-                case 1: // 外枠明
-                    return tier == 0 ? Rim : tier == 1 ? _rimMid : tier == 2 ? RimDark : _sideDark;
-                case 2: // 外枠暗
-                    return tier == 0 ? RimDark : tier == 1 ? Side : _sideDark;
-                default: // 0 中央出目盤
+                case 6: return tier == 0 ? _rimHi : _rimMid;
+                case 1:
+                    return tier == 0 ? Rim : tier == 1 ? _rimMid : tier == 2 ? RimDark : _rimDeep;
+                case 2:
+                    return tier == 0 ? RimDark : tier == 1 ? Side : _rimDeep;
+                default:
                     return tier == 0 ? Well : tier == 1 ? _wellShadow : tier == 2 ? Side : _sideDark;
             }
         }
 
-        /// <summary>カード挿込用 18×18 正面絵 (回転中テクスチャと完全一致・整数格子ピップ)。</summary>
+        /// <summary>カード挿込用 18×18 正面絵 (B-1 クリーンベベル・ヒビ割れなし・鮮やかな整数格子ピップ)。</summary>
         public Color32[] Img(int v)
         {
             if (v < 1 || v >= _img18.Length) v = 0;
             if (_img18[v] != null) return _img18[v];
             const int fw = Game2DDiceRoll.Face;
             var px = new Color32[fw * fw];
-            RenderMatchedFace(px, fw, fw, 0, 0, v);
+            RenderCleanBevelFront(px, fw, fw, 0, 0, v, roundTopOnly: false, roundAll: false);
             return _img18[v] = px;
         }
 
-        /// <summary>着地用スプライト (回転中 3D 立方体の正面テクスチャ・鋭角外形・明度と 1:1 完全一致＋整数格子ピップ＋1px 暗縁取り)。</summary>
+        /// <summary>着地用 B-1 + S-B スプライト (完全凸型の面取りベベル＋清潔な出目盤＋底厚み th＋1px 暗縁取り・ヒビ割れなし・右下角 RimDark 統一)。</summary>
         public KitSrc SettledA3(int v, int fw, int th = 0)
         {
             v = Mathf.Clamp(v, 0, 9);
-            int key = (fw << 12) | v;
+            int key = (fw << 12) | (th << 6) | v;
             if (_a3Cache.TryGetValue(key, out var cached)) return cached;
 
-            int outW = fw + 2, outH = fw + 2;
-            var outPx = new Color32[outW * outH];
+            int inW = fw, inH = fw + th;
+            var inner = new Color32[inW * inH];
+            int rimW = fw >= 22 ? 2 : 1;
 
-            // 1) 正面 fw×fw: 回転中の Cls(0) テクスチャと同一配色・鋭角外形＋整数格子ピップ
-            RenderMatchedFace(outPx, outW, fw, 1, 1, v);
+            // 1) 正面 fw×fw: B-1 クリーンベベル (th > 0 は上角のみ面取りし下辺を底厚みへ真っ直ぐ繋いでくびれゼロ)
+            RenderCleanBevelFront(inner, inW, fw, 0, 0, v, roundTopOnly: th > 0, roundAll: th == 0);
 
-            // 2) 外周 1px 暗縁取り (回転中 3D 立方体の 1px 暗縁取りと同一)
-            var edge = Game2DDiceRoll.OutlineCol;
-            for (int x = 1; x <= fw; x++)
+            // 2) 底厚み th 行 (完全凸型: S-B 3px 戦闘帯 / 2px 床 / 4px イベント)
+            if (th > 0)
             {
-                outPx[0 * outW + x] = edge;
-                outPx[(fw + 1) * outW + x] = edge;
+                inner[(fw - 1) * inW + 0] = _sideHi;
+                inner[(fw - 1) * inW + (fw - 1)] = _sideLo;
+                for (int y = 0; y < th; y++)
+                {
+                    int rem = th - 1 - y;
+                    int ins = th >= 3
+                        ? Mathf.Max(0, Mathf.Min(rimW, rimW - rem))
+                        : (rem == 0 ? 1 : 0);
+                    int row = (fw + y) * inW;
+                    for (int x = ins; x < fw - ins; x++)
+                    {
+                        Color32 col = Side;
+                        if (x == ins) col = _sideHi;
+                        else if (x == fw - 1 - ins) col = _sideLo;
+                        else if (rem == 0) col = _sideBot;
+                        inner[row + x] = col;
+                    }
+                }
             }
-            for (int y = 1; y <= fw; y++)
+
+            // 3) 1px 暗縁取り (4 近傍・OutlineCol 統一)
+            int outW = inW + 2, outH = inH + 2;
+            var outPx = new Color32[outW * outH];
+            for (int y = 0; y < inH; y++)
             {
-                outPx[y * outW + 0] = edge;
-                outPx[y * outW + (fw + 1)] = edge;
+                int sRow = y * inW;
+                int dRow = (y + 1) * outW + 1;
+                for (int x = 0; x < inW; x++)
+                    outPx[dRow + x] = inner[sRow + x];
+            }
+            var edge = Game2DDiceRoll.OutlineCol;
+            for (int y = 0; y < outH; y++)
+            {
+                int dRow = y * outW;
+                for (int x = 0; x < outW; x++)
+                {
+                    if (outPx[dRow + x].a > 0) continue;
+                    bool adj = IsInnerSolid(inner, inW, inH, x - 2, y - 1)
+                            || IsInnerSolid(inner, inW, inH, x,     y - 1)
+                            || IsInnerSolid(inner, inW, inH, x - 1, y - 2)
+                            || IsInnerSolid(inner, inW, inH, x - 1, y);
+                    if (adj) outPx[dRow + x] = edge;
+                }
             }
 
             var kit = new KitSrc { w = outW, h = outH, px = outPx };
@@ -460,42 +478,59 @@ namespace UI.Game2D
             return kit;
         }
 
-        private void RenderMatchedFace(Color32[] buf, int stride, int fw, int ox, int oy, int val)
+        private static bool IsInnerSolid(Color32[] inner, int w, int h, int x, int y)
+            => x >= 0 && x < w && y >= 0 && y < h && inner[y * w + x].a > 0;
+
+        private void RenderCleanBevelFront(Color32[] buf, int stride, int fw, int ox, int oy, int val, bool roundTopOnly, bool roundAll)
         {
-            // 回転中 3D キューブが正面 (tier=0) でサンプリングするのと全く同じ Cls(0) プレートを描画
-            byte[] plate = Cls(0);
-            const int n = Game2DDiceRoll.Face;
-            if (fw == n)
+            int rimW = fw >= 22 ? 2 : 1;
+            int chamfer = rimW;
+
+            for (int y = 0; y < fw; y++)
             {
-                // 18×18 (床・カード挿込): 縮小サイズで外枠が太くなりすぎないよう 1px 枠＋清潔な盤面
-                for (int y = 0; y < fw; y++)
+                int ins = 0;
+                if (roundAll)
+                    ins = Mathf.Max(0, Mathf.Max(chamfer - y, chamfer - (fw - 1 - y)));
+                else if (roundTopOnly)
+                    ins = Mathf.Max(0, chamfer - y);
+
+                int row = (oy + y) * stride + ox;
+                for (int x = ins; x < fw - ins; x++)
                 {
-                    int row = (oy + y) * stride + ox;
-                    for (int x = 0; x < fw; x++)
+                    bool inWell = x >= rimW && x <= fw - 1 - rimW && y >= rimW && y <= fw - 1 - rimW;
+                    Color32 col;
+                    if (inWell)
                     {
-                        bool edge = x == 0 || y == 0 || x == fw - 1 || y == fw - 1;
-                        byte cls = edge ? plate[y * n + x] : (byte)0;
-                        buf[row + x] = Color(cls, 0, false);
+                        col = Well;
+                        if (y == rimW) col = _wellTopSh;
+                        else if (x == rimW) col = _wellLeftSh;
+                        else if (y == fw - 1 - rimW || x == fw - 1 - rimW) col = _wellBotLip;
                     }
-                }
-            }
-            else
-            {
-                for (int y = 0; y < fw; y++)
-                {
-                    int py = Mathf.Clamp((y * n) / fw, 0, n - 1);
-                    int row = (oy + y) * stride + ox;
-                    for (int x = 0; x < fw; x++)
+                    else
                     {
-                        int px = Mathf.Clamp((x * n) / fw, 0, n - 1);
-                        buf[row + x] = Color(plate[py * n + px], 0, false);
+                        int dTop = y;
+                        int dLeft = x;
+                        int dBot = fw - 1 - y;
+                        int dRight = fw - 1 - x;
+                        // 4 角対称のベベル明暗 (右下角は side_dark へ落とさず RimDark で統一)
+                        if (dTop + dLeft <= chamfer + 1)
+                            col = _rimHi;
+                        else if (dTop < rimW && dRight < rimW)
+                            col = dTop >= dRight ? _rimMid : Rim;
+                        else if (dBot < rimW && dLeft < rimW)
+                            col = dLeft >= dBot ? _rimMid : RimDark;
+                        else if (dTop < rimW || dLeft < rimW)
+                            col = Rim;
+                        else
+                            col = RimDark;
                     }
+                    buf[row + x] = col;
                 }
             }
 
             if (val < 1 || val > 9) return;
 
-            // 回転中と同一の鮮やかな PipCol / PipHiCol (暗い縁リングを入れず輝度変化ゼロ)
+            // 回転中と同一の鮮やかな PipCol / PipHiCol (暗い縁リングなし・完全左右上下対称)
             if (fw >= 30)
             {
                 if (val == 1) StampBrightPip(buf, stride, ox + 11, oy + 11, 8);
