@@ -330,6 +330,31 @@ namespace AutoTest.EditorTests
             Assert.That(vHalf, Is.EqualTo(vFull * 0.5f).Within(1e-4f));
             Assert.That(p0, Is.GreaterThan(0.5f).And.LessThan(1.0f), "落ち着いた低めの足音ピッチであること");
         }
+
+        // ── 9. ギャラリー「本」閲覧時の TitleBgm 音量ダッキング (#309) ──
+
+        [Test]
+        public void TitleBgmDuck_FadesDownDuringGalleryBooks_AndRecoversSmoothly()
+        {
+            Assert.That(Game2DGalleryScreen.IsReadingBooks, Is.False);
+
+            // 通常 (1.0) → ダッキング (0.35) へフェード
+            float k = 1f;
+            k = UI.TitleBgm.StepDuck(k, ducking: true, duckMul: 0.35f, fadeSec: 0.5f, dt: 0.25f);
+            Assert.That(k, Is.EqualTo(0.5f).Within(1e-4f));
+            k = UI.TitleBgm.StepDuck(k, ducking: true, duckMul: 0.35f, fadeSec: 0.5f, dt: 0.5f);
+            Assert.That(k, Is.EqualTo(0.35f).Within(1e-4f));
+
+            // 閲覧終了で 1.0 へ復帰
+            k = UI.TitleBgm.StepDuck(k, ducking: false, duckMul: 0.35f, fadeSec: 0.5f, dt: 0.25f);
+            Assert.That(k, Is.EqualTo(0.85f).Within(1e-4f));
+            k = UI.TitleBgm.StepDuck(k, ducking: false, duckMul: 0.35f, fadeSec: 0.5f, dt: 0.5f);
+            Assert.That(k, Is.EqualTo(1.0f).Within(1e-4f));
+
+            // 境界値: 範囲外 duckMul クランプ / dt<=0 で変化なし / fadeSec=0 で即時
+            Assert.That(UI.TitleBgm.StepDuck(1f, true, -0.5f, 0f, 0.016f), Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(UI.TitleBgm.StepDuck(0.6f, true, 0.35f, 0.5f, 0f), Is.EqualTo(0.6f).Within(1e-4f));
+        }
     }
 }
 #endif

@@ -55,13 +55,29 @@ namespace UI
         [Tooltip("タイトル以外のフェーズになった時 (ランが始まった等) に消えていく秒数。 タイトルへ戻った時も同じ秒数で戻る。")]
         [Range(0.05f, 5f)] public float phaseFade = 1.0f;
 
-        /// <summary>実際に鳴らす音量 = Inspector の <see cref="volume"/> × 設定の BGM の音量 (<see cref="GameSettings"/>・2026-11-11) × タイトルの間か (#314)。
+        [Header("ギャラリー閲覧時の減衰 (#309)")]
+        [Tooltip("ギャラリーの「本」（断章・後日談）閲覧中の音量倍率。")]
+        [Range(0f, 1f)] public float galleryBooksDuck = 0.35f;
+        [Tooltip("ギャラリー閲覧時の音量ダッキング・復帰のフェード秒数。")]
+        [Range(0.05f, 3f)] public float duckFade = 0.6f;
+
+        /// <summary>実際に鳴らす音量 = Inspector の <see cref="volume"/> × 設定の BGM の音量 (<see cref="GameSettings"/>・2026-11-11) × タイトルの間か (#314) × ギャラリー減衰 (#309)。
         /// メインの音量は AudioListener 側で掛かる。</summary>
-        private float Vol => volume * GameSettings.Bgm01 * _phaseK;
+        private float Vol => volume * GameSettings.Bgm01 * _phaseK * _duckK;
 
         /// <summary>タイトルの間 = 1 / それ以外 = 0 へ <see cref="phaseFade"/> 秒で動く。 0 になったら一時停止する。</summary>
         private float _phaseK = 1f;
         private bool _phasePaused;
+        /// <summary>ギャラリーの「本」閲覧中 = <see cref="galleryBooksDuck"/> / それ以外 = 1 へ <see cref="duckFade"/> 秒で動く (#309)。</summary>
+        private float _duckK = 1f;
+
+        /// <summary>ギャラリー閲覧時の音量ダッキング係数を 1 ステップ進める (#309・EditMode テスト共有の純粋関数)。</summary>
+        public static float StepDuck(float current, bool ducking, float duckMul, float fadeSec, float dt)
+        {
+            float target = ducking ? Mathf.Clamp01(duckMul) : 1f;
+            float speed = fadeSec > 0.001f ? 1f / fadeSec : 1000f;
+            return Mathf.MoveTowards(current, target, speed * Mathf.Max(0f, dt));
+        }
 
         /// <summary>タイトルの曲を鳴らす場面か: GameManager が無い (タイトルのシーンだけの時) か、 フェーズがタイトル。</summary>
         private static bool TitlePhase
@@ -182,6 +198,7 @@ namespace UI
 
             // タイトル以外の場面では消えて止まる (#314)。 タイトルへ戻ったら続きから戻る
             _phaseK = Mathf.MoveTowards(_phaseK, TitlePhase ? 1f : 0f, Time.unscaledDeltaTime / Mathf.Max(0.05f, phaseFade));
+            _duckK = StepDuck(_duckK, Game2D.Game2DGalleryScreen.IsReadingBooks, galleryBooksDuck, duckFade, Time.unscaledDeltaTime);
             if (_phaseK <= 0f && !_phasePaused) { _srcA.Pause(); if (_srcB != null) _srcB.Pause(); _phasePaused = true; }
             else if (_phaseK > 0f && _phasePaused) { _srcA.UnPause(); if (_srcB != null && _xfActive) _srcB.UnPause(); _phasePaused = false; }
             if (_phasePaused) return;

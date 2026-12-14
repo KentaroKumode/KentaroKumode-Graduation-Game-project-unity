@@ -143,7 +143,7 @@ namespace UI.Game2D
                 // 終点 (ボス・〈門〉) へ踏み出す前は確認の窓を出す (着くと起動して戻れない・issue #59)。 「進む」で窓が MoveStep を叩く
                 if (hit == sim.Layout.goal && sim.CanMoveTo(hit) && !GameManager.NavOnly
                     && Game2DNavExtras.ConfirmExit(gm, id, sim.Layout.types[hit])) return;
-                gm.MoveStep(id);                                           // 隣でなければ「行けない」がログに出る
+                if (!gm.MoveStep(id)) Game2DSfx.Error();                   // 隣でなければ「行けない」がログに出て失敗音 (#158)
             }
         }
 

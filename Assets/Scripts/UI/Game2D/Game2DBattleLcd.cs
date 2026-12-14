@@ -345,6 +345,7 @@ namespace UI.Game2D
                 {
                     if (sim.IsRecaller(card)) { if (_win != null) _win.OpenRecall(card); }
                     else if (sim.CanKeep(card)) sim.ToggleKeep(card);
+                    else if (sim.IsStopped(card)) Game2DSfx.Error();      // 止まったカードを押した (#210)
                     else Game2DSfx.Play("ui_click");
                 }
                 return;
@@ -357,12 +358,12 @@ namespace UI.Game2D
                     if (sim.slot[dragDie] == over) return;
                     bool wasRecall = sim.IsRecaller(over);
                     if (sim.PlugDie(dragDie, over)) { if (!wasRecall && sim.IsRecaller(over) && _win != null) _win.OpenRecall(over); }
-                    else Game2DSfx.Play("ui_click");      // 挿せない札: 出目は元の所に残る
+                    else Game2DSfx.Error();      // 挿せない札（停止カード含む）: 出目は元の所に残る (#209・#210)
                 }
                 else if (sim.slot[dragDie] >= 0) sim.Unplug(dragDie);      // 札の外で離した = 床へ戻す
                 return;
             }
-            if (dragCard >= 0 && over >= 0 && !sim.SetTarget(over, dragCard)) Game2DSfx.Play("ui_click");      // 候補の札を、 対象を取る札の上へ落とす = 対象に決める
+            if (dragCard >= 0 && over >= 0 && !sim.SetTarget(over, dragCard)) Game2DSfx.Error();      // 候補の札を、 対象を取る札の上へ落とす = 対象に決める (#209)
         }
 
         /// <summary>逃げるは 2 度押しで確定 (旧画面と同じ)。</summary>

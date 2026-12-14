@@ -29,6 +29,8 @@ namespace UI.Game2D
         private static int _endFrame = -1;
         /// <summary>出している間 true。</summary>
         public static bool Showing => _shown && _inst != null;
+        /// <summary>ギャラリーの「本」（断章・後日談）閲覧中は true (<see cref="TitleBgm"/> の音量ダッキング・#309 が読む)。</summary>
+        public static bool IsReadingBooks => Showing && _inst._view.page == GalleryView.Page.Books;
         /// <summary>出している間と、 閉じたフレーム (同じ Esc で設定の窓が開かないように) は true。</summary>
         public static bool Blocking => Showing || _endFrame == Time.frameCount;
 
