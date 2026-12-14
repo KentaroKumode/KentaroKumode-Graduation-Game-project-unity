@@ -1086,7 +1086,7 @@ namespace UI.Game2D
                         if (itemData != null && !string.IsNullOrEmpty(itemData.simpleDescription))
                         {
                             simpleBase = s.kind == ShopSlotKind.Dice
-                                ? (ItemCards.Die(s.itemId).simpleDescription ?? itemData.simpleDescription) + (!string.IsNullOrEmpty(itemData.simpleCaution) ? "\n" + itemData.simpleCaution : "")
+                                ? (ItemCards.Die(s.itemId).simpleDescription ?? itemData.simpleDescription)
                                 : itemData.ResolveDescription(true);
                         }
                         string suffix = "";

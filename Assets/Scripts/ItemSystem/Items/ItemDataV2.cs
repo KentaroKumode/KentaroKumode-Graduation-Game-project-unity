@@ -104,17 +104,22 @@ namespace ItemSystem
         public string internalName = "";
         public string skillName = "";
         public string description = "";
+        public string simpleDescription = "";
         /// <summary>ステータス表現 (無ければ null)。 あれば効果は汎用の StatModifierEffect が担い、
         /// 画面では名前付きパッシブではなくステータスの加算として出す。</summary>
         public StatJson[] stats;
         public bool IsStatSkill => stats != null && stats.Length > 0;
 
+        public string ResolveDescription(bool simple)
+            => (!simple || string.IsNullOrEmpty(simpleDescription)) ? (description ?? "") : simpleDescription;
+
         public PassiveSkill() { }
-        public PassiveSkill(string internalName, string name, string desc)
+        public PassiveSkill(string internalName, string name, string desc, string simpleDesc = "")
         {
             this.internalName = internalName;
             skillName = name;
             description = desc;
+            simpleDescription = simpleDesc ?? "";
         }
         
         public override string ToString()
@@ -151,14 +156,10 @@ namespace ItemSystem
         [TextArea(2, 4)]
         public string description = "";
         public string simpleDescription = "";
-        public string simpleCaution = "";
 
         /// <summary>現在モード (簡易 / 詳細) に応じた表示用説明文を返す。簡易文が無い品は原文そのまま。</summary>
         public string ResolveDescription(bool simple)
-        {
-            if (!simple || string.IsNullOrEmpty(simpleDescription)) return description ?? "";
-            return string.IsNullOrEmpty(simpleCaution) ? simpleDescription : simpleDescription + "\n" + simpleCaution;
-        }
+            => (!simple || string.IsNullOrEmpty(simpleDescription)) ? (description ?? "") : simpleDescription;
         
         [Header("価格設定")]
         public PriceRange buyPrice;

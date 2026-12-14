@@ -10,6 +10,7 @@ namespace ItemSystem
         public string id;
         public string name;
         public string description;
+        public string simpleDescription;
         /// <summary>ステータスとして表せる効果。 これを持つスキルは専用クラスを持たず、
         /// <see cref="PassiveSkills.Effects.StatModifierEffect"/> が 1 件ずつ適用する。</summary>
         public StatJson[] stats;
@@ -88,7 +89,6 @@ namespace ItemSystem
         public string name;          // JSONキー "name" に対応
         public string description;
         public string simpleDescription;
-        public string simpleCaution;
         public string flavorText;
         public string category;
         public string rarity;

@@ -813,7 +813,7 @@ namespace UI.Game2D
                 rx -= Game2DJpFont.Width(kindLabel) + 10;
                 Game2DJpFont.Draw(p, kindLabel, rx, hy, Game2DKit.Dim);
             }
-            if (!soldOut && !string.IsNullOrEmpty(simpleDesc))
+            if (!soldOut && (!string.IsNullOrEmpty(simpleDesc) || KeywordGlossary.HasSimpleSkillIn(desc)))
             {
                 rx -= 51 + 8;
                 Game2DModal.DrawDescTogglePill(p, rx, DY + 2, _hoverDescToggle, out _descToggleR);

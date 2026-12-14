@@ -208,7 +208,7 @@ namespace UI.Game2D
             if (d == null) return false;
             var items = d.Items;
             for (int i = 0; i < items.Count; i++)
-                if (items[i] != null && !string.IsNullOrEmpty(items[i].simpleDesc)) return true;
+                if (items[i] != null && (!string.IsNullOrEmpty(items[i].simpleDesc) || KeywordGlossary.HasSimpleSkillIn(items[i].desc))) return true;
             return false;
         }
 

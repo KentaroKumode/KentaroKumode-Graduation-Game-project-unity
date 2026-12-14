@@ -62,7 +62,7 @@ namespace UI.Game2D
         public bool closeRequested;
 
         // ── 中身 (開いた時に 1 度作る) ──
-        private sealed class Cell { public ItemCardInfo card; public bool owned; public int sec, x, y, s; public List<string> skills; }
+        private sealed class Cell { public ItemCardInfo card; public bool owned; public int sec, x, y, s; public List<ItemSystem.PassiveSkill> skills; }
         private sealed class Section { public string name; public int y, owned, total; }
         private readonly List<Cell> _cells = new List<Cell>();
         private readonly List<Section> _secs = new List<Section>();
@@ -156,13 +156,13 @@ namespace UI.Game2D
                     if (owned) { sec.owned++; _itemOwned++; }
                     string cat = k == 0 ? "Weapon" : k == 2 ? "Consumable" : "Passive";
                     var card = ItemCardInfo.ForItem(it.id, ItemSystem.ItemDatabase.DisplayNameOf(it, it.id), cat, (int)it.rarity, it.description, it.flavorText,
-                        it.axis, it.family, it.tier, null, null, 1, Game2DJpFont.Advance, it.simpleDescription, it.simpleCaution);     // 売値・個数は出さない (図鑑)
-                    List<string> skills = null;
+                        it.axis, it.family, it.tier, null, null, 1, Game2DJpFont.Advance, it.simpleDescription);     // 売値・個数は出さない (図鑑)
+                    List<ItemSystem.PassiveSkill> skills = null;
                     if (k == 0 && it.passiveSkills != null)
                         foreach (var ps in it.passiveSkills)
                         {
                             if (ps == null || ps.internalName == it.id || string.IsNullOrEmpty(ps.skillName)) continue;     // 品そのもののパッシブ (説明文と同じ) は重ねない
-                            (skills ??= new List<string>()).Add("〈" + ps.skillName + "〉 " + ps.description);
+                            (skills ??= new List<ItemSystem.PassiveSkill>()).Add(ps);
                         }
                     _cells.Add(new Cell { card = card, owned = owned, sec = _secs.Count - 1, s = s, x = (i % cols) * pitch, y = y + (i / cols) * pitch, skills = skills });
                 }
@@ -417,7 +417,7 @@ namespace UI.Game2D
             _hits.Add(new Hit { r = new RectInt(x0, top, DetailW, h), kind = HitKind.Detail });
             DrawCell(p, c, x0 + Pad, Y0 + 9, InventoryLayout.Cell, false, false, glintTick);
             int W = DetailW - 2 * Pad;
-            bool hasSimple = !string.IsNullOrEmpty(c.card.simpleDescription);
+            bool hasSimple = c.card.HasSimpleToggle;
             int nameMaxW = hasSimple ? W - 24 - 55 : W - 24;
             Text(p, Game2DJpFont.Clip(c.card.name, nameMaxW), x0 + Pad + 24, Y0 + 12, Ink);
             if (hasSimple)
@@ -428,7 +428,6 @@ namespace UI.Game2D
             var ls = DetailLines(c, W - 8);
             int y = Y0 + 32, LH = Game2DJpFont.LineH, nl = Mathf.Max(1, (B - 26 - y) / LH);
             _detailScroll = Mathf.Clamp(_detailScroll, 0, Mathf.Max(0, ls.Count - nl));
-            var warnCol = new Color32(242, 162, 108, 255);
             for (int i = 0; i < nl && _detailScroll + i < ls.Count; i++)
             {
                 var l = ls[_detailScroll + i];
@@ -445,7 +444,6 @@ namespace UI.Game2D
                     }
                     Text(p, l.Key, x0 + Pad, ty, Ink);
                 }
-                else if (l.Value == 6) Text(p, l.Key, x0 + Pad, ty, warnCol);
                 else if (l.Value == 2) TermLine(p, l.Key, x0 + Pad, ty, Ink);
                 else Text(p, l.Key, x0 + Pad, ty, l.Value == 1 || l.Value == 3 ? Dim : Ink);
             }
@@ -457,7 +455,7 @@ namespace UI.Game2D
             Text(p, Game2DJpFont.Clip(footHint, W), x0 + Pad, B - 19, Dim);
         }
 
-        /// <summary>詳細の行 (文, 役) ── 1 = 付記 / 2 = 効果 / 5 = 武器の技 / 6 = 制約※ / 3 = フレーバー。 空の文は区切り。 折り返しは <see cref="JpTextLayout.Lines"/>。</summary>
+        /// <summary>詳細の行 (文, 役) ── 1 = 付記 / 2 = 効果 / 5 = 武器の技 / 3 = フレーバー。 空の文は区切り。 折り返しは <see cref="JpTextLayout.Lines"/>。</summary>
         private static List<KeyValuePair<string, int>> DetailLines(Cell c, int w)
         {
             var l = new List<KeyValuePair<string, int>>();
@@ -474,10 +472,8 @@ namespace UI.Game2D
             }
             if (cur.Length > 0) l.Add(new KeyValuePair<string, int>(cur, 1));
             string actDesc = c.card.ActiveDescription;
-            string actCaut = c.card.ActiveCaution;
             if (!string.IsNullOrEmpty(actDesc)) { Blank(); Add(actDesc, 2); }
-            if (!string.IsNullOrEmpty(actCaut)) { Add(actCaut, 6); }
-            if (c.skills != null) foreach (var s in c.skills) { Blank(); Add(s, 5); }
+            if (c.skills != null) foreach (var ps in c.skills) { Blank(); Add("〈" + ps.skillName + "〉 " + ps.ResolveDescription(ItemCardInfo.SimpleDescMode), 5); }
             if (!string.IsNullOrEmpty(c.card.flavor)) { Blank(); Add(c.card.flavor, 3); }
             return l;
         }

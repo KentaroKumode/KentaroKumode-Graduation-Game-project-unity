@@ -107,7 +107,6 @@ namespace UI.Game2D
         private static readonly Color32 CInk       = new Color32(238, 230, 210, 255);
         private static readonly Color32 CDim       = new Color32(184, 170, 144, 255);
         private static readonly Color32 CAmber     = new Color32(246, 206, 108, 255);
-        private static readonly Color32 CWarn      = new Color32(242, 162, 108, 255);
         private static readonly Color32 CFlav      = new Color32(156, 142, 118, 255);
         private static readonly Color32 CRule      = new Color32(78, 52, 34, 255);
         private static readonly Color32 CBrassMid  = new Color32(168, 126, 52, 255);
@@ -692,7 +691,6 @@ namespace UI.Game2D
                 }
                 if (cy + LH > maxY) break;
                 Color32 col = l.role == 4 ? Game2DKit.Red
-                            : l.role == 5 ? CWarn
                             : l.role == 3 ? CFlav
                             : l.role == 1 ? CDim
                             : CInk;
@@ -736,9 +734,7 @@ namespace UI.Game2D
             if (!string.IsNullOrEmpty(card.block)) Add("今は使えない: " + card.block, 4);
 
             string desc = card.ActiveDescription;
-            string caut = card.ActiveCaution;
             if (!string.IsNullOrEmpty(desc)) Add(desc, 2);
-            if (!string.IsNullOrEmpty(caut)) Add(caut, 5);
 
             // 詳細モード時のみ【】用語の定義注記を本文末尾へ追加 (簡易モードはホバー吹き出しで閲覧可)
             if (!ItemCardInfo.SimpleDescMode)

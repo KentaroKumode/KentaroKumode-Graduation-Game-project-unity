@@ -120,6 +120,33 @@ namespace ItemSystem
                     }
                 }
             }
+            SyncWeaponSkillGlossary();
+        }
+
+        /// <summary>武器スキル定義を用語辞書 (<see cref="UI.Game2D.KeywordGlossary"/>) へ同期する。</summary>
+        public void SyncWeaponSkillGlossary()
+        {
+            UI.Game2D.KeywordGlossary.ClearWeaponSkills();
+            if (_skillDefs != null && _skillDefs.Count > 0)
+            {
+                foreach (var kv in _skillDefs)
+                {
+                    var d = kv.Value;
+                    if (d == null || string.IsNullOrEmpty(d.name) || string.IsNullOrEmpty(d.description)) continue;
+                    UI.Game2D.KeywordGlossary.RegisterWeaponSkill(d.name, d.description, d.simpleDescription);
+                }
+                return;
+            }
+            foreach (var entry in items)
+            {
+                var cd = entry?.completeData;
+                if (cd == null || cd.category != ItemCategory.Weapon || cd.passiveSkills == null) continue;
+                foreach (var ps in cd.passiveSkills)
+                {
+                    if (ps == null || string.IsNullOrEmpty(ps.skillName) || string.IsNullOrEmpty(ps.description)) continue;
+                    UI.Game2D.KeywordGlossary.RegisterWeaponSkill(ps.skillName, ps.description, ps.simpleDescription);
+                }
+            }
         }
         
         /// <summary>
@@ -218,7 +245,6 @@ namespace ItemSystem
             item.displayName = jsonItem.name;
             item.description = jsonItem.description;
             item.simpleDescription = jsonItem.simpleDescription ?? "";
-            item.simpleCaution = jsonItem.simpleCaution ?? "";
             item.flavorText = jsonItem.flavorText;
             
             // Enum変換
@@ -314,7 +340,7 @@ namespace ItemSystem
                         Debug.LogError($"[ItemDatabase] {jsonItem.id}: skills 表に無いパッシブ '{sid}'");
                         continue;
                     }
-                    item.passiveSkills.Add(new PassiveSkill(d.id, d.name, d.description)
+                    item.passiveSkills.Add(new PassiveSkill(d.id, d.name, d.description, d.simpleDescription)
                     {
                         stats = (d.stats != null && d.stats.Length > 0) ? d.stats : null,
                     });

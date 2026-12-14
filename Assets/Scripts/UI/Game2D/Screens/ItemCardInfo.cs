@@ -29,20 +29,64 @@ namespace UI.Game2D
             { "【装填】", "【装填】援護の弾薬（基本の上限 " + CombatSystem.SupportCore.DefaultCap + "）。援護を持つ戦闘では開始時に武器の防御値ぶん【装填】を得て、援護の秘宝を 1 つ以上持つ戦闘ではカードを通常発動するたび【装填】+1。上限を超えた余剰 1 ごとに援護矢 1 発（基礎 武器攻撃力+" + CombatSystem.SupportCore.OverflowOffset + "・敵防御 " + CombatSystem.SupportCore.OverflowArrowPenPct + "% 無視・1 ターン最大 " + CombatSystem.SupportCore.OverflowMaxPerTurn + " 発）を自動発射する。" },
         };
 
-        /// <summary>説明文に出てくる順に、 載っている言葉の説明を返す (同じ言葉は 1 度)。</summary>
+        /// <summary>武器スキル定義 (items.json の skills 表から登録。鍵は "〈スキル名〉")。</summary>
+        private static readonly Dictionary<string, (string detail, string simple)> WeaponSkills = new Dictionary<string, (string, string)>();
+
+        public static void ClearWeaponSkills() => WeaponSkills.Clear();
+
+        public static void RegisterWeaponSkill(string skillName, string detailDesc, string simpleDesc = null)
+        {
+            if (string.IsNullOrEmpty(skillName) || string.IsNullOrEmpty(detailDesc)) return;
+            string key = skillName[0] == '〈' ? skillName : "〈" + skillName + "〉";
+            WeaponSkills[key] = (detailDesc, string.IsNullOrEmpty(simpleDesc) ? null : simpleDesc);
+        }
+
+        public static bool HasSimpleSkillIn(string s)
+        {
+            if (string.IsNullOrEmpty(s) || WeaponSkills.Count == 0) return false;
+            int i = 0;
+            while ((i = s.IndexOf('〈', i)) >= 0)
+            {
+                int j = s.IndexOf('〉', i);
+                if (j < 0) break;
+                string k = s.Substring(i, j - i + 1);
+                if (WeaponSkills.TryGetValue(k, out var ws) && !string.IsNullOrEmpty(ws.simple)) return true;
+                i = j + 1;
+            }
+            return false;
+        }
+
+        /// <summary>説明文に出てくる順に、 載っている言葉の説明を返す (同じ言葉は 1 度)。【】用語に加え登録済み武器スキル〈〉も展開する。</summary>
         public static List<string> In(string description)
         {
             var r = new List<string>();
             if (string.IsNullOrEmpty(description)) return r;
             var seen = new HashSet<string>();
             int i = 0;
-            while ((i = description.IndexOf('【', i)) >= 0)
+            while (i < description.Length)
             {
-                int j = description.IndexOf('】', i);
-                if (j < 0) break;
-                string k = description.Substring(i, j - i + 1);
-                if (seen.Add(k) && Text.TryGetValue(k, out var t)) r.Add(t);
-                i = j + 1;
+                char ch = description[i];
+                if (ch == '【')
+                {
+                    int j = description.IndexOf('】', i);
+                    if (j < 0) break;
+                    string k = description.Substring(i, j - i + 1);
+                    if (seen.Add(k) && Text.TryGetValue(k, out var t)) r.Add(t);
+                    i = j + 1;
+                }
+                else if (ch == '〈' && WeaponSkills.Count > 0)
+                {
+                    int j = description.IndexOf('〉', i);
+                    if (j < 0) break;
+                    string k = description.Substring(i, j - i + 1);
+                    if (seen.Add(k) && WeaponSkills.TryGetValue(k, out var ws))
+                    {
+                        string body = (ItemCardInfo.SimpleDescMode && !string.IsNullOrEmpty(ws.simple)) ? ws.simple : ws.detail;
+                        r.Add(k + " " + body);
+                    }
+                    i = j + 1;
+                }
+                else i++;
             }
             return r;
         }
@@ -82,7 +126,20 @@ namespace UI.Game2D
             void Flush(int to) { if (to > plainFrom) r.Add((s.Substring(plainFrom, to - plainFrom), null)); }
             while (i < s.Length)
             {
-                if (s[i] == '〈') { int j = s.IndexOf('〉', i); i = j < 0 ? s.Length : j + 1; continue; }   // 品名の中は探さない
+                if (s[i] == '〈')
+                {
+                    int j = s.IndexOf('〉', i);
+                    if (j < 0) { i = s.Length; continue; }
+                    if (WeaponSkills.Count > 0)
+                    {
+                        string tok = s.Substring(i, j - i + 1);
+                        if (WeaponSkills.ContainsKey(tok))
+                        {
+                            Flush(i); r.Add((tok, tok)); i = j + 1; plainFrom = i; continue;
+                        }
+                    }
+                    i = j + 1; continue;   // 武器スキル以外の品名〈〉の中は探さない
+                }
                 string hit = null;
                 foreach (var k in Text.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
                 foreach (var k in Plain.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
@@ -93,9 +150,17 @@ namespace UI.Game2D
             return r;
         }
 
-        /// <summary>用語の説明 (無ければ null)。</summary>
+        /// <summary>用語の説明 (無ければ null)。武器スキルは SimpleDescMode に応じて簡易/詳細を出し分ける。</summary>
         public static string Explain(string term)
-            => term == null ? null : Text.TryGetValue(term, out var t) ? t : Plain.TryGetValue(term, out var u) ? u : null;
+        {
+            if (term == null) return null;
+            if (WeaponSkills.TryGetValue(term, out var ws))
+            {
+                string body = (ItemCardInfo.SimpleDescMode && !string.IsNullOrEmpty(ws.simple)) ? ws.simple : ws.detail;
+                return term + " " + body;
+            }
+            return Text.TryGetValue(term, out var t) ? t : Plain.TryGetValue(term, out var u) ? u : null;
+        }
     }
 
     public sealed class ItemCardInfo
@@ -116,12 +181,12 @@ namespace UI.Game2D
         public string iconId;
         /// <summary>同じ品を見分ける鍵 (使った後にフォーカスを同じ品へ戻す)。</summary>
         public string key;
-        public string name, description, simpleDescription, simpleCaution, flavor;
+        public string name, description, simpleDescription, flavor;
 
         /// <summary>現在モード (SimpleDescMode) で使う説明本文。</summary>
         public string ActiveDescription => (SimpleDescMode && !string.IsNullOrEmpty(simpleDescription)) ? simpleDescription : description;
-        /// <summary>現在モードで表示すべき ※ 制約・注意行 (詳細モードや簡易文未定義品は null)。</summary>
-        public string ActiveCaution => (SimpleDescMode && !string.IsNullOrEmpty(simpleDescription) && !string.IsNullOrEmpty(simpleCaution)) ? simpleCaution : null;
+        /// <summary>簡易/詳細トグルを出すべき品か (本体簡易文があるか、ホバー対象の武器スキルに簡易/詳細差がある)。</summary>
+        public bool HasSimpleToggle => !string.IsNullOrEmpty(simpleDescription) || KeywordGlossary.HasSimpleSkillIn(description);
         /// <summary>種類の字 (「秘宝」「武器」「強化素材」など)。 区切りの見出しと違う時がある (強化素材は武器の区切りに入る)。</summary>
         public string kindLabel;
         /// <summary>レア度 (ItemSystem.ItemRarity の値)。 -1 は無し。 升目の枠の色はこれで決まる。</summary>
@@ -177,14 +242,13 @@ namespace UI.Game2D
         /// category = items.json の category (Passive / Weapon / Consumable)。</summary>
         public static ItemCardInfo ForItem(string id, string name, string category, int rarity, string description, string flavor,
                                            string axis, string family, int tier, string sell, string mark, int count, Func<char, int> advance,
-                                           string simpleDescription = null, string simpleCaution = null)
+                                           string simpleDescription = null)
         {
             var c = new ItemCardInfo
             {
                 key = id, iconId = id, name = string.IsNullOrEmpty(name) ? id : name, rarity = rarity,
                 description = description,
                 simpleDescription = string.IsNullOrEmpty(simpleDescription) ? null : simpleDescription,
-                simpleCaution = string.IsNullOrEmpty(simpleCaution) ? null : simpleCaution,
                 flavor = flavor, axis = string.IsNullOrEmpty(axis) ? null : axis,
                 family = FamilyName(family), tier = tier, sell = sell, mark = mark, count = Math.Max(1, count),
             };
@@ -242,9 +306,7 @@ namespace UI.Game2D
             if (mark != null) Add(mark, 4);
             if (block != null) Add("今は使えない: " + block, 4);
             string activeDesc = ActiveDescription;
-            string activeCaut = ActiveCaution;
             if (!string.IsNullOrEmpty(activeDesc)) { Blank(); Add(activeDesc, 2); }
-            if (!string.IsNullOrEmpty(activeCaut)) { Add(activeCaut, 5); }
             var kw = KeywordGlossary.In(activeDesc);
             foreach (var k in kw) { Blank(); Add(k, 1); }   // 言葉ごとに空行で区切る (頁は空行で割る・1 塊が頁を超えないように)
             if (!string.IsNullOrEmpty(flavor)) { Blank(); Add(flavor, 3); }
@@ -259,11 +321,8 @@ namespace UI.Game2D
             var l = new List<DetailLine>();
             foreach (var x in JpTextLayout.Lines(count >= 2 ? name + " ×" + count : name, width, advance)) l.Add(new DetailLine { text = x, role = 0 });
             string activeDesc = ActiveDescription;
-            string activeCaut = ActiveCaution;
             if (!string.IsNullOrEmpty(activeDesc))
                 foreach (var x in JpTextLayout.Lines(activeDesc, width, advance)) l.Add(new DetailLine { text = x, role = 2 });
-            if (!string.IsNullOrEmpty(activeCaut))
-                foreach (var x in JpTextLayout.Lines(activeCaut, width, advance)) l.Add(new DetailLine { text = x, role = 5 });
             return l;
         }
     }

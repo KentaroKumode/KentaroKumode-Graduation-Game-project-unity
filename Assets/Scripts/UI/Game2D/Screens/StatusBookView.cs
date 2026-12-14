@@ -1548,7 +1548,24 @@ namespace UI.Game2D
             var list = new List<(string, Color32)>();
             if (weapon == null) { list.Add(("武器を装備していない。", CInkSub)); return list; }
             string desc = !string.IsNullOrEmpty(weapon.simpleDescription) ? weapon.simpleDescription : weapon.description;
-            if (!string.IsNullOrEmpty(desc)) list.Add((desc.Replace("\n", " "), CInk));
+            if (!string.IsNullOrEmpty(desc))
+            {
+                // 武器の1行目はスキルタグ行 (カード本体に BuildWeaponSkillLine で表示済み) なので役割文を優先表示
+                var segs = desc.Split('\n');
+                string roleLine = segs.Length >= 2 ? segs[1].Trim() : segs[0].Trim();
+                if (!string.IsNullOrEmpty(roleLine)) list.Add((roleLine, CInk));
+            }
+            if (weapon.passiveSkills != null)
+            {
+                bool simple = ItemCardInfo.SimpleDescMode;
+                for (int i = 0; i < weapon.passiveSkills.Count; i++)
+                {
+                    var ps = weapon.passiveSkills[i];
+                    if (ps == null || ps.IsStatSkill || string.IsNullOrEmpty(ps.skillName)) continue;
+                    string sdesc = ps.ResolveDescription(simple);
+                    if (!string.IsNullOrEmpty(sdesc)) list.Add(("〈" + ps.skillName + "〉 " + sdesc, CInkSub));
+                }
+            }
             if (plus > 0) list.Add(("強化段階 +" + plus + " 適用中", CGood));
             return list;
         }
