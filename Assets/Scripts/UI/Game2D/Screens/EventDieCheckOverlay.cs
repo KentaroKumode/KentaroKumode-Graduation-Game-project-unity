@@ -385,8 +385,8 @@ namespace UI.Game2D
             }
             _yawMatch = bestPhi;
             _totalSpinTop = 720f + _yawMatch - CollapseYaw;
-            TopSpinPose(0f, 29f, out _rTopStart, out _xTopStart, out _yTopStart, out _);
-            TopSpinPose(1f, 30f, out _rTopEnd, out _xTopEnd, out _yTopEnd, out _);
+            TopSpinPose(0f, 26.5f, out _rTopStart, out _xTopStart, out _yTopStart, out _);
+            TopSpinPose(1f, 27.2f, out _rTopEnd, out _xTopEnd, out _yTopEnd, out _);
 
             _sucFieldHalf = BuildAtmosphereFieldHalf(
                 240f, 108f, 206f, 128f, 0.68f, 0.40f, 0.22f, 0.78f,
@@ -620,7 +620,7 @@ namespace UI.Game2D
                 float ang1 = 900f * Mathf.Pow(1f - u, 1.65f);
                 var r1 = Mat3.Mul(_rRest, Mat3.AxisAngle(new Vector3(0.65f, 1f, 0.45f), ang1));
                 DrawEllipticalShadow(p, x1, FloorY, Mathf.Max(12f, 18f - lift1 * 0.14f), Mathf.Max(3.2f, 4.8f - lift1 * 0.03f), Mathf.Max(0.28f, 0.56f - lift1 * 0.006f));
-                RenderAndBlitCube(p, skin, _faces1, r1, 27.5f + 3.5f * eu, 64, x1, y1, null, 0f, null, 0f);
+                RenderAndBlitCube(p, skin, _faces1, r1, 24.8f + 3.0f * eu, 64, x1, y1, null, 0f, null, 0f);
             }
             else if (f >= 36)
             {
@@ -631,7 +631,7 @@ namespace UI.Game2D
                 Color32? halo = (f >= vf && suc) ? (Color32?)SucHi : null;
                 float dimK = (f >= vf && !suc) ? Mathf.Clamp01((f - (vf - 1)) / 5f) : 0f;
                 DrawEllipticalShadow(p, Tx1, FloorY + failSinkY, 18f, 4.8f, 0.58f);
-                Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d1, 27, 4, Tx1, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
+                Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d1, 30, 0, Tx1, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
             }
 
             // 4. ダイス 2 (右: タメあり=角軸コマ回転＋正転倒れ込み / タメなし=素直に 2 バウンド着地)
@@ -646,12 +646,12 @@ namespace UI.Game2D
                     int y2 = Mathf.RoundToInt(_yTopStart - lift2);
                     var r2 = Mat3.Mul(Mat3.AxisAngle(new Vector3(0.18f, 1f, 0.14f), -540f * (1f - u)), _rTopStart);
                     DrawEllipticalShadow(p, x2, FloorY, Mathf.Max(11f, 15f - lift2 * 0.1f), 4.0f, Mathf.Max(0.25f, 0.50f - lift2 * 0.005f));
-                    RenderAndBlitCube(p, skin, _faces2, r2, 27.5f + 1.5f * eu, 68, x2, y2, null, 0f, null, 0f);
+                    RenderAndBlitCube(p, skin, _faces2, r2, 25.0f + 1.5f * eu, 68, x2, y2, null, 0f, null, 0f);
                 }
                 else if (f >= 34 && f <= 54)
                 {
                     float u = (f - 34) / 20f;
-                    float ed2 = 29f + 1f * u;
+                    float ed2 = 26.5f + 0.7f * u;
                     TopSpinPose(u, ed2, out var r2, out float cx2, out float cy2, out float wob);
                     DrawEllipticalShadow(p, Mathf.RoundToInt(Tx2 + (cx2 - Tx2) * 0.35f), FloorY, 13.5f + wob * 0.15f, 4.2f, 0.58f);
                     RenderAndBlitCube(p, skin, _faces2, r2, ed2, 68, Mathf.RoundToInt(cx2), Mathf.RoundToInt(cy2), null, 0f, null, 0f);
@@ -667,7 +667,7 @@ namespace UI.Game2D
                     CollapsePose(s, out var r2, out float cx2, out float cy2);
                     float gs = s * s;
                     DrawEllipticalShadow(p, Mathf.RoundToInt(cx2), FloorY, 16.5f + 1.5f * gs, 4.6f, 0.58f);
-                    RenderAndBlitCube(p, skin, _faces2, r2, 30f + 1f * gs, 68, Mathf.RoundToInt(cx2), Mathf.RoundToInt(cy2), null, 0f, null, 0f);
+                    RenderAndBlitCube(p, skin, _faces2, r2, 27.2f + 0.6f * gs, 68, Mathf.RoundToInt(cx2), Mathf.RoundToInt(cy2), null, 0f, null, 0f);
                 }
                 else if (f >= vf)
                 {
@@ -687,7 +687,7 @@ namespace UI.Game2D
                     float ang2 = -840f * Mathf.Pow(1f - u, 1.65f);
                     var r2 = Mat3.Mul(_rRest, Mat3.AxisAngle(new Vector3(0.55f, 1f, -0.35f), ang2));
                     DrawEllipticalShadow(p, x2, FloorY, Mathf.Max(12f, 18f - lift2 * 0.14f), Mathf.Max(3.2f, 4.8f - lift2 * 0.03f), Mathf.Max(0.28f, 0.56f - lift2 * 0.006f));
-                    RenderAndBlitCube(p, skin, _faces2, r2, 27.5f + 3.5f * eu, 64, x2, y2, null, 0f, null, 0f);
+                    RenderAndBlitCube(p, skin, _faces2, r2, 24.8f + 3.0f * eu, 64, x2, y2, null, 0f, null, 0f);
                 }
                 else if (f >= vf)
                 {
@@ -737,7 +737,7 @@ namespace UI.Game2D
             Color32? halo = suc ? (Color32?)SucHi : null;
             float dimK = !suc ? Mathf.Clamp01((bt + 1) / 5f) : 0f;
             DrawEllipticalShadow(p, Tx2, FloorY + failSinkY, 18f, 4.8f, 0.58f);
-            Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d2, 27, 4, Tx2, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
+            Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d2, 30, 0, Tx2, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
         }
 
         // =====================================================================

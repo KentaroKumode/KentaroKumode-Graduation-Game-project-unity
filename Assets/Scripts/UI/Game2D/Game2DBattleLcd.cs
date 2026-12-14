@@ -2069,7 +2069,7 @@ namespace UI.Game2D
                         float shK = Mathf.Clamp01(1f - arcH / 70f);
                         BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12f * (0.55f + 0.45f * shK), 3.6f * (0.55f + 0.45f * shK), 0.36f * shK);
                         if (cubeFaces != null)
-                            BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                            BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 22.5f, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
                         else
                             BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
                     }
@@ -2157,10 +2157,11 @@ namespace UI.Game2D
         private void DrawBigReachDie2(DiceSkin skin, int[] cubeFaces, int faceVal, int bx, int by, float t, Game2DBattleFx.RoleTheme th)
         {
             const float tFly = 0.38f, tSpinEnd = 0.82f, tCollapseEnd = 1.00f;
+            const float spinEdge = 22.5f; // 透視投影で正面 24×24 (着地サイズ) に完全一致
             if (t < tFly)
             {
                 float u = Mathf.Clamp01(t / tFly);
-                BattleDiceCube3D.TopSpinPose(0f, 24f, bx, BandFloorY, out var rSpin0, out float sxEnd, out float syEnd, out _);
+                BattleDiceCube3D.TopSpinPose(0f, spinEdge, bx, BandFloorY, out var rSpin0, out float sxEnd, out float syEnd, out _);
                 float cx = Mathf.Lerp(bx + 115f, sxEnd, u);
                 float cy = Mathf.Lerp(by - 72f, syEnd, u) - Mathf.Sin(u * Mathf.PI) * 34f;
                 float rem = 1f - u;
@@ -2168,26 +2169,26 @@ namespace UI.Game2D
                 var rMat = u > 0.70f ? BattleDiceCube3D.Mat3.Slerp(rTumble, rSpin0, (u - 0.70f) / 0.30f) : rTumble;
                 float shK = Mathf.Clamp01(0.45f + 0.55f * u);
                 BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12f * shK, 3.6f * shK, 0.34f * shK);
-                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, spinEdge, 52, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
                 else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
             }
             else if (t < tSpinEnd)
             {
                 float u = Mathf.Clamp01((t - tFly) / (tSpinEnd - tFly));
-                BattleDiceCube3D.TopSpinPose(u, 24f, bx, BandFloorY, out var rMat, out float cx, out float cy, out float wobDeg);
+                BattleDiceCube3D.TopSpinPose(u, spinEdge, bx, BandFloorY, out var rMat, out float cx, out float cy, out float wobDeg);
                 BattleDiceCube3D.DrawEllipticalShadow(_c, bx, BandFloorY, 11f + wobDeg * 0.14f, 4.0f, 0.42f);
                 BattleDiceCube3D.DrawViewfinderCorners(_c, bx, Mathf.RoundToInt(cy), 21, 21, th.hi, 6);
-                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, spinEdge, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
                 else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), darkMul: _dark);
             }
             else
             {
                 float s = Mathf.Clamp01((t - tSpinEnd) / (tCollapseEnd - tSpinEnd));
-                BattleDiceCube3D.TopSpinPose(1f, 24f, bx, BandFloorY, out var rEnd, out float xEnd, out float yEnd, out _);
+                BattleDiceCube3D.TopSpinPose(1f, spinEdge, bx, BandFloorY, out var rEnd, out float xEnd, out float yEnd, out _);
                 BattleDiceCube3D.CollapsePose(s, rEnd, xEnd, yEnd, bx, by, out var rMat, out float cx, out float cy);
                 BattleDiceCube3D.DrawEllipticalShadow(_c, Mathf.RoundToInt(cx), BandFloorY, 12.5f, 3.8f, 0.40f);
                 float flK = s > 0.88f ? (s - 0.88f) / 0.12f * 0.55f : 0f;
-                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, 24f, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), flashCol: th.hi, flashK: flK, darkMul: _dark);
+                if (cubeFaces != null) BattleDiceCube3D.RenderToCanvas(_c, skin, cubeFaces, rMat, spinEdge, 54, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), flashCol: th.hi, flashK: flK, darkMul: _dark);
                 else BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 24f, Mathf.RoundToInt(cx), Mathf.RoundToInt(cy), flashCol: th.hi, flashK: flK, darkMul: _dark);
             }
         }

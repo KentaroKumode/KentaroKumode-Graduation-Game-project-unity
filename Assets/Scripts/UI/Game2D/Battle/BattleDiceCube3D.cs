@@ -197,15 +197,14 @@ namespace UI.Game2D.Battle
             cy = yTopEnd + (targetY - yTopEnd) * gs;
         }
 
-        /// <summary>静止状態の A-3 2.5D 整数格子ダイス (帯・ドラッグ 22×22＋下厚み 3px / 床 18×18＋下厚み 2px) を描く (GC ゼロ)。</summary>
+        /// <summary>静止状態の着地ダイス (回転中 3D 立方体の正面テクスチャ・鋭角外形と 1:1 一致。帯 24×24 / 床 18×18・GC ゼロ)。</summary>
         public static void DrawSettled(BattleCanvas dst, DiceSkin skin, int faceVal, float edgePx, int centerX, int centerY,
             Color32? flashCol = null, float flashK = 0f, Color32? haloCol = null, float darkMul = 1f)
         {
             if (dst == null || skin == null) return;
             int v = Mathf.Clamp(faceVal, 1, 9);
-            int fw = edgePx >= 21.5f ? 22 : 18;
-            int th = fw >= 22 ? 3 : 2;
-            var sp = skin.SettledA3(v, fw, th);
+            int fw = edgePx >= 21.5f ? 24 : 18;
+            var sp = skin.SettledA3(v, fw, 0);
             int pad = haloCol.HasValue ? 1 : 0;
             int bw = sp.w + pad * 2, bh = sp.h + pad * 2;
             int n = bw * bh;
