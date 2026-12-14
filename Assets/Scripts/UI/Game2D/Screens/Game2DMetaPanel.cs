@@ -43,7 +43,7 @@ namespace UI.Game2D
         };
 
         /// <summary>パネル 1 枚の効果の説明 (モジュール + 数値)。</summary>
-        internal static string Describe(BoardPanelDef d)
+        public static string Describe(BoardPanelDef d)
         {
             var parts = new System.Collections.Generic.List<string>();
             var m = d.Module; if (m.HasValue) parts.Add(ModuleDesc(m.Value));
@@ -108,7 +108,7 @@ namespace UI.Game2D
         internal static MetaBoardView View => _view;
 
         private static ScreenDef Build()
-            => new ScreenDef { id = "meta_board", jp = true, plate = true, w = MetaBoardView.W, h = MetaBoardView.H, title = "整備盤", canvas = _view,
+            => new ScreenDef { id = "meta_board", jp = true, bare = true, w = MetaBoardView.W, h = MetaBoardView.H, title = "整備盤", canvas = _view,
                  onAction = (a, s) => { } };      // 窓の Esc は使わない (中身が受ける・確かめの間は確かめだけ閉じる)
     }
 }

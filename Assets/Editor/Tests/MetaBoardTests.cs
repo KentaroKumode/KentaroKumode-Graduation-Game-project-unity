@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using MetaProgression;
 using NUnit.Framework;
+using UI.Game2D;
+using UnityEngine;
 
 namespace AutoTest.EditorTests
 {
@@ -127,6 +129,50 @@ namespace AutoTest.EditorTests
             var cv = MetaBoard.Get("mod_caravan").stats;
             Assert.That((cv.gold, cv.saleSlots, cv.skipCashPct), Is.EqualTo((15, 1, 15)), "商隊ネットワーク (2026-11-23)");
             Assert.That(MetaPanel.TerminalTunePerDie, Is.EqualTo(2), "攻撃・防御端子調律は出目 1 個につき +2 (2026-11-23)");
+        }
+
+        [Test]
+        public void WorkbenchW2_BackgroundLoadsAndDrawRendersAt480x270()
+        {
+            Assert.That(MetaBoardView.W, Is.EqualTo(Game2DLayout.Width));
+            Assert.That(MetaBoardView.H, Is.EqualTo(Game2DLayout.Height));
+            Assert.That(MetaBoardView.HasWorkbenchBackground(), Is.True, "workbench_bg.png.bytes が 480×270 で読み込めること");
+
+            var st = new MetaProgressState { tokens = 280, challengeDifficulty = 3, challengeBest = 5 };
+            st.ForceBoard((1 << 1) | (1 << 3) | (1 << 4) | (1 << 5), new List<BoardPlacement>
+            {
+                new BoardPlacement("mod_radar", 0, 1, 0),
+            });
+
+            var view = new MetaBoardView { StateOverride = st };
+            var pix = new KitPix(MetaBoardView.W, MetaBoardView.H);
+            var area = new RectInt(0, 0, MetaBoardView.W, MetaBoardView.H);
+
+            Assert.DoesNotThrow(() =>
+            {
+                view.Draw(pix, area, 0);
+                view.DrawOverlay(pix);
+                view.Draw(pix, area, 12);
+            });
+
+            // 480×270 全画面へ不透明ピクセルが描画されていること
+            Assert.That(pix.px[0].a, Is.EqualTo(255));
+            Assert.That(pix.px[pix.px.Length - 1].a, Is.EqualTo(255));
+            Assert.That(pix.px[(MetaBoardView.H / 2) * MetaBoardView.W + (MetaBoardView.W / 2)].a, Is.EqualTo(255));
+        }
+
+        [Test]
+        public void All41PanelDescriptions_WrapWithinThreeLinesAtDetailWidth()
+        {
+            int gap = Game2DJpFont.CharGap;
+            System.Func<char, int> defaultAdv = ch => Mathf.Max(1, Game2DJpFont.Advance(ch) - gap);
+            foreach (var d in MetaBoard.All)
+            {
+                string desc = Game2DMetaPanel.Describe(d);
+                Assert.That(desc, Is.Not.Null.And.Not.Empty, d.id);
+                var lines = JpTextLayout.Lines(desc, MetaBoardView.DetailWrapWidth, defaultAdv);
+                Assert.That(lines.Count, Is.InRange(1, 3), d.id + " の説明が 3 行を超えた (" + lines.Count + " 行): " + desc);
+            }
         }
     }
 }
