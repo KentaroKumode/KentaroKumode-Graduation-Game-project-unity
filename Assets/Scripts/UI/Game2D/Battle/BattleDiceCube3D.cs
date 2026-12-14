@@ -135,7 +135,7 @@ namespace UI.Game2D.Battle
 
         private const int MaxSz = 60;
         private const float CollapseYaw = 52f;
-        private static readonly Vector3 LightDir = new Vector3(-0.25f, -0.60f, -0.76f).normalized;
+        private static readonly Vector3 LightDir = new Vector3(-0.34f, -0.56f, -0.75f).normalized;
 
         private static bool _geoInit;
         public static Mat3 RRest { get { EnsureGeo(); return _rRest; } }
@@ -149,14 +149,13 @@ namespace UI.Game2D.Battle
         private static readonly bool[] _alphaTmp = new bool[MaxSz * MaxSz];
         private static readonly byte[][] _faceClsTmp = new byte[6][];
         private static readonly byte[] _faceTierTmp = new byte[6];
-        private static readonly int[] _settledFaces = new int[6];
 
         private static void EnsureGeo()
         {
             if (_geoInit) return;
             _geoInit = true;
-            // BattleCanvas は +Y が下向きのため、+X 軸 +13.5° で上面 (-Y) がカメラ (-Z) 側へ見下ろし傾く
-            _rRest = Mat3.AxisAngle(Vector3.right, 13.5f);
+            // 3D 回転の着地終端を正面 (-Z) へ合わせ、A-3 整数格子着地スプライトへ滑らかに接続する
+            _rRest = Mat3.Identity;
             _rStand = Mat3.AlignVec(new Vector3(1f, 1f, 1f), Vector3.up);
             float bestPhi = 0f, bestTr = -99f;
             for (int d10 = 0; d10 < 3600; d10++)
@@ -198,21 +197,87 @@ namespace UI.Game2D.Battle
             cy = yTopEnd + (targetY - yTopEnd) * gs;
         }
 
-        /// <summary>静止状態の鋭角 3D キューブ (帯 24px / 床 19px / ドラッグ 22px) を描く。</summary>
+        /// <summary>静止状態の A-3 2.5D 整数格子ダイス (帯・ドラッグ 22×22＋下厚み 3px / 床 18×18＋下厚み 3px) を描く (GC ゼロ)。</summary>
         public static void DrawSettled(BattleCanvas dst, DiceSkin skin, int faceVal, float edgePx, int centerX, int centerY,
             Color32? flashCol = null, float flashK = 0f, Color32? haloCol = null, float darkMul = 1f)
         {
-            EnsureGeo();
+            if (dst == null || skin == null) return;
             int v = Mathf.Clamp(faceVal, 1, 9);
-            _settledFaces[0] = v;
-            _settledFaces[1] = ((v + 2) % 6) + 1;
-            _settledFaces[2] = ((v + 4) % 6) + 1;
-            _settledFaces[3] = ((v + 1) % 6) + 1;
-            _settledFaces[4] = ((v + 3) % 6) + 1;
-            _settledFaces[5] = ((v + 5) % 6) + 1;
-            int sz = Mathf.Clamp(Mathf.CeilToInt(edgePx * 1.9f) + 6, 34, MaxSz);
-            if ((sz & 1) == 1) sz++;
-            RenderToCanvas(dst, skin, _settledFaces, _rRest, edgePx, sz, centerX, centerY, flashCol, flashK, haloCol, darkMul);
+            int fw = edgePx >= 21.5f ? 22 : 18;
+            const int th = 3;
+            var sp = skin.SettledA3(v, fw, th);
+            int pad = haloCol.HasValue ? 1 : 0;
+            int bw = sp.w + pad * 2, bh = sp.h + pad * 2;
+            int n = bw * bh;
+            if (n > _cubeBuf.Length) return;
+
+            Array.Clear(_cubeBuf, 0, n);
+            for (int sy = 0; sy < sp.h; sy++)
+            {
+                int srcRow = sy * sp.w;
+                int dstRow = (sy + pad) * bw + pad;
+                for (int sx = 0; sx < sp.w; sx++)
+                    _cubeBuf[dstRow + sx] = sp.px[srcRow + sx];
+            }
+
+            if (flashCol.HasValue && flashK > 0.01f)
+            {
+                var fc = flashCol.Value; float ik = 1f - flashK;
+                for (int i = 0; i < n; i++)
+                {
+                    if (_cubeBuf[i].a == 0) continue;
+                    var c = _cubeBuf[i];
+                    _cubeBuf[i] = new Color32(
+                        (byte)Mathf.Clamp(c.r * ik + fc.r * flashK, 0f, 255f),
+                        (byte)Mathf.Clamp(c.g * ik + fc.g * flashK, 0f, 255f),
+                        (byte)Mathf.Clamp(c.b * ik + fc.b * flashK, 0f, 255f), 255);
+                }
+            }
+
+            if (haloCol.HasValue)
+            {
+                var hc = haloCol.Value;
+                for (int i = 0; i < n; i++) _alphaTmp[i] = _cubeBuf[i].a > 0;
+                for (int sy = 0; sy < bh; sy++)
+                {
+                    int row = sy * bw;
+                    for (int sx = 0; sx < bw; sx++)
+                    {
+                        int idx = row + sx;
+                        if (_alphaTmp[idx]) continue;
+                        bool adj = false;
+                        for (int dy = -1; dy <= 1 && !adj; dy++)
+                        {
+                            int ny = sy + dy; if (ny < 0 || ny >= bh) continue;
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int nx = sx + dx; if (nx < 0 || nx >= bw) continue;
+                                if (_alphaTmp[ny * bw + nx]) { adj = true; break; }
+                            }
+                        }
+                        if (adj) _cubeBuf[idx] = hc;
+                    }
+                }
+            }
+
+            var fb = dst.FB;
+            int x0 = centerX - (bw >> 1), y0 = centerY - (bh >> 1);
+            bool dim = darkMul < 0.999f;
+            for (int sy = 0; sy < bh; sy++)
+            {
+                int dy = y0 + sy; if (dy < 0 || dy >= BattleCanvas.H) continue;
+                int dstRow = dy * BattleCanvas.W;
+                int srcRow = sy * bw;
+                for (int sx = 0; sx < bw; sx++)
+                {
+                    var c = _cubeBuf[srcRow + sx];
+                    if (c.a == 0) continue;
+                    int dx = x0 + sx; if (dx < 0 || dx >= BattleCanvas.W) continue;
+                    fb[dstRow + dx] = dim
+                        ? BattleCanvas.Pack((int)(c.r * darkMul), (int)(c.g * darkMul), (int)(c.b * darkMul))
+                        : BattleCanvas.Pack(c.r, c.g, c.b);
+                }
+            }
         }
 
         /// <summary>任意の回転姿勢 rMat の鋭角 3D 立方体を BattleCanvas へ直接描画する (GC ゼロ)。</summary>
@@ -238,14 +303,14 @@ namespace UI.Game2D.Battle
             int frontVal = Mathf.Clamp(faceVals[0], 1, 9);
             int[] frontPips = Game2DDiceRoll.Pips[frontVal];
             float pipGrid = frontVal >= 7 ? 0.56f : 0.54f;
-            float pipRadSq = (frontVal >= 7 ? 1.45f : 1.75f) * (edgePx / 18f);
+            float pipRadSq = (frontVal == 1 ? 2.55f : frontVal >= 7 ? 1.45f : 1.75f) * (edgePx / 18f);
             pipRadSq *= pipRadSq;
 
             for (int fi = 0; fi < 6; fi++)
             {
                 Vector3 nl = fi == 0 ? Vector3.back : fi == 1 ? Vector3.forward : fi == 2 ? Vector3.left : fi == 3 ? Vector3.right : fi == 4 ? Vector3.down : Vector3.up;
                 float lam = Vector3.Dot(rMat.Mul(nl), LightDir);
-                _faceTierTmp[fi] = lam > 0.58f ? (byte)0 : lam > 0.32f ? (byte)1 : lam > 0.08f ? (byte)2 : (byte)3;
+                _faceTierTmp[fi] = lam > 0.65f ? (byte)0 : lam > 0.36f ? (byte)1 : lam > 0.10f ? (byte)2 : (byte)3;
             }
 
             for (int sy = 0; sy < sz; sy++)

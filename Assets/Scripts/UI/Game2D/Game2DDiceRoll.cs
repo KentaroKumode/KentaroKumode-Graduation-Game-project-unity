@@ -3,17 +3,38 @@ using UnityEngine;
 
 namespace UI.Game2D
 {
-    /// <summary>出目の面の絵と、 振る動き (2026-11-15・作者の案)。
+    /// <summary>賽 20 種の外周 2px 材質フレーム専用ディテール種別 (中央の出目盤には描かない)。</summary>
+    public enum DiceDecorKind
+    {
+        Chip,
+        Pores,
+        Rust,
+        Dent,
+        Metal,
+        Ember,
+        Wave,
+        Moon,
+        Brass,
+        Diag,
+        Patina,
+        Ring,
+        Porcelain,
+        Dew,
+        Crack,
+        Swirl,
+        Clock,
+        Lacquer,
+        SilverLine,
+        Curse,
+    }
+
+    /// <summary>出目の面の絵と、 振る動き・A-3 着地スプライト共通描画器 (A-9 リワーク 2026-12-14)。
     ///
-    /// <para><b>面の絵</b>: 18×18 の板 (左右対称に点が並ぶ) に、 丸い点で目を打つ。 1〜9 まで。 形と点は全部の賽で同じで、 板の材質 (色と模様と照り) だけが
-    /// いま装備している賽の種類で変わる (<see cref="DiceSkin"/>・表は Game2DDiceSkins)。 最初の賽は欠け・しみのある象牙色の板。
-    /// 元は Game2D/Gui/battle_ui/die.png を取った 17×17 + 右と下の影。 影があると点が板の中心から半ドットずれ、 回すとぶれるので、
-    /// 2026-11-16 に影をやめて 18×18 へ広げた (作者「右辺と下辺にシェーディング」「左右対称じゃない」)。</para>
-    ///
-    /// <para><b>振る動き</b> (2026-12-06・作者「3D 回転っぽく・目は正確でなくてよい・回る間は 2 倍」): 立方体を斜めの軸で回す。
-    /// 回っている間は 2 倍の大きさで、 最後の 4 割で縮みながら止まる目が正面へ回り込む。 振っている間は画面の中央に並べる (BattleLcdLayout.RollPos)。
-    /// 絵は描かず、 1 画素ごとに立方体へ線を飛ばして、 当たった面の絵 (<see cref="FaceImg"/>) から色を拾う。 色は板にある色だけ (混色なし)。
-    /// 見本は Captures/dice_roll3d/ (big_b_hi)。 止まったら、 いつもの 18×18 の絵に戻る。</para></summary>
+    /// <para><b>着地・挿込 (案 A-3)</b>: 外周 2px の材質フレーム＋一段凹んだ清潔な出目盤＋下厚み 3〜4px＋1px 暗縁取り。
+    /// 正面を整数格子 (`22×22` 戦闘帯 / `18×18` 床・カード挿込 / `27×27` イベント) に統一し、
+    /// 1 の目はやや太め (6×6 / 7×7)、2〜9 の目は完全左右上下対称の角丸ピップで歪み・誤読をゼロにする。</para>
+    /// <para><b>回転演出</b>: 転がり・大役リーチ中の 3D 立方体は同じ 20 種パレット (中央ノイズなし) を使い、
+    /// 着地フレームで A-3 スプライトへ滑らかに接続する。</para></summary>
     public static class Game2DDiceRoll
     {
         public const int Face = 18;
@@ -21,22 +42,13 @@ namespace UI.Game2D
         public const int Reach = 32;
         public const int TexSize = Reach * 2;
 
-        // 動きの値 (見本 Captures/dice_roll3d/big_b_hi・2026-12-06)
-        /// <summary>目の列の長さ − 1 (<see cref="MakeSeq"/>)。 最後が止まる目、 その前の 5 つが残りの 5 面の目。</summary>
         public const int Quarters = 7;
-        /// <summary>最初のダイスが止まるまで (秒)。</summary>
         public const float Dur = 0.8f;
-        /// <summary>後のダイスほど遅く止まる (秒・4 個目からは同じ)。</summary>
         public const float Stagger = 0.125f;
-        /// <summary>減速の強さ。</summary>
         public const float Ease = 2.2f;
-        /// <summary>コマ/秒。 作風の決まりは 8 だが、 この振りは作者の指定で 24 (2026-11-16)。</summary>
         public const int Fps = 24;
-        /// <summary>回る回数。</summary>
         public const float Turns = 2f;
-        /// <summary>回っている間の大きさ (倍) と、 縮み始める時 (0〜1)。</summary>
         public const float BigScale = 2f, ShrinkFrom = 0.6f;
-        /// <summary>この時 (0〜1) まで残像でぼかす / この時から目の点を出す。 どちらも 0 = くっきり (作者の決定・2026-12-06。 見本の big_b_hi)。 残像の見本 (big_d_hi) は 0.8 と 0.55。</summary>
         public const float BlurUntil = 0f, PipsFrom = 0f;
         public static float DurOf(int i) => Dur + Stagger * Mathf.Clamp(i, 0, 3);
 
@@ -46,20 +58,21 @@ namespace UI.Game2D
             new int[0], new[] { 4 }, new[] { 0, 8 }, new[] { 0, 4, 8 }, new[] { 0, 2, 6, 8 }, new[] { 0, 2, 4, 6, 8 },
             new[] { 0, 2, 3, 5, 6, 8 }, new[] { 0, 2, 3, 4, 5, 6, 8 }, new[] { 0, 1, 2, 3, 5, 6, 7, 8 }, new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 },
         };
-        /// <summary>点 (4×4) の左上。 2・7・12 で、 左右の余白が 2 ドットずつ・真ん中の点の中心が板の中心 (9, 9)。</summary>
+        /// <summary>18×18 面の点 (4×4) の左上。 2・7・12 で左右対称。</summary>
         internal static readonly int[] PipAt = { 2, 7, 12 };
+        /// <summary>22×22 面の点 (4×4) の左上。 3・9・15 で左右対称・全ピップ間 2px 余白。</summary>
+        internal static readonly int[] PipAt22 = { 3, 9, 15 };
+        /// <summary>27×27 面の点 (5×5) の左上。 4・11・18 で左右対称・全ピップ間 2px 余白。</summary>
+        internal static readonly int[] PipAt27 = { 4, 11, 18 };
 
-        /// <summary>いま装備している賽の材質。</summary>
+        internal static readonly Color32 OutlineCol = new Color32(14, 12, 16, 255);
+
         private static DiceSkin Skin() => Game2DDiceSkins.Of(GameLoop.EquippedDie.IdOf(GameLoop.GameManager.Instance?.Run));
 
-        /// <summary>出目 v (1〜9) の面の絵 (18×18・上の行から)。 板はいま装備している賽の材質。 範囲の外の v は点の無い板。</summary>
+        /// <summary>カード挿込用: 出目 v (1〜9) の 18×18 A-3 正面絵 (上の行から)。</summary>
         public static Color32[] FaceImg(int v) => Skin().Img(v);
 
-        // ── 振る動き ──
-
-        /// <summary>振る間に見せる目の列を作る (長さ <see cref="Quarters"/> + 1)。 最後が止まる目 final、 その前は faces からランダム (同じ目を続けない)。
-        /// <see cref="Render"/> は最後を正面の面に、 先頭の 5 つを残りの面に使う。
-        /// 見た目だけの乱数なので UnityEngine.Random を使う (GameRng は引かない)。</summary>
+        /// <summary>振る間に見せる目の列を作る (長さ <see cref="Quarters"/> + 1)。</summary>
         public static int[] MakeSeq(int[] faces, int final)
         {
             var seq = new int[Quarters + 1]; seq[Quarters] = final; int next = final;
@@ -76,21 +89,14 @@ namespace UI.Game2D
             return seq;
         }
 
-        // 4×4 の並べ方 (ベイヤー)
         private static readonly int[] Bayer = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-        private static readonly Vector3 Axis = new Vector3(1f, 0.8f, 0.25f).normalized;            // 回る軸 (斜め・3 面が見える)
-        private static readonly Vector3 Light = new Vector3(-0.25f, -0.6f, -0.76f).normalized;    // 光の来る向き (上・少し左・手前)。 正面で止まった面は元の色のまま
+        private static readonly Vector3 Axis = new Vector3(1f, 0.8f, 0.25f).normalized;
+        private static readonly Vector3 Light = new Vector3(-0.25f, -0.6f, -0.76f).normalized;
         private static readonly Quaternion[] _rot = new Quaternion[4];
 
-        /// <summary>残りの回転 (度)。 止まる時に 0 (止まる目が正面)。</summary>
         private static float AngleLeft(float tt, float dur) => Turns * 360f * Mathf.Pow(1f - Mathf.Clamp01(tt / dur), Ease);
 
-        /// <summary>振っている 1 コマを dst (<see cref="TexSize"/> 四方・Texture2D の並び = 下の行から) へ描く。 t = 振り始めからの秒 (コマに丸めた値)、 dur = このダイスが止まるまでの秒。
-        /// seq = <see cref="MakeSeq"/> の目の列 (最後が正面で止まる目・先頭の 5 つが残りの面)。 ccw = 逆に回す。
-        ///
-        /// <para><b>立方体</b>: 画素ごとに奥へ線を飛ばし、 回した箱のどの面のどこに当たるかを求めて、 その面の絵から色を拾う (最近傍)。
-        /// 面の向きと光で明るさを 4 段: 元の色 / しみ色と灰の市松 / 灰 / 濃い灰。 板の欠けと点の色は変えない。</para>
-        /// <para><b>残像</b>: 1 コマの間を 4 つに刻んだ姿のうち、 どれを見せるかを画素ごとに網点の順で決める (混色しない)。 粒は 2 dot。</para></summary>
+        /// <summary>互換 3D 回転描画 (未使用経路の安全維持)。</summary>
         public static void Render(Color32[] dst, int[] seq, float t, float dur, bool ccw)
         {
             int n = TexSize, r = Reach; float k = Mathf.Clamp01(t / dur);
@@ -116,7 +122,6 @@ namespace UI.Game2D
                     }
                     if (miss || ax < 0 || tn > tf) continue;
                     Vector3 p = org + dir * tn;
-                    // 面: 正面 (−z) が止まる目。 残りの 5 面は目の列の先頭から
                     int face = ax == 2 ? (sg < 0 ? last : 0) : ax == 0 ? (sg < 0 ? 1 : 2) : (sg < 0 ? 3 : 4);
                     float pu = ax == 0 ? p.z : p.x, pv = ax == 1 ? p.z : p.y;
                     int u = Mathf.Clamp((int)((pu + h) / edge * Face), 0, Face - 1), w = Mathf.Clamp((int)((pv + h) / edge * Face), 0, Face - 1);
@@ -126,71 +131,560 @@ namespace UI.Game2D
                     dst[o] = skin.Color(cls, lam > 0.62f ? 0 : lam > 0.4f ? 1 : lam > 0.15f ? 2 : 3, ((((px + r) >> 1) + ((py + r) >> 1)) & 1) != 0);
                 }
         }
+
+        // ── A-3 共有ピクセル転送 (EventDieCheckOverlay 等 KitPix 宛・GC ゼロ) ──
+        private const int MaxBlitSz = 40;
+        private static readonly Color32[] _blitTmp = new Color32[MaxBlitSz * MaxBlitSz];
+        private static readonly bool[] _alphaTmp = new bool[MaxBlitSz * MaxBlitSz];
+
+        /// <summary>A-3 着地ダイスを <see cref="KitPix"/> (bottom-up 配列) へ直接転送する (GC ゼロ)。</summary>
+        public static void BlitA3ToKitPix(
+            KitPix dst, DiceSkin skin, int faceVal, int fw, int th, int centerX, int centerY,
+            Color32? flashCol = null, float flashK = 0f, Color32? haloCol = null, float dimK = 0f)
+        {
+            if (dst == null || skin == null) return;
+            var sp = skin.SettledA3(faceVal, fw, th);
+            int pad = haloCol.HasValue ? 1 : 0;
+            int bw = sp.w + pad * 2, bh = sp.h + pad * 2;
+            int n = bw * bh;
+            if (n > _blitTmp.Length) return;
+
+            System.Array.Clear(_blitTmp, 0, n);
+            for (int sy = 0; sy < sp.h; sy++)
+            {
+                int srcRow = sy * sp.w;
+                int dstRow = (sy + pad) * bw + pad;
+                for (int sx = 0; sx < sp.w; sx++)
+                    _blitTmp[dstRow + sx] = sp.px[srcRow + sx];
+            }
+
+            if (dimK > 0.01f)
+            {
+                float dDes = 0.35f * dimK, dMul = 1f - 0.24f * dimK;
+                for (int i = 0; i < n; i++)
+                {
+                    if (_blitTmp[i].a == 0) continue;
+                    var c = _blitTmp[i];
+                    float l = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b;
+                    _blitTmp[i] = new Color32(
+                        (byte)Mathf.Clamp((c.r * (1f - dDes) + l * dDes) * dMul, 0f, 255f),
+                        (byte)Mathf.Clamp((c.g * (1f - dDes) + l * dDes) * dMul, 0f, 255f),
+                        (byte)Mathf.Clamp((c.b * (1f - dDes) + l * dDes) * dMul, 0f, 255f), 255);
+                }
+            }
+
+            if (flashCol.HasValue && flashK > 0.01f)
+            {
+                var fc = flashCol.Value; float ik = 1f - flashK;
+                for (int i = 0; i < n; i++)
+                {
+                    if (_blitTmp[i].a == 0) continue;
+                    var c = _blitTmp[i];
+                    _blitTmp[i] = new Color32(
+                        (byte)Mathf.Clamp(c.r * ik + fc.r * flashK, 0f, 255f),
+                        (byte)Mathf.Clamp(c.g * ik + fc.g * flashK, 0f, 255f),
+                        (byte)Mathf.Clamp(c.b * ik + fc.b * flashK, 0f, 255f), 255);
+                }
+            }
+
+            if (haloCol.HasValue)
+            {
+                var hc = haloCol.Value;
+                for (int i = 0; i < n; i++) _alphaTmp[i] = _blitTmp[i].a > 0;
+                for (int sy = 0; sy < bh; sy++)
+                {
+                    int row = sy * bw;
+                    for (int sx = 0; sx < bw; sx++)
+                    {
+                        int idx = row + sx;
+                        if (_alphaTmp[idx]) continue;
+                        bool adj = false;
+                        for (int dy = -1; dy <= 1 && !adj; dy++)
+                        {
+                            int ny = sy + dy; if (ny < 0 || ny >= bh) continue;
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int nx = sx + dx; if (nx < 0 || nx >= bw) continue;
+                                if (_alphaTmp[ny * bw + nx]) { adj = true; break; }
+                            }
+                        }
+                        if (adj) _blitTmp[idx] = hc;
+                    }
+                }
+            }
+
+            int x0 = centerX - (bw >> 1);
+            int y0 = centerY - (bh >> 1);
+            for (int sy = 0; sy < bh; sy++)
+            {
+                int dy = y0 + sy; if (dy < 0 || dy >= dst.h) continue;
+                int dstRow = (dst.h - 1 - dy) * dst.w;
+                int srcRow = sy * bw;
+                for (int sx = 0; sx < bw; sx++)
+                {
+                    var c = _blitTmp[srcRow + sx];
+                    if (c.a == 0) continue;
+                    int dx = x0 + sx; if (dx < 0 || dx >= dst.w) continue;
+                    dst.px[dstRow + dx] = c;
+                }
+            }
+        }
     }
 
-    /// <summary>賽 1 種類の材質 = 板の画素の種類 (18×18) と色。 表は <see cref="Game2DDiceSkins"/> (自動生成)。
-    /// 画素の種類: 0 板 / 1 模様 / 2 影 / 3 欠け / 4 点 / 5 点の照り / 6 照り (光の当たる面だけ) / 7 光る所 (影の面でも光る)。</summary>
+    /// <summary>賽 1 種類の統一材質定義 (A-3 着地・18×18 挿込・3D 回転・16×16 アイコンの単一情報源)。
+    /// <para>画素種別 (3D 回転用 Cls): 0 凹み盤 / 1 外枠明 / 2 外枠暗 / 3 欠け / 4 点 / 5 点の照り / 6 ハイライト / 7 発光アクセント。</para></summary>
     public sealed class DiceSkin
     {
         public const int Pip = 4, PipHi = 5;
-        private readonly bool _matte; private readonly string _plate;
-        private readonly Color32[] _c = new Color32[9];      // 板・模様・影・濃い影・欠け・点・点の照り・照り・光る所
-        private readonly Color32 _stain2;                      // 影の面の模様
-        private readonly byte[][] _cls = new byte[10][]; private readonly Color32[][] _img = new Color32[10][];
 
-        public DiceSkin(bool matte, string plate, params byte[] rgb)
+        public readonly Color32 Top;
+        public readonly Color32 Rim;
+        public readonly Color32 RimDark;
+        public readonly Color32 Well;
+        public readonly Color32 Side;
+        public readonly Color32 PipCol;
+        public readonly Color32 PipHiCol;
+        public readonly Color32 Accent;
+        public readonly DiceDecorKind Decor;
+
+        private readonly Color32 _sideDark;
+        private readonly Color32 _rimMid;
+        private readonly Color32 _wellShadow;
+        private readonly byte[][] _cls = new byte[10][];
+        private readonly Color32[][] _img18 = new Color32[10][];
+        private readonly Dictionary<int, KitSrc> _a3Cache = new Dictionary<int, KitSrc>(30);
+
+        public DiceSkin(
+            Color32 top, Color32 rim, Color32 rimDark, Color32 well, Color32 side,
+            Color32 pip, Color32 pipHi, Color32 accent, DiceDecorKind decor)
         {
-            _matte = matte; _plate = plate;
-            for (int i = 0; i < 9; i++) _c[i] = new Color32(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255);
-            _stain2 = new Color32((byte)(_c[1].r * 0.62f), (byte)(_c[1].g * 0.62f), (byte)(_c[1].b * 0.62f), 255);
+            Top = top;
+            Rim = rim;
+            RimDark = rimDark;
+            Well = well;
+            Side = side;
+            PipCol = pip;
+            PipHiCol = pipHi;
+            Accent = accent;
+            Decor = decor;
+
+            _sideDark = Mix(side, new Color32(0, 0, 0, 255), 0.34f);
+            _rimMid = Mix(rim, side, 0.42f);
+            _wellShadow = Mix(well, side, 0.55f);
         }
 
-        /// <summary>出目 v の面の画素の種類 (18×18・上の行から)。 範囲の外の v は点の無い板。</summary>
+        internal static Color32 Mix(Color32 a, Color32 b, float t)
+        {
+            float it = 1f - t;
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(a.r * it + b.r * t), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(a.g * it + b.g * t), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(a.b * it + b.b * t), 0, 255), 255);
+        }
+
+        private static float Lum(Color32 c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+
+        /// <summary>3D 回転演出用の 18×18 画素種別 (外周 2px 枠のみ装飾・中央出目盤は完全無地)。</summary>
         public byte[] Cls(int v)
         {
             if (v < 1 || v >= _cls.Length) v = 0;
             if (_cls[v] != null) return _cls[v];
-            int n = Game2DDiceRoll.Face; var a = new byte[n * n];
-            for (int i = 0; i < a.Length; i++) a[i] = (byte)(_plate[i] - '0');
-            foreach (int k in Game2DDiceRoll.Pips[v])
-                for (int y = 0; y < 4; y++)
-                    for (int x = 0; x < 4; x++)
+            const int n = Game2DDiceRoll.Face;
+            var a = new byte[n * n];
+
+            // 外周 2px の材質枠 (上・左 = 1 枠明、下・右 = 2 枠暗、中央 2..15 = 0 清潔な凹み盤)
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    bool border = x < 2 || y < 2 || x >= n - 2 || y >= n - 2;
+                    if (!border) { a[y * n + x] = 0; continue; }
+                    a[y * n + x] = (byte)(x < 2 || y < 2 ? 1 : 2);
+                }
+            }
+            // 発光系・金属系のみ外縁コーナーに控えめなアクセント (中央には絶対入れない)
+            if (Decor == DiceDecorKind.Ember || Decor == DiceDecorKind.Curse)
+            {
+                a[1 * n + 1] = 7; a[2 * n + 0] = 7; a[0 * n + 2] = 7;
+                a[(n - 2) * n + (n - 2)] = 7; a[(n - 3) * n + (n - 1)] = 7;
+            }
+            else if (Decor == DiceDecorKind.Clock || Decor == DiceDecorKind.Brass || Decor == DiceDecorKind.Lacquer || Decor == DiceDecorKind.Metal)
+            {
+                a[0 * n + 2] = 6; a[0 * n + 3] = 6; a[2 * n + 0] = 6; a[3 * n + 0] = 6;
+            }
+
+            if (v >= 1 && v <= 9)
+            {
+                if (v == 1)
+                {
+                    for (int dy = 0; dy < 6; dy++)
+                        for (int dx = 0; dx < 6; dx++)
+                        {
+                            if ((dx == 0 || dx == 5) && (dy == 0 || dy == 5)) continue;
+                            a[(6 + dy) * n + (6 + dx)] = (byte)((dx == 4 && dy == 4) || (dx == 3 && dy == 4) ? PipHi : Pip);
+                        }
+                }
+                else
+                {
+                    foreach (int k in Game2DDiceRoll.Pips[v])
                     {
-                        if ((x == 0 || x == 3) && (y == 0 || y == 3)) continue;      // 角を落として丸く
-                        a[(Game2DDiceRoll.PipAt[k / 3] + y) * n + Game2DDiceRoll.PipAt[k % 3] + x] = (byte)(x == 2 && y == 2 ? PipHi : Pip);      // 右下に 1 dot の照り
+                        int px0 = Game2DDiceRoll.PipAt[k % 3];
+                        int py0 = Game2DDiceRoll.PipAt[k / 3];
+                        for (int y = 0; y < 4; y++)
+                            for (int x = 0; x < 4; x++)
+                            {
+                                if ((x == 0 || x == 3) && (y == 0 || y == 3)) continue;
+                                a[(py0 + y) * n + (px0 + x)] = (byte)(x == 2 && y == 2 ? PipHi : Pip);
+                            }
                     }
+                }
+            }
             return _cls[v] = a;
         }
 
-        /// <summary>止まった出目 v の絵 (正面 = いちばん明るい段)。</summary>
-        public Color32[] Img(int v)
-        {
-            if (v < 1 || v >= _img.Length) v = 0;
-            if (_img[v] != null) return _img[v];
-            var cl = Cls(v); var a = new Color32[cl.Length];
-            for (int i = 0; i < a.Length; i++) a[i] = Color(cl[i], 0, false);
-            return _img[v] = a;
-        }
-
-        /// <summary>画素の色。 tier = 面の暗さ (0 明るい 〜 3 暗い)、 odd = 2 dot の市松のどちらか (ざらついた面の影の境目)。 混色はしない。</summary>
+        /// <summary>3D 回転演出用の 4 段面シェーディング色 (面ごとの明度差を明瞭に分離)。</summary>
         public Color32 Color(int cls, int tier, bool odd)
         {
             switch (cls)
             {
-                case 3: return _c[4];
-                case Pip: return _c[5];
-                case PipHi: return _c[6];
-                case 6: return tier == 0 ? _c[7] : _c[tier - 1];
-                case 7: return _c[8];
+                case Pip: return PipCol;
+                case PipHi: return PipHiCol;
+                case 7: return Accent;
+                case 6: return tier == 0 ? Mix(Rim, new Color32(255, 255, 255, 255), 0.25f) : _rimMid;
+                case 1: // 外枠明
+                    return tier == 0 ? Rim : tier == 1 ? _rimMid : tier == 2 ? RimDark : _sideDark;
+                case 2: // 外枠暗
+                    return tier == 0 ? RimDark : tier == 1 ? Side : _sideDark;
+                default: // 0 中央出目盤
+                    return tier == 0 ? Well : tier == 1 ? _wellShadow : tier == 2 ? Side : _sideDark;
             }
-            if (_matte)
+        }
+
+        /// <summary>カード挿込用 18×18 A-3 正面絵 (上の行から・整数格子ピップ)。</summary>
+        public Color32[] Img(int v)
+        {
+            if (v < 1 || v >= _img18.Length) v = 0;
+            if (_img18[v] != null) return _img18[v];
+            const int fw = Game2DDiceRoll.Face;
+            var px = new Color32[fw * fw];
+            RenderA3Front(px, fw, fw, 0, 0, v, roundedOuter: false);
+            return _img18[v] = px;
+        }
+
+        /// <summary>着地用 A-3 2.5D スプライト (外周 2px 材質フレーム＋凹み出目盤＋下厚み th＋1px 暗縁取り・top-down キャッシュ)。</summary>
+        public KitSrc SettledA3(int v, int fw, int th)
+        {
+            v = Mathf.Clamp(v, 0, 9);
+            int key = (fw << 12) | (th << 6) | v;
+            if (_a3Cache.TryGetValue(key, out var cached)) return cached;
+
+            int inW = fw, inH = fw + th;
+            var inner = new Color32[inW * inH];
+
+            // 1) 正面 fw×fw (角丸 2px＋外周 2px 材質フレーム＋中央凹み盤＋外縁装飾＋整数格子ピップ)
+            RenderA3Front(inner, inW, fw, 0, 0, v, roundedOuter: true);
+
+            // 2) 下厚み th 行 (濃い側面＋左右ベベル陰影)
+            var sideHi = Mix(Side, Rim, 0.24f);
+            var sideLo = Mix(Side, new Color32(0, 0, 0, 255), 0.24f);
+            for (int y = 0; y < th; y++)
             {
-                if (cls == 2 || tier == 2) return _c[2];
-                return tier == 0 ? _c[cls] : tier == 1 ? (odd ? _c[1] : _c[2]) : _c[3];
+                int ins = y == th - 1 ? 2 : 1;
+                int row = (fw + y) * inW;
+                for (int x = ins; x < fw - ins; x++)
+                {
+                    Color32 col = Side;
+                    if (x == ins) col = sideHi;
+                    else if (x == fw - 1 - ins) col = sideLo;
+                    inner[row + x] = col;
+                }
             }
-            // 硬い面: 影は平塗り。 模様の色を板の影に使わない (色相の違う模様で影の面が丸ごと染まる)
-            if (cls == 1) return tier == 0 ? _c[1] : tier == 1 ? _stain2 : _c[3];
-            return _c[cls == 0 ? (tier == 0 ? 0 : tier == 1 ? 2 : 3) : (tier == 0 ? 2 : 3)];
+
+            // 3) 1px 暗縁取り (w = fw+2, h = fw+th+2)
+            int outW = inW + 2, outH = inH + 2;
+            var outPx = new Color32[outW * outH];
+            for (int y = 0; y < inH; y++)
+            {
+                int sRow = y * inW;
+                int dRow = (y + 1) * outW + 1;
+                for (int x = 0; x < inW; x++)
+                    outPx[dRow + x] = inner[sRow + x];
+            }
+            for (int y = 0; y < outH; y++)
+            {
+                int dRow = y * outW;
+                for (int x = 0; x < outW; x++)
+                {
+                    if (outPx[dRow + x].a > 0) continue;
+                    bool adj = false;
+                    if (x > 0 && IsInnerSolid(inner, inW, inH, x - 2, y - 1)) adj = true;
+                    else if (x + 1 < outW && IsInnerSolid(inner, inW, inH, x, y - 1)) adj = true;
+                    else if (y > 0 && IsInnerSolid(inner, inW, inH, x - 1, y - 2)) adj = true;
+                    else if (y + 1 < outH && IsInnerSolid(inner, inW, inH, x - 1, y)) adj = true;
+                    if (adj) outPx[dRow + x] = Game2DDiceRoll.OutlineCol;
+                }
+            }
+
+            var kit = new KitSrc { w = outW, h = outH, px = outPx };
+            _a3Cache[key] = kit;
+            return kit;
+        }
+
+        private static bool IsInnerSolid(Color32[] inner, int w, int h, int x, int y)
+            => x >= 0 && x < w && y >= 0 && y < h && inner[y * w + x].a > 0;
+
+        private void RenderA3Front(Color32[] buf, int stride, int fw, int ox, int oy, int val, bool roundedOuter)
+        {
+            var wellTopSh = Mix(Well, new Color32(0, 0, 0, 255), 0.22f);
+            var wellLeftSh = Mix(Well, new Color32(0, 0, 0, 255), 0.14f);
+            var wellBotLip = Mix(Well, Rim, 0.26f);
+
+            for (int y = 0; y < fw; y++)
+            {
+                int ins = 0;
+                if (roundedOuter)
+                    ins = (y == 0 || y == fw - 1) ? 2 : (y == 1 || y == fw - 2) ? 1 : 0;
+                int row = (oy + y) * stride + ox;
+                for (int x = ins; x < fw - ins; x++)
+                {
+                    bool inWell = x >= 2 && x <= fw - 3 && y >= 2 && y <= fw - 3;
+                    Color32 col;
+                    if (inWell)
+                    {
+                        col = Well;
+                        if (y == 2) col = wellTopSh;
+                        else if (x == 2) col = wellLeftSh;
+                        else if (y == fw - 3 || x == fw - 3) col = wellBotLip;
+                    }
+                    else
+                    {
+                        col = (y <= 1 || x <= 1) ? Rim : RimDark;
+                    }
+                    buf[row + x] = col;
+                }
+            }
+
+            // 外周 2px 材質フレーム装飾 (中央 2..fw-3 のピップ領域には一切触れない)
+            ApplyOuterDecor(buf, stride, fw, ox, oy);
+
+            if (val < 1 || val > 9) return;
+
+            var pipEdge = Lum(PipCol) > 120f
+                ? Mix(PipCol, new Color32(0, 0, 0, 255), 0.28f)
+                : Mix(PipCol, Well, 0.25f);
+
+            if (fw == 27)
+            {
+                if (val == 1) StampRoundPip(buf, stride, ox + 10, oy + 10, 7, pipEdge);
+                else
+                {
+                    var p = Game2DDiceRoll.Pips[val];
+                    for (int i = 0; i < p.Length; i++)
+                        StampRoundPip(buf, stride, ox + Game2DDiceRoll.PipAt27[p[i] % 3], oy + Game2DDiceRoll.PipAt27[p[i] / 3], 5, pipEdge);
+                }
+            }
+            else if (fw == 22)
+            {
+                if (val == 1) StampRoundPip(buf, stride, ox + 8, oy + 8, 6, pipEdge);
+                else
+                {
+                    var p = Game2DDiceRoll.Pips[val];
+                    for (int i = 0; i < p.Length; i++)
+                        StampRoundPip(buf, stride, ox + Game2DDiceRoll.PipAt22[p[i] % 3], oy + Game2DDiceRoll.PipAt22[p[i] / 3], 4, pipEdge);
+                }
+            }
+            else // fw == 18
+            {
+                if (val == 1) StampRoundPip(buf, stride, ox + 6, oy + 6, 6, pipEdge);
+                else
+                {
+                    var p = Game2DDiceRoll.Pips[val];
+                    for (int i = 0; i < p.Length; i++)
+                        StampRoundPip(buf, stride, ox + Game2DDiceRoll.PipAt[p[i] % 3], oy + Game2DDiceRoll.PipAt[p[i] / 3], 4, pipEdge);
+                }
+            }
+        }
+
+        private void StampRoundPip(Color32[] buf, int stride, int x0, int y0, int sz, Color32 pipEdge)
+        {
+            for (int dy = 0; dy < sz; dy++)
+            {
+                int row = (y0 + dy) * stride + x0;
+                for (int dx = 0; dx < sz; dx++)
+                {
+                    if ((dx == 0 || dx == sz - 1) && (dy == 0 || dy == sz - 1)) continue;
+                    Color32 col;
+                    if (sz >= 6 && ((dx == 0 && (dy == 1 || dy == sz - 2)) || (dx == sz - 1 && (dy == 1 || dy == sz - 2))))
+                        col = pipEdge;
+                    else if (dx == sz - 2 && dy == sz - 2)
+                        col = PipHiCol;
+                    else if (sz >= 6 && ((dx == sz - 3 && dy == sz - 2) || (dx == sz - 2 && dy == sz - 3)))
+                        col = PipHiCol;
+                    else if (dx == 0 || dy == 0)
+                        col = pipEdge;
+                    else
+                        col = PipCol;
+                    buf[row + dx] = col;
+                }
+            }
+        }
+
+        private void SetPx(Color32[] buf, int stride, int fw, int ox, int oy, int x, int y, Color32 c)
+        {
+            if (x < 0 || x >= fw || y < 0 || y >= fw) return;
+            int idx = (oy + y) * stride + (ox + x);
+            if (buf[idx].a > 0) buf[idx] = c;
+        }
+
+        private void ApplyOuterDecor(Color32[] buf, int stride, int fw, int ox, int oy)
+        {
+            switch (Decor)
+            {
+                case DiceDecorKind.Chip:
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 1, fw - 2, Accent);
+                    break;
+                case DiceDecorKind.Pores:
+                    SetPx(buf, stride, fw, ox, oy, 4, 0, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, fw / 2, 0, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, 5, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 0, fw / 2 + 1, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 6, fw - 1, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, fw - 6, fw - 1, RimDark);
+                    break;
+                case DiceDecorKind.Rust:
+                    SetPx(buf, stride, fw, ox, oy, 1, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 4, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw - 6, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, fw - 5, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw - 4, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, fw - 1, Accent);
+                    break;
+                case DiceDecorKind.Dent:
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 5, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 1, RimDark);
+                    break;
+                case DiceDecorKind.Metal:
+                case DiceDecorKind.Brass:
+                    for (int k = 2; k <= 5; k++) SetPx(buf, stride, fw, ox, oy, k, 0, Accent);
+                    for (int k = 2; k <= 4; k++) SetPx(buf, stride, fw, ox, oy, 0, k, Accent);
+                    break;
+                case DiceDecorKind.Ember:
+                {
+                    var core = new Color32(255, 190, 96, 255);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 1, 2, core);
+                    SetPx(buf, stride, fw, ox, oy, 2, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw - 4, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, fw - 3, core);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 2, Accent);
+                    break;
+                }
+                case DiceDecorKind.Wave:
+                    for (int x = 3; x < fw - 4; x += 4)
+                    {
+                        SetPx(buf, stride, fw, ox, oy, x, 0, Accent);
+                        SetPx(buf, stride, fw, ox, oy, x + 1, 0, Accent);
+                    }
+                    break;
+                case DiceDecorKind.Moon:
+                    SetPx(buf, stride, fw, ox, oy, 2, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, 0, Accent);
+                    break;
+                case DiceDecorKind.Diag:
+                    SetPx(buf, stride, fw, ox, oy, 2, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw - 3, Accent);
+                    break;
+                case DiceDecorKind.Patina:
+                    SetPx(buf, stride, fw, ox, oy, 1, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 2, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, fw - 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw / 2 + 1, Accent);
+                    break;
+                case DiceDecorKind.Ring:
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, 2, Accent);
+                    break;
+                case DiceDecorKind.Porcelain:
+                    SetPx(buf, stride, fw, ox, oy, 4, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw / 2, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 5, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, fw - 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw / 2, fw - 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 5, fw - 2, Accent);
+                    break;
+                case DiceDecorKind.Dew:
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 4, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 4, 0, Accent);
+                    break;
+                case DiceDecorKind.Crack:
+                    SetPx(buf, stride, fw, ox, oy, fw - 4, 0, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, 1, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 1, fw - 7, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 0, fw - 6, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 2, fw - 1, RimDark);
+                    SetPx(buf, stride, fw, ox, oy, 3, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, fw - 1, Accent);
+                    break;
+                case DiceDecorKind.Swirl:
+                    SetPx(buf, stride, fw, ox, oy, 2, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 4, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 1, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 4, fw - 1, Accent);
+                    break;
+                case DiceDecorKind.Clock:
+                {
+                    var sc = Mix(Accent, RimDark, 0.25f);
+                    SetPx(buf, stride, fw, ox, oy, 2, 0, sc);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, 0, sc);
+                    SetPx(buf, stride, fw, ox, oy, 2, fw - 1, sc);
+                    SetPx(buf, stride, fw, ox, oy, fw - 3, fw - 1, sc);
+                    SetPx(buf, stride, fw, ox, oy, 0, fw / 2, sc);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw / 2, sc);
+                    break;
+                }
+                case DiceDecorKind.Lacquer:
+                    for (int k = 2; k <= 5; k++) SetPx(buf, stride, fw, ox, oy, k, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 1, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    break;
+                case DiceDecorKind.SilverLine:
+                    for (int x = 3; x < fw - 3; x += 2) SetPx(buf, stride, fw, ox, oy, x, 0, Accent);
+                    for (int y = 3; y < fw - 3; y += 2) SetPx(buf, stride, fw, ox, oy, 0, y, Accent);
+                    break;
+                case DiceDecorKind.Curse:
+                    SetPx(buf, stride, fw, ox, oy, 0, 3, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 1, 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, 3, 0, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 2, fw - 2, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 4, fw - 1, Accent);
+                    SetPx(buf, stride, fw, ox, oy, fw - 1, fw - 4, Accent);
+                    break;
+            }
         }
     }
 }

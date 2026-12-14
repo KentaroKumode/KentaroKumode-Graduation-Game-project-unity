@@ -4,198 +4,174 @@ using UnityEngine;
 namespace UI.Game2D
 {
     /// <summary>
-    /// 全 20 種の <see cref="Game2DDiceSkins"/> から 2:1 アイソメ 3 面立体ダイス (<c>16×16</c> RGBA・1px 黒縁取り) を生成・キャッシュする。
-    /// ショップ棚 (<c>32×32</c> 2× 表示)・賽交換・インベントリ・図鑑 (<see cref="Game2DKit.ItemIcon"/>) で共通利用する。
+    /// 全 20 種の <see cref="Game2DDiceSkins"/> から、作者調整済みの 16×16 3 面アイソメテンプレート
+    /// （内寸 14×15・1/2/3 明瞭ピップ・1px 暗縁取り）でアイテム賽アイコンを生成・キャッシュする。
+    /// ショップ棚 (<c>32×32</c> 2× 表示)・賽交換・インベントリ・報酬カード・図鑑 (<see cref="Game2DKit.ItemIcon"/>) で共通利用する。
     /// </summary>
     public static class Game2DDiceIcons
     {
         private static readonly Dictionary<string, KitSrc> _cache = new Dictionary<string, KitSrc>();
 
-        private static readonly (int x, int y)[][] TopPips =
+        // 作者調整済み 16×16 ベーステンプレート (T=上面 / L=左面 / D=右面 / R=出目 / .=透過)
+        private static readonly string[] Mask16 =
         {
-            new[] { (7, 4) },
-            new[] { (5, 4), (9, 4) },
-            new[] { (5, 3), (7, 4), (9, 5) },
-            new[] { (7, 2), (4, 4), (10, 4), (7, 5) },
-            new[] { (7, 2), (4, 4), (7, 4), (10, 4), (7, 5) },
-            new[] { (5, 3), (7, 2), (10, 3), (5, 5), (7, 5), (10, 5) },
-        };
-        private static readonly (int x, int y)[][] LeftPips =
-        {
-            new[] { (4, 9) },
-            new[] { (2, 7), (6, 11) },
-            new[] { (2, 6), (4, 9), (6, 12) },
-            new[] { (2, 6), (6, 8), (2, 10), (6, 12) },
-            new[] { (2, 6), (6, 8), (4, 9), (2, 10), (6, 12) },
-            new[] { (2, 6), (4, 7), (6, 8), (2, 10), (4, 11), (6, 12) },
-        };
-        private static readonly (int x, int y)[][] RightPips =
-        {
-            new[] { (11, 9) },
-            new[] { (10, 11), (13, 7) },
-            new[] { (9, 12), (11, 9), (13, 6) },
-            new[] { (9, 8), (13, 6), (9, 12), (13, 10) },
-            new[] { (9, 8), (13, 6), (11, 9), (9, 12), (13, 10) },
-            new[] { (9, 8), (11, 7), (13, 6), (9, 12), (11, 11), (13, 10) },
+            "......TTTT......",
+            "....TTTTTTTT....",
+            "..TTTTTRRTTTTT..",
+            ".TTTTTTRRTTTTTT.",
+            ".LTTTTTTTTTTTTD.",
+            ".LLLTTTTTTTTDDD.",
+            ".LRLLLTTTTDDDRD.",
+            ".LLLLLLLDDDDDDD.",
+            ".LLLLLLLDDDDDDD.",
+            ".LLLLLLLDDDRDDD.",
+            ".LLLLLLLDDDDDDD.",
+            ".LLLLLLLDDDDDDD.",
+            "..LLLLRLDRDDDD..",
+            "....LLLLDDDD....",
+            "......LLDD......",
+            "................",
         };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => _cache.Clear();
 
-        /// <summary>指定ダイス ID の 16×16 2:1 アイソメ立体アイコンを返す (初回のみ生成しキャッシュ)。</summary>
+        /// <summary>指定ダイス ID の 16×16 立体アイコンを返す (初回のみ生成しキャッシュ)。</summary>
         public static KitSrc Icon16(string dieId)
         {
             string key = string.IsNullOrEmpty(dieId) ? "" : dieId;
             if (_cache.TryGetValue(key, out var cached)) return cached;
-            var s = Build(dieId, Game2DDiceSkins.Of(dieId));
+            var s = Build(Game2DDiceSkins.Of(dieId));
             _cache[key] = s;
             return s;
         }
 
-        private static void PickFaces(string dieId, out int topF, out int leftF, out int rightF)
-        {
-            topF = 5; leftF = 3; rightF = 2;
-            var faces = !string.IsNullOrEmpty(dieId) ? GameLoop.EquippedDie.FacesOf(dieId) : null;
-            if (faces == null || faces.Length == 0) return;
-            var uniq = new List<int>(6);
-            for (int i = 0; i < faces.Length; i++)
-            {
-                int v = Mathf.Clamp(faces[i], 1, 6);
-                if (!uniq.Contains(v)) uniq.Add(v);
-            }
-            uniq.Sort();
-            if (uniq.Count == 1) { topF = leftF = rightF = uniq[0]; }
-            else if (uniq.Count == 2) { rightF = uniq[0]; leftF = uniq[0]; topF = uniq[1]; }
-            else
-            {
-                topF = uniq[uniq.Count - 1];
-                leftF = uniq[uniq.Count / 2];
-                rightF = uniq[0];
-            }
-        }
-
-        private static KitSrc Build(string dieId, DiceSkin skin)
+        private static KitSrc Build(DiceSkin skin)
         {
             const int S = 16;
             var px = new Color32[S * S];
             if (skin == null) return new KitSrc { w = S, h = S, px = px };
 
-            byte[] plate = skin.Cls(0);
-            var fidx = new sbyte[S * S];
-            var clsBuf = new byte[S * S];
-            for (int i = 0; i < fidx.Length; i++) fidx[i] = -1;
+            var white = new Color32(255, 255, 255, 255);
+            var black = new Color32(0, 0, 0, 255);
+            var topRidge = skin.Decor == DiceDecorKind.Clock
+                ? skin.Rim
+                : DiceSkin.Mix(skin.Top, white, 0.22f);
+            var leftSpine = skin.Decor == DiceDecorKind.Clock
+                ? skin.Rim
+                : DiceSkin.Mix(skin.Well, white, 0.16f);
+            var rightSpine = DiceSkin.Mix(skin.Side, black, 0.18f);
 
-            // 16×16 対称 2:1 アイソメ立方体 (内側 14×14 + 1px 黒縁取り)
-            // Face IDs: 4 = Top (tier 0), 0 = Front-Left (tier 1), 3 = Front-Right (tier 2)
-            for (int sx = 1; sx <= 14; sx++)
+            // 1) 3 面ベース色＋出目配置 (作者テンプレート厳守)
+            for (int y = 0; y < S; y++)
             {
-                int d = (int)(Mathf.Abs(sx - 7.5f) * 0.5f);
-                int yt = 1 + d;
-                int ym = 7 - d;
-                int yb = 14 - d;
-                for (int sy = yt; sy <= yb; sy++)
+                string row = Mask16[y];
+                int rowOff = y * S;
+                for (int x = 0; x < S; x++)
                 {
-                    sbyte fi;
-                    float uf, vf;
-                    if (sy < ym)
+                    char ch = row[x];
+                    if (ch == '.') continue;
+                    if (ch == 'R')
                     {
-                        fi = 4;
-                        float dx = (sx - 7.5f) / 6.5f;
-                        float dy = (sy - 4.0f) / 3.2f;
-                        uf = (dx + dy) * 0.5f + 0.5f;
-                        vf = (dy - dx) * 0.5f + 0.5f;
+                        // 上面 2×2 ピップ右下 (8,3) のみ照りハイライト
+                        px[rowOff + x] = (x == 8 && y == 3) ? skin.PipHiCol : skin.PipCol;
                     }
-                    else if (sx <= 7)
+                    else if (ch == 'T')
                     {
-                        fi = 0;
-                        uf = (sx - 1.0f) / 6.5f;
-                        vf = (sy - ym) / 7.2f;
+                        bool ridge = y + 1 < S && (Mask16[y + 1][x] == 'L' || Mask16[y + 1][x] == 'D');
+                        px[rowOff + x] = ridge ? topRidge : skin.Top;
                     }
-                    else
+                    else if (ch == 'L')
                     {
-                        fi = 3;
-                        uf = (sx - 8.0f) / 6.5f;
-                        vf = (sy - ym) / 7.2f;
+                        px[rowOff + x] = x == 7 ? leftSpine : skin.Well;
                     }
-                    int u = Mathf.Clamp((int)(uf * 18f), 0, 17);
-                    int v = Mathf.Clamp((int)(vf * 18f), 0, 17);
-                    byte cls = plate[v * 18 + u];
-                    if (cls == 3) cls = 0; // 16×16 小アイコンでは欠け穴を省く
-                    int idx = sy * S + sx;
-                    fidx[idx] = fi;
-                    clsBuf[idx] = cls;
+                    else // 'D'
+                    {
+                        px[rowOff + x] = x == 8 ? rightSpine : skin.Side;
+                    }
                 }
             }
 
-            // 3 面に実際の代表出目 (最大 / 中央 / 最小) の 1px 分離ピップを打つ
-            PickFaces(dieId, out int topF, out int leftF, out int rightF);
-            StampPips(fidx, clsBuf, TopPips[Mathf.Clamp(topF, 1, 6) - 1]);
-            StampPips(fidx, clsBuf, LeftPips[Mathf.Clamp(leftF, 1, 6) - 1]);
-            StampPips(fidx, clsBuf, RightPips[Mathf.Clamp(rightF, 1, 6) - 1]);
+            // 2) 外縁の控えめな材質アクセント (ピップ 'R' には絶対に上書きしない)
+            ApplyIcon16Accent(px, skin);
 
-            // DiceSkin.Color(cls, tier, odd) で 3 面シェーディング
-            for (int sy = 0; sy < S; sy++)
-            {
-                for (int sx = 0; sx < S; sx++)
-                {
-                    int idx = sy * S + sx;
-                    sbyte fi = fidx[idx];
-                    if (fi < 0) continue;
-                    int tier = fi == 4 ? 0 : fi == 0 ? 1 : 2;
-                    bool odd = ((sx + sy) & 1) != 0;
-                    var col = skin.Color(clsBuf[idx], tier, odd);
-                    px[idx] = new Color32(col.r, col.g, col.b, 255);
-                }
-            }
-
-            // 上面下稜線のベベルハイライト (+28) + 中央縦稜線ハイライト (+18)
-            for (int sx = 2; sx <= 13; sx++)
-            {
-                int d = (int)(Mathf.Abs(sx - 7.5f) * 0.5f);
-                int sy = (7 - d) - 1;
-                int idx = sy * S + sx;
-                if (fidx[idx] == 4 && clsBuf[idx] != DiceSkin.Pip)
-                {
-                    var c = px[idx];
-                    px[idx] = new Color32((byte)Mathf.Min(255, c.r + 28), (byte)Mathf.Min(255, c.g + 28), (byte)Mathf.Min(255, c.b + 28), 255);
-                }
-            }
-            for (int sy = 7; sy <= 13; sy++)
-            {
-                int idx = sy * S + 7;
-                if (fidx[idx] == 0 && clsBuf[idx] != DiceSkin.Pip)
-                {
-                    var c = px[idx];
-                    px[idx] = new Color32((byte)Mathf.Min(255, c.r + 18), (byte)Mathf.Min(255, c.g + 18), (byte)Mathf.Min(255, c.b + 18), 255);
-                }
-            }
-
-            // 1px 暗縁取り (14, 12, 14)
+            // 3) 1px 暗縁取り (4 近傍)
             var solid = new bool[S * S];
-            for (int i = 0; i < S * S; i++) solid[i] = px[i].a > 0;
-            var edgeCol = new Color32(14, 12, 14, 255);
-            for (int sy = 0; sy < S; sy++)
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                    solid[y * S + x] = Mask16[y][x] != '.';
+
+            var edgeCol = Game2DDiceRoll.OutlineCol;
+            for (int y = 0; y < S; y++)
             {
-                int row = sy * S;
-                for (int sx = 0; sx < S; sx++)
+                int rowOff = y * S;
+                for (int x = 0; x < S; x++)
                 {
-                    int idx = row + sx;
-                    if (solid[idx]) continue;
-                    if ((sx > 0 && solid[idx - 1]) || (sx + 1 < S && solid[idx + 1])
-                        || (sy > 0 && solid[idx - S]) || (sy + 1 < S && solid[idx + S]))
-                        px[idx] = edgeCol;
+                    if (solid[rowOff + x]) continue;
+                    if ((x > 0 && solid[rowOff + x - 1])
+                        || (x + 1 < S && solid[rowOff + x + 1])
+                        || (y > 0 && solid[rowOff - S + x])
+                        || (y + 1 < S && solid[rowOff + S + x]))
+                    {
+                        px[rowOff + x] = edgeCol;
+                    }
                 }
             }
 
             return new KitSrc { w = S, h = S, px = px };
         }
 
-        private static void StampPips(sbyte[] fidx, byte[] clsBuf, (int x, int y)[] pips)
+        private static void PaintSafe(Color32[] px, int x, int y, Color32 col)
         {
-            for (int i = 0; i < pips.Length; i++)
+            if (x < 0 || x >= 16 || y < 0 || y >= 16) return;
+            char ch = Mask16[y][x];
+            if (ch == '.' || ch == 'R') return;
+            px[y * 16 + x] = col;
+        }
+
+        private static void ApplyIcon16Accent(Color32[] px, DiceSkin skin)
+        {
+            switch (skin.Decor)
             {
-                int idx = pips[i].y * 16 + pips[i].x;
-                if (fidx[idx] >= 0) clsBuf[idx] = DiceSkin.Pip;
+                case DiceDecorKind.Clock:
+                    // 黒硝子＋黄金の真鍮外縁 (上辺・下辺・左右端の 1px のみ)
+                    for (int x = 6; x <= 9; x++) { PaintSafe(px, x, 0, skin.Rim); PaintSafe(px, x, 14, skin.RimDark); }
+                    for (int y = 4; y <= 11; y++) { PaintSafe(px, 1, y, skin.Rim); PaintSafe(px, 14, y, skin.RimDark); }
+                    PaintSafe(px, 4, 1, skin.Rim); PaintSafe(px, 5, 1, skin.Rim);
+                    PaintSafe(px, 10, 1, skin.Rim); PaintSafe(px, 11, 1, skin.Rim);
+                    PaintSafe(px, 4, 13, skin.RimDark); PaintSafe(px, 5, 13, skin.RimDark);
+                    PaintSafe(px, 10, 13, skin.RimDark); PaintSafe(px, 11, 13, skin.RimDark);
+                    break;
+                case DiceDecorKind.Ember:
+                case DiceDecorKind.Curse:
+                    // ピップから完全に離れた下端・角の 3px のみ発光ライン
+                    PaintSafe(px, 1, 10, skin.Accent);
+                    PaintSafe(px, 2, 11, skin.Accent);
+                    PaintSafe(px, 13, 11, skin.Accent);
+                    break;
+                case DiceDecorKind.Rust:
+                case DiceDecorKind.Patina:
+                    PaintSafe(px, 1, 5, skin.Accent);
+                    PaintSafe(px, 1, 9, skin.Accent);
+                    PaintSafe(px, 14, 10, skin.Accent);
+                    break;
+                case DiceDecorKind.Ring:
+                    PaintSafe(px, 13, 3, skin.Accent);
+                    PaintSafe(px, 14, 4, skin.Accent);
+                    break;
+                case DiceDecorKind.SilverLine:
+                    PaintSafe(px, 6, 0, skin.Accent);
+                    PaintSafe(px, 9, 0, skin.Accent);
+                    PaintSafe(px, 1, 7, skin.Accent);
+                    PaintSafe(px, 14, 7, skin.Accent);
+                    break;
+                case DiceDecorKind.Lacquer:
+                case DiceDecorKind.Brass:
+                case DiceDecorKind.Metal:
+                    PaintSafe(px, 6, 0, skin.Accent);
+                    PaintSafe(px, 7, 0, skin.Accent);
+                    PaintSafe(px, 4, 1, skin.Accent);
+                    break;
             }
         }
     }

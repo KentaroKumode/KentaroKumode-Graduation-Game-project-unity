@@ -357,7 +357,7 @@ namespace UI.Game2D
         private const int Cx = 240, Tx1 = 208, Tx2 = 272, Ty = 84, FloorY = 104;
         private const float CollapseYaw = 52f;
         private const float Fps = 25f;
-        private static readonly Vector3 LightDir = new Vector3(-0.25f, -0.60f, -0.76f).normalized;
+        private static readonly Vector3 LightDir = new Vector3(-0.34f, -0.56f, -0.75f).normalized;
 
         private static bool _geoInit;
         private static Mat3 _rRest, _rStand, _rTopStart, _rTopEnd;
@@ -369,8 +369,8 @@ namespace UI.Game2D
         {
             if (_geoInit) return;
             _geoInit = true;
-            // KitPix (dy=0 が上端・+Y が下向き) のため +13.5° で上面 (-Y) がカメラ (-Z) 側へ見下ろし傾く (BattleDiceCube3D と統一)
-            _rRest = Mat3.AxisAngle(Vector3.right, 13.5f);
+            // 3D 回転の着地終端を正面 (-Z) へ合わせ、A-3 整数格子着地スプライト (BattleDiceCube3D と統一) へ滑らかに接続する
+            _rRest = Mat3.Identity;
             _rStand = Mat3.AlignVec(new Vector3(1f, 1f, 1f), Vector3.up);
             float bestPhi = 0f, bestTr = -99f;
             for (int d10 = 0; d10 < 3600; d10++)
@@ -625,13 +625,13 @@ namespace UI.Game2D
             else if (f >= 36)
             {
                 int bt = f - 36;
-                float ed1 = bt == 0 ? 31.8f : bt == 1 ? 30.7f : 31.0f;
+                int bounceY = bt == 0 ? 1 : bt == 1 ? -1 : 0;
                 Color32? fl = bt == 0 ? (Color32?)new Color32(255, 244, 198, 255) : null;
                 float flK = bt == 0 ? 0.24f : 0f;
                 Color32? halo = (f >= vf && suc) ? (Color32?)SucHi : null;
                 float dimK = (f >= vf && !suc) ? Mathf.Clamp01((f - (vf - 1)) / 5f) : 0f;
                 DrawEllipticalShadow(p, Tx1, FloorY + failSinkY, 18f, 4.8f, 0.58f);
-                RenderAndBlitCube(p, skin, _faces1, _rRest, ed1, 64, Tx1, Ty + failSinkY, fl, flK, halo, dimK);
+                Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d1, 27, 4, Tx1, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
             }
 
             // 4. ダイス 2 (右: タメあり=角軸コマ回転＋正転倒れ込み / タメなし=素直に 2 バウンド着地)
@@ -731,13 +731,13 @@ namespace UI.Game2D
 
         private void DrawSettledDie2(KitPix p, DiceSkin skin, int bt, bool suc, int failSinkY)
         {
-            float ed2 = suc ? (bt == 0 ? 32.2f : bt == 1 ? 30.6f : 31.0f) : 31.0f;
+            int bounceY = bt == 0 ? 1 : bt == 1 ? -1 : 0;
             Color32? fl = (suc && bt == 0) ? (Color32?)SucCore : null;
             float flK = (suc && bt == 0) ? 0.32f : 0f;
             Color32? halo = suc ? (Color32?)SucHi : null;
             float dimK = !suc ? Mathf.Clamp01((bt + 1) / 5f) : 0f;
             DrawEllipticalShadow(p, Tx2, FloorY + failSinkY, 18f, 4.8f, 0.58f);
-            RenderAndBlitCube(p, skin, _faces2, _rRest, ed2, 64, Tx2, Ty + failSinkY, fl, flK, halo, dimK);
+            Game2DDiceRoll.BlitA3ToKitPix(p, skin, _res.d2, 27, 4, Tx2, Ty + failSinkY + bounceY, fl, flK, halo, dimK);
         }
 
         // =====================================================================
@@ -830,7 +830,7 @@ namespace UI.Game2D
             int frontVal = Mathf.Clamp(faceVals[0], 1, 9);
             int[] frontPips = Game2DDiceRoll.Pips[frontVal];
             float pipGrid = frontVal >= 7 ? 0.56f : 0.54f;
-            float pipRadSq = (frontVal >= 7 ? 1.45f : 1.75f) * (edgePx / 18f);
+            float pipRadSq = (frontVal == 1 ? 2.55f : frontVal >= 7 ? 1.45f : 1.75f) * (edgePx / 18f);
             pipRadSq *= pipRadSq;
 
             // 各面の法線光量 (6 面ぶん先計算)
@@ -839,7 +839,7 @@ namespace UI.Game2D
             {
                 Vector3 nl = fi == 0 ? Vector3.back : fi == 1 ? Vector3.forward : fi == 2 ? Vector3.left : fi == 3 ? Vector3.right : fi == 4 ? Vector3.down : Vector3.up;
                 float lam = Vector3.Dot(rMat.Mul(nl), LightDir);
-                faceTier[fi] = lam > 0.58f ? (byte)0 : lam > 0.32f ? (byte)1 : lam > 0.08f ? (byte)2 : (byte)3;
+                faceTier[fi] = lam > 0.65f ? (byte)0 : lam > 0.36f ? (byte)1 : lam > 0.10f ? (byte)2 : (byte)3;
             }
 
             for (int sy = 0; sy < sz; sy++)
