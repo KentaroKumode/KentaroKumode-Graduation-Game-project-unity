@@ -2004,6 +2004,7 @@ namespace UI.Game2D
             var v = _evView;
             v.voidPalette = false;
             v.backdropOffset = default;
+            v.choiceColWidth = 0;
             v.backdrop = EventScreenView.BackdropName(ev);
             v.title = ev != null ? ev.name : "イベント";
             v.bar = EventBar(gm); v.pageMark = null; v.lines = allLines;
@@ -2184,7 +2185,8 @@ namespace UI.Game2D
             if (v == null) return;
             v.voidPalette = true;
             v.backdrop = "EndingArt/cross";
-            v.backdropOffset = new Vector2Int(-108, -44);
+            v.backdropOffset = new Vector2Int(-72, -44);
+            v.choiceColWidth = 144;
             v.title = "裂け目の前";
             v.bar = null;
             v.pageMark = null;
@@ -2198,16 +2200,8 @@ namespace UI.Game2D
                 Game2DJpFont.Advance);
             v.choices = new List<EventScreenView.Choice>
             {
-                new EventScreenView.Choice
-                {
-                    name = "裂け目を閉じる",
-                    note = "自分と遺物の山を対価に、\nこちら側と向こう側の帳尻を合わせる。",
-                },
-                new EventScreenView.Choice
-                {
-                    name = "裂け目を閉じない",
-                    note = "大穴の広がる速さを見るに、\n亡びは孫の孫より遠い。",
-                },
+                new EventScreenView.Choice { name = "裂け目を閉じる", note = "結末を決める" },
+                new EventScreenView.Choice { name = "裂け目を閉じない", note = "結末を決める" },
             };
             v.buttons.Clear();
             v.buttons.Add(new EventScreenView.Btn { label = "決める", action = "pick", primary = true });

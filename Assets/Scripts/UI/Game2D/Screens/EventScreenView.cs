@@ -155,6 +155,12 @@ namespace UI.Game2D
         public bool voidPalette;
         /// <summary>背景絵の表示オフセット (dot)。星十字を左上の開放領域へ寄せる等の微調整に使う。</summary>
         public Vector2Int backdropOffset;
+        /// <summary>選択肢列の幅上書き (dot・0 以下で既定 <see cref="EventLayout.ColW"/>)。短い選択肢の場面で背景を広く見せる用途 (#66)。</summary>
+        public int choiceColWidth;
+
+        private int ActiveColW => choiceColWidth > 0 ? Mathf.Clamp(choiceColWidth, 80, EventLayout.ColW) : EventLayout.ColW;
+        private int ActiveColX => EventLayout.SafeR - ActiveColW;
+        private int ActiveNoteW => ActiveColW - 4 - 2 * EventLayout.NotePadX;
         public List<string> lines = new List<string>();
         /// <summary>ダイスロール再生中に本文帯へ残す導入文 (着地フレームで自動的に lines へ切り替わる)。</summary>
         public List<string> rollingLines;
@@ -405,7 +411,7 @@ namespace UI.Game2D
             int n = choices.Count, maxNoteH = 0;
             foreach (var c in choices)
                 maxNoteH = Mathf.Max(maxNoteH, c.dieCheck.HasValue ? EventDieCheckOverlay.BreakdownCardH : EventLayout.NoteH(NoteLinesOf(c).Count, LH));
-            int y = EventLayout.ColumnTop(n, maxNoteH), x = EventLayout.ColX, w = EventLayout.ColW;
+            int y = EventLayout.ColumnTop(n, maxNoteH), x = ActiveColX, w = ActiveColW;
             sel = Mathf.Clamp(sel, 0, n - 1);
             for (int i = 0; i < n; i++)
             {
@@ -447,7 +453,7 @@ namespace UI.Game2D
                         cx -= EventLayout.ChipGap;
                     }
                 }
-                int room = EventLayout.NameRoom(rightUsed);
+                int room = Mathf.Max(24, w - EventLayout.NameDx - EventLayout.ChipR - (rightUsed > 0 ? rightUsed + EventLayout.NameChipGap : 0));
                 Text(p, Game2DJpFont.Clip(c.name ?? "", room), x + EventLayout.NameDx, ty, c.disabled ? (on ? PDim : Off) : on ? PSelBar : PInk);
                 // 選んでいる箱の直下の説明 (ダイスチェック時は 62px 内訳カード、通常は半透明凹み SubPane)
                 if (on)
@@ -489,9 +495,10 @@ namespace UI.Game2D
             if (nl.Count == 0) return;
             int maxLineW = 0;
             for (int i = 0; i < nl.Count; i++) maxLineW = Mathf.Max(maxLineW, Game2DJpFont.Width(nl[i]));
-            int nw = Mathf.Min(EventLayout.ColX - 18, maxLineW + EventLayout.NotePadX * 2 + 4);
+            int colX = ActiveColX;
+            int nw = Mathf.Min(colX - 18, maxLineW + EventLayout.NotePadX * 2 + 4);
             int nh = EventLayout.NoteH(nl.Count, LH);
-            int nx = Mathf.Max(8, EventLayout.ColX - nw - 6);
+            int nx = Mathf.Max(8, colX - nw - 6);
             int ny = Mathf.Clamp(_boxR[_hoverBox].y, 24, Mathf.Max(24, EventLayout.PlateY - nh - 4));
             bool badNote = c.disabled || c.dangerNote;
             var edgeCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBorderSel : PGoldHi;
@@ -509,9 +516,9 @@ namespace UI.Game2D
             return Game2DJpFont.Draw(p, s, x, y, c);
         }
 
-        private static List<string> NoteLinesOf(Choice c)
+        private List<string> NoteLinesOf(Choice c)
         {
-            var l = string.IsNullOrEmpty(c.note) ? new List<string>() : Game2DJpFont.Lines(c.note, EventLayout.NoteW);
+            var l = string.IsNullOrEmpty(c.note) ? new List<string>() : Game2DJpFont.Lines(c.note, ActiveNoteW);
             if (l.Count > EventLayout.NoteLines) l.RemoveRange(EventLayout.NoteLines, l.Count - EventLayout.NoteLines);
             return l;
         }

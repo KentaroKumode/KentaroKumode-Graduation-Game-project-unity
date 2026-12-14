@@ -28,8 +28,9 @@ namespace AutoTest.EditorTests
             Assert.That(v.choices.Count, Is.EqualTo(2));
             Assert.That(v.choices[0].name, Is.EqualTo("裂け目を閉じる"));
             Assert.That(v.choices[1].name, Is.EqualTo("裂け目を閉じない"));
-            Assert.That(v.choices[0].note, Does.Contain("帳尻"));
-            Assert.That(v.choices[1].note, Does.Contain("孫の孫"));
+            Assert.That(v.choices[0].note, Is.EqualTo("結末を決める"));
+            Assert.That(v.choices[1].note, Is.EqualTo("結末を決める"));
+            Assert.That(v.choiceColWidth, Is.GreaterThan(0).And.LessThan(EventLayout.ColW), "選択肢列を縮小して背景を広く見せること");
             Assert.That(v.buttons.Count, Is.EqualTo(1));
             Assert.That(v.buttons[0].label, Is.EqualTo("決める"));
 
@@ -50,8 +51,8 @@ namespace AutoTest.EditorTests
             var pix = new KitPix(Game2DLayout.Width, Game2DLayout.Height);
             v.Draw(pix, new RectInt(0, 0, Game2DLayout.Width, Game2DLayout.Height), 0);
 
-            // 左上開放領域 (cx = 240 - 108 = 132, cy = 135 - 44 = 91) に END4 星十字の光が描かれていること
-            var starPx = pix.px[(Game2DLayout.Height - 1 - 91) * Game2DLayout.Width + 132];
+            // 左上開放領域 (cx = 240 - 72 = 168, cy = 135 - 44 = 91) に END4 星十字の光が描かれていること
+            var starPx = pix.px[(Game2DLayout.Height - 1 - 91) * Game2DLayout.Width + 168];
             Assert.That(starPx.a, Is.EqualTo(255));
             Assert.That(starPx.b, Is.GreaterThan(180), "星十字の中心が明るく描画されること");
 
