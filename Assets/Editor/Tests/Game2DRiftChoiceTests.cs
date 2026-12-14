@@ -51,8 +51,9 @@ namespace AutoTest.EditorTests
             var pix = new KitPix(Game2DLayout.Width, Game2DLayout.Height);
             v.Draw(pix, new RectInt(0, 0, Game2DLayout.Width, Game2DLayout.Height), 0);
 
-            // 左上開放領域 (cx = 240 - 72 = 168, cy = 135 - 44 = 91) に END4 星十字の光が描かれていること
-            var starPx = pix.px[(Game2DLayout.Height - 1 - 91) * Game2DLayout.Width + 168];
+            // END4 スチル原寸全面表示（オフセットなし・画面中央 240,135）に星十字の光が描かれていること
+            Assert.That(v.backdropOffset, Is.EqualTo(Vector2Int.zero));
+            var starPx = pix.px[(Game2DLayout.Height - 1 - 135) * Game2DLayout.Width + 240];
             Assert.That(starPx.a, Is.EqualTo(255));
             Assert.That(starPx.b, Is.GreaterThan(180), "星十字の中心が明るく描画されること");
 

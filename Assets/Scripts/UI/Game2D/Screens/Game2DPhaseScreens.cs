@@ -2185,7 +2185,7 @@ namespace UI.Game2D
             if (v == null) return;
             v.voidPalette = true;
             v.backdrop = "EndingArt/cross";
-            v.backdropOffset = new Vector2Int(-72, -44);
+            v.backdropOffset = default;
             v.choiceColWidth = 144;
             v.title = "裂け目の前";
             v.bar = null;

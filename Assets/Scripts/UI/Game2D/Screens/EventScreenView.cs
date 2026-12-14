@@ -559,6 +559,21 @@ namespace UI.Game2D
                 var art = LoadEndingArt(backdrop);
                 p.Rect(0, 0, p.w, p.h, fallbackBg);
                 if (art == null || art.px == null) return;
+                bool exactFull = art.w == p.w && art.h == p.h && backdropOffset.x == 0 && backdropOffset.y == 0;
+                if (exactFull)
+                {
+                    for (int y = 0; y < p.h; y++)
+                    {
+                        int dstRow = (p.h - 1 - y) * p.w;
+                        int srcRow = y * art.w;
+                        for (int x = 0; x < p.w; x++)
+                        {
+                            var sc = art.px[srcRow + x];
+                            p.px[dstRow + x] = new Color32(sc.r, sc.g, sc.b, 255);
+                        }
+                    }
+                    return;
+                }
                 int ox = (p.w - art.w) / 2 + backdropOffset.x;
                 int oy = (p.h - art.h) / 2 + backdropOffset.y;
                 for (int y = 0; y < p.h; y++)
