@@ -19,7 +19,7 @@ namespace UI.Game2D
     /// 出目をつかんでいる間は、 挿せないカードが暗くなる。 「残す」の印はカードの上。 カードに触ると全文の帯。
     /// 解決の間 (操作できない間) は手札が下へ引っ込み、 敵と HP の棒だけが残る。 敵の出目・敵の防御・ターンの数・激化の段の数字は常設しない (触った時の帯に出す)。</para>
     ///
-    /// <para><b>仮置き</b> (作者が未決・情報と操作を落とさない最小の形): カードの枠 (見本と同じ単純な枠・<see cref="DrawCardFrame"/>)・カードの絵
+    /// <para><b>仮置き</b> (作者が未決・情報と操作を落とさない最小の形): カードの枠 (見本と同じ単純な枠・<see cref="BattleCardVisual.DrawCardFrame"/>)・カードの絵
     /// (絵が無い札は端子のマーク・<see cref="CardArt"/> が名前で引く口)・7 枚の時の並び (送りを詰めて重ねる)・2 個挿せる札 (差し口を 2 つ)・
     /// 役 (床の出目の上に字・役の出目に金の縁)・充電の支払い / 使い捨て / 常設の印 (帯の中だけ)・止まった札 (暗く + 横線 + 「停止」)・
     /// ボスの HP が大きい時 (棒は割合のまま)・出目が 4 個以上の時の床 (3 個ずつ上の段へ)・おまかせ / 道具 / 逃げる (右の列の字)・[持ち物] (左上の字)・
@@ -48,7 +48,7 @@ namespace UI.Game2D
         private static readonly Color32 Bone = new Color32(242, 236, 216, 255), Gold = new Color32(244, 200, 92, 255), Gold2 = new Color32(255, 232, 160, 255),
             DimC = new Color32(150, 140, 128, 255), Edge = new Color32(10, 8, 10, 255), RedC = new Color32(228, 88, 64, 255), RedHi = new Color32(248, 140, 110, 255),
             BlueC = new Color32(110, 170, 236, 255), GreenC = new Color32(104, 170, 108, 255), GreenHi = new Color32(160, 214, 160, 255), Chg = new Color32(232, 190, 80, 255),
-            ChgDark = new Color32(92, 70, 24, 255), BarEmpty = new Color32(38, 30, 30, 255), ArtBg = new Color32(20, 17, 19, 255),
+            ChgDark = new Color32(92, 70, 24, 255), BarEmpty = new Color32(38, 30, 30, 255),
             TipBg = new Color32(30, 26, 28, 255), Heavy = new Color32(0xff, 0xb3, 0x47, 255),
             Amber = Game2DKit.Amber,
             // 板 (Plate) の色: 面・明るい帯・暗い帯・押せない時の帯・くぼみ・琥珀の面の上の字
@@ -723,22 +723,6 @@ namespace UI.Game2D
 
         private static Color32 ScaleRgb(Color32 c, float k)
             => k == 1f ? c : new Color32((byte)Mathf.Min(255, c.r * k), (byte)Mathf.Min(255, c.g * k), (byte)Mathf.Min(255, c.b * k), 255);
-
-        /// <summary>絵 (Color32[]・w×h) を打つ。 透明 (α &lt; 128) は飛ばす。 k = 明るさ。 bottomUp = Unity GetPixels32 と同じ下の行から先頭の配列なら true。</summary>
-        private void Stamp(Color32[] img, int w, int h, int x, int y, float k = 1f, bool bottomUp = false)
-        {
-            for (int j = 0; j < h; j++)
-            {
-                int row = (bottomUp ? h - 1 - j : j) * w;
-                for (int i = 0; i < w; i++)
-                {
-                    var c = img[row + i]; if (c.a < 128) continue;
-                    Px(x + i, y + j, ScaleRgb(c, k));
-                }
-            }
-        }
-
-        private void DrawDie(int x, int y, int v, float k = 1f) => Stamp(Game2DDiceRoll.FaceImg(v), Game2DDiceRoll.Face, Game2DDiceRoll.Face, x, y, k);
 
         /// <summary>読みやすさの A (2026-11-16・見比べ用): 床の出目の形 (不透明な画素) の周りに暗い縁を打つ ── 左と上は 1 ドット、 右と下は 2 ドット
         /// (= 1 ドットの落ち影)。 出目を打つ前に呼ぶ。 色は字の縁取りと同じ Edge・混色なし。</summary>
@@ -1479,69 +1463,6 @@ namespace UI.Game2D
             return _art[id] = px;
         }
 
-        // ── 新カード枠パレット (sheet.png 準拠の渋色メタル 3 種別 + レア用アンティーク金装飾) ──
-        private readonly struct CardPal
-        {
-            public readonly Color32 deep, band, bandMid, body, mid, hi;
-            public CardPal(Color32 deep, Color32 band, Color32 bandMid, Color32 body, Color32 mid, Color32 hi)
-            { this.deep = deep; this.band = band; this.bandMid = bandMid; this.body = body; this.mid = mid; this.hi = hi; }
-        }
-        private static readonly CardPal CardPalAttack = new CardPal(
-            new Color32(30, 10, 10, 255), new Color32(54, 19, 19, 255), new Color32(76, 28, 25, 255),
-            new Color32(104, 36, 30, 255), new Color32(146, 66, 58, 255), new Color32(198, 122, 114, 255));
-        private static readonly CardPal CardPalBlock = new CardPal(
-            new Color32(11, 18, 34, 255), new Color32(22, 36, 58, 255), new Color32(33, 52, 82, 255),
-            new Color32(46, 72, 104, 255), new Color32(72, 104, 138, 255), new Color32(125, 168, 197, 255));
-        private static readonly CardPal CardPalSupport = new CardPal(
-            new Color32(12, 32, 15, 255), new Color32(23, 54, 27, 255), new Color32(34, 76, 40, 255),
-            new Color32(46, 94, 54, 255), new Color32(75, 138, 84, 255), new Color32(129, 197, 138, 255));
-        private static readonly Color32 RareGoldDk = new Color32(96, 66, 22, 255), RareGoldMd = new Color32(176, 132, 50, 255),
-            RareGoldHi = new Color32(232, 194, 108, 255), RareGoldGl = new Color32(255, 244, 196, 255),
-            RareTitleCol = new Color32(250, 238, 198, 255),
-            WellFloor = new Color32(24, 19, 21, 255), WellSh1 = new Color32(9, 7, 9, 255),
-            WellSh2 = new Color32(16, 13, 15, 255), WellGroove = new Color32(36, 29, 32, 255);
-
-        private static readonly string[] RareCrownRows =
-        {
-            ".......E.......",
-            "....EE.G.EE....",
-            "..EEMGMHMGMEE..",
-            ".EMHGHHHHGHME..",
-            "..EEDMDMDMDEE..",
-        };
-
-        private static CardPal KindCardPal(TerminalKind kind)
-            => kind == TerminalKind.Attack ? CardPalAttack : kind == TerminalKind.Block ? CardPalBlock : CardPalSupport;
-
-        private static Color32 ScaleCol(Color32 c, float m)
-            => new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r * m), 0, 255),
-                           (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * m), 0, 255),
-                           (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * m), 0, 255), 255);
-
-        /// <summary>差し込み口に表示する純粋なダイス目制限の短縮表記。状況効果条件 (前T被弾・予告等) はソケットには出さない。</summary>
-        private static string SocketCondShort(TerminalCond cond)
-        {
-            switch (cond)
-            {
-                case TerminalCond.AtMost3: return "3-";
-                case TerminalCond.AtMost4: return "4-";
-                case TerminalCond.AtLeast4: return "4+";
-                case TerminalCond.AtLeast5: return "5+";
-                case TerminalCond.AtLeast6: return "6";
-                case TerminalCond.Even: return "偶";
-                case TerminalCond.Odd: return "奇";
-                case TerminalCond.SameElsewhere: return "同";
-                case TerminalCond.PairSame: return "揃";
-                default: return null;
-            }
-        }
-
-        private void RectAlpha(int x, int y, int w, int h, Color32 col, float a)
-        {
-            if (w <= 0 || h <= 0 || a <= 0.001f) return;
-            _c.Rect(x, y, w, h, C(col), a);
-        }
-
         /// <summary>手札全枚を Z 順どおりに描画する: 半顔出し時は挿し済み札が最前面、展開時はホバー／ドラッグ対象が最前面。</summary>
         private void DrawHandCards()
         {
@@ -1557,300 +1478,14 @@ namespace UI.Game2D
             if (focus >= 0 && focus < count) DrawCard(focus, true);
         }
 
-        /// <summary>72×68 重厚メタルカード枠 (案1 コンパクト充実ボトム + sheet.png 渋色パレット + 立体銘板タイトル帯 + レア金装飾 + 落ち影)。</summary>
-        private void DrawCardFrame(RectInt r, CardPal pal, bool rare, int capacity, bool dim, bool stopped, bool isFocus, Color32? outerHighlight, string name, Color32 nameCol, bool castLeftShadow)
-        {
-            float mul = stopped ? 0.48f : dim ? 0.62f : 1f;
-            var deep = ScaleCol(pal.deep, mul);
-            var band = ScaleCol(pal.band, mul);
-            var bandMid = ScaleCol(pal.bandMid, mul);
-            var body = ScaleCol(pal.body, mul);
-            var mid = ScaleCol(pal.mid, mul);
-            var hi = ScaleCol(pal.hi, mul);
-            if (isFocus && !stopped && !dim)
-            {
-                hi = Game2DTerminalLook.Mix(hi, Bone, 0.30f);
-                mid = Game2DTerminalLook.Mix(mid, Bone, 0.16f);
-            }
-            float gMul = stopped ? 0.52f : dim ? 0.65f : 1f;
-            var gDk = ScaleCol(RareGoldDk, gMul);
-            var gMd = ScaleCol(RareGoldMd, gMul);
-            var gHi = ScaleCol(RareGoldHi, gMul);
-            var gGl = ScaleCol(RareGoldGl, gMul);
-
-            int x = r.x, y = r.y, w = r.width, h = r.height;
-            // 0) 重なり用の柔らかい落ち影
-            if (castLeftShadow)
-            {
-                RectAlpha(x - 3, y + 2, 3, h - 1, new Color32(6, 4, 8, 255), 0.52f);
-                RectAlpha(x - 1, y + 1, 1, h, new Color32(6, 4, 8, 255), 0.76f);
-            }
-            if (isFocus)
-            {
-                RectAlpha(x - 4, y + 4, 4, h, new Color32(6, 4, 8, 255), 0.60f);
-                RectAlpha(x + w, y + 4, 3, h, new Color32(6, 4, 8, 255), 0.48f);
-            }
-
-            // 1) 外周輪郭 (ホバー／候補ハイライト時はレア金冠より先に描き冠が欠けないようにする)
-            var rimCol = outerHighlight ?? Edge;
-            Rect(x + 1, y - 1, w - 2, h + 2, rimCol);
-            Rect(x - 1, y + 1, w + 2, h - 2, rimCol);
-            if (outerHighlight.HasValue)
-            {
-                Rect(x + 1, y - 2, w - 2, 1, Edge);
-                Rect(x + 1, y + h + 1, w - 2, 1, Edge);
-                Rect(x - 2, y + 1, 1, h - 2, Edge);
-                Rect(x + w + 1, y + 1, 1, h - 2, Edge);
-            }
-            Rect(x, y, w, h, Edge);
-
-            // 2) 重厚な種別メタル本体 (四隅 1px 面取り)
-            Rect(x + 2, y, w - 4, h, body);
-            Rect(x, y + 2, w, h - 4, body);
-            Rect(x + 1, y + 1, w - 2, h - 2, body);
-
-            // 3) 外周ベベル (上/左にハイライト、右/下に深い影)
-            Rect(x + 2, y, w - 4, 1, hi);
-            Rect(x + 2, y + 1, w - 4, 1, mid);
-            Rect(x, y + 2, 1, h - 4, mid);
-            Rect(x + 1, y + 2, 1, h - 4, body);
-            Rect(x + w - 1, y + 2, 1, h - 4, deep);
-            Rect(x + w - 2, y + 2, 1, h - 4, band);
-            Rect(x + 2, y + h - 1, w - 4, 1, deep);
-            Rect(x + 2, y + h - 2, w - 4, 1, band);
-
-            // 左右柱の縦彫り溝＋リベット
-            Rect(x + 2, y + 18, 1, h - 22, deep);
-            Rect(x + w - 3, y + 18, 1, h - 22, deep);
-            int[] rivets = { 22, 35, 48 };
-            for (int ri = 0; ri < rivets.Length; ri++)
-            {
-                Px(x + 2, y + rivets[ri], rare ? gHi : hi);
-                Px(x + w - 3, y + rivets[ri], rare ? gMd : mid);
-            }
-
-            // 4) 立体銘板タイトル帯 (x+3..w-4, y+3..y+15: ベタ塗り解消・彫り込み陰影＋中央金属光沢＋両端リベット)
-            var bandDk = Game2DTerminalLook.Mix(band, deep, 0.45f);
-            var bandSheen = Game2DTerminalLook.Mix(bandMid, mid, 0.28f);
-            var bandBotCatch = Game2DTerminalLook.Mix(body, rare ? gMd : mid, rare ? 0.35f : 0.20f);
-            Rect(x + 3, y + 2, w - 6, 1, deep);
-            Rect(x + 3, y + 3, w - 6, 13, band);
-            // 銘板の上端落ち影 (y+3..4) と下端彫り溝 (y+14..15)
-            Rect(x + 3, y + 3, w - 6, 1, deep);
-            Rect(x + 4, y + 4, w - 8, 1, bandDk);
-            // 中央の水平プレート光沢帯 (両端は暗めに落として銘板の丸みを出す)
-            Rect(x + 9, y + 5, w - 18, 8, bandMid);
-            Rect(x + 12, y + 5, w - 24, 1, bandSheen);
-            Rect(x + 14, y + 7, w - 28, 4, Game2DTerminalLook.Mix(bandMid, bandSheen, 0.30f));
-            Rect(x + 4, y + 13, w - 8, 1, bandDk);
-            Rect(x + 4, y + 14, w - 8, 1, bandBotCatch);
-            Rect(x + 3, y + 15, w - 6, 1, deep);
-            // 左右の段差溝＋銘板両端の固定鋲 (5〜6文字の長い名前で干渉する場合は鋲を自動省略)
-            Rect(x + 3, y + 3, 1, 13, deep);
-            Rect(x + w - 4, y + 3, 1, 13, deep);
-            Rect(x + 4, y + 5, 1, 8, bandDk);
-            Rect(x + w - 5, y + 5, 1, 8, bandDk);
-            string clippedName = Game2DJpFont.Clip(name, w - 10);
-            if (Game2DJpFont.Width(clippedName) <= w - 20)
-            {
-                if (rare)
-                {
-                    Px(x + 6, y + 8, gHi); Px(x + 6, y + 9, gMd); Px(x + 5, y + 8, gDk); Px(x + 7, y + 8, gGl);
-                    Px(x + w - 7, y + 8, gHi); Px(x + w - 7, y + 9, gMd); Px(x + w - 8, y + 8, gGl); Px(x + w - 6, y + 8, gDk);
-                }
-                else
-                {
-                    Px(x + 6, y + 8, hi); Px(x + 6, y + 9, deep);
-                    Px(x + w - 7, y + 8, mid); Px(x + w - 7, y + 9, deep);
-                }
-            }
-
-            // 名前帯と絵窓の区切りモールディング
-            Rect(x + 2, y + 16, w - 4, 1, rare ? gMd : mid);
-            Rect(x + 4, y + 17, w - 8, 1, Edge);
-
-            // 5) 絵窓 (62×36)
-            Rect(x + BattleLcdLayout.ArtX - 1, y + BattleLcdLayout.ArtY - 1, BattleLcdLayout.ArtW + 2, BattleLcdLayout.ArtH + 2, Edge);
-            Rect(x + BattleLcdLayout.ArtX, y + BattleLcdLayout.ArtY, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, ArtBg);
-
-            // 6) 下部充実メタル底板 (案1: 空洞を排したソリッド段付き金属板 + 1口/2口両対応の留め具装飾)
-            Rect(x + 4, y + 55, w - 8, 1, rare ? gMd : mid);
-            Rect(x + 4, y + 56, w - 8, 10, body);
-            Rect(x + 5, y + 57, w - 10, 1, rare ? gHi : hi);
-            Rect(x + 5, y + 58, w - 10, 6, Game2DTerminalLook.Mix(body, mid, 0.35f));
-            Rect(x + 5, y + 64, w - 10, 1, deep);
-            Rect(x + 4, y + 65, w - 8, 1, band);
-            if (capacity <= 1)
-            {
-                // 1口用: 左右に幅 14px の埋め込み小銘板＋リベット (レアは中央金インレイ)
-                int[] fxList = { x + 7, x + w - 21 };
-                for (int fi = 0; fi < fxList.Length; fi++)
-                {
-                    int fx0 = fxList[fi];
-                    Rect(fx0, y + 59, 14, 4, band);
-                    Rect(fx0, y + 59, 14, 1, deep);
-                    Rect(fx0, y + 62, 14, 1, rare ? gMd : mid);
-                    Px(fx0 + 2, y + 60, rare ? gHi : hi);
-                    Px(fx0 + 11, y + 60, rare ? gHi : hi);
-                    if (rare)
-                    {
-                        Rect(fx0 + 5, y + 60, 4, 2, gMd);
-                        Px(fx0 + 6, y + 60, gGl); Px(fx0 + 7, y + 60, gHi);
-                    }
-                }
-            }
-            else
-            {
-                // 2口用: 外側フランク (x+5..10 / x+w-11..w-6) に小型留め具プレート＋鋲 + 中央ブリッジに連結スタッド
-                int[] fxList = { x + 5, x + w - 10 };
-                for (int fi = 0; fi < fxList.Length; fi++)
-                {
-                    int fx0 = fxList[fi];
-                    Rect(fx0, y + 59, 5, 4, band);
-                    Rect(fx0, y + 59, 5, 1, deep);
-                    Rect(fx0, y + 62, 5, 1, rare ? gMd : mid);
-                    Px(fx0 + 2, y + 60, rare ? gGl : hi);
-                    Px(fx0 + 2, y + 61, rare ? gMd : mid);
-                    Px(fx0 + 1, y + 60, rare ? gHi : mid);
-                    Px(fx0 + 3, y + 60, rare ? gHi : mid);
-                }
-                // 2連ソケット中央ブリッジ (x+34..37) の上下連結スタッド
-                int bx = x + w / 2 - 1;
-                Rect(bx, y + 59, 2, 4, band);
-                Px(bx, y + 60, rare ? gGl : hi); Px(bx + 1, y + 60, rare ? gHi : mid);
-                Px(bx, y + 61, rare ? gMd : deep); Px(bx + 1, y + 61, rare ? gDk : deep);
-            }
-
-            // 7) 四隅金具 & レア金冠装飾
-            if (rare)
-            {
-                DrawRareGoldOrnaments(x, y, w, h, gDk, gMd, gHi, gGl);
-            }
-            else
-            {
-                Px(x + 1, y + 1, hi); Px(x + 2, y + 1, mid); Px(x + 1, y + 2, mid);
-                Px(x + w - 2, y + 1, mid); Px(x + w - 3, y + 1, body); Px(x + w - 2, y + 2, body);
-                Px(x + 1, y + h - 2, mid); Px(x + w - 2, y + h - 2, deep);
-            }
-
-            // 8) カード名 (立体銘板の中央へ 1×1 ビットマップ字)
-            TxtC(clippedName, x + w / 2, y + 3, nameCol, false);
-        }
-
-        private void DrawRareGoldOrnaments(int x, int y, int w, int h, Color32 gDk, Color32 gMd, Color32 gHi, Color32 gGl)
-        {
-            // 左上金金具
-            Px(x + 1, y, gHi); Px(x + 2, y, gHi); Px(x + 3, y, gHi); Px(x + 4, y, gMd); Px(x + 5, y, gDk);
-            Px(x, y + 1, gHi); Px(x + 1, y + 1, gGl); Px(x + 2, y + 1, gHi); Px(x + 3, y + 1, gDk);
-            Px(x, y + 2, gHi); Px(x + 1, y + 2, gHi); Px(x + 2, y + 2, gDk);
-            Px(x, y + 3, gMd); Px(x + 1, y + 3, gDk); Px(x, y + 4, gDk);
-            // 右上金金具
-            Px(x + w - 2, y, gHi); Px(x + w - 3, y, gHi); Px(x + w - 4, y, gMd); Px(x + w - 5, y, gMd); Px(x + w - 6, y, gDk);
-            Px(x + w - 1, y + 1, gMd); Px(x + w - 2, y + 1, gHi); Px(x + w - 3, y + 1, gMd); Px(x + w - 4, y + 1, gDk);
-            Px(x + w - 1, y + 2, gMd); Px(x + w - 2, y + 2, gMd); Px(x + w - 3, y + 2, gDk);
-            Px(x + w - 1, y + 3, gDk); Px(x + w - 2, y + 3, gDk); Px(x + w - 1, y + 4, gDk);
-            // 左下金金具
-            Px(x + 1, y + h - 1, gMd); Px(x + 2, y + h - 1, gMd); Px(x + 3, y + h - 1, gMd); Px(x + 4, y + h - 1, gDk);
-            Px(x, y + h - 2, gHi); Px(x + 1, y + h - 2, gHi); Px(x + 2, y + h - 2, gDk);
-            Px(x, y + h - 3, gMd); Px(x + 1, y + h - 3, gDk); Px(x, y + h - 4, gDk);
-            // 右下金金具
-            Px(x + w - 2, y + h - 1, gDk); Px(x + w - 3, y + h - 1, gMd); Px(x + w - 4, y + h - 1, gMd); Px(x + w - 5, y + h - 1, gDk);
-            Px(x + w - 1, y + h - 2, gMd); Px(x + w - 2, y + h - 2, gMd); Px(x + w - 3, y + h - 2, gDk);
-            Px(x + w - 1, y + h - 3, gDk); Px(x + w - 2, y + h - 3, gDk); Px(x + w - 1, y + h - 4, gDk);
-            // 上辺の金ヘアライン
-            Rect(x + 6, y, w - 12, 1, gMd);
-            Px(x + 12, y, gHi); Px(x + w - 13, y, gHi);
-            // 上端中央アンティーク金冠 (半顔出し状態でも最上端で即判別可)
-            int cx = x + w / 2;
-            for (int r = 0; r < RareCrownRows.Length; r++)
-            {
-                string row = RareCrownRows[r];
-                int rx0 = cx - row.Length / 2;
-                for (int i = 0; i < row.Length; i++)
-                {
-                    char ch = row[i];
-                    if (ch == '.') continue;
-                    Color32 cc = ch == 'E' ? Edge : ch == 'D' ? gDk : ch == 'M' ? gMd : ch == 'H' ? gHi : gGl;
-                    Px(rx0 + i, y - 3 + r, cc);
-                }
-            }
-        }
-
-        /// <summary>案B 改: 四隅クランプ端子爪 + 左右の明るい金属レール接続 + 真の彫り込みくぼみ。</summary>
-        private void DrawStyleBSocket(RectInt sr, Color32 rimDk, Color32 rimMd, Color32 rimHi, Color32 rimGl, Color32 wellCatch, int pluggedVal, float dieBright, string condShort)
-        {
-            int sx = sr.x, sy = sr.y, sz = sr.width;
-            // 外周黒縁 (四隅爪と左右レールの背景分離)
-            Rect(sx - 1, sy - 1, sz + 2, sz + 2, Edge);
-            // 上辺・下辺の彫り込み縁
-            Rect(sx, sy, sz, 1, rimDk);
-            Rect(sx, sy + sz - 1, sz, 1, rimHi);
-            // 左辺・右辺の明るい金属レール (暗抜け解消: 爪同士を明るい金属レール＋中央接点ラグで接続)
-            Rect(sx, sy + 2, 1, sz - 4, rimHi);
-            Rect(sx + sz - 1, sy + 2, 1, sz - 4, rimHi);
-            Px(sx, sy + 3, rimGl); Px(sx, sy + sz - 4, rimMd);
-            Px(sx + sz - 1, sy + 3, rimGl); Px(sx + sz - 1, sy + sz - 4, rimMd);
-            // 水平導線と噛み合う左右中央の明るい端子接点ラグ (sy+8..sy+11)
-            Rect(sx - 1, sy + 8, 2, 4, rimHi);
-            Px(sx - 1, sy + 9, rimGl); Px(sx, sy + 9, rimGl); Px(sx - 1, sy + 10, rimMd);
-            Rect(sx + sz - 1, sy + 8, 2, 4, rimHi);
-            Px(sx + sz, sy + 9, rimGl); Px(sx + sz - 1, sy + 9, rimGl); Px(sx + sz, sy + 10, rimMd);
-
-            // 内側くぼみ (18×18): 上2px・左1px の深い落ち影＋暖暗鉄底面＋下/右内縁反射光
-            int ix = sx + 1, iy = sy + 1, iw = sz - 2, ih = sz - 2;
-            Rect(ix, iy, iw, ih, WellFloor);
-            Rect(ix, iy, iw, 1, WellSh1);
-            Rect(ix, iy + 1, iw, 1, WellSh2);
-            Rect(ix, iy, 1, ih, WellSh1);
-            Rect(ix + 2, iy + ih - 1, iw - 2, 1, wellCatch);
-            Rect(ix + iw - 1, iy + 2, 1, ih - 2, ScaleCol(wellCatch, 0.85f));
-
-            if (pluggedVal > 0)
-            {
-                DrawDie(ix, iy, pluggedVal, dieBright);
-            }
-            else
-            {
-                // 空スロット底面の機械端子接点溝
-                int cx = ix + iw / 2, cy = iy + ih / 2;
-                Rect(cx - 2, iy + 2, 4, 1, WellGroove);
-                Rect(cx - 2, iy + ih - 3, 4, 1, WellGroove);
-                Rect(ix + 3, cy - 1, 3, 1, WellGroove);
-                Rect(ix + iw - 6, cy - 1, 3, 1, WellGroove);
-                Rect(ix + 3, cy + 1, 3, 1, WellGroove);
-                Rect(ix + iw - 6, cy + 1, 3, 1, WellGroove);
-                Rect(cx - 1, cy - 1, 2, 2, new Color32(32, 26, 29, 255));
-                if (!string.IsNullOrEmpty(condShort))
-                    TxtC(condShort, cx, iy + 3, rimHi, true);
-            }
-
-            // 四隅クランプ端子爪 (挿したダイスの四隅をしっかり抱え込む)
-            DrawSocketClaw(sx, sy, 1, 1, rimGl, rimHi, rimMd, rimDk);
-            DrawSocketClaw(sx + sz - 1, sy, -1, 1, rimHi, rimMd, rimMd, rimDk);
-            DrawSocketClaw(sx, sy + sz - 1, 1, -1, rimHi, rimMd, rimMd, rimDk);
-            DrawSocketClaw(sx + sz - 1, sy + sz - 1, -1, -1, rimMd, rimMd, rimDk, rimDk);
-        }
-
-        private void DrawSocketClaw(int cx, int cy, int sx, int sy, Color32 cGl, Color32 cHi, Color32 cMd, Color32 cDk)
-        {
-            // 外黒縁
-            Px(cx - 2 * sx, cy - 1 * sy, Edge); Px(cx - 1 * sx, cy - 2 * sy, Edge);
-            Px(cx, cy - 2 * sy, Edge); Px(cx + 1 * sx, cy - 2 * sy, Edge); Px(cx + 2 * sx, cy - 2 * sy, Edge);
-            Px(cx - 2 * sx, cy, Edge); Px(cx - 2 * sx, cy + 1 * sy, Edge); Px(cx - 2 * sx, cy + 2 * sy, Edge);
-            // 金属爪本体
-            Px(cx - 1 * sx, cy - 1 * sy, cGl); Px(cx, cy - 1 * sy, cHi); Px(cx + 1 * sx, cy - 1 * sy, cHi); Px(cx + 2 * sx, cy - 1 * sy, cMd);
-            Px(cx - 1 * sx, cy, cHi); Px(cx, cy, cMd); Px(cx + 1 * sx, cy, cDk);
-            Px(cx - 1 * sx, cy + 1 * sy, cHi); Px(cx, cy + 1 * sy, cDk);
-            Px(cx - 1 * sx, cy + 2 * sy, cMd);
-        }
-
         private readonly List<int> _cardDiceBuf = new List<int>(4);
 
         private void DrawCard(int s, bool isFocus)
         {
             var sim = _sim; var d = TerminalCards.Get(sim.board[s]); if (d == null) return;
             var r = CardRect(s);
-            var pal = KindCardPal(d.kind);
+            var pal = BattleCardVisual.KindCardPal(d.kind);
+            var surf = new BattleCardVisual.Surface(_c, _dark);
             bool stopped = sim.IsStopped(s);
             bool dragging = _dragDie >= 0;
             int bumped = -1;
@@ -1865,29 +1500,26 @@ namespace UI.Game2D
             if (cand) outerHi = chosen ? ChosenEdge : CandEdge;
             if (targetDrop) outerHi = _hoverCard == s ? Game2DTerminalLook.Mix(ChosenEdge, Game2DKit.Ivory, 0.4f) : ChosenEdge;
             if (dragging && fits && _hoverCard == s) outerHi = Gold2;
-            else if (!dragging && _dragCard < 0 && isFocus && !stopped) outerHi = d.rare ? RareGoldGl : Bone;
+            else if (!dragging && _dragCard < 0 && isFocus && !stopped) outerHi = d.rare ? BattleCardVisual.RareGoldGl : Bone;
 
-            Color32 nameCol = stopped ? DimC : dim ? DimC : (d.rare ? RareTitleCol : Bone);
+            Color32 nameCol = stopped ? DimC : dim ? DimC : (d.rare ? BattleCardVisual.RareTitleCol : Bone);
             int cap = Mathf.Max(1, d.capacity);
-            DrawCardFrame(r, pal, d.rare, cap, dim, stopped, isFocus, outerHi, d.DisplayName, nameCol, s > 0 || isFocus);
+            BattleCardVisual.DrawCardFrame(surf, r, pal, d.rare, cap, dim, stopped, isFocus, outerHi, d.DisplayName, nameCol, castLeftShadow: s > 0 || isFocus);
 
             // 絵 (Resources/Game2D/CardArt/*.png・62×36 無拡縮 1:1)
-            var art = CardArt(d.id);
-            float k = stopped ? 0.45f : dim ? 0.55f : 1f;
-            if (art != null) Stamp(art, BattleLcdLayout.ArtW, BattleLcdLayout.ArtH, r.x + BattleLcdLayout.ArtX, r.y + BattleLcdLayout.ArtY, k, bottomUp: true);
-            else TxtC(Game2DTerminalLook.KindShort(d.kind), r.x + r.width / 2, r.y + BattleLcdLayout.ArtY + BattleLcdLayout.ArtH / 2 - 4, dim ? DimC : Bone, false);
+            BattleCardVisual.DrawCardArt(surf, r, d, dim, stopped);
 
             // 中央下差し口 (1口 or 2口中央対称・案B 改)
             var dice = _cardDiceBuf; dice.Clear();
             for (int i = 0; i < sim.slot.Length; i++) if (sim.slot[i] == s && i != _dragDie) dice.Add(i);
 
             float sMul = stopped ? 0.50f : dim ? 0.62f : 1f;
-            Color32 baseDk = ScaleCol(d.rare ? RareGoldDk : pal.deep, sMul);
-            Color32 baseMd = ScaleCol(d.rare ? RareGoldMd : pal.mid, sMul);
-            Color32 baseHi = ScaleCol(d.rare ? RareGoldHi : pal.hi, sMul);
-            Color32 baseGl = ScaleCol(d.rare ? RareGoldGl : Game2DTerminalLook.Mix(pal.hi, Bone, 0.35f), sMul);
-            Color32 wellCatch = ScaleCol(d.rare ? RareGoldDk : pal.body, 0.72f * sMul);
-            string condShort = SocketCondShort(d.cond);
+            Color32 baseDk = BattleCardVisual.ScaleCol(d.rare ? BattleCardVisual.RareGoldDk : pal.deep, sMul);
+            Color32 baseMd = BattleCardVisual.ScaleCol(d.rare ? BattleCardVisual.RareGoldMd : pal.mid, sMul);
+            Color32 baseHi = BattleCardVisual.ScaleCol(d.rare ? BattleCardVisual.RareGoldHi : pal.hi, sMul);
+            Color32 baseGl = BattleCardVisual.ScaleCol(d.rare ? BattleCardVisual.RareGoldGl : Game2DTerminalLook.Mix(pal.hi, Bone, 0.35f), sMul);
+            Color32 wellCatch = BattleCardVisual.ScaleCol(d.rare ? BattleCardVisual.RareGoldDk : pal.body, 0.72f * sMul);
+            string condShort = BattleCardVisual.SocketCondShort(d.cond);
 
             for (int q = 0; q < cap; q++)
             {
@@ -1912,14 +1544,14 @@ namespace UI.Game2D
                 if (targetSock)
                 {
                     var tc = _hoverCard == s ? Gold2 : Amber;
-                    rDk = RareGoldDk; rMd = Amber; rHi = tc; rGl = Bone;
+                    rDk = BattleCardVisual.RareGoldDk; rMd = Amber; rHi = tc; rGl = Bone;
                 }
                 else if (roleHighlight)
                 {
-                    rDk = RareGoldDk; rMd = RareGoldMd; rHi = Game2DKit.Gold; rGl = RareGoldGl;
+                    rDk = BattleCardVisual.RareGoldDk; rMd = BattleCardVisual.RareGoldMd; rHi = Game2DKit.Gold; rGl = BattleCardVisual.RareGoldGl;
                 }
                 string qCond = (q == 0 || (cap >= 2 && d.cond == TerminalCond.PairSame)) ? condShort : null;
-                DrawStyleBSocket(sr, rDk, rMd, rHi, rGl, wellCatch, pVal, dBright, qCond);
+                BattleCardVisual.DrawStyleBSocket(surf, sr, rDk, rMd, rHi, rGl, wellCatch, pVal, dBright, qCond);
             }
 
             if (stopped) Rect(r.x + 6, r.y + BattleLcdLayout.ArtY + 13, r.width - 12, 1, StopMark);      // 止まっている = 横切る 1 本の線
@@ -1931,9 +1563,9 @@ namespace UI.Game2D
                 int bx = r.x + BattleLcdLayout.ArtX + 1, by = r.y + BattleLcdLayout.ArtY + 1, bw = Game2DJpFont.Width(hitNo.ToString()) + 4;
                 Rect(bx - 1, by - 1, bw + 2, Game2DJpFont.Cell + 2, Edge);
                 Rect(bx, by, bw, Game2DJpFont.Cell, new Color32(28, 22, 18, 255));
-                Rect(bx, by, bw, 1, RareGoldHi); Rect(bx, by + Game2DJpFont.Cell - 1, bw, 1, RareGoldMd);
-                Rect(bx, by, 1, Game2DJpFont.Cell, RareGoldHi); Rect(bx + bw - 1, by, 1, Game2DJpFont.Cell, RareGoldMd);
-                TxtC(hitNo.ToString(), bx + bw / 2, by, RareGoldGl, false);
+                Rect(bx, by, bw, 1, BattleCardVisual.RareGoldHi); Rect(bx, by + Game2DJpFont.Cell - 1, bw, 1, BattleCardVisual.RareGoldMd);
+                Rect(bx, by, 1, Game2DJpFont.Cell, BattleCardVisual.RareGoldHi); Rect(bx + bw - 1, by, 1, Game2DJpFont.Cell, BattleCardVisual.RareGoldMd);
+                TxtC(hitNo.ToString(), bx + bw / 2, by, BattleCardVisual.RareGoldGl, false);
                 labelX = bx + bw + 3;
             }
             // 札の印 (左寄せ: 右隣カードと重なっても読める)
@@ -1945,21 +1577,9 @@ namespace UI.Game2D
             }
             else if (hitNo == 0)
             {
-                // 未配線時の特性バッジ (充電コスト / 使い捨て / 常設): ホバー前でも手札の戦略特性を一目で識別できる
-                string prop = d.chargeCost > 0 ? (d.disposable ? "充" + d.chargeCost + "使" : "充" + d.chargeCost)
-                            : d.disposable ? "使"
-                            : d.permanent ? "常"
-                            : null;
-                if (prop != null)
-                {
-                    Color32 propCol = d.chargeCost > 0 ? Gold2 : d.disposable ? Heavy : BlueC;
-                    int px = r.x + BattleLcdLayout.ArtX + 1, py = r.y + BattleLcdLayout.ArtY + 1;
-                    int pw = Game2DJpFont.Width(prop) + 4;
-                    Rect(px - 1, py - 1, pw + 2, Game2DJpFont.Cell + 1, Edge);
-                    Rect(px, py, pw, Game2DJpFont.Cell - 1, new Color32(22, 18, 20, 255));
-                    Frame1(px, py, pw, Game2DJpFont.Cell - 1, ScaleCol(propCol, 0.72f));
-                    TxtC(prop, px + pw / 2, py, propCol, false);
-                }
+                // 未配線時の特性バッジ (充電コスト: 雷+数字 / 使い切り: ui_card_exile / 常設: ui_card_pin)
+                float badgeBright = stopped ? 0.48f : dim ? 0.62f : 1f;
+                BattleCardVisual.DrawTraitBadge(surf, r, d, badgeBright);
             }
         }
 

@@ -749,6 +749,7 @@ namespace UI.Game2D
 
         private InventoryGridView _grid;
         private StatusBookView _statusBook;
+        private TerminalDeckView _deckView;
         private bool _invLocked; private int _invShownFrame = -1;
         /// <summary>戦闘の画面から開いた: 消耗品の [使う] は戦闘の口 (<see cref="Battle.BattleWindows.UseFromBag"/>) を通す。</summary>
         private bool _invBattle;
@@ -848,6 +849,7 @@ namespace UI.Game2D
         private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null
                                        && ((_grid != null && modal.Current.canvas == _grid)
                                            || (_statusBook != null && modal.Current.canvas == _statusBook)
+                                           || (_deckView != null && modal.Current.canvas == _deckView)
                                            || modal.Current.id == "status_jp"
                                            || modal.Current.id == "deck_jp");
 
@@ -875,8 +877,8 @@ namespace UI.Game2D
                     OpenStatus(GameManager.Instance, _invBattle, _invReadOnly, _invOnClose);
                     return;
                 }
-                // 山札の頁の Esc は升目へ戻る (升目・見開き本の Esc は各キャンバスが閉じる)
-                if ((modal.Current.id == "status_jp" || modal.Current.id == "deck_jp") && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape))
+                // 旧ステータス頁の Esc は升目へ戻る (升目・見開き本・山札ビューの Esc は各キャンバスが処理)
+                if (modal.Current.id == "status_jp" && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape))
                 {
                     _invTab = 0; _invPage = 0;
                     modal.Replace(Inventory(GameManager.Instance));
@@ -954,52 +956,29 @@ namespace UI.Game2D
             modal.Replace(Inventory(gm));
         }
 
-        // ── 山札の頁 (持ち物窓からいつでも確認できる読み取り専用カード一覧) ──
+        // ── 山札の頁 (持ち物窓からいつでも確認できる読み取り専用カード一覧・TerminalDeckView 統一) ──
 
         private ScreenDef DeckView(GameManager gm)
         {
-            const int PerPage = 10;
-            var run = gm.Run;
-            var deck = run.terminalDeck ?? new List<string>();
-            var counts = new Dictionary<string, int>();
-            foreach (var id in deck) { counts.TryGetValue(id, out int c); counts[id] = c + 1; }
-            var names = new List<string>();
-            foreach (var t in CombatSystem.TerminalCards.All) if (counts.ContainsKey(t.id)) names.Add(t.id);
-            foreach (var id in counts.Keys) if (!names.Contains(id)) names.Add(id);
-
-            int pages = Mathf.Max(1, (names.Count + PerPage - 1) / PerPage);
-            _invPage = Mathf.Clamp(_invPage, 0, pages - 1);
-            int first = _invPage * PerPage;
-            int cnt = Mathf.Min(PerPage, names.Count - first);
-
-            var d = new ScreenDef { id = "deck_jp", jp = true, plate = true, tiles = true, w = 460, cols = 5,
-                title = "山札",
-                sub = deck.Count + " 枚 / " + names.Count + " 種" };
-            for (int i = 0; i < cnt; i++)
+            if (_deckView == null) _deckView = new TerminalDeckView();
+            _deckView.ResetView();
+            _deckView.Configure(gm.Run, TerminalDeckView.Mode.View, cost: 0, backdropName: null);
+            _deckView.onBack = () =>
             {
-                string id = names[first + i];
-                var t = CombatSystem.TerminalCards.Get(id);
-                d.Items.Add(new ModalItem
-                {
-                    name = CombatSystem.TerminalCards.DisplayNameOf(id),
-                    value = CombatSystem.TerminalCards.DisplayNameOf(id) + (counts[id] > 1 ? " ×" + counts[id] : ""),
-                    tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
-                    desc = t != null ? Game2DTerminalLook.Describe(t, run) : null,
-                    art18 = Game2DPhaseScreens.TerminalArt(id, Game2DKit.Dim, false),
-                });
-            }
-            if (names.Count == 0) d.body = "山札は空。";
-            d.buttons.Add(new ModalBtn { label = "持ち物へ", action = "bag", primary = true });
-            if (pages > 1) d.buttons.Add(new ModalBtn { label = "次の頁 " + (_invPage + 1) + "/" + pages, action = "page" });
-            d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
-            d.onAction = (a, _) =>
-            {
-                if (a == "close") { CloseInventory(); return; }
-                if (a == "bag") { _invTab = 0; _invPage = 0; }
-                else if (a == "page") _invPage = (_invPage + 1) % pages;
+                _invTab = 0;
+                _invPage = 0;
                 modal.Replace(Inventory(gm));
             };
-            return d;
+            return new ScreenDef
+            {
+                id = "deck_jp",
+                jp = true,
+                bare = true,
+                w = TerminalDeckView.W,
+                h = TerminalDeckView.H,
+                canvas = _deckView,
+                onAction = (_, __) => { },      // Esc は TerminalDeckView 自身が受ける
+            };
         }
 
         // ── ステータスの頁: 会心率・攻撃 (武器)・会心倍率・与ダメ・防御・貫通と、 受けている挑戦カード (2026-11-09) ──

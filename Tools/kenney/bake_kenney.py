@@ -370,6 +370,56 @@ tier2_icons['ui_exile'] = pattern_icon([
     'H': (222, 122, 150, 255), 'L': (148, 66, 92, 255),
 })
 
+
+def flat_outlined_icon(rows, fg_col, edge_col=(10, 8, 14, 240)):
+    """カード特性バッジ用: 単色フラット + 8近傍 1px 暗縁 (内影・2色シェードなし)。"""
+    ys = [y for y, row in enumerate(rows) if any(ch != '.' for ch in row)]
+    xs = [x for row in rows for x, ch in enumerate(row) if ch != '.']
+    x0, x1 = min(xs), max(xs)
+    y0, y1 = min(ys), max(ys)
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    fg = {(x, y) for y in range(h) for x in range(w) if rows[y0 + y][x0 + x] != '.'}
+    img = Image.new('RGBA', (w + 2, h + 2), (0, 0, 0, 0))
+    px = img.load()
+    for (x, y) in fg:
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx, ny = x + dx, y + dy
+                if (nx, ny) not in fg:
+                    px[nx + 1, ny + 1] = edge_col
+    for (x, y) in fg:
+        px[x + 1, y + 1] = fg_col
+    return img
+
+
+# 6b) ui_card_exile (10×11: 使い切り D4・ui_exile 同一形状・単色ローズ + 1px 暗縁)
+tier2_icons['ui_card_exile'] = flat_outlined_icon([
+    '#####...',
+    '#...#..#',
+    '#..#..##',
+    '#.#..#.#',
+    '##..#..#',
+    '#..#...#',
+    '..#....#',
+    '.#.....#',
+    '.#######',
+], (232, 128, 152, 255))
+
+# 6c) ui_card_pin (9×11: 常設 A・画鋲ピン・単色氷青 + 1px 暗縁)
+tier2_icons['ui_card_pin'] = flat_outlined_icon([
+    '..#####..',
+    '..#####..',
+    '...###...',
+    '...###...',
+    '.#######.',
+    '.#######.',
+    '....#....',
+    '....#....',
+    '....#....',
+], (142, 218, 248, 255))
+
 # 7) ui_check_off / ui_check_on (11×11: アンティーク真鍮チェックボックス + 金チェック)
 def make_checkbox(checked):
     img = Image.new('RGBA', (11, 11), (0, 0, 0, 0))
