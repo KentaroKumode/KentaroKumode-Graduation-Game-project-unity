@@ -651,31 +651,91 @@ namespace UI.Game2D
             return e;
         }
 
-        // ── 脱出の確認 (issue #59・gui-needed.md #19) ──
-        //   終点 (ボス・〈門〉) は着いた瞬間に起動して戻れない (ボスからは逃げられない・層の残りの点は二度と踏めない)。
-        //   なので、 終点へ踏み出す前に共通の板の窓で確かめる。 「進む」で実際の 1 歩 (GameManager.MoveStep) を叩く。
+        // ── 終点進入の確認 (issue #59・gui-needed.md #19) ──
+        //   序層 (深さ 0・古い倉庫) は一本道かつ終点が〈古い宝箱〉のため確認を省く。
+        //   第 1〜4 層は共通の板モーダルで「層の主の前」を確認し、第 5 層終端 (深さ 7・ヴェスカ直前) は
+        //   枠なしの全画面星十字確認画面 (<see cref="Game2DVescaConfirmView"/>) で確かめる。
 
-        /// <summary>終点への 1 歩を確かめる窓を出す。 出したら true (呼んだ側は動かない)。 窓が無い・BOT が動かしている時は false (そのまま動いてよい)。</summary>
+        /// <summary>終点ノードへ踏み出す際の確認UI種別。</summary>
+        public enum ExitConfirmKind
+        {
+            Skip,
+            NormalBoss,
+            Vesca,
+        }
+
+        /// <summary>層の深さから進入確認の分岐種別を返す（純関数・単体テスト対象）。</summary>
+        public static ExitConfirmKind ClassifyExitConfirm(int depth)
+        {
+            if (FloorPlan.IsFarm(depth)) return ExitConfirmKind.Skip;
+            if (depth >= FloorPlan.LastFloor) return ExitConfirmKind.Vesca;
+            return ExitConfirmKind.NormalBoss;
+        }
+
+        /// <summary>通常層（第 1〜4 層）の共通ボス進入確認モーダル定義を組み立てる。</summary>
+        public static ScreenDef BuildNormalExitDef(int hp, int maxHp, int provision, int provisionCap,
+            System.Action onGo, System.Action onCancel)
+        {
+            var d = new ScreenDef
+            {
+                id = "exit_jp",
+                jp = true,
+                plate = true,
+                w = 340,
+                title = "層の主の前",
+                sub = "HP " + hp + "/" + maxHp + "  物資 " + provision + "/" + provisionCap,
+                body = "この先は退路のないボス戦になる。\n未探索のマスへは二度と戻れない。",
+                bodyLines = 3,
+            };
+            d.buttons.Add(new ModalBtn { label = "挑む", action = "go", primary = true });
+            d.buttons.Add(new ModalBtn { label = "戻る", action = "close" });
+            d.onAction = (a, _) =>
+            {
+                if (a == "go") onGo?.Invoke();
+                else onCancel?.Invoke();
+            };
+            return d;
+        }
+
+        /// <summary>第 5 層終端（ヴェスカ直前）の固有確認画面定義を組み立てる。</summary>
+        public static ScreenDef BuildVescaExitDef(int hp, int maxHp,
+            System.Action onGo, System.Action onCancel)
+        {
+            var view = new Game2DVescaConfirmView
+            {
+                playerHp = hp,
+                playerMaxHp = maxHp,
+                onConfirm = onGo,
+                onCancel = onCancel,
+            };
+            return new ScreenDef
+            {
+                id = "exit_vesca_jp",
+                jp = true,
+                bare = true,
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                canvas = view,
+                onAction = (_, __) => { },
+            };
+        }
+
+        /// <summary>終点への 1 歩を確かめる窓を出す。 出したら true (呼んだ側は動かない)。 序層・窓が無い・BOT が動かしている時は false (そのまま動いてよい)。</summary>
         public static bool ConfirmExit(GameManager gm, string nodeId, TileType goalType)
         {
             var me = _instance;
             if (me == null || me.modal == null || gm == null || gm.Run == null || GameHooks.BotDriving || Game2DModal.Active) return false;
             var run = gm.Run;
-            bool gate = goalType == TileType.Gate;
-            var d = new ScreenDef { id = "exit_jp", jp = true, plate = true, w = 300,
-                title = gate ? "〈門〉へ進む" : "終点へ進む",
-                sub = "HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "/" + run.provisionCap };
-            d.body = (gate ? "この先は〈門〉の前。 着いたら、 門へ何を捧げるかを決めることになる。"
-                           : "この先にボスが待っている。 着いたら戦闘が始まり、 ボスからは逃げられない。")
-                   + "\nこの層の残りの点には、 もう戻れない。";
-            d.bodyLines = 4;
-            d.buttons.Add(new ModalBtn { label = "進む", action = "go", primary = true });
-            d.buttons.Add(new ModalBtn { label = "やめる", action = "close" });
-            d.onAction = (a, _) =>
-            {
-                me.modal.Close();
-                if (a == "go") gm.MoveStep(nodeId);
-            };
+            var kind = ClassifyExitConfirm(run.Depth);
+            if (kind == ExitConfirmKind.Skip) return false;
+
+            ScreenDef d = kind == ExitConfirmKind.Vesca
+                ? BuildVescaExitDef(run.playerHP, run.playerMaxHP,
+                    onGo: () => { me.modal.CloseNow(); gm.MoveStep(nodeId); },
+                    onCancel: () => me.modal.Close())
+                : BuildNormalExitDef(run.playerHP, run.playerMaxHP, run.provision, run.provisionCap,
+                    onGo: () => { me.modal.CloseNow(); gm.MoveStep(nodeId); },
+                    onCancel: () => me.modal.Close());
             me.modal.Open(d);
             return true;
         }
