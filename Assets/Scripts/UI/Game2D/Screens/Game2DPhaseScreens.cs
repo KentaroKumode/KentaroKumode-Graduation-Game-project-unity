@@ -998,7 +998,7 @@ namespace UI.Game2D
                 {
                     case "axisroll":
                         if (sel < 0 || sel >= axes.Length) modal.ShowError("タグを選ぶ");
-                        else if (gm.ShopReroll(axes[sel])) { _shopAxis = false; SetShopDialogue("「棚を入れ替えた。よく見ろ」"); }
+                        else if (gm.ShopReroll(axes[sel])) { _shopAxis = false; Game2DSfx.DiceRoll(3, 0.24f, 0.65f); SetShopDialogue("「棚を入れ替えた。よく見ろ」"); }
                         else { modal.ShowError("振り直せない (所持金が足りない)"); SetShopDialogue("「……金が足りないな」"); }
                         break;
                     case "back": _shopAxis = false; break;
@@ -1253,6 +1253,7 @@ namespace UI.Game2D
                     bool okPack = sm != null && sm.TryBuyProvisionPack(run);
                     if (okPack)
                     {
+                        Game2DSfx.Play("coin_few_1", 0.8f, 0.88f);      // 購入音 (#232)
                         SetShopDialogue(MerchantBuyLine());
                         v.PlayBuyFx(viewIdx, before, before - run.coins);
                     }
@@ -1293,6 +1294,7 @@ namespace UI.Game2D
                 }
                 else if (bought)
                 {
+                    Game2DSfx.Play("coin_few_1", 0.8f, 0.88f);      // 購入音 (#232)
                     SetShopDialogue(MerchantBuyLine());
                     v.PlayBuyFx(viewIdx, coinBefore, coinBefore - run.coins);
                 }
@@ -1308,6 +1310,7 @@ namespace UI.Game2D
                 bool ok = gm.ShopBuyTerminal(idx);
                 if (ok)
                 {
+                    Game2DSfx.Play("coin_few_1", 0.8f, 0.88f);      // 購入音 (#232)
                     SetShopDialogue(MerchantBuyLine());
                     v.PlayBuyFx(idx, before, before - run.coins, flyToDeck: true, deckBefore: deckN, cardId: boughtId);
                 }
@@ -1417,7 +1420,7 @@ namespace UI.Game2D
                         ExecBuyCard(sel);
                         break;
                     case "reroll":
-                        if (gm.ShopReroll()) SetShopDialogue("「棚を入れ替えた。よく見ろ」");
+                        if (gm.ShopReroll()) { Game2DSfx.DiceRoll(3, 0.24f, 0.65f); SetShopDialogue("「棚を入れ替えた。よく見ろ」"); }
                         else { modal.ShowError("振り直せない (所持金が足りない)"); SetShopDialogue("「……金が足りないな」"); }
                         break;
                     case "axis":
@@ -1432,6 +1435,7 @@ namespace UI.Game2D
                         else
                         {
                             _robArmed = false;
+                            Game2DSfx.Play("alert", 0.85f, 0.9f);      // 強盗発覚・決行音 (#237)
                             gm.ShopRobbery();
                         }
                         break;
@@ -1657,6 +1661,7 @@ namespace UI.Game2D
                     bool ok = isShopRemove ? gm.ShopRemoveTerminal(at) : evRemove ? gm.ResolveEventTerminalRemoval(at) : gm.RestRemoveTerminal(at);
                     if (ok)
                     {
+                        Game2DSfx.Play("gui_out", 0.8f, 0.9f);      // 山札からカード抜き (#221)
                         _termPick = TermPick.None;
                         if (isShopRemove) SetShopDialogue("「……1 枚、引き取った」");
                     }

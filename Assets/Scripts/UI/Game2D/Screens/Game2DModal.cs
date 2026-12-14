@@ -137,6 +137,8 @@ namespace UI.Game2D
         public bool plate;
         /// <summary>枠なしの全画面 (480×270・宝箱と休憩)。 窓は下から入らず、 その場に出る。</summary>
         public bool bare;
+        /// <summary>窓を開く際の `ui_open` ピッチ（既定 1.0・ヴェスカ確認や持ち物で微妙に音程を分ける・#156/#160）。</summary>
+        public float openPitch = 1f;
         /// <summary>デバッグ: BOT の選ぶ候補の強調 (<see cref="GameLoop.GameHooks.AdviseChoice"/>)。 adviceLabel が空でなければ、 行 advice (0 以上) か、
         /// ボタン adviceBtn (action の名前・「見送る」など) を枠と札で示す。 選ぶ操作は変えない。</summary>
         public string adviceLabel, adviceBtn; public int advice = -1;
@@ -451,7 +453,7 @@ namespace UI.Game2D
                 _dirty = false;
             }
             else { _sp.Set(0); _sp.Go(1f, 0f); }
-            Game2DSfx.Play("ui_open");
+            Game2DSfx.Play("ui_open", 1f, def.openPitch > 0f ? def.openPitch : 1f);
         }
 
         /// <summary>滑らせずに、 その場で消す (全画面の板ごと下がって見えるのを避ける時)。</summary>

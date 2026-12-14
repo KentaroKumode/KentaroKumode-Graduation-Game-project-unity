@@ -21,7 +21,7 @@ namespace UI.Game2D.Battle
         {
             if (GameHooks.BotDriving || Game2DModal.Active || Game2DParryOverlay.Active
                 || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return;
-            if (Game2DNavExtras.OpenInventoryInBattle(GameManager.Instance)) Game2DSfx.Play("ui_click");
+            Game2DNavExtras.OpenInventoryInBattle(GameManager.Instance);      // 開閉音は modal.Open (openPitch=1.08) に一本化 (#156)
         }
 
         /// <summary>見開き本ステータス画面を開く (左上冒険者ボタン・キー C)。 戦闘の進行・乱数・判断待ちには触らない。</summary>

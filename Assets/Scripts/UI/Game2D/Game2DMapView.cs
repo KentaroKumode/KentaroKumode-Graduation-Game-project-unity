@@ -38,6 +38,7 @@ namespace UI.Game2D
         private float _hopUnit = 1f;             // 道 1 本の平均の長さ (配置の単位)。 「歩数」を距離に直す物差し
         private int _viewFloor = -1;
         private int _viewNodes = -1;
+        private bool _lastGoalKnown;
 
         private GameManager _subscribedGm;
 
@@ -110,6 +111,11 @@ namespace UI.Game2D
             _lc = Pals[Mathf.Clamp(sim.Floor, 1, 7)];
 
             PrepareLayout(sim);
+            // 嵐の層でボス点の種別が初めて露出した瞬間（測量・隣接・フェーズ 3）に発見合図を鳴らす (#161)
+            bool goalKnownNow = sim.Layout != null && sim.Layout.goal >= 0 && sim.Layout.goal < sim.Known.Length && sim.Known[sim.Layout.goal];
+            if (sim.Layout != null && sim.Layout.storm && !_lastGoalKnown && goalKnownNow && !GameHooks.BotDriving)
+                Game2DSfx.Play("recon", 0.75f, 0.78f);
+            _lastGoalKnown = goalKnownNow;
             SetScreen(sim, dt);
             HandleInput(sim, dt);
 
@@ -143,6 +149,7 @@ namespace UI.Game2D
             _meInit = false;
             _bg = null;
             _worldFloor = -1;
+            _lastGoalKnown = sim.Layout != null && sim.Layout.goal >= 0 && sim.Layout.goal < sim.Known.Length && sim.Known[sim.Layout.goal];
         }
 
         /// <summary>配置の座標 → dot。 HTML の <c>sp()</c> (整数 dot の中心 +0.5)。</summary>

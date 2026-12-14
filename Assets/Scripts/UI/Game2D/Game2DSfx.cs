@@ -136,6 +136,32 @@ namespace UI.Game2D
         /// <summary>所持金が増えた音 (<see cref="Reward"/> と同じ段階・鳴らすのは航行の計器の所持金 <see cref="Game2DNavExtras.NoteGold"/> だけ)。</summary>
         public static void DiceCoin(int delta) { Reward(delta); }
 
+        /// <summary>消耗品・〈シュヴァリエのレイピア〉使用時の効果音を品目系統から解決する（#199・純関数）。</summary>
+        public static void ResolveConsumableSfx(string itemId, out string clip, out float vol, out float pitch)
+        {
+            if (itemId == GameLoop.ItemIds.ChevalierRapier)
+            {
+                clip = "hit_shield"; vol = 0.65f; pitch = 1.15f; return;
+            }
+            string fam = GameLoop.ItemIds.ConsFamilyOf(itemId);
+            if (fam == GameLoop.ItemIds.ConsHealFamily)
+            {
+                clip = "ui_confirm"; vol = 0.9f; pitch = 1.14f; return;
+            }
+            if (fam == GameLoop.ItemIds.ConsShieldFamily)
+            {
+                clip = "block"; vol = 0.75f; pitch = 1.08f; return;
+            }
+            clip = "ui_confirm"; vol = 0.85f; pitch = 0.94f;
+        }
+
+        /// <summary>消耗品・レイピア使用音を鳴らす（#199）。</summary>
+        public static void PlayConsumable(string itemId)
+        {
+            ResolveConsumableSfx(itemId, out string clip, out float vol, out float pitch);
+            Play(clip, vol, pitch);
+        }
+
         /// <summary>ダイスが転がる音 (3 つの音をランダムに、 間をあけて数回)。</summary>
         public static void DiceRoll(int n = 5, float span = 0.55f, float vol = 1f)
         {

@@ -713,6 +713,7 @@ namespace UI.Game2D
                 id = "exit_vesca_jp",
                 jp = true,
                 bare = true,
+                openPitch = 0.72f,
                 w = Game2DLayout.Width,
                 h = Game2DLayout.Height,
                 canvas = view,
@@ -915,7 +916,7 @@ namespace UI.Game2D
             _grid.SetItems(cards);
             int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
             _grid.SetHudStatus(run.playerHP, run.playerMaxHP, run.provision, run.provisionCap, run.coins, run.weaponMaterials, deckN, _invReadOnly);
-            var d = new ScreenDef { id = "inventory_grid", jp = true, bare = true, w = Game2DLayout.Width, h = Game2DLayout.Height, canvas = _grid };
+            var d = new ScreenDef { id = "inventory_grid", jp = true, bare = true, openPitch = 1.08f, w = Game2DLayout.Width, h = Game2DLayout.Height, canvas = _grid };
             d.onAction = (a, _) => HandleInventoryAction(gm, a);
             return d;
         }
@@ -940,12 +941,12 @@ namespace UI.Game2D
                         string err = bw == null ? "今は使えない" : bw.UseFromBag(c.key, out toast, out replaced);
                         if (err != null) { modal.ShowError(err); return; }
                         if (replaced) return;      // 写す札を選ぶ窓に替わった
-                        Game2DSfx.Play("ui_confirm"); modal.ShowToast(toast);
+                        Game2DSfx.PlayConsumable(c.key); modal.ShowToast(toast);
                         break;
                     }
                     string why = Consumables.BlockReason(run, c.key);
                     if (why != null) { modal.ShowError(why); return; }
-                    if (Consumables.Use(run, c.key)) { Game2DSfx.Play("ui_confirm"); modal.ShowToast("使った"); }
+                    if (Consumables.Use(run, c.key)) { Game2DSfx.PlayConsumable(c.key); modal.ShowToast("使った"); }
                     else { modal.ShowError("今は使えない"); return; }
                     break;
                 }

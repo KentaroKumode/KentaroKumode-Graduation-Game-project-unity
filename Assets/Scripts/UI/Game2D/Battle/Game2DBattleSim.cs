@@ -938,6 +938,11 @@ namespace UI.Game2D.Battle
                 lastOutcome = null; focusSlot = -1;
                 rebootSel = ChargeCore.RebootNone; overclockOn = false;
                 if (AutoWireOnTurnStart) AutoWire(false);
+                if (!GameHooks.BotDriving && !down)
+                {
+                    if (heavyIn == 0) Game2DSfx.PlayDelayed("alert", 0.18f, 0.55f, 0.72f);      // 大技のターン予告 (#185)
+                    if (guardIn == 0) Game2DSfx.PlayDelayed("block", 0.22f, 0.6f, 0.85f);       // 敵の構え予告 (#186)
+                }
             }
             else ValidateSlots();
             RecomputePreview();
@@ -1066,7 +1071,8 @@ namespace UI.Game2D.Battle
         {
             var cm = CombatManager.Instance;
             if (_lastButtonFrame == Time.frameCount || !CanFlee || !cm.RequestFlee()) return false;
-            Game2DSfx.Play("decide");
+            Game2DSfx.Play("gui_out", 0.9f, 0.92f);
+            Game2DSfx.PlayDelayed("step", 0.08f, 0.7f, 1.12f);      // 離脱の足音 (#200)
             Button();      // 配線を渡してターンを進める (逃げのターンとして解決される)
             return true;
         }
