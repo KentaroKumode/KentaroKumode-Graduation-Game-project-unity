@@ -2132,9 +2132,9 @@ namespace UI.Game2D
                 else
                 {
                     bool hover = _hoverCard < 0 && _hasMouse && In(_mouse, DieRect(i)) && s.CanOperate;
-                    // B-5: 明るい背景でも待機ダイスが沈まないよう床面の楕円影と背景暗縁を強化
+                    // A-3 本体に 1px 暗縁取りと床楕円影があるため、非ホバー・非役時の二重 Edge ハローは不要
                     BattleDiceCube3D.DrawEllipticalShadow(_c, flCx, flCy + 9, 11.5f, 4.2f, hover ? 0.44f : 0.58f);
-                    Color32? halo = hover ? (Color32?)Bone : (s.IsRoleDie(i) ? (Color32?)th.hi : (Color32?)Edge);
+                    Color32? halo = hover ? (Color32?)Bone : (s.IsRoleDie(i) ? (Color32?)th.hi : null);
                     BattleDiceCube3D.DrawSettled(_c, skin, faceVal, 19f, flCx, flCy + (hover ? -1 : 0), haloCol: halo, darkMul: _dark);
                 }
             }

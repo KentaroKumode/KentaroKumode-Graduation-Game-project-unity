@@ -367,11 +367,11 @@ namespace UI.Game2D
             if (_img18[v] != null) return _img18[v];
             const int fw = Game2DDiceRoll.Face;
             var px = new Color32[fw * fw];
-            RenderA3Front(px, fw, fw, 0, 0, v, roundedOuter: false);
+            RenderA3Front(px, fw, fw, 0, 0, v, roundTopOnly: false);
             return _img18[v] = px;
         }
 
-        /// <summary>着地用 A-3 2.5D スプライト (外周 2px 材質フレーム＋凹み出目盤＋下厚み th＋1px 暗縁取り・top-down キャッシュ)。</summary>
+        /// <summary>着地用 A-3 2.5D スプライト (完全凸型の角丸外形・くびれなし＋材質フレーム＋凹み出目盤＋下厚み th＋1px 暗縁取り・top-down キャッシュ)。</summary>
         public KitSrc SettledA3(int v, int fw, int th)
         {
             v = Mathf.Clamp(v, 0, 9);
@@ -380,16 +380,24 @@ namespace UI.Game2D
 
             int inW = fw, inH = fw + th;
             var inner = new Color32[inW * inH];
+            bool bigRound = fw >= 22;
 
-            // 1) 正面 fw×fw (角丸 2px＋外周 2px 材質フレーム＋中央凹み盤＋外縁装飾＋整数格子ピップ)
-            RenderA3Front(inner, inW, fw, 0, 0, v, roundedOuter: true);
+            // 1) 正面 fw×fw (上辺のみ角丸、下辺は下厚みへ真っ直ぐ繋いで外形のくびれを防止)
+            RenderA3Front(inner, inW, fw, 0, 0, v, roundTopOnly: true);
 
-            // 2) 下厚み th 行 (濃い側面＋左右ベベル陰影)
+            // 2) 下厚み th 行 (完全凸型: 上側行は ins=0 で真っ直ぐ降ろし、最下 1〜2 行だけ丸める)
             var sideHi = Mix(Side, Rim, 0.24f);
             var sideLo = Mix(Side, new Color32(0, 0, 0, 255), 0.24f);
+            // 正面最下行の左右端 1px を側面色で包み、外形は直線のまま角の丸みだけ内側で表現
+            inner[(fw - 1) * inW + 0] = sideHi;
+            inner[(fw - 1) * inW + (fw - 1)] = sideLo;
+
             for (int y = 0; y < th; y++)
             {
-                int ins = y == th - 1 ? 2 : 1;
+                int rem = th - 1 - y; // 最下行 = 0
+                int ins = bigRound
+                    ? (rem == 0 ? 2 : rem == 1 ? 1 : 0)
+                    : (rem == 0 ? 1 : 0);
                 int row = (fw + y) * inW;
                 for (int x = ins; x < fw - ins; x++)
                 {
@@ -433,32 +441,36 @@ namespace UI.Game2D
         private static bool IsInnerSolid(Color32[] inner, int w, int h, int x, int y)
             => x >= 0 && x < w && y >= 0 && y < h && inner[y * w + x].a > 0;
 
-        private void RenderA3Front(Color32[] buf, int stride, int fw, int ox, int oy, int val, bool roundedOuter)
+        private void RenderA3Front(Color32[] buf, int stride, int fw, int ox, int oy, int val, bool roundTopOnly)
         {
             var wellTopSh = Mix(Well, new Color32(0, 0, 0, 255), 0.22f);
             var wellLeftSh = Mix(Well, new Color32(0, 0, 0, 255), 0.14f);
             var wellBotLip = Mix(Well, Rim, 0.26f);
+            int rimW = fw >= 22 ? 2 : 1;
 
             for (int y = 0; y < fw; y++)
             {
                 int ins = 0;
-                if (roundedOuter)
-                    ins = (y == 0 || y == fw - 1) ? 2 : (y == 1 || y == fw - 2) ? 1 : 0;
+                if (roundTopOnly)
+                {
+                    if (fw >= 22) ins = y == 0 ? 2 : y == 1 ? 1 : 0;
+                    else ins = y == 0 ? 1 : 0;
+                }
                 int row = (oy + y) * stride + ox;
                 for (int x = ins; x < fw - ins; x++)
                 {
-                    bool inWell = x >= 2 && x <= fw - 3 && y >= 2 && y <= fw - 3;
+                    bool inWell = x >= rimW && x <= fw - 1 - rimW && y >= rimW && y <= fw - 1 - rimW;
                     Color32 col;
                     if (inWell)
                     {
                         col = Well;
-                        if (y == 2) col = wellTopSh;
-                        else if (x == 2) col = wellLeftSh;
-                        else if (y == fw - 3 || x == fw - 3) col = wellBotLip;
+                        if (y == rimW) col = wellTopSh;
+                        else if (x == rimW) col = wellLeftSh;
+                        else if (y == fw - 1 - rimW || x == fw - 1 - rimW) col = wellBotLip;
                     }
                     else
                     {
-                        col = (y <= 1 || x <= 1) ? Rim : RimDark;
+                        col = (y < rimW || x < rimW) ? Rim : RimDark;
                     }
                     buf[row + x] = col;
                 }
@@ -532,6 +544,8 @@ namespace UI.Game2D
         private void SetPx(Color32[] buf, int stride, int fw, int ox, int oy, int x, int y, Color32 c)
         {
             if (x < 0 || x >= fw || y < 0 || y >= fw) return;
+            // 18×18 (外枠 1px) では中央凹み盤 (1..fw-2) に装飾がはみ出さないよう外周 1px のみに限定
+            if (fw < 22 && x > 0 && x < fw - 1 && y > 0 && y < fw - 1) return;
             int idx = (oy + y) * stride + (ox + x);
             if (buf[idx].a > 0) buf[idx] = c;
         }
