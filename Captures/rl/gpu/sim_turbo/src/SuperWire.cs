@@ -37,20 +37,21 @@ namespace GpuSim
         /// faceMax = ws.atkFaceMax・f0..f3 = ws.hitFace (撃ごとの挿した目の最大)。 atkPen = 攻撃力の減算・myPen = ctx.playerArmorPen (配線の時点)。</summary>
         /// 第 3 波 (武器・WeaponRungModel): muga = 〈無我無心〉(撃 1 つなら他の端子の目 other × 率を足す・撃 2 つ以上は武器の攻撃力 0)・garyo0 = 〈画竜点睛〉の 1 撃目の +%・
         /// vital2nd = 〈急所〉の 2 撃目からは防御無視・chainRate = 〈連刃〉の追撃 (撃 2 つ以上・武器の攻撃力 × 率・防御無視)。 fpct は武器の撃ごとの +% (FinalPct) 込み。
-        static int ReadOutMain(ref CritBot cb, int aCount, int aSum, int aHits, int faceMax, int f0, int f1, int f2, int f3, int f4, int f5,   // [rest-d] 撃 6 つ
+        static int ReadOutMain(ref CritBot cb, int aCount, int aSum, int aHits, int aCards, int faceMax, int f0, int f1, int f2, int f3, int f4, int f5, int f6, int f7, int f8,   // [rest-d] 撃 9 つ
                                int atkPower, int atkFlat, int atkPen, float outMul, int fpct, int eDef, int myPen, float berserk,
                                bool muga, int other, int garyo0, bool vital2nd, int chainRate)
         {
             if (aCount <= 0) return 0;
             int hits = aHits > 1 ? aHits : 1;
-            if (muga && hits == 1) aSum += CombatSystem.CombatRules.MugaBonus(other);   // Combat.cs:660
-            int ap = muga && aHits >= 2 ? 0 : atkPower;                                // Combat.cs:678
+            int effCards = aCards > 0 ? aCards : hits;
+            if (muga && effCards == 1) aSum += CombatSystem.CombatRules.MugaBonus(other);   // Combat.cs:660
+            int ap = muga && aCards >= 2 ? 0 : atkPower;                                    // Combat.cs:678
             float total = 0f;
             for (int h = 0; h < hits; h++)
             {
                 int raw = ap + atkFlat + (h == 0 ? aSum - (hits - 1) * (aSum / hits) : aSum / hits);   // atkFlat = ctx.mutualAttackBonus (FillReadOut・配線の前に積まれた分)
                 raw = raw - atkPen > 0 ? raw - atkPen : 0; raw = CxFx.Ig(raw, cb.ig);   // [F-cx]
-                total = FX.Add(total, AxCrit.BotHit(ref cb, raw, h, aHits, faceMax, h == 0 ? f0 : h == 1 ? f1 : h == 2 ? f2 : h == 3 ? f3 : h == 4 ? f4 : f5, outMul, fpct + (h == 0 ? garyo0 : 0) + (h >= 1 ? cb.late : 0),   // [rest-d]
+                total = FX.Add(total, AxCrit.BotHit(ref cb, raw, h, aHits, faceMax, h == 0 ? f0 : h == 1 ? f1 : h == 2 ? f2 : h == 3 ? f3 : h == 4 ? f4 : h == 5 ? f5 : h == 6 ? f6 : h == 7 ? f7 : f8, outMul, fpct + (h == 0 ? garyo0 : 0) + (h >= 1 ? cb.late : 0),   // [rest-d]
                                                     h >= 1 && vital2nd ? 0 : eDef, myPen, berserk));   // 〈画竜点睛〉の 1 撃目・〈加重の拳套〉の 2 撃目から (Combat.cs:688-691)
             }
             if (chainRate > 0 && aHits >= ItemSystem.PassiveSkills.Effects.ChainBlade.NeedTerminals)   // Combat.cs:665-666 (rawOverride = 武器の攻撃力 × 率・防御なし)
@@ -238,8 +239,8 @@ namespace GpuSim
         /// <summary>候補 1 つの DeckSums の入力 (端子の結果 TerminalOutcome から詰めた物)。 基本の札は SuperWire.Choose、 端子の流れは AxTerm.Sums が詰める。</summary>
         public struct WS
         {
-            public int aCount, aSum, aHits, bCount, nonAtk, blockRaw, chargeAdd, maxBlockDie, faceMax, f0, f1, f2, f3, aPips, nRbA, nReb, nPays, cSpend, blkFired;
-            public int f4, f5, g4, g5;   // [rest-d] 5・6 撃目
+            public int aCount, aSum, aHits, aCards, bCount, nonAtk, blockRaw, chargeAdd, maxBlockDie, faceMax, f0, f1, f2, f3, aPips, nRbA, nReb, nPays, cSpend, blkFired;
+            public int f4, f5, f6, f7, f8, g4, g5, g6, g7, g8;   // [rest-d] 5〜9 撃目
             public int pGain, pHeal, selfDamage, pIgn, wsShield, guardShield, g0, g1, g2, g3, oheat, capAdd, chargeFill, armorPen, bleedOnHit, force;
             public float takenMul, outPct, critAdd, damageMul, enemyAtkMul, flatPre, kill;
             public int gPips;   // ws.gaugePips の端子の分 (GaugePips: 発動した攻撃の端子に挿した止まった面の和・基本の札は aPips と同じ・まとめ 3)
@@ -349,8 +350,8 @@ namespace GpuSim
             if (s.wBash > 0 && nd > 0 && b.myShield > 0) sumAll += CombatSystem.CombatRules.BashBonus(CombatSystem.CombatRules.BashSpend(b.myShield, s.wBashAll != 0), s.wBash);
             CritBot cbD = b.cb;
             if (s.tNeedle == 0) cbD.flags &= ~AxCrit.BNeedle;   // dFull は針を使う前の値のまま (Tactics.cs:123)
-            int effAll = ReadOutMain(ref cbD, nd, sumAll, 0, 0, 0, 0, 0, 0, 0, 0, b.atkPower, b.atkFlat, pen, b.outMul, b.fpct + AxWeapon.BotFinal(ref s, 1, 0, b.execBoost, b.shattered), eDef, s.pen, b.berserk,   // [rest-d]
-                                     b.wMuga, 0, 0, b.wVital2, s.wChainR);   // 旧い配線の ws (aHits 0・目の欄 0)
+            int effAll = ReadOutMain(ref cbD, nd, sumAll, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, b.atkPower, b.atkFlat, pen, b.outMul, b.fpct + AxWeapon.BotFinal(ref s, 1, 0, b.execBoost, b.shattered), eDef, s.pen, b.berserk,   // [rest-d]
+                                     b.wMuga, 0, 0, b.wVital2, s.wChainR);   // 旧い配線の ws (aHits 0・aCards 0・目の欄 0)
             if (nd > 0)   // 第 4 波: dFull は OptimalUtility の effDmg = ヴェスカの回避とシールドの後 (Combat.cs:1142-1151・1998)
             {
                 if (Tac.VD(ref s) > 0f) effAll = (int)FX.Mul((float)effAll, FX.Sub(1f, Tac.VD(ref s)));   // [F-tac] 予告の値
@@ -383,9 +384,9 @@ namespace GpuSim
             if (w.disp > 0 && Fx.Owns(ref s, AxDeck.Tongs)) extraDmg += w.disp * ItemSystem.PassiveSkills.Effects.TemperTongs.Damage;   // 〈焼き入れの挟み〉: 使い捨てを使うたびの防御無視ダメージ (Terminals.cs:159-162・先頭の項)
             AxShield.SightSiege(ref s, w.aHits, w.wsShield, b.dFull, b.share, ref sightFlat, ref sightHp);   // DeckPerTurnDamage = dFull・DeckFutureHpWorth = 帳簿の割合
             if (b.lamp) takenMul = 0f;   // 〈無害灯〉(Terminals.cs:177・【起爆】の ×1.2 より前)
-            AxPoison.Sight(ref s, T, w.pGain, w.aHits, ref extraDmg, ref takenMul);
+            AxPoison.Sight(ref s, T, w.pGain, w.aHits, ref extraDmg, ref takenMul, ref w.pIgn);
             if (b.cf != 0 || w.nPays > 0) AxCharge.Sight(ref s, w.aHits, w.nRbA, w.nReb, w.nPays, b.dFull, ref sightFlat, ref extraDmg);
-            if ((s.bf != 0 || fsbOn) && w.aHits > 0) gain = AxBleed.Sight(s.bf, s.bleed, w.aHits, w.g0, w.g1, w.g2, w.g3, w.g4, w.g5, FX.Div(b.dFull, (float)w.aHits), ref sightFlat, ref extraDmg);   // [rest-d]
+            if ((s.bf != 0 || fsbOn) && w.aHits > 0) gain = AxBleed.Sight(s.bf, s.bleed, w.aHits, w.g0, w.g1, w.g2, w.g3, w.g4, w.g5, w.g6, w.g7, w.g8, FX.Div(b.dFull, (float)w.aHits), ref sightFlat, ref extraDmg);   // [rest-d]
             // flat: 端子の先の得 (flatPre・基本の札は 0) → o.poison × DeckPoisonDmg × dw (:296) → 攻撃したターン (〈鉤爪〉+ 撃ごとの出血) × DeckBleedDmg × dw (:297) → 端子の手札の操作と使い捨て
             flat = FX.Add(w.flatPre, FX.Mul(FX.Mul((float)w.pGain, b.poisonDmg), b.dw));
             if (w.aCount > 0) flat = FX.Add(flat, FX.Mul(FX.Mul((float)(w.bleedOnHit + gain), b.bleedDmg), b.dw));
@@ -416,11 +417,11 @@ namespace GpuSim
             AxShield.SightJg(ref s, T, w.aCount, w.blockRaw, w.guardShield, jgEAtk, ignoresGuard, enemyHp, b.dFull, ref sightFlat, ref extraDmg);
             AxHeat.Sight(ref s, nd, w.aCount, w.blkFired, w.nonAtk, w.aHits, w.aPips, w.oheat, b.dFull, b.dw, b.gShare, ref flat, ref sightFlat, ref extraDmg);   // 臨界の BOT の規則 (:362-376)
             int supHits = (w.aCount > 0 && w.aSum > 0) ? w.aHits : 0;
-            AxRole.SightSupport(ref s, supHits, w.aHits, w.blkFired, w.supAmmo0, w.supAmmo1, w.supShots, w.supDmg, ref sightFlat, ref extraDmg, out w.supHold);   // 援護の BOT の規則 (:396-460)
-            // 武器の配線の後のブロック (DeckSums Terminals.cs:134-135): 〈無我無心〉撃 1 つなら防御の出目 1 個 +N・〈連刃〉追撃するターン +4。
+            AxRole.SightSupport(ref s, supHits, w.aCards, w.blkFired, w.supAmmo0, w.supAmmo1, w.supShots, w.supDmg, ref sightFlat, ref extraDmg, out w.supHold);   // 援護の BOT の規則 (:396-460)
+            // 武器の配線の後のブロック (DeckSums Terminals.cs:134-135): 〈無我無心〉攻撃カード 1 枚なら防御の出目 1 個 +N・〈連刃〉追撃するターン +4。
             //   ws.blockRaw へ足すが、 【ジャスト防御】の見込み (JustGuardForecast・:347) は端子の結果 o のブロックを読むので、 その後ろで足す
             int blockRaw = w.blockRaw, aSum = w.aSum;
-            if (b.wMuga && w.aHits == 1) blockRaw += CombatSystem.CombatRules.MugaBlock(w.bCount);
+            if (b.wMuga && w.aCards == 1) blockRaw += CombatSystem.CombatRules.MugaBlock(w.bCount);
             if (s.wChainR > 0 && w.aHits >= ItemSystem.PassiveSkills.Effects.ChainBlade.NeedTerminals) blockRaw += ItemSystem.PassiveSkills.Effects.ChainBlade.Block;
             float specFlat = FX.Add(FX.Add(flat, FX.Mul(sightFlat, b.dw)), sightHp);   // specFlat = flat + sightFlat × dw + sightHp (:377)
             // DeckSums の充電の本数 (Terminals.cs:143-147): 払う → 満たす (〈大導電〉) → 足す (上限で止まる・上限は〈大導電＋〉の分を足してから)
@@ -449,12 +450,12 @@ namespace GpuSim
             if (bashSpent) aSum += CombatSystem.CombatRules.BashBonus(bashUsed, s.wBash);
             int shieldKept = b.myShield - bashUsed;
             if (b.steadfastReady && w.bCount >= ItemSystem.PassiveSkills.Effects.SteadfastStance.NeedBlockDice) blockRaw += ItemSystem.PassiveSkills.Effects.SteadfastStance.Shield;
-            int garyo0 = b.wGaryo && w.aHits == 1 ? CombatSystem.CombatRules.GaryoPct(w.faceMax, s.wRolled, s.wMaxFace) : 0;   // ws.rolledMax (このターン振った目の最大)
+            int garyo0 = b.wGaryo && w.aCards == 1 ? CombatSystem.CombatRules.GaryoPct(w.faceMax, s.wRolled, s.wMaxFace) : 0;   // ws.rolledMax (このターン振った目の最大)
             CritBot cbw = b.cb;   // ws.critMultAdd・ws.forceCrit・ws.damageMul (端子・ReadOutOneHit)
             float outMul = b.outMul; int myPen = s.pen;
             cbw.termMul = w.damageMul; outMul = FX.Add(outMul, w.outPct); myPen += w.armorPen;   // ws.damageMul・outPctAdd・armorPen (端子の札と役の軸の品の 6d・Combat.cs:684-693)
             if (term) { cbw.termCrit = w.critAdd; cbw.force = w.force; }
-            int effDmg = ReadOutMain(ref cbw, w.aCount, aSum, w.aHits, w.faceMax, w.f0, w.f1, w.f2, w.f3, w.f4, w.f5, b.atkPower, b.atkFlat, pen, outMul, b.fpct + AxWeapon.BotFinal(ref s, 1, w.bCount, b.execBoost, b.shattered),   // [rest-d]
+            int effDmg = ReadOutMain(ref cbw, w.aCount, aSum, w.aHits, w.aCards, w.faceMax, w.f0, w.f1, w.f2, w.f3, w.f4, w.f5, w.f6, w.f7, w.f8, b.atkPower, b.atkFlat, pen, outMul, b.fpct + AxWeapon.BotFinal(ref s, 1, w.bCount, b.execBoost, b.shattered),   // [rest-d]
                                      w.pIgn != 0 ? 0 : eDef, myPen, b.berserk, b.wMuga, w.other, garyo0, b.wVital2, s.wChainR);
             // [M11] 援護見込みダメージにも〈徒労〉・ボスダウン・ヴェスカ防御 (回避・シールド吸収＆反射) を織り込む
             int supEff = w.supDmg;
@@ -489,7 +490,7 @@ namespace GpuSim
                 {
                     if (w.aHits == 1 && (s.wFl & 256) != 0) once += ItemSystem.PassiveSkills.Effects.NickAppraisal.Gauge;
                     if (w.aHits == 1 && (s.wFl & 512) != 0) once += ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.Gauge;
-                    if (w.aHits == 1 && b.gGaryoItem)   // 〈画竜点睛〉(Terminals.cs:96-101)
+                    if (w.aCards == 1 && b.gGaryoItem)   // 〈画竜点睛〉(Terminals.cs:96-101)
                     {
                         int gp = CombatSystem.CombatRules.GaryoPct(w.faceMax, s.wRolled, s.wMaxFace);
                         if (gp >= ItemSystem.PassiveSkills.Effects.GaryoTensei.FinalPct) once += ItemSystem.PassiveSkills.Effects.GaryoTensei.NotchPct;
@@ -670,8 +671,9 @@ namespace GpuSim
             int bestGp = 0; float bestNp = float.NegativeInfinity; bool anyA = false;   // [F-tac]
             int cap = b.cap, cf = s.cf, tunerLeft = AxCharge.TunerLeft(ref s), forkCost = s.chgForkCost;
             int dieK = AxDie.Has6b(s.dieK) ? s.dieK : 0;
-            bool heavyNow = (dieK != 0 || s.sup.items != 0) && BossFx.IsHeavy(ref s, T, s.bEb, s.turn);
+            bool heavyNow = (dieK != 0 || s.dieK == AxDie.K_Heavy || s.sup.items != 0) && BossFx.IsHeavy(ref s, T, s.bEb, s.turn);
             bool dieHeavy = dieK != 0 && heavyNow;   // [rest-c] 6b の賽・env.heavyTurn (Terminals.cs:158)
+            bool heavyDie = s.dieK == AxDie.K_Heavy && heavyNow;
 
             // ── 候補ごとの効用 (この本の受け持ち = 番号 % 32 == lane) ──
             int radix = m + 1, total = 1;
@@ -712,7 +714,13 @@ namespace GpuSim
                 // 同じ目の出目どうしを入れ替えただけの手は、 本物は先の手の効用を写す (Terminals.cs:417-431)。 先の手 = 同じ目の中で挿し先が昇順の手なので、 それ以外は数えない (同点は番号の小さい方が勝つので選ばれない)
                 bool dup = !skipDup && ((nd > 1 && d0 == d1 && s0 > s1) || (nd > 2 && ((d0 == d2 && s0 > s2) || (d1 == d2 && s1 > s2))));
                 if (s.contre != 0) RestB.NoAttack(kinds, ref s0, ref s1, ref s2);   // [rest-b] コントラタック (Resolve が外す)
-                // Resolve の基本の札: 端子ごとに挿した目の和をそのまま攻撃・ブロック・充電へ
+                if (s.prevHpLoss <= 0)
+                {
+                    if (s0 >= 0 && ((kinds >> (4 * s0)) & 15) == 2) s0 = -1;
+                    if (nd > 1 && s1 >= 0 && ((kinds >> (4 * s1)) & 15) == 2) s1 = -1;
+                    if (nd > 2 && s2 >= 0 && ((kinds >> (4 * s2)) & 15) == 2) s2 = -1;
+                }
+                // Resolve の基本の札: 端子ごとに挿した目の和を攻撃・ブロック・基本〈応急処置〉へ
                 int aCount = 0, aSum = 0, aHits = 0, bCount = 0, blockRaw = 0, chargeAdd = 0, maxBlockDie = 0, faceMax = 0, cCount = 0, bSlots = 0, cSlots = 0, otherDice = 0, gPips = 0;   // gPips = 攻撃に挿した止まった面 (NativeDice・第 4 波)   // faceMax = ws.atkFaceMax (〈鷹匠の革手袋〉)・otherDice (〈無我無心〉)
                 ulong sums = 0;   // 端子ごとの挿した目の和 (5c の再起動)
                 int mn0 = 0, mx0 = 0, mn1 = 0, mx1 = 0, mn2 = 0, mx2 = 0, as0 = -1, as1 = -1, as2 = -1;   // 攻撃の撃 (場の順) ごとの挿した目の最小・最大と端子 (5d・5f)
@@ -724,13 +732,49 @@ namespace GpuSim
                     int kd = (int)((kinds >> (4 * sl)) & 15);
                     if (kd == 0) { aCount++; aSum += v; if (v > faceMax) faceMax = v; gPips += i == 0 ? s.wN0 : i == 1 ? s.wN1 : s.wN2; }
                     else if (kd == 1) { bCount++; blockRaw += v; if (v > maxBlockDie) maxBlockDie = v; bSlots |= 1 << sl; }
-                    else if (kd == 2) { chargeAdd += v; cCount++; cSlots |= 1 << sl; }
+                    else if (kd == 2) { cCount++; cSlots |= 1 << sl; }
                     if (kd != 0) otherDice += v;   // DeckSums の ws.otherDice (Terminals.cs:123)
                     sums += (ulong)(uint)v << (8 * sl);
                 }
                 CxFx.BotSums(ref s, nd, s0, s1, s2, kinds, d0, d1, d2, ref aSum, ref blockRaw, ref chargeAdd, ref sums);   // 〈使命感〉〈罪悪感〉(BOT も同じ Resolve の env)   // [F-cx]
-                int aPips = aSum;   // o.attackPips (攻撃の端子に挿した出目の合計・再起動と 5f の前)
+                int aPips = aSum;   // o.attackPips (攻撃の端子に挿した出目の合計・再起動と 5f の前・兆し読みの倍化の前)
+                if (heavyDie)
+                {
+                    aSum *= 2; blockRaw *= 2;
+                    for (int sl = 0; sl < m; sl++)
+                    {
+                        int kd = (int)((kinds >> (4 * sl)) & 15);
+                        if (kd == 0 || kd == 1)
+                        {
+                            int sv = (int)((sums >> (8 * sl)) & 0xFF);
+                            if (sv > 0) sums = (sums & ~(0xFFUL << (8 * sl))) | ((ulong)(uint)(sv * 2) << (8 * sl));
+                        }
+                    }
+                }
                 if (dblr) { aSum *= 2; blockRaw *= 2; chargeAdd *= 2; }   // 連なりの賽の倍化 (端子の効果が 2 回・挿した目の和 sums は 1 回分)
+                int faHeal = 0;
+                if (cSlots != 0 && s.prevHpLoss > 0)
+                {
+                    int times = dblr ? 2 : 1;
+                    for (int sl = 0; sl < m; sl++)
+                    {
+                        if ((cSlots & (1 << sl)) == 0) continue;
+                        int sum = (int)((sums >> (8 * sl)) & 0xFF);
+                        if (sum <= 0) continue;
+                        int pct = sum * CombatSystem.TerminalCards.FirstAidBasicPct;
+                        if (pct > 100) pct = 100;
+                        int h = (s.prevHpLoss * pct + 50) / 100;
+                        if (h < 1) h = 1;
+                        if (h > s.prevHpLoss) h = s.prevHpLoss;
+                        for (int t = 0; t < times; t++)
+                        {
+                            int can = s.prevHpLoss - faHeal;
+                            if (can < 0) can = 0;
+                            int add = h < can ? h : can;
+                            faHeal += add;
+                        }
+                    }
+                }
                 if (aCount > 0)
                 for (int sl = 0; sl < m; sl++)
                 {
@@ -772,14 +816,15 @@ namespace GpuSim
                     AxPoison.Hits5d(s.pf, s.poison, aFired, aHits, aCount, bCount, mx0, mx1, mx2, out pGain, out pHeal, out pBlock, out pMantle, out pIgn);
                     blockRaw += pBlock;
                 }
+                pHeal += faHeal;
                 // 5e (シールドの品): 端子のシールド (ws.shield = o.shield − o.shieldSpend・Terminals.cs:153)
                 int wsShield = s.shf != 0 ? AxShield.Hits5e(s.shf, bCount, nd, enemyAtk) : 0;
                 // 5f (出血の品・場の順・再起動の撃も): 撃ごとの攻撃 +N は攻撃の合計に入る (o.attackAdd)。 撃ごとの出血は DeckSums の出血の規則へ
                 int g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0;   // [rest-d]
                 if (bleedFlags != 0 && aHits > 0)
                 {
-                    AxBleed.Hits5f(bleedFlags, bleed, enemyHp, enemyMaxHp, aHits, aFired, mn0, mx0, mn1, mx1, mn2, mx2, mn3, mx3, mn4, mx4, mn5, mx5,   // [rest-d]
-                                   out int a0, out int a1, out int a2, out int a3, out int a4, out int a5, out g0, out g1, out g2, out g3, out g4, out g5);   // [rest-d]
+                    AxBleed.Hits5f(bleedFlags, bleed, enemyHp, enemyMaxHp, aHits, aFired, mn0, mx0, mn1, mx1, mn2, mx2, mn3, mx3, mn4, mx4, mn5, mx5, 0, 0, 0, 0, 0, 0,   // [rest-d]
+                                   out int a0, out int a1, out int a2, out int a3, out int a4, out int a5, out _, out _, out _, out g0, out g1, out g2, out g3, out g4, out g5, out _, out _, out _);   // [rest-d]
                     aSum += a0 + a1 + a2 + a3 + a4 + a5;   // [rest-d]
                 }
                 // 5g (臨界の品): 〈燻りの革胸当て〉のブロック (発動・再起動した防御の端子ごと) は o.blockAdd へ
@@ -806,7 +851,7 @@ namespace GpuSim
                                       out int supPostBlk, out int supPostSmoke);
                 blockRaw += supBlk;
                 var w = new WS();
-                w.aCount = aCount; w.aSum = aSum; w.aHits = aHits; w.bCount = bCount; w.nonAtk = bCount + cCount; w.blockRaw = blockRaw; w.chargeAdd = chargeAdd; w.maxBlockDie = maxBlockDie;
+                w.aCount = aCount; w.aSum = aSum; w.aHits = aHits; w.aCards = aFired; w.bCount = bCount; w.nonAtk = bCount + cCount; w.blockRaw = blockRaw; w.chargeAdd = chargeAdd; w.maxBlockDie = maxBlockDie;
                 w.faceMax = faceMax; w.f0 = mx0; w.f1 = mx1; w.f2 = mx2; w.f3 = mx3; w.f4 = mx4; w.f5 = mx5; w.aPips = aPips; w.nRbA = nRbA; w.nReb = cReb; w.nPays = cPays; w.cSpend = cSpend; w.blkFired = blkFired;
                 w.pGain = pGain; w.pHeal = pHeal; w.pIgn = pIgn ? 1 : 0; w.wsShield = wsShield; w.guardShield = (s.shield > 0 ? s.shield : 0) + wsShield; w.g0 = g0; w.g1 = g1; w.g2 = g2; w.g3 = g3; w.g4 = g4; w.g5 = g5;   // [rest-d] (上の行の f4・f5 も)
                 w.takenMul = pMantle ? AxPoison.MantleMul(T) : 1f; w.damageMul = 1f; w.outPct = 0f; w.armorPen = 0; w.enemyAtkMul = 1f; w.other = otherDice; w.gPips = gPips;

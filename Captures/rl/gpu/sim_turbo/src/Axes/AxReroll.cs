@@ -17,7 +17,8 @@ namespace GpuSim
     public partial struct St
     {
         public int rrTurn, rrCombat, rrDone;     // ctx.rerollsThisTurn [perTurn]・rerollsThisCombat [persistent]・role.rerolled (この戦闘で振り直した) [persistent]
-        public int cbFree, nbFree;               // roleFreeReroll (currentBuffs / nextTurnBuffs・無料の振り直しの回数)
+        public int rrLeft, rrRole1, rrLosing, prevHpLoss, kSupDice;   // 残り振り直し回数・役1/負け越し付与済・前T被弾・補助挿し個数
+        public int cbFree, nbFree;               // 互換用
         public int rrMask;                       // このターンに振り直した出目のビット [perTurn] (〈打ち直し〉の +N が消えた出目)
         public int pd0, pd1, pd2, pdOn;          // ctx.playerDice (前のターンの最後の出目・振り直しの判断の時の NativeDice が読む)
         public int rd0, rd1, rd2;                // 振り直しの段の今の出目 (Phase が書き換える・カーネルが読み戻す)
@@ -35,16 +36,24 @@ namespace GpuSim
         /// <summary>ターンの頭 (BeginNewTurn の Phase B・currentBuffs = nextTurnBuffs)。</summary>
         public static void BeginTurn(ref St s) { s.rrTurn = 0; s.rrMask = 0; s.rrCur = 0; s.rrEv = 0; s.cbFree = s.nbFree; s.nbFree = 0; }
 
-        /// <summary>FreeRerollsLeft (Mechanics.cs:220): 持ち越した無料 + 〈火薬の革袋〉(この戦闘でまだ振り直していなければ 1) + 整備盤の無料振り直し。</summary>
-        static int FreeLeft(ref St s, ArrayView<int> T) => (s.cbFree > 0 ? s.cbFree : 0) + (s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch) ? 1 : 0) + AxDie.SparkLeft(ref s, T);
-
-        /// <summary>RerollCostNow(ctx, n, nth) (Mechanics.cs:233): 無料なら 0・個数 × 回目 + 上乗せ・ChargeCostNow は素通し (TunerCut 0)。</summary>
-        static int Cost(ref St s, int n, int nth, ArrayView<int> T)
+        /// <summary>戦闘開始時の振り直し回数初期化 (CombatManager.CalcInitialRerolls と完全一致)。</summary>
+        public static void InitBattle(ref St s, ArrayView<int> T)
         {
-            if (AxDie.Gamble(ref s)) return 0;   // [rest-c] 賭場の賽 (Mechanics.cs:211): 充電は払わない
-            int sur = AxDie.Surcharge(ref s, T) + ((s.cx.on & CxFx.BHelpless) != 0 ? EventSystem.TimedEffects.TimedDebuffRule.HelplessRerollSurcharge : 0);   // [rest-c] 〈無力感〉+〈重い賽〉(無料には足さない・TimedDebuffRule.RerollCost)
-            return FreeLeft(ref s, T) > 0 ? 0 : (n > 0 ? n : 0) * (nth > 1 ? nth : 1) + (sur > 0 ? sur : 0);
+            int baseRr = CombatManager.BaseRerollsPerCombat
+                - ((s.cx.on & CxFx.BHelpless) != 0 ? 1 : 0)
+                - (AxDie.Surcharge(ref s, T) > 0 ? 1 : 0);
+            if (baseRr < 0) baseRr = 0;
+            int bonus = (Fx.Owns(ref s, AxRole.PowderPouch) ? 1 : 0)
+                      + (AxDie.SparkLeft(ref s, T) > 0 ? 1 : 0);
+            s.rrLeft = baseRr + bonus;
+            s.rrRole1 = 0; s.rrLosing = 0; s.prevHpLoss = 0;
         }
+
+        /// <summary>FreeRerollsLeft (Mechanics.cs): この戦闘で残っている無料振り直し回数。</summary>
+        static int FreeLeft(ref St s, ArrayView<int> T) => s.rrLeft > 0 ? s.rrLeft : 0;
+
+        /// <summary>RerollCostNow (Mechanics.cs): 充電コスト廃止のため常に 0。</summary>
+        static int Cost(ref St s, int n, int nth, ArrayView<int> T) => 0;
 
         /// <summary>RerollPhase (Mechanics.cs:267)。 s.rd0..2 = 今の出目 (書き換える)。 ワープの 32 本がそろって呼ぶ (Fx.Fire・BOT の候補の輪)。
         /// インラインのまま (term が定数で畳まれ、 基本のカーネルに端子の BOT が入らない・重い候補の輪は Choose の呼び出し)。</summary>
@@ -65,32 +74,23 @@ namespace GpuSim
                 bool want = Wants(ref s, enemy, T, mode, lane, dbg, term, nd, atk, edie, ignoresGuard, berserkMul);
                 s.bGauge = bgNow; s.bGaugeMax = bgmNow;
                 if (!want) break;
-                int nth = s.rrCombat + 1;
-                bool usedFree = FreeLeft(ref s, T) > 0;
-                int keepI = AxDie.AppraiserKeep(ref s, nd);   // [rest-c] 目利きの賽: いちばん大きい目を残す (RerollPickForDie → Mechanics.cs:328)
-                int cost = Cost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T);
-                if (AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost) break;   // [rest-c] 賭場の賽: HP が払えない (Mechanics.cs:340)
-                if (s.charge < cost) break;                         // ConsumeCharge が払えない
-                AxCharge.Consume(ref s, cost, T);                    // OnChargeSpend (0 なら何もしない)
-                bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch);
-                if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;   // NoteRerollPaid: 〈火薬の革袋〉の分が先
-                else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }   // [rest-c] → 整備盤の無料振り直し (この戦闘の残り)
-                if (usedFree && bag) Fx.Mark(ref s, AxRole.PowderPouch);
-                if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(ref s, T) > 0) s.rrSurN++;   // [rest-c] [診断] 上乗せを払った振り直し
-                if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }   // [rest-c] 賭場の賽: 振り直すたびに HP −1 (Mechanics.cs:343-346)
-                if (keepI >= 0) s.dieN++;   // [rest-c]
+                bool usedFree = s.rrLeft > 0;
+                bool gamblePay = !usedFree && AxDie.Gamble(ref s);
+                if (!usedFree && (!gamblePay || s.php <= DiePassives.GambleHpCost)) break;
+                if (usedFree) s.rrLeft--;
+                if (DiagGpu.Lane0(ref s)) { if (usedFree) s.dgRrFree++; else s.dgRrPaid++; }
+                if (gamblePay) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; RestB.CheckOath(ref s); AxShield.CheckBeat(ref s, T); }
                 s.rrDone = 1;
                 int fnd = term ? s.ts.foundry : 0;   // 〈打ち直し〉の +N (ReapplyDicePenaltiesAfterReroll・ref_root_v2)
                 int slCut = Chal.Active(ref s.chal) ? Chal.SinSlothDieCut(s.chal.sinMeta) : 0;
                 for (int i = 0; i < nd; i++)
                 {
-                    if (i == keepI) continue;   // [rest-c] 目利きの賽の残す目 (面・〈打ち直し〉・〈避雷針〉はそのまま)
                     int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8))));   // [F-cmb2]
                     if (slCut > 0) v = Chal.ApplySlothCut(ref s.chal.slothPack, i, v, slCut);
                     if (fnd > 0) { v += fnd; if (slCut > 0) Chal.AddSlothFoundry(ref s.chal.slothPack, i, fnd); }
                     if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
                 }
-                s.rrMask = 0; if (s.vRodDie != keepI) s.vRodDie = -1;   // ref_root_v2: 振り直した出目にも〈打ち直し〉の +N が足し直され、 〈避雷針〉の上書きも消える ([rest-c] 目利きの残した目は残る)
+                s.rrMask = 0; s.vRodDie = -1;
                 if (!usedFree) s.rrCombat++;
                 s.rrTurn++;
             }
@@ -108,11 +108,11 @@ namespace GpuSim
             int bg0 = s.bGauge, bgm0 = s.bGaugeMax;
             for (int attempt = 1; attempt <= 2; attempt++)
             {
-                int nth = s.rrCombat + 1;
-                if (AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost) break;
-                int keepI = AxDie.AppraiserKeep(ref s, nd);
-                int cost = Cost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T);
-                if (s.charge < cost) break;
+                bool hasFreeW = s.rrLeft > 0;
+                bool gambleW = !hasFreeW && AxDie.Gamble(ref s);
+                if (!hasFreeW && (!gambleW || s.php <= DiePassives.GambleHpCost)) break;
+                int keepI = -1;
+                int cost = 0;
 
                 int bgNow = s.bGauge, bgmNow = s.bGaugeMax;
                 s.bGauge = bg0; s.bGaugeMax = bgm0;
@@ -123,11 +123,8 @@ namespace GpuSim
                     BestAndExpected(ref s, enemy, T, lane, dbg, true, nd, s.rd0, nd > 1 ? s.rd1 : 0, nd > 2 ? s.rd2 : 0, atk, edie, ignoresGuard, berserkMul, straight, out cur, out ev, out critPCur, out dFullCur);
                 }
                 float gain = FX.Sub(ev, cur);
-                float rChg = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
-                rChg = rChg < 0f ? 0f : (rChg > 1f ? 1f : rChg);
-                float scarcity = FX.Sub(1f, rChg);
-                float costWorth = FX.Mul(FX.Mul(ChargeUtility, scarcity), (float)cost);
-                float margin = FX.Sub(gain, costWorth);
+                float costWorth = 0f;
+                float margin = gain;
                 var env = AxTerm.Env(ref s, T, atk);
                 int boardCount = AxTerm.PN(s.perm) + AxTerm.PN(s.hand);
                 bool want = UltraWireGpu.DecideReroll(wc, enemy, s.turn, attempt, critPCur, dFullCur,
@@ -136,27 +133,23 @@ namespace GpuSim
                 s.bGauge = bgNow; s.bGaugeMax = bgmNow;
                 if (!want) break;
 
-                bool usedFree = FreeLeft(ref s, T) > 0;
-                AxCharge.Consume(ref s, cost, T);
-                bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch);
-                if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;
-                else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }
-                if (usedFree && bag) Fx.Mark(ref s, AxRole.PowderPouch);
-                if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(ref s, T) > 0) s.rrSurN++;
-                if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
-                if (keepI >= 0) s.dieN++;
+                bool usedFree = s.rrLeft > 0;
+                bool gamblePay = !usedFree && AxDie.Gamble(ref s);
+                if (!usedFree && (!gamblePay || s.php <= DiePassives.GambleHpCost)) break;
+                if (usedFree) s.rrLeft--;
+                if (DiagGpu.Lane0(ref s)) { if (usedFree) s.dgRrFree++; else s.dgRrPaid++; }
+                if (gamblePay) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; RestB.CheckOath(ref s); AxShield.CheckBeat(ref s, T); }
                 s.rrDone = 1;
                 int fnd = s.ts.foundry;
                 int slCut = Chal.Active(ref s.chal) ? Chal.SinSlothDieCut(s.chal.sinMeta) : 0;
                 for (int i = 0; i < nd; i++)
                 {
-                    if (i == keepI) continue;
                     int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8))));
                     if (slCut > 0) v = Chal.ApplySlothCut(ref s.chal.slothPack, i, v, slCut);
                     if (fnd > 0) { v += fnd; if (slCut > 0) Chal.AddSlothFoundry(ref s.chal.slothPack, i, fnd); }
                     if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
                 }
-                s.rrMask = 0; if (s.vRodDie != keepI) s.vRodDie = -1;
+                s.rrMask = 0; s.vRodDie = -1;
                 if (!usedFree) s.rrCombat++;
                 s.rrTurn++;
             }
@@ -180,27 +173,26 @@ namespace GpuSim
             bool keyTurn = (gauge && (s.bDown != 0 || toH == 0)) || decNow;                      // 大ダウン (混乱のダウンは弱くない) / 大技のターン (今割れば大ダウン) / 13番目の宣告発動中
             bool saveTurn = gauge && !keyTurn && (toH == 1 || toH == 2);
             if (s.rrTurn >= (heavyNow || keyTurn ? MaxPerTurn + 1 : MaxPerTurn)) return false;
+            bool hasFree = s.rrLeft > 0;
+            bool gamble = !hasFree && AxDie.Gamble(ref s);
+            if (!hasFree && (!gamble || s.php <= DiePassives.GambleHpCost)) return false;
             float meanFace = CombatBridge.AvgFace(ref s, T) /* [F-cmb2] */;                      // sum / (float)faces.Length (同じ式)
             bool straight = s.dieK == AxDie.K_Straight;
             if (!decNow && AxRole.RoleOf(nd, Chal.RoleDie(s.chal.slothPack, 0, d0), Chal.RoleDie(s.chal.slothPack, 1, d1), Chal.RoleDie(s.chal.slothPack, 2, d2), straight, false) >= 0) return false;   // ① 役が立った手は振らない (13番目の宣告発動中は EV で判定・怠惰は引く前の目)
-            int nth = s.rrCombat + 1;
+            float gamblePen = hasFree ? 0f : 2.0f;
             if (keyTurn)
             {
-                int costK = Cost(ref s, nd, nth, T);
-                if (s.charge < costK) return false;
                 BestAndExpected(ref s, enemy, T, lane, dbg, term, nd, d0, d1, d2, atk, edie, ignoresGuard, berserkMul, straight, out cur, out ev, out critPCur, out dFullCur);
                 hasEv = true;
                 s.rrCur = (int)Interop.FloatAsInt(cur); s.rrEv = (int)Interop.FloatAsInt(ev);
-                float r = FX.Div((float)s.charge, (float)CombatManager.ChargeMax); r = r < 0f ? 0f : r > 1f ? 1f : r;
-                float scarcity = FX.Sub(1f, r);
-                return FX.Sub(ev, FX.Mul(FX.Mul(ChargeUtility, scarcity), (float)costK)) > cur;
+                return FX.Sub(ev, gamblePen) > cur;
             }
             if (heavyNow && sum < atk && (float)sum < FX.Mul(FX.Mul(meanFace, (float)nd), HeavyLine))
-                return s.charge >= Cost(ref s, nd, nth, T);
+                return true;
             if ((float)sum >= FX.Add(FX.Mul(meanFace, (float)nd), RolePips(ref s, T, nd, straight))) return false;
-            int cost = Cost(ref s, nd, nth, T);
-            int reserve = Reserve + (saveTurn ? Cost(ref s, nd, nth + 1, T) : 0);
-            return s.charge - reserve >= cost;
+            if (saveTurn && hasFree && s.rrLeft <= 1) return false;
+            if (!hasFree && s.php * 2 <= mhp) return false;
+            return true;
         }
 
         /// <summary>RoleRerollPips (AutoRunner.Combat.cs): 〈火薬の革袋〉が未発火かつこのターン初回リロールなら +2.5f。</summary>

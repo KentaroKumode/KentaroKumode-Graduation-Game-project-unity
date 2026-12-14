@@ -1227,6 +1227,7 @@ namespace GpuSim
                     totalGpuSec += wg;
                     totalCompileSec += wc;
                     allRes.AddRange(wResOut);
+                    if (DiagEnabled) { Console.WriteLine($"  [wave {w + 1}/{nWaves}] n={cnt} gpu={wg:F1}s ({cnt / Math.Max(0.01, wg):F1} rps)"); Console.Out.Flush(); }
                     if (br != null && wBr != null) Array.Copy(wBr, 0, br, off * UltraGpu.BrW, wBr.Length);
                 }
 
@@ -1306,7 +1307,7 @@ namespace GpuSim
             int maxMs = int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_CMB_MAX_MS"), out int mms) && mms >= 0 ? mms : (!useCpu && OperatingSystem.IsWindows() ? 350 : 0);
             ulong maxNs = (ulong)maxMs * 1_000_000UL;
             int kSlotB = maxNs == 0 ? 21 : 1, kSlotT = maxNs == 0 ? 22 : 2;
-            Action<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong> fnB = maxNs == 0 ? CombatBridge.KernelRunBasicQL : CombatBridge.KernelRunBasicQ;
+            Action<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, ArrayView<ulong>> fnB = maxNs == 0 ? CombatBridge.KernelRunBasicQL : CombatBridge.KernelRunBasicQ;
             Action<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx> fnT = maxNs == 0 ? CombatBridge.KernelRunTermQL : CombatBridge.KernelRunTermQ;
             // [cubin キャッシュ + 並列 ptxas/cuLink] ワープ単位の重いカーネル (kB・kT・航行・uwarp 4 部屋) は先に決定論順で PTX を出し、
             //   未キャッシュ分だけ並列コンパイルして .cubin を永続化してから 1 命令スタブ差し替えで読み込む (2 重 JIT をゼロ化)。
@@ -1345,7 +1346,10 @@ namespace GpuSim
                 {
                     ReqCubin(8, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelTileQX).Method, 0);
                     ReqCubin(9, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelEvQX).Method, 0);
-                    ReqCubin(10, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)DrvShopQ.KernelShopQX).Method, 0);
+                    if (UMode == 0)
+                        ReqCubin(23, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)DrvShopQ.KernelShopSuperQX).Method, 0);
+                    else
+                        ReqCubin(10, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)DrvShopQ.KernelShopQX).Method, 0);
                     ReqCubin(11, ((Action<ArrayView<RunSt>, DrvTabs, ArrayView<int>, int>)Drv.KernelPostQX).Method, 0);
                 }
                 var prepArr = Gpu.PrepareExplicitKernelsParallel(cudaAcc0, reqs.Select(r => (r.mi, r.maxRegs)).ToList());
@@ -1367,8 +1371,8 @@ namespace GpuSim
                 ? Gpu.LoadPreparedStreamKernel<ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(cudaAcc0, sp)
                 : acc.LoadStreamKernel<ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int>(Drv.KernelGatherX)) : null;
             var kB = oracle == null ? KeepP(kSlotB, () => cubinSpecs.TryGetValue(kSlotB, out var sp)
-                ? Gpu.LoadPreparedExplicitKernel<Action<AcceleratorStream, KernelConfig, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>>(cudaAcc0, sp)
-                : CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong>(fnB), useCpu)) : null;
+                ? Gpu.LoadPreparedExplicitKernel<Action<AcceleratorStream, KernelConfig, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, ArrayView<ulong>>>(cudaAcc0, sp)
+                : CmbRegLimit(acc.LoadKernel<ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, ArrayView<ulong>>(fnB), useCpu)) : null;
             if (loadLog) Console.WriteLine($"[load] kB done {swLoad.Elapsed.TotalSeconds:F1}s");
             var kT = oracle == null ? KeepP(kSlotT, () => cubinSpecs.TryGetValue(kSlotT, out var sp)
                 ? Gpu.LoadPreparedExplicitKernel<Action<AcceleratorStream, KernelConfig, ArrayView<int>, ArrayView<ulong>, ArrayView<int>, ArrayView<RunSt>, ArrayView<int>, ArrayView<int>, ArrayView<int>, int, int, ArrayView<St>, ArrayView<int>, ArrayView<int>, ulong, WireCtx>>(cudaAcc0, sp)
@@ -1508,11 +1512,12 @@ namespace GpuSim
             var diffArr = new int[n];
             for (int i = 0; i < n; i++) diffArr[i] = DiffOfSeed(runIdx[i]);
             var dDiff = BCopy(62, diffArr);   // sBufs[62]: DT の外に置き MapBank スキーマタグを全難易度で統一
+            var dDiag = BWork<ulong>(63, DiagEnabled ? DiagIdx.Total : 1, true);
             var tabs = new DrvTabs
             {
                 RT = dRT.View, PT = dPT.View, TT = dTT.View, ML = dML.View, NE = dNE.View, WS = dWS.View, ET = dET.View, EV = dEV.View, ST = dST.View, PC = dPC.View,
                 DT = dDT.View, NEC = dNEC.View, FAM = dFAM.View, FT = dFT.View, Rows = dRows.View, Stat = dStat.View, RunIdx = dIdx.View, SnapAt = dSnapAt.View, SnapFT = dSnapFT.View, Snap = dSnap.View, RowX = dRowX.View,
-                Diff = dDiff.View,
+                Diff = dDiff.View, Diag = dDiag.View,
                 RK = dRK.View, NF = dNF.View, WD = dWD.View, WB = dWB.View, master = 0UL, maxRows = MaxRows, NT = dNT.View,
             };
             // [まとめ 9] Ultra の置き場 (Super の時は 1 要素ずつ・読まない)
@@ -1550,7 +1555,7 @@ namespace GpuSim
             var wctx = new WireCtx
             {
                 W = dWW.View, UT = dUT.View, DT = dDT.View, RunIdx = dIdx.View, BR = dBR.View,
-                PL = dPL.View, PC = dPLN.View, S = dWS2.View,
+                PL = dPL.View, PC = dPLN.View, Diag = dDiag.View, S = dWS2.View,
                 plCap = compact && wireSample ? plWords : 0L,
                 mode = wireMode, scope = UltraTables.WireScope, wver = UWver
             };
@@ -1567,7 +1572,7 @@ namespace GpuSim
                 pinQH = acc.AllocatePageLocked1D<int>(2); dispScope.Add(pinQH);
             }
             tabs.U = new UltraCtx { PL = dPL.View, PC = dPLN.View, plCap = compact && !wireSample && !navSample ? plWords : 0L, BR = dBR.View, W = dUW.View, AW = dAW.View, UT = dUT.View, F = dUF.View, U16 = dU16.View, S = dUS.View, I = dUI.View, Pr = dUPr.View, Prng = dUPrng.View, TF = dTF.View, TU = dTU.View, TI = dTI.View,
-                                    RunIdx = dIdx.View, mode = macroMode, wver = UWver, maxDec = maxDec,
+                                    RunIdx = dIdx.View, Diag = dDiag.View, mode = macroMode, wver = UWver, maxDec = maxDec,
                                     attLoaded = attOn ? 1 : 0, attFlags = attOn ? UltraTables.AttFlags : 0,
                                     netRep = int.TryParse(Environment.GetEnvironmentVariable("GPUSIM_UNET_REP"), out int nrep) && nrep >= 1 ? nrep : 1 };
             var nuctx = new NavUltraCtx
@@ -1664,7 +1669,8 @@ namespace GpuSim
             Delegate dTileK = null, dEvK = null, dShopK = null, dPostK = null;
             var kTileQ = uw ? LoadWQ(16, Drv.KernelTileWQ, "小部屋 (ワープ)", out dTileK) : LoadQX(8, Drv.KernelTileQX, "小部屋");
             var kEvQ = uw ? LoadWQ(17, Drv.KernelEvWQ, "イベント (ワープ)", out dEvK) : LoadQX(9, Drv.KernelEvQX, "イベント");
-            var kShopQ = uw ? LoadWQ(18, DrvShopQ.KernelShopWQ, "店 (ワープ)", out dShopK) : LoadQX(10, DrvShopQ.KernelShopQX, "店");
+            var kShopQ = uw ? LoadWQ(18, DrvShopQ.KernelShopWQ, "店 (ワープ)", out dShopK)
+                : (UMode == 0 ? LoadQX(23, DrvShopQ.KernelShopSuperQX, "店 (Super)") : LoadQX(10, DrvShopQ.KernelShopQX, "店"));
             var kPostQ = uw ? LoadWQ(19, Drv.KernelPostWQ, "戦闘の後 (ワープ)", out dPostK) : LoadQX(11, Drv.KernelPostQX, "戦闘の後");
             bool splitUwirOn = oracle == null && wireMode != 0 && SplitUwir.ShouldHandle(acc, wctx);
             if (splitUwirOn)
@@ -1767,7 +1773,7 @@ namespace GpuSim
                         int blocks = useCpu ? rem : Math.Min(rem, Math.Max(1, cap));
                         ulong lMaxNs = LaunchMaxNsFor(rem, cap, wAct);
                         if (term) kT(acc.DefaultStream, new KernelConfig(blocks, SuperWire.Lanes), dT.View, dK.View, dB.View, dRuns.View, qCur, dCO.View, dTr.View, rem, cmbTime ? -1 : 0, dCS.View, dCA.View, dQHead.View, lMaxNs, wctx);
-                        else kB(acc.DefaultStream, new KernelConfig(blocks, SuperWire.Lanes), dT.View, dK.View, dB.View, dRuns.View, qCur, dCO.View, dTr.View, rem, cmbTime ? -1 : 0, dCS.View, dCA.View, dQHead.View, lMaxNs);
+                        else kB(acc.DefaultStream, new KernelConfig(blocks, SuperWire.Lanes), dT.View, dK.View, dB.View, dRuns.View, qCur, dCO.View, dTr.View, rem, cmbTime ? -1 : 0, dCS.View, dCA.View, dQHead.View, lMaxNs, dDiag.View);
                         int popped = rem, paused = 0;
                         if (lMaxNs > 0)
                         {
@@ -1984,7 +1990,7 @@ namespace GpuSim
                         if (useEvStart) evCmbStart.WaitOnStream(streamCmb);
                         dCmbHeadB.View.MemSetToZero(streamCmb);
                         int blkB = Math.Min(cntB, Math.Max(1, ovCapB));
-                        kB(streamCmb, new KernelConfig(blkB, SuperWire.Lanes), dT.View, dK.View, dB.View, dRuns.View, inB.SubView(0, cntB), dCO.View.SubView(0, (long)cntB * CombatBridge.OutW), dTr.View, cntB, 0, dCS.View, dCA.View, dCmbHeadB.View, maxNs);
+                        kB(streamCmb, new KernelConfig(blkB, SuperWire.Lanes), dT.View, dK.View, dB.View, dRuns.View, inB.SubView(0, cntB), dCO.View.SubView(0, (long)cntB * CombatBridge.OutW), dTr.View, cntB, 0, dCS.View, dCA.View, dCmbHeadB.View, maxNs, dDiag.View);
                     }
 
                     SplitUwir.SplitCombatHandle splitH = null;
@@ -2289,6 +2295,11 @@ namespace GpuSim
                 log.AppendLine($"[run] Ultra の判断: {dsum} (ラン平均 {dsum / (double)Math.Max(1, n):F1}・判断 0 のラン {zero})・口ごと 提示 {pt[0]}・店 {pt[1]}・イベント {pt[2]}・端子 {pt[3]}・休憩 {pt[4]}・門 {pt[5]}" + (pt[6] > 0 ? $"・挑戦 {pt[6]}" : ""));
             }
             if (br != null) dBR.CopyToCPU(br);   // 差し替えた判断の、 網が選んだ手・候補の数・口
+            if (DiagEnabled && DiagAccum != null)
+            {
+                var wd = dDiag.GetAsArray1D();
+                DiagIdx.MergeInto(DiagAccum, wd);
+            }
             if (capture) { LastTI = dTI.GetAsArray1D(); LastTF0 = new float[(long)n * maxDec]; var tf = dTF.GetAsArray1D(); for (long d = 0; d < (long)n * maxDec; d++) LastTF0[d] = tf[d * UltraGpu.TFStride]; LastMaxDec = maxDec; }
             else if (maxDec > 0) WriteGpuGtrj(res, runIdx, dTF.GetAsArray1D(), dTU.GetAsArray1D(), dTI.GetAsArray1D(), maxDec, log);
             else if (compact)
@@ -3691,6 +3702,15 @@ namespace GpuSim
                 var l = new List<string>(); DiffFields("", typeof(RunSt), a, b, l, 0);
                 sb.AppendLine("  欄の違い (本物 / GPU・drv と行に関係ない欄を除く): " + string.Join("  ", l.Take(80)));
                 if (row > 0) { var l2 = new List<string>(); DiffFields("", typeof(RunSt), r.snaps[row - 1], a, l2, 0); sb.AppendLine("  本物の前の行からの変化 (前 / 今): " + string.Join("  ", l2.Take(60))); }
+                {
+                    var items = new List<string>();
+                    for (int q = 0; q < a.nfx; q++) { int id = RunStOps.GetFx(ref a, q); items.Add(id > 0 && id < RunTables.NameByItemId.Length ? RunTables.NameByItemId[id] : "#" + id); }
+                    var deck = new List<string>();
+                    for (int q = 0; q < a.deckCount; q++) { int id = RunStOps.GetDeck(ref a, q); deck.Add(id >= 0 && id < RunTables.NameByTermId.Length ? RunTables.NameByTermId[id] : "#" + id); }
+                    string wpn = a.equippedWeaponId > 0 && a.equippedWeaponId < RunTables.NameByItemId.Length ? RunTables.NameByItemId[a.equippedWeaponId] : "#" + a.equippedWeaponId;
+                    sb.AppendLine($"  装備: weapon={wpn}+{a.weaponPlus} die={a.equippedDiceId} items({a.nfx})=[{string.Join(", ", items)}]");
+                    sb.AppendLine($"  山札({a.deckCount}): [{string.Join(", ", deck)}]");
+                }
             }
             if (g[0].rowx != null)
                 for (int k = 0; k < Math.Min(nr, ng); k++)

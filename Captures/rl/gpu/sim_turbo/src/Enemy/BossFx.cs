@@ -17,7 +17,7 @@ namespace GpuSim
         public int bGauge, bGaugeMax, bGaugeN;      // 今の混乱 / 満タン / 満ちた回数 (満タンの表 E_GaugeTab の添字)
         public int bPend, bResetNext;               // まだ来ていない大ダウンの数 / 次の大ダウンのターンの頭で周期を頭に戻す (resetCycleNext)
         public int bDown, bInterrupt;               // このターンはダウン (downNow) / 割った瞬間にこのターンの行動をキャンセルした (interruptNow)
-        public int bActive, bBonusNow, bExtra;      // BossDown.ActiveNow・TakenBonusPctNow・ExtraNotchesNow (次のターンの頭で書き直す = それまでの口が読む)
+        public int bActive, bStagger, bTakenMul, bBonusNow, bExtra;      // BossDown.ActiveNow・StaggerNow・TakenMulNow・TakenBonusPctNow・ExtraNotchesNow (次のターンの頭で書き直す = それまでの口が読む)
         public int bLate, bCarry;                   // 敵が行動した後 (足された混乱は預かる) / 預かった混乱
         public int bBonusPct, bShieldOn, bChargeOn, bExtNext, bExtUsed, bBuffsTaken, bBonusKeep;   // bBonusKeep = BossDownState.bonusNowPct (ダウンが続く間)   // 次のダウンを強める分 (BuffNext / ExtendNext・TakeBuffs)
         public int bOff, bHalf;                     // Escalation.HeavyCycleOffset / HeavyHpRatio ≤ 0.5 (ターンの頭で決める)
@@ -131,9 +131,9 @@ namespace GpuSim
         public static float MulNow(ref St s, ArrayView<int> T)
             => FX.Add(FX.Add(Chal.Active(ref s.chal) ? Chal.BossDownTakenMul(s.chal.debT) : Interop.IntAsFloat((uint)T[TI.DownMulBits]), FX.Mul(CombatSystem.BossDown.MultiNotchStep, (float)s.bExtra)), FX.Mul((float)s.bBonusNow, 0.01f));
 
-        /// <summary>BossDown.ApplyTakenNow: このターンがダウンなら ×倍率 (切り捨て)。 混乱ゲージのダウンはいつも大ダウン (TakenMulNow = ダウン)。</summary>
+        /// <summary>BossDown.ApplyTakenNow: このターンがダウン (または〈骨溶かしの黒油〉のよろめき) なら ×倍率 (切り捨て)。</summary>
         public static int Taken(ref St s, int dmg, ArrayView<int> T)
-            => s.bActive == 0 || dmg <= 0 ? dmg : TakenMul(ref s, dmg, T);
+            => s.bTakenMul == 0 || dmg <= 0 ? dmg : TakenMul(ref s, dmg, T);
 
         // HP の口 (約 20 か所) から呼ぶので、 掛け算の本体はインラインにしない (PORTING §8-1 の 4・O1)
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -158,7 +158,7 @@ namespace GpuSim
             s.bLate = 0;
             // BeginBossDownTurnCore
             s.bHalf = 2 * VescaFx.CmHp(ref s) <= (s.emax > 1 ? s.emax : 1) ? 1 : 0;    // HeavyHpRatio = enemyHP / max(1, 最大 HP) ≤ 0.5 (HP < 2^24 なので float の割り算と同じ)
-            s.bActive = 0; s.bBonusNow = 0; s.bExtra = 0;               // ActiveNow・TakenMulNow・TakenBonusPctNow・ExtraNotchesNow を戻す
+            s.bActive = 0; s.bStagger = 0; s.bTakenMul = 0; s.bBonusNow = 0; s.bExtra = 0;               // ActiveNow・StaggerNow・TakenMulNow・TakenBonusPctNow・ExtraNotchesNow を戻す
             s.bInterrupt = 0;
             if (!Enabled(ref s)) { s.bDown = 0; }
             else
@@ -182,7 +182,7 @@ namespace GpuSim
                 if (s.bDown != 0)
                 {
                     if (s.bResetNext != 0) { s.bResetNext = 0; s.bOff = s.turn; s.bFired |= FReset; }   // Instant: 山場を止めた大ダウンのターンの頭で周期を頭へ
-                    s.bActive = 1; s.bBonusNow = s.bBonusKeep;            // TakenMulNow = ダウン (よろめきではない)・TakenBonusPctNow = bonusNowPct・ExtraNotchesNow = countNow − 1 = 0
+                    s.bActive = 1; s.bTakenMul = 1; s.bBonusNow = s.bBonusKeep;            // TakenMulNow = ダウン (よろめきではない)・TakenBonusPctNow = bonusNowPct・ExtraNotchesNow = countNow − 1 = 0
                     s.bFired |= FDownTurn;
                 }
             }
@@ -232,19 +232,18 @@ namespace GpuSim
             }
             s.bFired |= FGaugeFull;
             s.bFullT = s.turn;   // OnBossGaugeFull の _gaugeFullTurn
-            InstantBreak(ref s, T, eb, s.turn);
-            return true;
+            return InstantBreak(ref s, T, eb, s.turn);
         }
 
         /// <summary>品の効果の中の AddBossGauge (OnBossDown は効果の最後・Fx.Raise2)。</summary>
         public static void AddGaugeIn(ref St s, ArrayView<int> T, int n) { if (n > 0 && Enabled(ref s)) s.bFired |= FItemGauge; AddGauge(ref s, T, s.bEb, n, true); }
 
-        /// <summary>CombatManager.ApplyInstantBreak (d = 1・混乱が満ちた瞬間)。</summary>
-        static void InstantBreak(ref St s, ArrayView<int> T, int eb, int turn)
+        /// <summary>CombatManager.ApplyInstantBreak (d = 1・混乱が満ちた瞬間)。 戻り値 = Resisted でなければ true (OnBossDown を配る)。</summary>
+        static bool InstantBreak(ref St s, ArrayView<int> T, int eb, int turn)
         {
-            if (s.bDown != 0) { s.bExtra += 1; return; }                // 大ダウンのターン (ゲージは溜まらないので来ない)
+            if (s.bDown != 0) { s.bExtra += 1; return true; }                // 大ダウンのターン (ゲージは溜まらないので来ない)
             int kind = KindAt(ref s, T, eb, turn);
-            if (kind == KResisted) { s.bFired |= FResisted; return; }   // 溜め中は怯まない
+            if (kind == KResisted) { s.bFired |= FResisted; return false; }   // 溜め中は怯まない (OnBossDown も配らない)
             s.bInterrupt = 1;
             int h = ToHeavy(ref s, T, eb, turn), o = (Flags(T, eb) & EmberOmen) != 0 ? ToOmen(ref s, turn) : -1;
             if (kind == KBig)
@@ -255,7 +254,23 @@ namespace GpuSim
                 Hooks(ref s, T, eb, turn, true);
                 if (h == 0 && E(T, eb, TI.E_HeavyPeriod) > 0) s.bHcNow = 1;   // canceled = Big && hadHeavy && h == 0 → OnHeavyCanceled (AddGauge が配る・まとめ 3)
             }
-            else { s.bFired |= FStagger; Hooks(ref s, T, eb, turn, false); }
+            else
+            {
+                s.bStagger = 1;
+                if (s.pDownDouble != 0)
+                {
+                    s.bTakenMul = 1;
+                    Fx.Mark(ref s, AxPoison.Oil);
+                    if (s.pTickDoubled == 0 && s.pTickTurnDmg > 0)
+                    {
+                        s.pTickDoubled = 1;
+                        Fx.DamageEnemyTag(ref s, s.pTickTurnDmg, T, 3);
+                    }
+                }
+                s.bFired |= FStagger;
+                Hooks(ref s, T, eb, turn, false);
+            }
+            return true;
         }
 
         /// <summary>CombatManager.ApplyConfusionBossHooks: 大ダウンで〈烈炎〉を 0 (大技を持つ時)・混乱で〈灰の再生〉を 2 ターン止める (〈解析演算〉はヴェスカ = 移していない)。</summary>
@@ -272,7 +287,7 @@ namespace GpuSim
         }
 
         /// <summary>戦闘の終わり (FinishCombat → EndBossDown): ダウンの倍率と周期の起点を戻す。</summary>
-        public static void EndBattle(ref St s) { s.bActive = 0; s.bBonusNow = 0; s.bExtra = 0; s.bDown = 0; s.bOff = 0; s.rwOff = 0; /* [rest-c] EndBossDown の Escalation.StageOffset = 0 (CombatManager.Down.cs:466) */ }
+        public static void EndBattle(ref St s) { s.bActive = 0; s.bStagger = 0; s.bTakenMul = 0; s.bBonusNow = 0; s.bExtra = 0; s.bDown = 0; s.bOff = 0; s.rwOff = 0; /* [rest-c] EndBossDown の Escalation.StageOffset = 0 (CombatManager.Down.cs:466) */ }
 
         /// <summary>CombatManager.MarkBossGaugeLate (敵の行動の直前)。</summary>
         public static void MarkLate(ref St s) { s.bLate = 1; }

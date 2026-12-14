@@ -890,7 +890,7 @@ namespace UI.Game2D
             if (run.pendingDaggerArmed)
                 _buffs.Add(new ChipInfo { isBuff = true, label = "仕込刃", val = "待機", detailTitle = "〈仕込み刃〉", detailBody = "次戦闘の最初のロール敗北を無効化して反射する。" });
             if (run.pendingConsDmgMultPct > 0)
-                _buffs.Add(new ChipInfo { isBuff = true, label = "油・膏薬", val = "+" + run.pendingConsDmgMultPct + "%", detailTitle = "消耗品 与ダメ加算", detailBody = "次戦闘で与ダメージ +" + run.pendingConsDmgMultPct + "%。" });
+                _buffs.Add(new ChipInfo { isBuff = true, label = "油・膏薬", val = "+" + run.pendingConsDmgMultPct + "%", detailTitle = "消耗品 与ダメ加算", detailBody = "次戦闘で攻撃の最終与ダメージ +" + run.pendingConsDmgMultPct + "%。" });
 
             if (MetaBuffApplicator.IsLastStandUnlocked(run) && !run.lastStandActive)
                 _buffs.Add(new ChipInfo { isBuff = true, label = "背水", val = "残", detailTitle = "〈ラストスタンド〉 未発動", detailBody = "致死被弾を 1 ランに 1 度だけ耐え、最大 HP を半減して復活する。" });

@@ -33,7 +33,7 @@ namespace GpuSim
         {
             switch (code)
             {
-                case Sword:   return new[] { PST.OnPreDealDamage, PST.OnPostRoll };
+                case Sword:   return new[] { PST.OnPreDealDamage };
                 case Blast:   return new[] { PST.OnBattleEnd };
                 case Lucky:   return new[] { PST.OnWired };
                 case Sample:  return new[] { PST.OnBattleStart, PST.OnBattleEnd };
@@ -82,8 +82,9 @@ namespace GpuSim
             bool any = false;
             for (int code = Sword; code <= Abacus; code++)
                 if (run.ownedPassiveItems.Contains(ItemReg.Id[code])) { any = true; break; }
-            if (!any) { run.coins = 0; run.swordShopSpent = 0; run.receiptRemovals = 0; run.abacusStacks = 0; return; }
+            if (!any) { run.coins = 0; run.coinsSpent = 0; run.swordShopSpent = 0; run.receiptRemovals = 0; run.abacusStacks = 0; return; }
             run.coins           = SeedCoins(c);
+            run.coinsSpent      = SeedSpent(c);
             run.swordShopSpent  = SeedSpent(c);
             run.receiptRemovals = SeedReceipt(c);
             run.abacusStacks    = SeedAbacus(c);

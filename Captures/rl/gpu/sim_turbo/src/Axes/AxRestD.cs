@@ -3,8 +3,8 @@
 //   〈二股の導線〉1・〈灼線鞭〉2 = 攻撃の再起動は 3 つまで・〈逆さ避雷針〉は防御だけ) の 2 か所だけ。 出目は 3 つまで (SimTables の見張り) なので撃は 6 つまで。
 namespace GpuSim
 {
-    public partial struct TO { public int hv4, hv5, hn4, hn5, hs4, hs5, hl4, hl5, hm4, hm5, hb4, hb5; }   // 5・6 撃目 (AxTerm.PushHit)
-    public partial struct TW { public int hv4, hv5, hm4, hm5, hb4, hb5; }
+    public partial struct TO { public int hv4, hv5, hv6, hv7, hv8, hn4, hn5, hn6, hn7, hn8, hs4, hs5, hs6, hs7, hs8, hl4, hl5, hl6, hl7, hl8, hm4, hm5, hm6, hm7, hm8, hb4, hb5, hb6, hb7, hb8; }   // 5〜9 撃目 (AxTerm.PushHit: 二刀流/二連射 2 撃 × 最大 3 再起動 + 他攻撃 1 = 最大 9 撃)
+    public partial struct TW { public int hv4, hv5, hv6, hv7, hv8, hm4, hm5, hm6, hm7, hm8, hb4, hb5, hb6, hb7, hb8; }
 
     public static partial class AxTerm
     {
@@ -31,7 +31,7 @@ namespace GpuSim
         {
             var to = (CombatSystem.TerminalOutcome)_to.GetValue(cm);
             int n = to?.attackHits.Count ?? 0;
-            if (n > 6) throw new System.Exception("端子の撃が 7 つ以上 (GPU は 6 つまで・本物でも起きないはず)");
+            if (n > 9) throw new System.Exception("端子の撃が 10 つ以上 (GPU は 9 つまで・本物でも起きないはず)");
             if (n >= 5) { Hit5Turns++; _hit5 = true; }
             if (n >= 6) Hit6Turns++;
             var d = cm.TerminalDeck;   // 第 2 段: 束 16 枚以上・札 17 種以上 (GPU は Pk.Cap 枚・Pk.Kinds 種まで)

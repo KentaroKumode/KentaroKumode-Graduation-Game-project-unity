@@ -43,7 +43,7 @@ namespace GpuSim
         public int blockTurn;                  // blockSumThisTurn [perTurn]
         public int kEnemyAtk, kPreDef, kHpLoss; // MutualKeys.EnemyAtk / EnemyAtkPreDefense / HpLossFromEnemy (persistent・毎ターン書き直す)
         // 取りまとめ 1 (第 1 波の毒・シールド・充電): 2 軸以上が書く・読む CombatContext の欄は、 本物の 1 つの欄に GPU も 1 つの欄 (PORTING §5 の表)
-        public int kAtkDice, kBlockDice, kChargeDice, kHits;   // MutualKeys.AttackDiceCount / BlockDiceCount / ChargeDiceCount・LastTerminalOutcome.attackHits.Count (配線で書き直す)
+        public int kAtkDice, kBlockDice, kChargeDice, kHits, kAtkCards;   // MutualKeys.AttackDiceCount / BlockDiceCount / ChargeDiceCount・attackHits.Count・attackCardCount (配線で書き直す)
         public int atkBonus;                   // mutualAttackBonus [perTurn] (AddPlayerAttackOrDiceBonus・撃ごとに乗る・BOT の FillReadOut の atkFlat)
         public int eAtkRed;                    // mutualEnemyAttackReduction [perTurn] (予告の直後に引く・Turn.cs:635)
         public float outPool;                  // outgoingDamageMultiplier [perTurn・Phase B で 1f] (AddOutgoingPct・役〈攻め〉+0.40)
@@ -512,15 +512,35 @@ namespace GpuSim
         // ── 効果が使う共有の口 (Kw.* / Rw.* の写し) ──
 
         /// <summary>Kw.DamageEnemy: 解決中は預ける・それ以外は敵の HP を直に減らす (最終与ダメージ倍率を掛ける・徒労なし・ダウンなし・天与の才なしは起動時に確かめた)。</summary>
-        public static void DamageEnemy(ref St s, int dmg, ArrayView<int> T)
+        public static void DamageEnemy(ref St s, int dmg, ArrayView<int> T) => DamageEnemyTag(ref s, dmg, T, 0);
+
+        public static void DamageEnemyTag(ref St s, int dmg, ArrayView<int> T, int tag)
         {
             if (dmg <= 0) return;
-            if (s.resolving != 0) s.pend += dmg;
+            if (s.resolving != 0)
+            {
+                s.pend += dmg;
+                if (DiagGpu.Lane0(ref s))
+                {
+                    if (tag == 1) s.dgPendBleedPress += dmg;
+                    else if (tag == 2) s.dgPendBleedOther += dmg;
+                    else if (tag == 3) s.dgPendPoisonDet += dmg;
+                    else s.dgPendOther += dmg;
+                }
+            }
             else
             {
                 int d = Final(ref s, dmg, T), before = s.ehp, after = s.ehp - d > 0 ? s.ehp - d : 0;
                 int cl = VescaFx.ClampHp(ref s, T, after);   // 第 4 波: 〈天与の才〉の踏みとどまり (Keywords.cs:259・回復はさせない)
                 s.ehp = cl < before ? cl : before;
+                if (DiagGpu.Lane0(ref s) && before > s.ehp)
+                {
+                    int act = before - s.ehp;
+                    if (tag == 1) s.dgBleedPress += act;
+                    else if (tag == 2) s.dgBleedOther += act;
+                    else if (tag == 3) s.dgPoisonDet += act;
+                    else s.dgOther += act;
+                }
             }
         }
 

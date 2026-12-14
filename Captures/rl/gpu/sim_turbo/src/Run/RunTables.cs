@@ -85,6 +85,8 @@ namespace GpuSim
         public const int ID_OldLetterCons       = 74;
         public const int ID_YokyoBell           = 75;
         public const int ID_LuckyCoin           = 76;
+        public const int ID_Appraiser           = 77;
+        public const int ID_GravestoneDie       = 78;
 
         public const int N_Items                = 80;   // パッシブ + 武器の総数 (ID は 1..N_Items)
         public const int N_Cons                 = 81;   // 消耗品の総数 (ID は 0..N_Cons-1)
@@ -131,7 +133,7 @@ namespace GpuSim
 
         public const int TermStride = 4;
         public const int TF_Flags = 0, TF_Axis = 1, TF_UpId = 2, TF_Score = 3;   // TF_Score = F: 端子の報酬の素の点 (RewardBaseScore の軸なしの値・float の bits)
-        public const int TFlagBasic = 1, TFlagUpgraded = 2, TFlagRare = 4, TFlagDisp = 8, TFlagAtk = 16, TFlagCanUp = 32, TFlagBlk = 64, TFlagCharge = 128;
+        public const int TFlagBasic = 1, TFlagUpgraded = 2, TFlagRare = 4, TFlagDisp = 8, TFlagAtk = 16, TFlagCanUp = 32, TFlagBlk = 64, TFlagCharge = 128, TFlagRetired = 256;
 
         public const int FloorModStride = 4;
         public const int FM_MaxHpFlat = 0, FM_MaxHpBonus = 1, FM_RestHealBits = 2, FM_ShopPriceBits = 3;
@@ -351,7 +353,9 @@ namespace GpuSim
             buf[RTI.ID_MacroAppraisal]     = IdOf(ItemIds.MacroAppraisal);
             buf[RTI.ID_MacroLedger]        = IdOf(ItemIds.MacroLedger);
             buf[RTI.ID_StartingDie]        = DieOf(ItemIds.StartingDie);
+            buf[RTI.ID_Appraiser]          = DieOf(DieIds.Appraiser);
             buf[RTI.ID_CursedDie]          = DieOf(DieIds.Cursed);
+            buf[RTI.ID_GravestoneDie]      = DieOf(DieIds.Gravestone);
             buf[RTI.ID_SwordDanceFinale]   = IdOf(SwordDanceSet.Finale);
             buf[RTI.ID_Dance0]             = IdOf(SwordDanceSet.SaberWaltz);
             buf[RTI.ID_Dance1]             = IdOf(SwordDanceSet.FalconTango);
@@ -507,7 +511,8 @@ namespace GpuSim
                 if (td.kind == TerminalKind.Attack) fl |= RTI.TFlagAtk;
                 if (TerminalCards.CanUpgrade(td.id)) fl |= RTI.TFlagCanUp;
                 if (td.kind == TerminalKind.Block) fl |= RTI.TFlagBlk;
-                if (td.kind == TerminalKind.Charge) fl |= RTI.TFlagCharge;
+                if (td.axis == AxisRules.Charge) fl |= RTI.TFlagCharge;
+                if (td.retired) fl |= RTI.TFlagRetired;
                 tArr[o + RTI.TF_Flags] = fl;
                 tArr[o + RTI.TF_Score] = BitConverter.SingleToInt32Bits(TermBotTables.BaseScoreNoAxis(td));
                 tArr[o + RTI.TF_Axis]  = AxisIdOf(td.axis);

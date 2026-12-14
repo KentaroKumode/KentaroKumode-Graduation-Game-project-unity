@@ -314,7 +314,7 @@ namespace GpuSim
             {
                 if (BitSet128.Get(ref exclude, tid)) continue;
                 int fl = RT[termBase + tid * RTI.TermStride + RTI.TF_Flags];
-                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded)) != 0) continue;
+                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded | RTI.TFlagRetired)) != 0) continue;
                 bool isRare = (fl & RTI.TFlagRare) != 0;
                 if (filterMode == 1 && isRare) continue;
                 if (filterMode == 2 && !isRare) continue;

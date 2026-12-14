@@ -180,7 +180,7 @@ namespace GpuSim
             }
             if (each > 0 && o.nHit > 0)
             {
-                o.hv0 += each; if (o.nHit > 1) o.hv1 += each; if (o.nHit > 2) o.hv2 += each; if (o.nHit > 3) o.hv3 += each; if (o.nHit > 4) o.hv4 += each; if (o.nHit > 5) o.hv5 += each;   // [rest-d]
+                o.hv0 += each; if (o.nHit > 1) o.hv1 += each; if (o.nHit > 2) o.hv2 += each; if (o.nHit > 3) o.hv3 += each; if (o.nHit > 4) o.hv4 += each; if (o.nHit > 5) o.hv5 += each; if (o.nHit > 6) o.hv6 += each; if (o.nHit > 7) o.hv7 += each; if (o.nHit > 8) o.hv8 += each;   // [rest-d]
 
                 o.attackAdd += each * o.nHit;
             }

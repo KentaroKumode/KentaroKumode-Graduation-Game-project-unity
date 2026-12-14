@@ -14,7 +14,7 @@ namespace GpuSim
     public static partial class AxGeneric
     {
         /// <summary>[剣の舞] の % と〈エスパーダ・パソドブレ〉の被ダメの倍は本物の Execute の中の数 (定数が無い)。 GPU も同じ数を使い、 Tables が本物の Execute と比べる。</summary>
-        public const float SaberPct = 0.1f, EspadaPct = 0.4f, FleuretPct = 0.25f, EspadaTaken = 1.2f;
+        public const float SaberPct = 0.6f, EspadaPct = 1.0f, FleuretPct = 0.7f, EspadaTaken = 1.2f;
 
         static readonly List<int> _outside = new List<int>();
 
@@ -31,6 +31,7 @@ namespace GpuSim
             ItemReg.Add(Barometer, ItemIds.MacroBarometer); ItemReg.Add(Saber, SwordDanceSet.SaberWaltz); ItemReg.Add(Espada, SwordDanceSet.EspadaPasodoble);
             ItemReg.Add(Fleuret, SwordDanceSet.FleuretBallet); ItemReg.Add(Falcon, SwordDanceSet.FalconTango); ItemReg.Add(Blade, SwordDanceSet.Finale);
             ItemReg.Add(Losing, ItemIds.RoleLosing);
+            ItemReg.Add(Hunter, ItemIds.NavHunterBlade); ItemReg.Add(Vanguard, ItemIds.NavOutpostFlag);
             var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "items.json")));
             int code = Outside;
             _outside.Clear();
@@ -62,6 +63,8 @@ namespace GpuSim
                 case Fleuret: case Falcon: return new[] { PST.OnPostRoll };
                 case Blade: return new[] { PST.OnBattleStart, PST.OnPostRoll, PST.OnPostDealDamage, PST.OnPostReceiveDamage };
                 case Losing: return new[] { PST.OnTurnEnd };
+                case Hunter: return new[] { PST.OnPostRoll, PST.OnPreDealDamage };
+                case Vanguard: return new[] { PST.OnBattleStart, PST.OnPreDealDamage, PST.OnPostDealDamage };
                 default: return new PST[0];   // 戦闘の外だけの品
             }
         }

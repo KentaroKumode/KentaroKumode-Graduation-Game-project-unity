@@ -25,7 +25,7 @@ namespace GpuSim
         public int rlf;                                     // SupportItems のビットマスク (26 品)
         public int rlNow;                                   // このターンに立つ役 (RoleKind + 1・0 = なし)
         public int rlFiredN, rlFiredK;                      // firedRolesThisTurn の数と最後の役 [perTurn]
-        public int rlYacht, rlExtraTrue, rlGuard, rlHeal;
+        public int rlYacht, rlExtraTrue, rlGuard, rlHeal, rlShield, rlArmorPen, rlIgnoreDef, rlBossGauge;
         public float rlYachtPct, rlExtra;
         public int rlGold;                                  // 役〈富〉の勝利報酬 +% [persistent]
         public SupSt sup;                                   // 援護の戦闘状態 [persistent]
@@ -251,7 +251,7 @@ namespace GpuSim
 
         public static void Resolve(ref St s, ArrayView<int> T)
         {
-            s.rlYacht = 0; s.rlYachtPct = 0f; s.rlExtra = 0f; s.rlExtraTrue = 0; s.rlGuard = 0; s.rlHeal = 0;
+            s.rlYacht = 0; s.rlYachtPct = 0f; s.rlExtra = 0f; s.rlExtraTrue = 0; s.rlGuard = 0; s.rlHeal = 0; s.rlShield = 0; s.rlArmorPen = 0; s.rlIgnoreDef = 0; s.rlBossGauge = 0;
             int k = s.rlNow - 1;
             if (k >= 0)
             {
@@ -271,7 +271,7 @@ namespace GpuSim
             int face = k / 2 + 1; bool tri = (k & 1) == 1;
             if (face == 1)
             {
-                if (!tri) s.nbFree += I(T, R_FreePair);
+                if (!tri && s.rrRole1 == 0) { s.rrRole1 = 1; s.rrLeft += I(T, R_FreePair); }
                 float pn = tri ? YachtRoleEffects.YachtPctPerFaceNormal : YachtRoleEffects.YachtPairPctPerFaceNormal;
                 float pb = tri ? YachtRoleEffects.YachtPctPerFaceBoss : FX.Mul(YachtRoleEffects.YachtPairPctPerFaceNormal, 0.5f);
                 s.rlYacht = 1;
@@ -286,7 +286,12 @@ namespace GpuSim
             else if (face == 4) { s.outPool = FX.Add(s.outPool, F(T, tri ? R_AtkTri : R_AtkPair)); if (tri) s.forceCrit = 1; }
             else if (face == 5) s.rlGuard = 100 - (100 - s.rlGuard) * (100 - I(T, tri ? R_GuardTri : R_GuardPair)) / 100;
             else if (face == 6) { int d = tri ? AxTerm.RetreatOneStage(ref s, T) : I(T, R_Delay); if (d > 0) s.escDelay += d; }
-            else if (face == 7) AxCharge.AddCharge(ref s, tri ? CombatManager.ChargeMax : I(T, R_ChargePair), T);
+            else if (face == 7)
+            {
+                if (!tri) s.rlArmorPen += YachtRoleEffects.ShatterPenPair;
+                else s.rlIgnoreDef = 1;
+                s.rlBossGauge += tri ? YachtRoleEffects.ShatterGaugeTriple : YachtRoleEffects.ShatterGaugePair;
+            }
             else if (face == 8) s.rlHeal += I(T, tri ? R_HealTri : R_HealPair) + (s.dieK == AxDie.K_OldCoin ? DiePassives.OldCoinHeal : 0);
             else if (face == 9) s.rlGold += tri ? 30 : 5;
         }
@@ -404,6 +409,7 @@ namespace GpuSim
                 if (s.ehp <= 0 && s.shp > 0) s.shp = 0;
                 if (s.ehp <= 0)
                 {
+                    s.cPainProc = 0;
                     s.ehp = 0;
                     s.done = 1;
                     CxFx.End(ref s);
@@ -522,6 +528,7 @@ namespace GpuSim
                 TryAdvanceVescaMidTurnStart(ref s, T, boon, ref enemy, ref eb, ref flags);
                 if (s.ehp <= 0)
                 {
+                    s.cPainProc = 0;
                     s.ehp = 0;
                     if (s.shp > 0) s.shp = 0;
                     s.resolving = 0;
@@ -626,6 +633,7 @@ namespace GpuSim
                 }
                 int hpDealt = beforeHp - afterHp;
                 s.ehp = afterHp;
+                if (DiagGpu.Lane0(ref s) && hpDealt > 0) s.dgSupport += hpDealt;
                 if (!resolving)
                 {
                     if (s.vCmOn != 0) s.vCmHp = afterHp;
@@ -1017,7 +1025,7 @@ namespace GpuSim
             ammo0 = s.sup.ammo; ammo1 = ammo0; supBlk = 0; supDraw = 0; supSmokePct = 0; supShots = 0; supDmg = 0; supPostBlk = 0; supPostSmokePct = 0;
             if (s.sup.items == 0 && s.sup.supplyBlk == 0) return;
             LoadSup(ref s, out var sup);
-            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired + nRbA >= 2) sup.weaponAtk = 0;
+            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired >= 2) sup.weaponAtk = 0;
             if (sup.turn <= 0) sup.turn = s.turn > 0 ? s.turn : 1;
             int simHp = enemyHp > 0 ? enemyHp : int.MaxValue;
             var wiredFx = default(SupportCore.StepEffects);
@@ -1045,7 +1053,7 @@ namespace GpuSim
             if (supBlk > 0) blockAdd += supBlk;
             if (supDraw > 0) s.ts.extraNext += supDraw;
 
-            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired + nRbA >= 2) s.mugaZero = 1;
+            if (Fx.Owns(ref s, AxWeapon.Muga) && aFired >= 2) s.mugaZero = 1;
             LoadSup(ref s, out var sup);
             var liveFx = default(SupportCore.StepEffects);
             int firedCards = aFired + bFired + cFired;
@@ -1083,13 +1091,13 @@ namespace GpuSim
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void SightSupport(ref St s, int aHits, int rawHits, int blkFired, int ammoBefore, int ammoAfter, int forecastShots, int forecastDmg,
+        public static void SightSupport(ref St s, int aHits, int aCards, int blkFired, int ammoBefore, int ammoAfter, int forecastShots, int forecastDmg,
             ref float sightFlat, ref int extraDmg, out int supHold)
         {
             supHold = 0;
             if (s.sup.items == 0 && forecastDmg <= 0 && ammoAfter == ammoBefore) return;
             LoadSup(ref s, out var sup);
-            if (Fx.Owns(ref s, AxWeapon.Muga) && rawHits >= 2) sup.weaponAtk = 0;
+            if (Fx.Owns(ref s, AxWeapon.Muga) && aCards >= 2) sup.weaponAtk = 0;
             var si = sup.items;
             if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && blkFired > 0)
             {

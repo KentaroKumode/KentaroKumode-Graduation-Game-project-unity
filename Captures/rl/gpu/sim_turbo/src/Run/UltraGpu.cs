@@ -238,7 +238,7 @@ namespace GpuSim
             {
                 ulong sl = ShopGpu.GetSlotRaw(ref rs.shop, i);
                 if (ShopGpu.SlotSold(sl)) continue;
-                int price = ShopGpu.SlotPrice(sl);
+                int price = ShopGpu.EffectiveSlotPrice(ref rs, i, RT);
                 if (price > affordable) continue;
                 int kind = ShopGpu.SlotKind(sl);
                 if (kind != ShopGpu.KindPassive && kind != ShopGpu.KindCons) continue;
@@ -1809,5 +1809,6 @@ namespace GpuSim
         public ArrayView<int> BR;
         /// <summary>[詰めた軌跡] PL = 判断を詰めて書く 1 本の置き場 (int の語)・PC[0] = 払い出した語の数 (64-bit 原子加算)・plCap = 置き場の語の数 (0 なら使わない)。 並びは UltraGpu.PL_*。</summary>
         public ArrayView<int> PL; public ArrayView<ulong> PC; public long plCap;
+        public ArrayView<ulong> Diag;
     }
 }

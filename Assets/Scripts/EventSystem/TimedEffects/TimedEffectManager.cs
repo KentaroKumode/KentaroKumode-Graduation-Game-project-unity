@@ -98,6 +98,7 @@ namespace EventSystem.TimedEffects
 
         private static void DecrementByTrigger(TimedEffectTrigger trigger, RunState run)
         {
+            if (run == null) return;
             DecrementDict(trigger, run.timedBuffs);
             DecrementDict(trigger, run.timedDebuffs);
         }

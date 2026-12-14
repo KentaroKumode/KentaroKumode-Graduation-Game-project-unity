@@ -41,8 +41,10 @@ namespace GpuSim
             Directory.CreateDirectory(Work);
             string mode = args.Length > 0 ? args[0] : "--verify";
             // 段取り 5 (F): 1 ラン通しの本物の記録は戦闘 1 つの準備 (RefHarness.Init) を通さない
-            if (mode == "--run-ref" || mode == "--run-speed" || mode == "--run-gpu" || mode == "--run-diff" || mode == "--branch" || mode == "--build-maps" || mode == "--diag-balance") RunDriver.ParseBot(args);
+            if (mode == "--run-ref" || mode == "--run-speed" || mode == "--run-gpu" || mode == "--run-diff" || mode == "--branch" || mode == "--build-maps" || mode == "--diag-balance" || mode == "--diag-deep" || mode == "--probe-lost") RunDriver.ParseBot(args);
             if (mode == "--diag-balance") return RunDriver.DiagBalance(args);
+            if (mode == "--diag-deep") return RunDriver.DiagDeep(args);
+            if (mode == "--probe-lost") return RunDriver.ProbeLost(args);
             if (mode == "--build-maps") return args.Length >= 2 && args[1] == "--loop" ? RunDriver.BuildMapsWorkerLoop() : RunDriver.BuildMapsWorker(args[1], args[2]);   // 地図だけ (RunDriver.BuildMaps が並べて起動する / --loop 常駐ワーカー)
             if (mode == "--branch") return RunDriver.Branch(args);   // 分岐の先読みの診断 (BranchDiag.cs)   // [まとめ 9] --bot super|ultra|ultra-sample・--weights・--gtrj-out
             if (mode == "--run-ref") { RunRef.Full = Array.IndexOf(args, "--full") >= 0; return RunRef.Record(ulong.Parse(args[1]), int.Parse(args[2]), args[3]); }

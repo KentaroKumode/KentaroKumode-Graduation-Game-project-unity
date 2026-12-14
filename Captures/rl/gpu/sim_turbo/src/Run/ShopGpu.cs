@@ -104,14 +104,61 @@ namespace GpuSim
             return FX.Add(1f, FX.Mul(FX.Mul(ProgressPriceK, p), p));
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static int PassPrice(ref RunSt s, int price, ArrayView<int> RT)
         {
-            if (price > 0 && RunStOps.Owns(ref s, RT[RTI.ID_MacroPass]))
+            if (price <= 0) return price;
+            if (RunStOps.Owns(ref s, RT[RTI.ID_MacroPass]))
             {
                 int p = CeilI(price * PassPriceMul);
-                return p < 1 ? 1 : p;
+                price = p < 1 ? 1 : p;
+            }
+            if (s.equippedDiceId == RT[RTI.ID_Appraiser])
+            {
+                int p = CeilI(price * CombatSystem.DiePassives.AppraiserShopMul);
+                price = p < 1 ? 1 : p;
             }
             return price;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int ExpectedDiePrice(ref RunSt s, int dieId, ArrayView<int> RT)
+        {
+            if (dieId < 0 || dieId >= RT[RTI.N_Dice]) return 0;
+            int o = RT[RTI.O_Dice] + dieId * RTI.DieStride;
+            int bmin = RT[o + RTI.DF_BuyMin], bmax = RT[o + RTI.DF_BuyMax];
+            float bp = bmin >= 0 ? FX.Div((float)(bmin + bmax), 2f) : 10f;
+            int rar = RT[o + RTI.DF_Rarity];
+            int flIdx = s.currentFloor < 0 ? 0 : s.currentFloor > 5 ? 5 : s.currentFloor;
+            float prog = Interop.IntAsFloat((uint)RT[RT[RTI.O_ProgPriceMul] + flIdx]);
+            return CeilI(FX.Mul(FX.Mul(FX.Mul(bp, ItemPriceScale), RarityPriceMul(rar)), prog));
+        }
+
+        public static int DiceTradeIn(ref RunSt s, int slotKind, int slotId, ArrayView<int> RT)
+        {
+            if (slotKind != KindDice) return 0;
+            int cur = s.equippedDiceId;
+            if (cur < 0 || cur == slotId) return 0;
+            return ExpectedDiePrice(ref s, cur, RT) / 2;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int EffectiveSlotPrice(ref RunSt s, int slotIndex, ArrayView<int> RT)
+        {
+            if (s.shop.isOpen == 0 || slotIndex < 0 || slotIndex >= s.shop.slotCount) return 0;
+            ulong sl = GetSlotRaw(ref s.shop, slotIndex);
+            int kind = SlotKind(sl);
+            if (kind == KindMaterial) return CurrentMaterialPrice(ref s, RT);
+            int pay = SlotPrice(sl);
+            if (s.shop.purchaseCount >= 1 && RunStOps.Owns(ref s, RT[RTI.ID_TrialTossToken]))
+            {
+                int floorP = pay < 1 ? pay : 1;
+                int discP = pay - TallyDiscount;
+                pay = discP > floorP ? discP : floorP;
+            }
+            int tradeIn = DiceTradeIn(ref s, kind, SlotId(sl), RT);
+            if (tradeIn > 0) { pay -= tradeIn; if (pay < 0) pay = 0; }
+            return pay;
         }
 
         public static int CurrentMaterialPrice(ref RunSt s, ArrayView<int> RT)
@@ -170,8 +217,8 @@ namespace GpuSim
             int focusForceLeft = 0;
             int cnt = 0;
 
-            // パッシブ ×5
-            for (int i = 0; i < 5; i++)
+            // パッシブ ×6
+            for (int i = 0; i < 6; i++)
             {
                 ulong sl = BuildItemSlot(ref s, KindPassive, mul, apprMin, ref passUpLeft, focusAxis, ref focusForceLeft,
                     ref shelfItems, ref shelfDice, RT, RKTable);
@@ -712,13 +759,7 @@ namespace GpuSim
             if (kind == KindCons && !Chal.CanCarryMoreCons(ref s)) return false;   // P1-14: 課金・売切前に上限検証 (ShopManager.cs:778)
             if (kind == KindPassive && (RunStOps.Owns(ref s, id) || RunStOps.HasSeen(ref s, id))) return false;   // P1-14: 既所持・既出パッシブ検証 (ShopManager.cs:783)
 
-            int pay = SlotPrice(sl);
-            if (s.shop.purchaseCount >= 1 && RunStOps.Owns(ref s, RT[RTI.ID_TrialTossToken]))
-            {
-                int floorP = pay < 1 ? pay : 1;
-                int discP = pay - TallyDiscount;
-                pay = discP > floorP ? discP : floorP;
-            }
+            int pay = EffectiveSlotPrice(ref s, slotIndex, RT);
             if (s.coins < pay) return false;
             s.coins -= pay;
             s.coinsSpent += pay;
@@ -855,17 +896,7 @@ namespace GpuSim
             return true;
         }
 
-        public static bool TryBuyLure(ref RunSt s, ArrayView<int> RT)
-        {
-            if (s.shop.isOpen == 0 || s.coins < ShopLurePrice) return false;
-            int cid = RT[RTI.ID_LureCons];
-            if (cid < 0) return false;
-            if (!Chal.CanCarryMoreCons(ref s)) return false;   // ShopManager.cs:235 (〈浅い鞄〉上限は支払い前に拒否)
-            s.coins -= ShopLurePrice;
-            s.coinsSpent += ShopLurePrice;
-            RunStOps.AddCons(ref s, cid, 1);
-            return true;
-        }
+        public static bool TryBuyLure(ref RunSt s, ArrayView<int> RT) => false;
 
         public static bool TrySellPassive(ref RunSt s, int fxIdx, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> ST)
         {

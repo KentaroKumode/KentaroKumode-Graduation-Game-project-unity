@@ -217,19 +217,24 @@ namespace GpuSim
             if (e != null)
             {
                 int maxHit = (int)_estMax.Invoke(null, new object[] { e, cm.CurrentCombatTurn, ctx });
-                int chip = ctx.massiveBleedStacks * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack;
+                bool isVesca = e.id != null && e.id.StartsWith(BossIds.Layer7Prefix, StringComparison.Ordinal);
+                bool isBoss = BossIds.IsBoss(e.id);
+                int chip = ctx.massiveBleedStacks * ItemSystem.PassiveSkills.Effects.VescaRelicPool.MassiveBleedDamagePerStack
+                         + (isVesca ? UnityEngine.Mathf.CeilToInt(cm.PlayerMaxHP * ItemSystem.PassiveSkills.Effects.RiftHeldOpen.PlayerLossRate) : 0)
+                         + GateFlaws.RepairDrainAmount(run, cm.PlayerMaxHP);
                 int lethal = maxHit + chip;
                 int healTrigger = UnityEngine.Mathf.RoundToInt(maxHit * AutoTest.PolicyParameters.Current.emergencyHealRatio);
-                bool isVesca = e.id != null && e.id.StartsWith(BossIds.Layer7Prefix, StringComparison.Ordinal);
                 if (cm.PlayerHP <= lethal)
                 {
-                    int prev = cm.PlayerHP;
-                    if ((bool)_bestHeal.Invoke(RefSuper.Runner, new object[] { run, cm.PlayerHP, lethal }) && cm.PlayerHP > prev && cm.PlayerHP <= lethal && cm.PlayerHP < cm.PlayerMaxHP)
-                        _bestHeal.Invoke(RefSuper.Runner, new object[] { run, cm.PlayerHP, lethal });
+                    for (int hg = 0; hg < 6 && cm.PlayerHP <= lethal && cm.PlayerHP < cm.PlayerMaxHP; hg++)
+                    {
+                        int prev = cm.PlayerHP;
+                        if (!(bool)_bestHeal.Invoke(RefSuper.Runner, new object[] { run, cm.PlayerHP, lethal }) || cm.PlayerHP <= prev) break;
+                    }
                 }
                 else if (cm.PlayerHP <= healTrigger || (isVesca && cm.PlayerHP * 2 <= cm.PlayerMaxHP))
                 {
-                    if (isVesca)
+                    if (isBoss)
                         UF(run, ItemIds.HealPotion2, ItemIds.HealPotion1, ItemIds.HealPotion3, ItemIds.HealPotion4);
                     else
                         UF(run, ItemIds.HealPotion2, ItemIds.HealPotion1);

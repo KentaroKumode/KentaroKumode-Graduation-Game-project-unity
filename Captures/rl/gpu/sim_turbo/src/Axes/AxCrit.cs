@@ -179,10 +179,10 @@ namespace GpuSim
             return t;
         }
 
-        /// <summary>〈白濁の義眼〉の首落としの線 (HeavenEyeGuard.KillLine・ボスは半分)。 −1 = 倒さない。</summary>
+        /// <summary>〈白濁の義眼〉の首落としの線 (HeavenEyeGuard.KillLine・ボスは半分・練気消費 1 以上)。 −1 = 倒さない。</summary>
         public static int KillLine(ref St s, int spent)
         {
-            if (s.crHeaven == 0 || s.emax <= 0) return -1;
+            if (s.crHeaven == 0 || s.emax <= 0 || spent < CritCore.HeavenMinSpent) return -1;
             float frac = FX.Add(FX.Mul(s.crLastMul, HeavenEyeGuard.PctPerMul), FX.Mul((float)spent, HeavenEyeGuard.PctPerRenki));
             if (s.eBoss != 0) frac = FX.Div(frac, 2f);   // Rw.IsBoss (CritEffects.cs:652・取りまとめ 2 で敵の流れのボスに合わせた)
             return frac > 0f ? (int)FX.Mul((float)s.emax, frac) : -1;
@@ -380,9 +380,9 @@ namespace GpuSim
                     s.crOneFlash = Min(OneFlashMastery.MaxMul, FX.Add(now, FX.Mul(OneFlashMastery.MulPerRenki, (float)s.crSpent)));
                     return;
                 }
-                case Heaven:                                                                               // 白濁の義眼【集中】(第 3 波: OnPostDealDamage のボスの混乱 +2・CritEffects.cs:642)
+                case Heaven:                                                                               // 白濁の義眼【集中】(練気消費 1 以上でボスの混乱 +2)
                     if (trig == Fx.TBattleStart) { s.crHeaven = 1; return; }
-                    if (Fx.Hit(ref s) && FocusCrit(ref s)) BossFx.AddGaugeIn(ref s, T, HeavenEyeGuard.Gauge);
+                    if (Fx.Hit(ref s) && FocusCrit(ref s) && s.crSpent >= CritCore.HeavenMinSpent) BossFx.AddGaugeIn(ref s, T, HeavenEyeGuard.Gauge);
                     return;
             }
         }
@@ -443,7 +443,7 @@ namespace GpuSim
             c.p = Resolve(add);
             c.renki = s.crRenki; c.focN = s.crFocN; c.crN = s.crN; c.focCost = s.crFocCost;
             c.focBonus = Fx.Owns(ref s, QuickDraw) && s.turn >= 1 && (s.turn == 1 || (s.ehp > 0 && s.bDown != 0)) ? QuickDrawArt.FocusBonus : 0f;   // FocusRateBonus (EnemyDownNow)
-            c.downMul = s.bDown != 0 ? BossFx.MulNow(ref s, T) : 0f;                       // DownTakesMul(enemyDown, 弱い = いつも false)
+            c.downMul = (s.bDown != 0 || s.bTakenMul != 0) ? BossFx.MulNow(ref s, T) : 0f;                       // DownTakesMul(enemyDown, 弱い) || enemyStaggerMul
             c.heavy = BossFx.ToHeavy(ref s, T, s.bEb, s.turn) == 0 ? 1 : 0;
             c.future = F(T, cb + C_Future);
             if (Fx.Owns(ref s, Bell)) { int st = LastTurnCount(ref s) - (LingeringBell.MinLastCrits - 1); if (st < 0) st = 0; c.bellRate = FX.Mul(LingeringBell.RatePer, (float)st); }
@@ -541,7 +541,7 @@ namespace GpuSim
             int nextR = c.renki + 1 < capR ? c.renki + 1 : capR;
             if (c.crN > 0) { mulAdd = FX.Add(mulAdd, FX.Mul(CritCore.RenkiMulPer, (float)nextR)); mulPlain = FX.Add(mulPlain, FX.Mul(CritCore.RenkiMulPer, (float)nextR)); }
             if ((f & BWhite) != 0) { mulAdd = FX.Add(mulAdd, FX.Mul(WhiteBladeMirror.MulPerRenki, (float)(nextR - spent))); mulPlain = FX.Add(mulPlain, FX.Mul(WhiteBladeMirror.MulPerRenki, (float)nextR)); }
-            bool focusNoDef = focus && (f & BHeaven) != 0;
+            bool focusNoDef = focus && (f & BHeaven) != 0 && spent >= CritCore.HeavenMinSpent;
             bool suntetsuNoDef = (dbl && nextR >= SUN.IgnoreRenki) || (f & BVital) != 0;   // 短剣〈急所〉(st.vitalIgnore) も会心の撃の防御を無視 (第 3 波)
             float critMulEff = EffMul(FX.Add(c.mulBase, mulAdd), add, focus, c.red, c.excessPct);
             float ironOut = (f & BIron) != 0 ? Min(1f, add) : 0f;
@@ -557,7 +557,7 @@ namespace GpuSim
             else v = FX.Add(FX.Mul(p, D(raw, true, critMulEff, true, pin, focus, outMul, ironOut, c.termMul, fpct, critFpct, eDef, pen, focusPen, suntetsuNoDef, focusNoDef, berserk, c.downMul, c.toil)),   // [F-cx]
                             FX.Mul(FX.Sub(1f, p), D(raw, false, critMulEff, true, pin, focus, outMul, ironOut, c.termMul, fpct, critFpct, eDef, pen, focusPen, suntetsuNoDef, focusNoDef, berserk, c.downMul, c.toil)));   // [F-cx]
             if (c.crN > 0) v = FX.Add(v, FX.Mul(p, c.future));   // 【練気】の将来の価値 (RenkiFutureDmg)
-            if (focus && (f & BSniper) != 0 && p > 0f)
+            if (focus && (f & BSniper) != 0 && spent >= CritCore.SniperMinSpent && p > 0f)
             {
                 float sniperMul = EffMul(FX.Add(FX.Add(c.mulBase, mulPlain), FX.Add(CritCore.SniperMulBase, FX.Mul(CritCore.SniperMulPerRenki, (float)spent))), addPlain, false, c.red, c.excessPct);
                 float pr = fon ? 1f : Resolve(addPlain);   // [rest-b]
@@ -571,8 +571,8 @@ namespace GpuSim
         public static int BotMask(ref CritBot c, int taken, int aHits, bool ignoresGuard)
         {
             if ((c.flags & BMask) == 0 || taken <= 0 || aHits <= 0 || ignoresGuard) return taken;
-            double x = (double)FX.Sub(1f, c.p), x2 = x * x;
-            double pw = aHits == 1 ? x : aHits == 2 ? x2 : aHits == 3 ? x2 * x : aHits == 4 ? x2 * x2 : aHits == 5 ? x2 * x2 * x : x2 * x2 * x2;   // [rest-d] 撃は 6 つまで (Math.Pow との差は double の 1 ulp・float へ丸めて消える見込み)
+            double x = (double)FX.Sub(1f, c.p), x2 = x * x, x4 = x2 * x2;
+            double pw = aHits == 1 ? x : aHits == 2 ? x2 : aHits == 3 ? x2 * x : aHits == 4 ? x4 : aHits == 5 ? x4 * x : aHits == 6 ? x2 * x2 * x2 : aHits == 7 ? x4 * x2 * x : aHits == 8 ? x4 * x4 : x4 * x4 * x;   // [rest-d] 撃は 9 つまで (1〜6 は旧式とビット一致)
 
             float pAny = FX.Sub(1f, (float)pw);
             return FX.RoundEven(FX.Mul((float)taken, FX.Sub(1f, FX.Mul(pAny, Cut(c.renki + 1, c.heavy != 0)))));

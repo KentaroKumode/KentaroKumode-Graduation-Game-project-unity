@@ -617,7 +617,7 @@ namespace AutoTest
             public float[] downNotches;
             public int downBroken, downMaxHp, downPendingNow;
             /// <summary>[2026-11-14] このターンのダウンは弱い (ひびで割れた・受けるダメージ ×1.5 なし) / 後に続くダウンの先頭が弱い。</summary>
-            public bool enemyDownWeak, downPendingHeadWeak;
+            public bool enemyDownWeak, downPendingHeadWeak, enemyStagger, enemyStaggerMul;
             /// <summary>[2026-11-14] 目盛りごとのひびの入ったターン (−1 = なし・null 可・書き換えない) / このターンの番号 /
             /// このターンに主攻撃の後で入る通常攻撃以外の削りの見込み (固定ダメの枠に溜まった分 (毒など) + 出血・ひびの見込みに使う・旧い判定では 0)。</summary>
             public int[] downCrackTurns;
@@ -715,7 +715,8 @@ namespace AutoTest
             //   麻痺毒の減算・〈不完全な起動〉・バフ・会心の期待値は 1 撃ごと。
             //   shortcut: 端子ごとの出力は持たないので攻撃の合計を撃の数で等分する (端数は 1 撃目)。 端子ごとの差で丸めが変わる時は TerminalOutcome.attackHits を運ぶ。
             int hits = System.Math.Max(1, ws.aHits);
-            if (s.rung.muga && hits == 1) aSum += CombatSystem.CombatRules.MugaBonus(ws.otherDice);   // 竜閃〈無我無心〉: 攻撃の端子 1 枚なら他の端子の目 × 1.5
+            int aCards = ws.aCards > 0 ? ws.aCards : hits;
+            if (s.rung.muga && aCards == 1) aSum += CombatSystem.CombatRules.MugaBonus(ws.otherDice);   // 竜閃〈無我無心〉: 攻撃のカード 1 枚なら他の端子の目 × 2
             float total = 0f;
             for (int h = 0; h < hits; h++)
                 total += ReadOutOneHit(in s, bCount, h == 0 ? aSum - (hits - 1) * (aSum / hits) : aSum / hits, in ws, h);
@@ -733,7 +734,7 @@ namespace AutoTest
         private static float ReadOutOneHit(in OptimalTurnState s, int bCount, int termAtk, in WiredSums ws, int hitNo = 0, int rawOverride = -1)
         {
             //   竜閃〈無我無心〉: 攻撃の端子 2 枚以上のターンは武器の攻撃力 0 / 〈連刃〉の追撃は武器の攻撃力 × 率だけ (rawOverride)
-            int raw = rawOverride >= 0 ? rawOverride : (s.rung.muga && ws.aHits >= 2 ? 0 : s.atkPower) + s.atkFlat + termAtk;
+            int raw = rawOverride >= 0 ? rawOverride : (s.rung.muga && ws.aCards >= 2 ? 0 : s.atkPower) + s.atkFlat + termAtk;
             raw = System.Math.Max(0, raw - s.atkPenalty);
             if (s.igCut > 0f && raw > 0) raw -= Mathf.FloorToInt(raw * s.igCut);
             raw += s.dmgBonus;
@@ -743,7 +744,7 @@ namespace AutoTest
             float termMul = ws.damageMul;
             //   武器の最終与ダメ +% (一対一・捨て身・処刑・鎧砕き・不滅の刃) / 竜閃〈画竜点睛〉(攻撃の端子 1 枚・最大の目 → 確定会心・+100% / +200%)
             int fpct = s.finalPct + s.rung.FinalPct(s.solo, 1, bCount, s.execBoost, s.shattered, s.undyingStreak + 1);   // ローカル関数は in の引数を捕まえられないので写す
-            int garyoPct = s.rung.garyo && ws.aHits == 1 && hitNo == 0 && rawOverride < 0 ? CombatSystem.CombatRules.GaryoPct(ws.atkFaceMax, ws.rolledMax, s.dieMaxFace) : 0;
+            int garyoPct = s.rung.garyo && ws.aCards == 1 && hitNo == 0 && rawOverride < 0 ? CombatSystem.CombatRules.GaryoPct(ws.atkFaceMax, ws.rolledMax, s.dieMaxFace) : 0;
             bool garyo = garyoPct > 0;
             fpct += garyoPct;
             if (hitNo >= 1) fpct += s.lateHitFinalPct;   // 〈加重の拳套〉(answer15: 別枠の最終与ダメ)
@@ -789,7 +790,7 @@ namespace AutoTest
             float critMulEff = CombatSystem.CritCore.EffectiveMul(s.critMulBase + mulAdd, s.critRed, add, s.critDouble, focus);
             float sniperMul = CombatSystem.CritCore.EffectiveMul(s.critMulBase + mulPlain + CombatSystem.CritCore.SniperMulAdd(spent), s.critRed, addPlain, s.critDouble);
             float ironOut = s.ironClub ? System.Math.Min(1f, add) : 0f;
-            bool pinpoint = s.pinpointCut, vital = s.vitalIgnore, down = DownTakesMul(s.enemyDown, s.enemyDownWeak);   // よろめき (2026-11-14) は ×1.5 なし (〈骨溶かしの黒油〉は有り)
+            bool pinpoint = s.pinpointCut, vital = s.vitalIgnore, down = DownTakesMul(s.enemyDown, s.enemyDownWeak) || s.enemyStaggerMul;   // よろめき (2026-11-14) は ×1.5 なし (〈骨溶かしの黒油〉は有り)
             float D(bool crit, float cmul, bool fz = true)   // fz = 集中会心の上乗せを入れる (照準器のもう 1 回は false)
             {
                 int d = raw;
@@ -1042,7 +1043,7 @@ namespace AutoTest
         {
             public int aCount, bCount;
             /// <summary>攻撃の端子の枚数 = 主攻撃の撃の数 (ADR-0016・TerminalOutcome.attackHits)。 0 = 旧い配線 (1 撃とみなす)。</summary>
-            public int aHits;
+            public int aHits, aCards;
             /// <summary>充電の価値の単位 (旧い配線 = 充電に挿したダイスの本数。 山札 = 実際に増える充電 ÷ <c>DeckChargePipsPerDie</c>)。</summary>
             public float chargeUnits;
             public int aSum, blockRaw, chargeRaw, maxBlockDie;
@@ -1181,7 +1182,7 @@ namespace AutoTest
             if (aCount > 0) dmg = CombatSystem.EnemyDamage.ProbeMain(dmg);   // [測定用の物差し 2026-11-10] 旧の式にも同じ位置で (防御の前)
             if (aCount > 0) dmg = ApplyFinalPct(dmg, s.finalPct + rung.FinalPct(s.solo, aCount, bCount, s.execBoost, s.shattered, s.undyingStreak + 1));   // 最終与ダメージ倍率 (武器の撃ごとの +% 込み): 本体と同じ位置 (物差しの直後・徒労の前)
             if (aCount > 0) dmg = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(dmg);   // 〈徒労〉: 本体と同じ位置 (物差しの直後・防御の前)
-            if (aCount > 0) dmg = CombatSystem.BossDown.ApplyTaken(dmg, DownTakesMul(s.enemyDown, s.enemyDownWeak));   // ボスのダウン ×1.5: 本体と同じ位置 (徒労の直後・よろめきは無し・強めたダウンの上乗せは ApplyTaken が読む)
+            if (aCount > 0) dmg = CombatSystem.BossDown.ApplyTaken(dmg, DownTakesMul(s.enemyDown, s.enemyDownWeak) || s.enemyStaggerMul);   // ボスのダウン ×1.5: 本体と同じ位置 (徒労の直後・よろめきは無し・強めたダウンの上乗せは ApplyTaken が読む)
             // 敵の防御 (このターンの値) で軽減
             if (aCount > 0 && eDefNow > 0)
                 dmg = CombatSystem.DefenseFormula.Apply(dmg, CombatSystem.DefenseFormula.Effective(eDefNow, myPen + ws.armorPen));
@@ -1207,7 +1208,7 @@ namespace AutoTest
             if (supEff > 0)
             {
                 supEff = MetaProgression.MetaDebuffApplicator.ApplyOutgoingCut(supEff);
-                supEff = CombatSystem.BossDown.ApplyTaken(supEff, DownTakesMul(s.enemyDown, s.enemyDownWeak));
+                supEff = CombatSystem.BossDown.ApplyTaken(supEff, DownTakesMul(s.enemyDown, s.enemyDownWeak) || s.enemyStaggerMul);
             }
 
             // === 7層ヴェスカ〈遺物学者〉の抽選結果を織り込む (§13-4) ===
@@ -1763,7 +1764,7 @@ namespace AutoTest
                         && CombatSystem.CombatManager.DownKindAt(enemyI, ns.downTurn, ratioI, true, false, botRule) == CombatSystem.DownKind.Resisted) nd = false;
                     if (enemyI != null) ns.downBreakKindNow = (int)CombatSystem.CombatManager.InstantBreakKindAt(enemyI, ns.downTurn, ratioI);
                 }
-                ns.enemyDown = nd; ns.enemyDownWeak = nd && weakNext;
+                ns.enemyDown = nd; ns.enemyStagger = false; ns.enemyStaggerMul = false; ns.enemyDownWeak = nd && weakNext;
                 ns.downPendingNow = System.Math.Max(0, st.downPendingNow + added - (landed ? 1 : 0));
                 // 次のターンの後に残るダウンの先頭の種類 (近似: 今残っている物が先・今のターンに割れた物は 通常攻撃 → ひび の順)
                 ns.downPendingHeadWeak = ns.downPendingNow > 0
@@ -1783,7 +1784,7 @@ namespace AutoTest
                 ns.downTurn = st.downTurn + 1;
                 bool nd = bigNow || st.downPendingNow > 0;
                 ns.downPendingNow = 0;
-                ns.enemyDown = nd; ns.enemyDownWeak = false;
+                ns.enemyDown = nd; ns.enemyDownWeak = false; ns.enemyStagger = false; ns.enemyStaggerMul = false;
                 if (enemyG != null)
                 {
                     float ratioG = (float)System.Math.Max(0, ns.enemyHp) / System.Math.Max(1, st.downMaxHp);
@@ -1801,7 +1802,7 @@ namespace AutoTest
                 bool nd = CombatSystem.BossDown.NextTurnIsDown(st.downNotches, st.downMaxHp, st.downBroken, st.downPendingNow, hpAfter);
                 ns.downBroken = nb;
                 ns.downPendingNow = System.Math.Max(0, st.downPendingNow + (nb - st.downBroken) - (nd ? 1 : 0));
-                ns.enemyDown = nd;
+                ns.enemyDown = nd; ns.enemyStagger = false; ns.enemyStaggerMul = false;
                 ns.downNextAtk = nd ? st.downAfterAtk : st.downNextAtk;   // [2026-11-14] 明けた後の見込み (旧い規則では downAfterAtk = downNextAtk で今までと同じ)
                 if (nd) { ns.enemyAtk = 0; ns.tele.enemyAttackValue = 0; ns.atkGrowth = null; }
             }
@@ -1973,6 +1974,8 @@ namespace AutoTest
             };
             // ボスのダウン (2026-11-13): 予告で開示された目盛りとダウン。 次のターンの攻撃は公開規則の見込み (大技の周期は本体と同じ起点 Escalation.HeavyCycleOffset)
             st.enemyDown = tele.enemyDown;
+            st.enemyStagger = CombatSystem.BossDown.StaggerNow;
+            st.enemyStaggerMul = CombatSystem.BossDown.TakenMulNow;
             if ((tele.downNotches != null || tele.downGaugeMax > 0) && cm?.CurrentEnemy != null && ctxRoles != null)
             {
                 // [2026-11-26] 混乱ゲージ: 今の値と満タン・大技までのターン・大技の見込み・1 ターンに入れられる量 (止まった面の平均 × 個数)

@@ -84,7 +84,9 @@ namespace GpuSim
             int r = 2 * ((blocked > 0 ? blocked : 0) + absorbed);
             if (r <= 0) return;
             r = Fx.Final(ref s, r, T);
+            int befR = s.ehp;
             s.ehp = s.ehp - r > 0 ? s.ehp - r : 0;
+            if (DiagGpu.Lane0(ref s)) s.dgOther += befR - s.ehp;
         }
 
         /// <summary>コントラタック中は攻撃の端子に挿した出目を外す (TerminalCards.cs:913)。</summary>
@@ -359,7 +361,7 @@ namespace GpuSim
         /// <summary>ApplyWinDamageModifiers の消耗品 (〈瞬間研磨剤〉の池 +1.5・〈油・膏薬〉の最終与ダメージ +%・Damage.cs:113-128)。 撃ごと。</summary>
         public static void HitMods(ref St s)
         {
-            if (s.cPolish != 0) { if (s.outPool <= 0f) s.outPool = 1f; s.outPool = FX.Add(s.outPool, 1.5f); s.cPolish = 0; }
+            if (s.cPolish != 0 && Fx.RealHit(ref s)) { if (s.outPool <= 0f) s.outPool = 1f; s.outPool = FX.Add(s.outPool, 1.5f); s.cPolish = 0; }
             if (s.cPct > 0) s.hitFinal += s.cPct;
             if (s.cPainProc != 0) s.hitFinal += GameLoop.Consumables.PainkillerFinalPct;   // Damage.cs:131
         }
@@ -375,8 +377,15 @@ namespace GpuSim
             if (Fx.CtxHp(ref s) == 1) { s.cPainProc = 1; s.cAtk += 10; }
         }
 
-        /// <summary>発動した〈痛覚遮断剤〉は攻撃の後に死ぬ (Turn.cs:201-208・致死の確定の後)。</summary>
-        public static void PainEnd(ref St s) { if (s.cPainProc != 0 && s.php > 0) { s.php = 0; s.cPainProc = 0; } }
+        /// <summary>発動した〈痛覚遮断剤〉は強化攻撃ターンの終わりに戦闘が未完了なら死ぬ (Turn.cs:226-237・Vesca TryAdvance の後)。</summary>
+        public static void PainEnd(ref St s)
+        {
+            if (s.cPainProc != 0)
+            {
+                s.cPainProc = 0;
+                if (s.php > 0 && s.ehp > 0) s.php = 0;
+            }
+        }
 
         /// <summary>BOT の OutgoingPoolNow (Combat.cs:789-790)。</summary>
         /// <summary>BOT の FillReadOut の atkFlat (+ consDiceRoll・Combat.cs:800) と finalPct (+ 〈痛覚遮断剤〉の 50・:856)。</summary>
@@ -389,7 +398,7 @@ namespace GpuSim
             return m;
         }
 
-        /// <summary>〈不抜の聖紋〉(ApplyLossDamageModifiers・固定減算の後・Damage.cs:310)。</summary>
+        /// <summary>〈不抜の聖紋〉(ApplyLossDamageModifiers・固定減算の後・Damage.cs:354)。 破棄判定は実 HP 減算後 (CheckOath) に行う。</summary>
         public static void Oath(ref St s, ref int loss)
         {
             if (s.cOath == 0 || s.cOathBroken != 0 || s.pmax <= 0) return;
@@ -397,14 +406,19 @@ namespace GpuSim
             if (loss <= 0) return;
             int red = FX.Ceil(FX.Mul((float)loss, 0.4f));
             loss = loss - red > 0 ? loss - red : 0;
-            if ((s.php - loss) * 5 < s.pmax * 4) s.cOathBroken = 1;
+        }
+
+        /// <summary>実 HP 減算後の〈不抜の聖紋〉80% 割れ判定。</summary>
+        public static void CheckOath(ref St s)
+        {
+            if (s.cOath != 0 && s.cOathBroken == 0 && s.pmax > 0 && s.php * 5 < s.pmax * 4) s.cOathBroken = 1;
         }
 
         /// <summary>〈仕込み刃〉(役〈守り〉の後・Turn.cs:1448): 被ダメを 0 にして 5 倍を軽減不可で返す。</summary>
         public static void Dagger(ref St s, ref int loss, ArrayView<int> T)
         {
             if (s.cDagger == 0) return;
-            if (loss > 0) { int r = Fx.Final(ref s, loss * CombatSystem.CombatManager.DaggerReflectMultiplier, T); s.ehp = s.ehp - r > 0 ? s.ehp - r : 0; loss = 0; }
+            if (loss > 0) { int befD = s.ehp; int r = Fx.Final(ref s, loss * CombatSystem.CombatManager.DaggerReflectMultiplier, T); s.ehp = s.ehp - r > 0 ? s.ehp - r : 0; if (DiagGpu.Lane0(ref s)) s.dgOther += befD - s.ehp; loss = 0; }
             s.cDagger = 0;
         }
 

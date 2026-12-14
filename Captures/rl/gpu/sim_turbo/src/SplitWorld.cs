@@ -181,7 +181,7 @@ namespace GpuSim
         static bool ShopBuy(ref RunSt s, int slotIdx, ArrayView<int> RT, ArrayView<int> ST)
         {
             ulong v = ShopGpu.GetSlotRaw(ref s.shop, slotIdx);
-            if (ShopGpu.SlotSold(v) || ShopGpu.SlotPrice(v) > s.coins) return false;
+            if (ShopGpu.SlotSold(v) || ShopGpu.EffectiveSlotPrice(ref s, slotIdx, RT) > s.coins) return false;
             int before = s.coins;
             ShopGpu.TryBuy(ref s, slotIdx, RT);
             if (ShopGpu.SlotKind(v) == ShopGpu.KindMaterial) return s.coins < before;
@@ -211,6 +211,7 @@ namespace GpuSim
             ref RunSt s = ref runs[i];
             if (s.drv.act != Drv.AOpenShop) return;
             ShopGpu.OpenShop(ref s, t.RT, t.RK);
+            DiagGpu.RecordShopShelf(ref s, t.RT, t.Diag, 0, 0, true);
             s.drv.act = Drv.AfterAct(ref s, Drv.ANone);
             t.Stat[i] = Drv.BackStat(ref s);
         }
@@ -263,10 +264,11 @@ namespace GpuSim
             for (int k = 0; k < s.shop.slotCount; k++)
             {
                 ulong v = ShopGpu.GetSlotRaw(ref s.shop, k);
-                if (ShopGpu.SlotSold(v) || ShopGpu.SlotPrice(v) > affordable) continue;
+                if (ShopGpu.SlotSold(v)) continue;
+                int price = ShopGpu.EffectiveSlotPrice(ref s, k, RT);
+                if (price > affordable) continue;
                 int kind = ShopGpu.SlotKind(v);
                 int id = ShopGpu.SlotId(v);
-                int price = ShopGpu.SlotPrice(v);
 
                 if (kind == ShopGpu.KindPassive || kind == ShopGpu.KindCons)
                 {
@@ -431,7 +433,7 @@ namespace GpuSim
                     {
                         ulong sl = ShopGpu.GetSlotRaw(ref s.shop, k);
                         if (ShopGpu.SlotSold(sl)) continue;
-                        int gap = ShopGpu.SlotPrice(sl) - affordable;
+                        int gap = ShopGpu.EffectiveSlotPrice(ref s, k, RT) - affordable;
                         if (gap > 0 && (minGap == 0 || gap < minGap)) minGap = gap;
                     }
 
@@ -1050,8 +1052,18 @@ namespace GpuSim
                 if (act == -2) done = true;
                 else if (act == -1)
                 {
+                    int prevSold = 0, prevTermSold = 0;
+                    if (t.Diag.Length > 1)
+                    {
+                        for (int sk = 0; sk < s.shop.slotCount; sk++) if (ShopGpu.SlotSold(ShopGpu.GetSlotRaw(ref s.shop, sk))) prevSold |= 1 << sk;
+                        for (int tk = 0; tk < s.shop.termCount; tk++) if (ShopGpu.TermSold(ShopGpu.GetTermRaw(ref s.shop, tk))) prevTermSold |= 1 << tk;
+                    }
                     if (!ShopGpu.TryRerollCore(ref s, st.Focus, t.RT, t.RK, true)) done = true;
-                    else st.MatBuys = 0;
+                    else
+                    {
+                        DiagGpu.RecordShopShelf(ref s, t.RT, t.Diag, prevSold, prevTermSold, st.Focus != 0);
+                        st.MatBuys = 0;
+                    }
                 }
                 else if (act == -3)
                 {
@@ -1063,22 +1075,43 @@ namespace GpuSim
                 }
                 else if (act >= 300)
                 {
+                    int remTid = RunStOps.GetDeck(ref s, act - 300);
                     if (!ShopGpu.ShopRemoveTerminal(ref s, act - 300, t.RT)) done = true;
-                    else st.TermRemoved = 1;
+                    else
+                    {
+                        DiagGpu.RecordTermEvent(t.Diag, remTid, DiagIdx.TM_ShopRemoved);
+                        st.TermRemoved = 1;
+                    }
                 }
                 else if (act >= 200)
                 {
+                    int buyTid = ShopGpu.TermTid(ShopGpu.GetTermRaw(ref s.shop, act - 200));
                     if (!ShopGpu.ShopBuyTerminal(ref s, act - 200)) done = true;
+                    else DiagGpu.RecordTermEvent(t.Diag, buyTid, DiagIdx.TM_ShopBought);
                 }
                 else if (act >= 100)
                 {
+                    int sellId = RunStOps.GetFx(ref s, act - 100);
                     if (!ShopGpu.TrySellPassive(ref s, act - 100, t.RT, t.RK, t.ST)) done = true;
+                    else DiagGpu.RecordItemRemoved(t.Diag, sellId);
                 }
                 else
                 {
-                    bool wasMat = ShopGpu.SlotKind(ShopGpu.GetSlotRaw(ref s.shop, act)) == ShopGpu.KindMaterial;
+                    ulong slBuy = ShopGpu.GetSlotRaw(ref s.shop, act);
+                    int bKind = ShopGpu.SlotKind(slBuy);
+                    int bId = ShopGpu.SlotId(slBuy);
+                    bool wasMat = bKind == ShopGpu.KindMaterial;
+                    bool wasStartDie = s.equippedDiceId == t.RT[RTI.ID_StartingDie];
+                    int coinsBef = s.coins;
+                    int bAx = (bKind == ShopGpu.KindPassive && bId > 0) ? t.RT[t.RT[RTI.O_Items] + bId * RTI.ItemStride + RTI.IF_Axis] : 0;
+                    int bLst = bKind == ShopGpu.KindPassive ? DiagGpu.LockState(ref s, bAx) : 0;
                     if (!ShopBuy(ref s, act, t.RT, t.ST)) done = true;
-                    else if (wasMat) st.MatBuys++;
+                    else
+                    {
+                        if (bKind == ShopGpu.KindDice || bKind == ShopGpu.KindPassive)
+                            DiagGpu.RecordShopBuy(t.Diag, s.depth, bKind, bId, bAx, bLst, coinsBef - s.coins, wasStartDie);
+                        if (wasMat) st.MatBuys++;
+                    }
                 }
             }
 
@@ -1387,7 +1420,7 @@ namespace GpuSim
                         if (unknown >= 2 && rsL.map.dead == 0 && rsL.map.contact == 0)
                         {
                             TileRoom.SetPerks(ref rsL.map, TileRoom.PerksOf(ref rsL, RT, TT));
-                            rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL);
+                            rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL, RT);
                             rsL.map.rev0 |= rsL.map.knownMask;
                             nsL.surveyAt = FreeMapGpu.SetBit(nsL.surveyAt, at);
                             sI[6] = 3;
@@ -2496,7 +2529,7 @@ namespace GpuSim
                     if (unknownFight && rsL.map.dead == 0 && rsL.map.contact == 0)
                     {
                         TileRoom.SetPerks(ref rsL.map, TileRoom.PerksOf(ref rsL, RT, TT));
-                        rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL);
+                        rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL, RT);
                         rsL.map.rev0 |= rsL.map.knownMask;
                         nsL.surveyAt = FreeMapGpu.SetBit(nsL.surveyAt, at);
                         kind = 3;

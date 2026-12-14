@@ -30,7 +30,8 @@ namespace GpuSim
             // 旗と効果クラスの重なり (同じ品): 点火スパナ・荒砥・溢れ取りの鋳型・早沸かし釜・八日目の灰燼 は SkillId が ItemIds と同じであること
             if (new IgnitionSpanner().SkillId != GameLoop.ItemIds.HeatSpanner || new RoughWhetstone().SkillId != GameLoop.ItemIds.HeatWhetstone
                 || new OverflowMold().SkillId != GameLoop.ItemIds.HeatMold || new QuickKettle().SkillId != GameLoop.ItemIds.HeatKettle
-                || new UnyieldingHeat().SkillId != GameLoop.ItemIds.HeatAshen || new TenkouKaibutsu().SkillId != GameLoop.ItemIds.HeavenlyCraft)
+                || new UnyieldingHeat().SkillId != GameLoop.ItemIds.HeatAshen || new FlintRing().SkillId != GameLoop.ItemIds.HeatFlint
+                || new TenkouKaibutsu().SkillId != GameLoop.ItemIds.HeavenlyCraft)
                 throw new Exception("臨界の旗の品と効果クラスの id が想定と違う");
         }
 
@@ -40,7 +41,7 @@ namespace GpuSim
             switch (code)
             {
                 case Arsenal: return new[] { PST.OnBattleStart, PST.OnRinkaiBurst, PST.OnTurnStart };
-                case Tinder: case Boots: case Lamp: return new[] { PST.OnBattleStart };
+                case Tinder: case Boots: case Lamp: case Ashen: return new[] { PST.OnBattleStart };
                 case Hearth: case Kettle: return new[] { PST.OnTurnEnd };
                 case Whetstone: return new[] { PST.OnRinkaiBurst, PST.OnPostRoll };
                 case Spanner: return new[] { PST.OnRinkaiBurst };
@@ -49,8 +50,7 @@ namespace GpuSim
                 case Mold: return new[] { PST.OnRinkaiBurst, PST.OnPreDealDamage };
                 case Tenkou: return new[] { PST.OnBattleStart, PST.OnWired };
                 case Hope: return new[] { PST.OnTurnEnd, PST.OnBattleEnd };   // OnBattleEnd (最大 HP +2) は戦闘の外なので GPU は配らない
-                case Ashen: return new[] { PST.OnPreReceiveDamage };
-                case Fierce: return new[] { PST.OnPreDealDamage };
+                case Fierce: case Flint: return new[] { PST.OnPreDealDamage };
                 default: return new PST[0];   // 旗だけの品 (5g・爆発の式)
             }
         }

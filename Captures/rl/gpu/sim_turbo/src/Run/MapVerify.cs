@@ -119,6 +119,7 @@ namespace GpuSim
             int seed = i;
             int b = seed * MLI.Stride;
             RunSt rs = default;
+            rs.equippedDiceId = RT[RTI.ID_StartingDie];
             rs.pmax = 85;
             rs.php = 85;
             rs.provisionCap = 10;
@@ -134,8 +135,8 @@ namespace GpuSim
 
                 h = h * 1664525U + 1013904223U;
                 int op = (int)(h % 10U);
-                if (op == 0) FreeMapGpu.Survey(ML, b, ref rs);
-                else if (op == 1) FreeMapGpu.Wait(ML, b, ref rs);
+                if (op == 0) FreeMapGpu.Survey(ML, b, ref rs, RT);
+                else if (op == 1) FreeMapGpu.Wait(ML, b, ref rs, RT);
                 else if (op == 2) FreeMapGpu.PlaceLure(ML, b, ref rs);
                 else if (op == 3) FreeMapGpu.AddInstability(ML, b, ref rs.map, 3);
                 else

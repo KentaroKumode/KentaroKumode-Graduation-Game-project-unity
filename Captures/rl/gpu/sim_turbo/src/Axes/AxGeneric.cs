@@ -20,14 +20,15 @@ namespace GpuSim
         public int gBlade, gDance, gStorm;   // 〈無銘の剣舞譜〉を持つ / [剣の舞] の数 (SwordDanceSet.OwnedCount) / 戦闘開始時の嵐の段 (FreeMap.StormPhase・突き合わせは 0)
         public int gPhase;                   // 〈気圧計のペンダント〉の段 (macro.barometer.phase) [persistent]
         public int gBreakT;                  // 〈崩しの一手〉の tac.break.turn (ダウンさせたターン) [persistent]
+        public int gHunterTarget, gVanPreT, gVanPostT;   // 〈狩人の誓約剣〉対象フラグ・〈先陣の軍旗〉の毎ターン初撃記録
     }
 
     /// <summary>GPU の側 (カーネルが呼ぶ)。 CPU の側 (登録・表・見張り) は AxGeneric.Tables.cs。</summary>
     public static partial class AxGeneric
     {
-        // 品の番号 (帯 Band.General = 288..351)。 288〜301 = 効果クラスの品・302〜 = 戦闘の外だけの品 (items.json の順・Register)
+        // 品の番号 (帯 Band.General = 288..351)。 288〜303 = 効果クラスの品・304〜 = 戦闘の外だけの品 (items.json の順・Register)
         public const int Gauntlet = 288, Pouch = 289, Vial = 290, GapSpear = 291, Break = 292, Wedge = 293, Hourglass = 294, Barometer = 295,
-            Saber = 296, Espada = 297, Fleuret = 298, Falcon = 299, Blade = 300, Losing = 301, Outside = 302;
+            Saber = 296, Espada = 297, Fleuret = 298, Falcon = 299, Blade = 300, Losing = 301, Hunter = 302, Vanguard = 303, Outside = 304;
 
         /// <summary>戦闘の始め (持ち物を入れた後・OnBattleStart の前)。 剣先は戦闘 c の Seed (本物の側は RefHarness が同じ値を入れる)。</summary>
         public static void BeginBattle(ref St s, int c, ArrayView<int> T)
@@ -69,12 +70,12 @@ namespace GpuSim
                     }
                     if (s.gPhase > 0) s.atkBonus += MacroBarometer.AttackPerPhase * s.gPhase;      // AddPlayerAttackOrDiceBonus (FlatAttackMul 1 は見張り)
                     return;
-                case Saber: if (trig == Fx.TPostRoll) AddOutgoing(ref s, FX.Mul(0.1f, Scale(ref s))); return;   // サーベル・ワルツ (OnBattleStart は何もしない)
+                case Saber: if (trig == Fx.TPostRoll) AddOutgoing(ref s, FX.Mul(0.6f, Scale(ref s))); return;   // サーベル・ワルツ (OnBattleStart は何もしない)
                 case Espada:                                                                       // エスパーダ・パソドブレ
-                    if (trig == Fx.TPostRoll) { AddOutgoing(ref s, FX.Mul(0.4f, Scale(ref s))); return; }
+                    if (trig == Fx.TPostRoll) { AddOutgoing(ref s, FX.Mul(1.0f, Scale(ref s))); return; }
                     if (s.finalDmg > 0) s.finalDmg = FX.Ceil(FX.Mul((float)s.finalDmg, 1.2f));   // OnPreReceiveDamage: Mathf.CeilToInt(finalDamage × 1.2f)
                     return;
-                case Fleuret: AddOutgoing(ref s, FX.Mul(0.25f, Scale(ref s))); return;            // フルーレ・バレエ (OnPostRoll)
+                case Fleuret: AddOutgoing(ref s, FX.Mul(0.7f, Scale(ref s))); return;            // フルーレ・バレエ (OnPostRoll)
                 case Falcon: AddOutgoing(ref s, FX.Mul(FalconTango.OutgoingPct, Scale(ref s))); return;   // ファコン・タンゴ (OnPostRoll)
                 case Blade:                                                                        // 無銘の剣舞譜
                     if (trig == Fx.TBattleStart) { s.gKen++; return; }
@@ -101,10 +102,32 @@ namespace GpuSim
                     return;
                 case Pouch: RestB.Pouch(ref s, T); return;   // [F-cmb2] T (端子の流れの切り直しの BeforeShuffle)   // [rest-b] 〈帯革の薬嚢〉(OnConsumableUse・消耗品は RestB)
                 case Losing:                                                                       // 負け越しの賽 (OnTurnEnd: 役不成立ターンで次T無料リロール+1・ブロック+6、振り直し済みならドロー+1)
-                    if (s.rlFiredN == 0) { if (s.rrTurn > 0) s.ts.extraNext += 1; s.nbFree += 1; s.nbBlock += 6; }
+                    if (s.rlFiredN == 0) { if (s.rrTurn > 0) s.ts.extraNext += 1; if (s.rrLosing == 0) { s.rrLosing = 1; s.rrLeft += 1; } s.nbBlock += 6; }
+                    return;
+                case Hunter:                                                                       // 狩人の誓約剣 (精鋭・ボス・追跡者: 貫通 +15・最終与ダメ +30%)
+                    if (s.gHunterTarget == 0) return;
+                    if (trig == Fx.TPostRoll) { s.pen += HunterOathBlade.ArmorPen; return; }
+                    if (Fx.RealHit(ref s)) s.hitFinal += HunterOathBlade.FinalPct;
+                    return;
+                case Vanguard:                                                                     // 先陣の軍旗 (1T手札+2・毎T初撃 最終与ダメ+40%・ボス混乱+1)
+                    if (trig == Fx.TBattleStart) { s.ts.extraNext += VanguardBanner.StartDraw; Fx.Mark(ref s, Vanguard); return; }
+                    if (trig == Fx.TPreDeal) { if (Fx.RealHit(ref s) && Fx.OncePerTurn(s.turn, ref s.gVanPreT)) s.hitFinal += VanguardBanner.FirstHitFinalPct; return; }
+                    if (Fx.Hit(ref s) && Fx.OncePerTurn(s.turn, ref s.gVanPostT)) BossFx.AddGaugeIn(ref s, T, VanguardBanner.FirstHitGauge);
                     return;
                 // 〈帯革の薬嚢〉(OnConsumableUse)・〈二度点きの燐寸〉(OnBattleEnd・残した消耗品が無ければ何もしない): 突き合わせの戦闘では本物も何もしない (見張り)
                 default: return;
+            }
+        }
+
+        /// <summary>戦闘終了時の強敵撃破回復 (HunterOathBlade.TryWinHeal・CombatManager.FinishCombat の GetLastCombatResult より前)。</summary>
+        public static void EndBattle(ref St s)
+        {
+            if (s.php > 0 && s.ehp <= 0 && Fx.Owns(ref s, Hunter) && s.gHunterTarget != 0 && s.pmax > 0)
+            {
+                int heal = s.pmax * HunterOathBlade.WinHealPct / 100;
+                if (heal < 1) heal = 1;
+                Fx.Heal(ref s, heal);
+                Fx.Mark(ref s, Hunter);
             }
         }
 
@@ -112,6 +135,7 @@ namespace GpuSim
         public static int Sig(ref St s, int h)
         {
             h = h * 31 + s.gKen; h = h * 31 + s.ctxHp + 7 * s.ctxHpOn; h = h * 31 + s.finalDmg; h = h * 31 + s.pTickFixed; h = h * 31 + s.gPhase; h = h * 31 + s.gBreakT;
+            h = h * 31 + s.gVanPreT; h = h * 31 + s.gVanPostT;
             return h;
         }
 

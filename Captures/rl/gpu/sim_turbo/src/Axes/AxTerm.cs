@@ -39,6 +39,7 @@ namespace GpuSim
         public int bagN, engT, dbl;   // 山札の軸 (AxDeck): 〈解体屋の袋〉が戻した回数・〈永久機関の主軸〉のこのターンの追加・このターンの倍化 (TerminalBattleState.bagReturns / engineDrawTurn / doubleAll)
         public int emberC, emberN;    // [rest-c] 残り火の賽 (TerminalBattleState.emberCarry / emberNext・AxDie)
         public int keptC, keptStreak; // [rest-c] 繋ぎの賽で残した札 (state.kept = 局所の番号 + 1・0 = なし)・続いたターン (keptStreak・6c)
+        public float battleOutPct;    // 〈激昂〉(2026-12-11): この戦闘中の永続与ダメージ +%
     }
 
     /// <summary>TerminalEnv の写し (戦闘の今の値)。 第 3 波: 秘宝の口 (5c の還流・上限・〈二股の導線〉の払う量・配線より前の支払いの回数・臨界の爆発の数と【過熱】)。</summary>
@@ -48,6 +49,7 @@ namespace GpuSim
         public int tunerLeft, capSim, forkCost, spendsTurn, bursts, heatHot;
         public int whet;    // 第 4 波: env.whetBonus = run.terminalWhetBonus (St.termWhet)
         public int heavy;   // e.heavyTurn = Escalation.IsHeavyTurn (Terminals.cs:158・〈見切りの構え〉・まとめ 3: ボスの大技)
+        public int prevHpLoss;   // 基本〈応急処置〉: 前ターンの敵攻撃による実被弾 HP
     }
 
     /// <summary>TerminalOutcome の写し。 撃は 4 つまで持つ (攻撃の端子 2 + 【再起動】2。 5 つ目 = 〈灼線鞭〉の 2 回目まで重なった時は数だけ進め、 GPU は書き出しの勝ちの欄 −1 で止め、 本物の側は RefHarness の見張りが止める)。
@@ -55,11 +57,11 @@ namespace GpuSim
     public partial struct TO   // [rest-d] 5・6 撃目は Axes/AxRestD.cs
     {
         public int sd0, sd1, sd2;              // slotOfDie (直した後)
-        public int attackAdd, blockAdd, chargeAdd, attackDice, blockDice, chargeDice, supportDice, attackPips, blockTerminals;
+        public int attackAdd, blockAdd, chargeAdd, attackDice, blockDice, chargeDice, supportDice, attackPips, blockTerminals, atkCards;
         public float damageMul, outPct, critAdd, takenMul, enemyAtkMul;
         public int forceCrit, heal, selfDamage, shield, chargeSpend, nPays;
         public ulong payA, payB;               // chargePays (16 bit × 8・払った順)
-        public int killMaxHp, killWhet, killGold, killChoices, killRefund, overheal, capAdd, shieldSpend, parryBlock, parryStore, chargeFill;
+        public int killMaxHp, killWhet, killGold, killChoices, killRefund, overheal, capAdd, shieldSpend, parryBlock, parryStore, parryMulPct, bossGaugeAdd, chargeFill;
         public int poison, heat, bleedOnHit, stunNext, ignoreDef, armorPen, roleNow, retreat;
         public int supDbl, supAmmo0, supAmmo1, supBlk, supDraw, supSmoke, supShots, supDmg, supPostBlk, supPostSmoke;
         public uint fired, reload;             // 発動した端子 (場の添字のビット)・〈緊急再装填〉が戻す端子
@@ -71,9 +73,9 @@ namespace GpuSim
         public int nF, fs0, fs1, fs2, fsum0, fsum1, fsum2, fraw0, fraw1, fraw2, fnum0, fnum1, fnum2, fatk0, fatk1, fatk2, fblk0, fblk1, fblk2;
         // 5c (ChargeCore): 再起動の数 (o.rebooted)・再起動した発動番号の控え (2 bit × 4)・そのうち防御の端子・攻撃の撃・〈逆さ避雷針〉の被ダメ −N・オーバークロック・〈過負荷チューナー〉の残り
         public int nReb, rebPack, nRebBlk, nRbA, takenFlatCut, overclock, tunerLeft;
-        public int mantle, blowpipe, heatDouble;   // 5d の被ダメ −%・防御無視 (網羅の印)・5g の〈燧石の指輪〉
+        public int mantle, blowpipe, heatDouble, dgGenSpend;   // 5d の被ダメ −%・防御無視 (網羅の印)・5g の〈燧石の指輪〉・[diag-charge] 汎用消費端子支払い
         public uint cFired;                    // [診断] 5c で働いた充電の旗の品 (番号 & 31 のビット・AxCharge.Resolve5c と同じ)
-        public int dieHit, escClock;           // [rest-c] 6b の賽が何か足した ([診断])・〈時計〉の escalationDelay (TerminalCards.cs:1524)
+        public int dieHit, escClock, faBasicHeal;           // [rest-c] 6b の賽が何か足した ([診断])・〈時計〉・〈応急処置〉同ターン累計
     }
 
     public static partial class AxTerm
@@ -94,7 +96,7 @@ namespace GpuSim
         /// <summary>候補ごとの効用の書き出しの幅 (場 15 枚・出目 2 個で (15 + 1)^2)。</summary>
         public const int MaxCand = 256;
         public const int FL_Basic = 1, FL_Disp = 2, FL_Perm = 4, FL_Up = 8, FL_Rare = 16;
-        const int KAttack = (int)TerminalKind.Attack, KBlock = (int)TerminalKind.Block, KCharge = (int)TerminalKind.Charge;
+        const int KAttack = (int)TerminalKind.Attack, KBlock = (int)TerminalKind.Block;
 
         // ── 札の束 ([rest-d] Pk = 6 bit × 40 枚・局所の札 64 種・AxRestD.cs) ──
         public static int PN(Pk p) => Pk.N(p);   // [rest-d]
@@ -283,7 +285,8 @@ namespace GpuSim
             for (int i = 0; i < PN(s.retNext); i++) s.hand = PPush(s.hand, PG(s.retNext, i));   // 戻る使い捨て
             s.retNext = default;   // [rest-d]
             s.vStop = stopP | (stopH << PN(s.perm));   // 第 4 波: 止まった場所 (場 = 常設 + 手札の添字・TerminalBattleState.stopped)
-            // DrawTerminalHand の残り: 〈柔軟な戦略〉(場にある時だけ・素 → 強化の順・CombatManager.Terminals.cs:122-127)
+            // DrawTerminalHand の残り: 〈激昂〉の永続与ダメ +% → 〈柔軟な戦略〉(場にある時だけ・素 → 強化の順・CombatManager.Terminals.cs:125-143)
+            if (s.ts.battleOutPct > 0f) AddOutgoing(ref s, s.ts.battleOutPct);
             Pk b = Board(ref s); int m = PN(b);   // [rest-d]
             for (int pass = 0; pass < 2; pass++)
             {
@@ -325,13 +328,13 @@ namespace GpuSim
         }
         public static int PayAt(ref TO o, int k) => (int)(((k < 4 ? o.payA : o.payB) >> (16 * (k & 3))) & 0xFFFF);
 
-        static int HS(ref TO o, int h) => h == 0 ? o.hs0 : h == 1 ? o.hs1 : h == 2 ? o.hs2 : h == 3 ? o.hs3 : h == 4 ? o.hs4 : o.hs5;   // [rest-d]
-        public static int HV(ref TO o, int h) => h == 0 ? o.hv0 : h == 1 ? o.hv1 : h == 2 ? o.hv2 : h == 3 ? o.hv3 : h == 4 ? o.hv4 : o.hv5;   // [rest-d]
-        public static int HN(ref TO o, int h) => h == 0 ? o.hn0 : h == 1 ? o.hn1 : h == 2 ? o.hn2 : h == 3 ? o.hn3 : h == 4 ? o.hn4 : o.hn5;   // [rest-d]
-        public static int HMx(ref TO o, int h) => h == 0 ? o.hm0 : h == 1 ? o.hm1 : h == 2 ? o.hm2 : h == 3 ? o.hm3 : h == 4 ? o.hm4 : o.hm5;   // [rest-d]
-        public static int HMn(ref TO o, int h) => h == 0 ? o.hl0 : h == 1 ? o.hl1 : h == 2 ? o.hl2 : h == 3 ? o.hl3 : h == 4 ? o.hl4 : o.hl5;   // [rest-d]
-        public static int HB(ref TO o, int h) => h == 0 ? o.hb0 : h == 1 ? o.hb1 : h == 2 ? o.hb2 : h == 3 ? o.hb3 : h == 4 ? o.hb4 : o.hb5;   // [rest-d]
-        /// <summary>撃を 1 つ後ろへ足す (4 つまで持つ・5 つ目からは数だけ進める = 見張り)。 mn / mx = その端子に挿した振った目の最小・最大。</summary>
+        static int HS(ref TO o, int h) => h == 0 ? o.hs0 : h == 1 ? o.hs1 : h == 2 ? o.hs2 : h == 3 ? o.hs3 : h == 4 ? o.hs4 : h == 5 ? o.hs5 : h == 6 ? o.hs6 : h == 7 ? o.hs7 : o.hs8;   // [rest-d]
+        public static int HV(ref TO o, int h) => h == 0 ? o.hv0 : h == 1 ? o.hv1 : h == 2 ? o.hv2 : h == 3 ? o.hv3 : h == 4 ? o.hv4 : h == 5 ? o.hv5 : h == 6 ? o.hv6 : h == 7 ? o.hv7 : o.hv8;   // [rest-d]
+        public static int HN(ref TO o, int h) => h == 0 ? o.hn0 : h == 1 ? o.hn1 : h == 2 ? o.hn2 : h == 3 ? o.hn3 : h == 4 ? o.hn4 : h == 5 ? o.hn5 : h == 6 ? o.hn6 : h == 7 ? o.hn7 : o.hn8;   // [rest-d]
+        public static int HMx(ref TO o, int h) => h == 0 ? o.hm0 : h == 1 ? o.hm1 : h == 2 ? o.hm2 : h == 3 ? o.hm3 : h == 4 ? o.hm4 : h == 5 ? o.hm5 : h == 6 ? o.hm6 : h == 7 ? o.hm7 : o.hm8;   // [rest-d]
+        public static int HMn(ref TO o, int h) => h == 0 ? o.hl0 : h == 1 ? o.hl1 : h == 2 ? o.hl2 : h == 3 ? o.hl3 : h == 4 ? o.hl4 : h == 5 ? o.hl5 : h == 6 ? o.hl6 : h == 7 ? o.hl7 : o.hl8;   // [rest-d]
+        public static int HB(ref TO o, int h) => h == 0 ? o.hb0 : h == 1 ? o.hb1 : h == 2 ? o.hb2 : h == 3 ? o.hb3 : h == 4 ? o.hb4 : h == 5 ? o.hb5 : h == 6 ? o.hb6 : h == 7 ? o.hb7 : o.hb8;   // [rest-d]
+        /// <summary>撃を 1 つ後ろへ足す (9 つまで持つ・10 つ目からは数だけ進める = 見張り)。 mn / mx = その端子に挿した振った目の最小・最大。</summary>
         static void PushHit(ref TO o, int hv, int hn, int sl, int mn, int mx)
         {
             int k = o.nHit;
@@ -341,6 +344,9 @@ namespace GpuSim
             else if (k == 3) { o.hv3 = hv; o.hn3 = hn; o.hs3 = sl; o.hl3 = mn; o.hm3 = mx; }
             else if (k == 4) { o.hv4 = hv; o.hn4 = hn; o.hs4 = sl; o.hl4 = mn; o.hm4 = mx; }   // [rest-d]
             else if (k == 5) { o.hv5 = hv; o.hn5 = hn; o.hs5 = sl; o.hl5 = mn; o.hm5 = mx; }   // [rest-d]
+            else if (k == 6) { o.hv6 = hv; o.hn6 = hn; o.hs6 = sl; o.hl6 = mn; o.hm6 = mx; }   // [rest-d]
+            else if (k == 7) { o.hv7 = hv; o.hn7 = hn; o.hs7 = sl; o.hl7 = mn; o.hm7 = mx; }   // [rest-d]
+            else if (k == 8) { o.hv8 = hv; o.hn8 = hn; o.hs8 = sl; o.hl8 = mn; o.hm8 = mx; }   // [rest-d]
             o.nHit++;
         }
         /// <summary>端子 sl に挿した振った目の最小・最大 (BleedCore・CritCore.HitFaceMax は振った目 = 〈号令の剣〉の +1 の前で見る)。</summary>
@@ -452,18 +458,26 @@ namespace GpuSim
                 if (b >= 0 && b != p0) { if (np == 0) p0 = b; else p1 = b; np++; }
                 if (c >= 0 && c != (np == 2 ? p1 : p0)) { if (np == 0) p0 = c; else if (np == 1) p1 = c; else p2 = c; np++; }
             }
-            // ── 3. 充電の支払い (場の順・足りなければ不発・CostNow は素通し = 充電の Tables の見張り) ──
+            // ── 3. 充電の支払い (場の順・〈雷撃〉〈大結界〉は不足でも不発にせず素の効果で発動・CostNow は素通し) ──
             int charge = env.charge;
+            uint fPaidMask = 0u;
             for (int pi = 0; pi < np; pi++)
             {
                 int sl = PS(pi, p0, p1, p2);
                 if (!Plugged(ref o, sl)) continue;
                 int g = Glob(ref s, PG(ref board, sl));
                 int cost = CF(T, g, CF_Cost);
-                if (CF(T, g, CF_Eff) == E_BigDischarge) { if (charge <= 0) Unplug(ref o, sl); continue; }
+                int eff3 = CF(T, g, CF_Eff);
+                if (eff3 == E_BigDischarge) { if (charge <= 0) Unplug(ref o, sl); continue; }
                 if (cost <= 0) continue;
-                if (charge < cost) { Unplug(ref o, sl); continue; }
+                if (charge < cost)
+                {
+                    if (eff3 != E_DischargeTube && eff3 != E_Breaker) Unplug(ref o, sl);
+                    continue;
+                }
                 Pay(ref o, ref charge, cost, env.capSim);
+                if (eff3 == E_DischargeTube || eff3 == E_Breaker) o.dgGenSpend += cost;
+                fPaidMask |= 1u << sl;
             }
             // ── 4. 〈火葬の剣〉〈影写し〉の対象なし・発動の条件・〈一刀両断〉 ──
             for (int pi = 0; pi < np; pi++)
@@ -478,7 +492,7 @@ namespace GpuSim
                 int sl = PS(pi, p0, p1, p2);
                 if (!Plugged(ref o, sl)) continue;
                 int e = CFL(T, ref s, PG(ref board, sl), CF_Eff);
-                bool ok = e == E_FirstAid ? env.hpLost != 0 : e == E_ReliefValve ? env.eAtk > 0 : e == E_BurnSlash ? st.disposedTotal >= 1 : true;   // SituationOk
+                bool ok = e == E_Charge ? env.prevHpLoss > 0 : e == E_FirstAid ? env.hpLost != 0 : e == E_ReliefValve ? env.eAtk > 0 : e == E_BurnSlash ? st.disposedTotal >= 1 : true;   // SituationOk
                 if (!ok) Unplug(ref o, sl);
             }
             if (np > 1)
@@ -520,33 +534,47 @@ namespace GpuSim
                 if (gearHere) sum += gearPip * num;
                 int raw = sum;
                 if (kind == KAttack) sum *= pipMul;
+                bool heavyDie = s.dieK == AxDie.K_Heavy && env.heavy != 0 && (kind == KAttack || kind == KBlock);
+                if (heavyDie) sum *= 2;
                 if (eff == E_Deathwish)
                 {
-                    int cost = (sum + 1) / 2;
+                    int cost = up ? TerminalCards.DeathwishHpCostUp : TerminalCards.DeathwishHpCost;
                     if (cost > env.hp - 1 - o.selfDamage) { Unplug(ref o, sl); continue; }
                     o.selfDamage += cost;
-                    if (up) o.killRefund += cost;
+                    o.killRefund += cost;
                 }
                 int paidAll = 0;
                 if (eff == E_BigDischarge) { paidAll = charge; Pay(ref o, ref charge, charge, env.capSim); }
                 o.fired |= 1u << sl;
+                if (heavyDie) o.dieHit = 1;
                 if (gearHere) { gearUsed = true; o.gearUsed = 1; }
                 if (!basic) o.firedNonBasic++;
-                if (kind == KAttack) { o.attackDice += num; o.attackPips += raw; }
+                if (kind == KAttack) { o.attackDice += num; o.attackPips += raw; o.atkCards++; }
                 else if (kind == KBlock) { o.blockDice += num; o.blockTerminals++; }
-                else if (kind == KCharge) o.chargeDice += num;
                 else o.supportDice += num;
                 int times = doubler && eff != E_Doubler ? 2 : 1;
                 int atkBefore = o.attackAdd, blkBefore = o.blockAdd, fBefore = st.foundry;
                 int emp = eff == E_Copier || eff == E_BurnOut ? Empty(T, ref s, ref board, m, ref o, sl, tgt) : -1;
-                for (int t = 0; t < times; t++) Effect(T, ref st, ref o, ref env, eff, up, g, sum, raw, num, paidAll, ref charge, emp);
+                bool chargePaid = ((fPaidMask >> sl) & 1u) != 0u;
+                for (int t = 0; t < times; t++) Effect(T, ref st, ref o, ref env, eff, up, g, sum, raw, num, paidAll, chargePaid, ref charge, emp);
                 if ((fl & FL_Disp) != 0) o.disposedNow++;
                 if ((s.dkf & (int)DeckItems.Mold) != 0 && CF(T, g, CF_Cond) != 0)      // 〈型合わせの古鍵〉(TerminalCards.cs:1057): 条件のある端子の攻撃・ブロック +6・補助はブロック +8 (撃に入る = 下の PushHit の前)
                 {
                     if (kind == KAttack) o.attackAdd += TerminalCards.MoldBonus; else if (kind == KBlock) o.blockAdd += TerminalCards.MoldBonus; else if (kind == (int)TerminalKind.Support) o.blockAdd += TerminalCards.MoldSupportBlock;
                 }
                 foundryNow += st.foundry - fBefore;
-                if (kind == KAttack) { FaceOf(ref o, nd, d0, d1, d2, sl, out int mn, out int mx); PushHit(ref o, o.attackAdd - atkBefore, num, sl, mn, mx); }
+                if (kind == KAttack)
+                {
+                    FaceOf(ref o, nd, d0, d1, d2, sl, out int mn, out int mx);
+                    int hitGain = o.attackAdd - atkBefore;
+                    if (num >= 2 && (eff == E_Twin || eff == E_TwinShot))
+                    {
+                        int h1 = (hitGain + 1) / 2, h2 = hitGain - h1;
+                        PushHit(ref o, h1, 1, sl, mn, mx);
+                        PushHit(ref o, h2, 1, sl, mn, mx);
+                    }
+                    else PushHit(ref o, hitGain, num, sl, mn, mx);
+                }
                 // 発動の並び (o.fired・場の順) と 5c の控え (fSum・fRaw・fNum・atkD・blkD)。 発動は挿した端子だけなので出目の数 (3) まで
                 int fa = o.attackAdd - atkBefore, fb = o.blockAdd - blkBefore;
                 if (o.nF == 0) { o.fs0 = sl; o.fsum0 = sum; o.fraw0 = raw; o.fnum0 = num; o.fatk0 = fa; o.fblk0 = fb; }
@@ -563,13 +591,13 @@ namespace GpuSim
                 if ((cf & (int)ChargeItems.Fork) != 0)
                 {
                     int f = Best(T, ref s, ref board, ref o, 0, env.eAtk);
-                    if (f >= 0 && charge >= env.forkCost) { Pay(ref o, ref charge, env.forkCost, env.capSim); Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, ref charge); o.cFired |= AxCharge.Bit(AxCharge.Fork); }
+                    if (f >= 0 && charge >= env.forkCost) { Pay(ref o, ref charge, env.forkCost, env.capSim); Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, fPaidMask, ref charge); o.cFired |= AxCharge.Bit(AxCharge.Fork); }
                 }
                 if ((cf & (int)ChargeItems.Rod) != 0 && env.eAtk > 0 && charge >= ChargeCore.RodCost)
                 {
                     Pay(ref o, ref charge, ChargeCore.RodCost, env.capSim); o.takenFlatCut += ChargeCore.RodCut; o.cFired |= AxCharge.Bit(AxCharge.Rod);
                     int f = Best(T, ref s, ref board, ref o, 2, env.eAtk);
-                    if (f >= 0) Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, ref charge);
+                    if (f >= 0) Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, fPaidMask, ref charge);
                 }
                 if ((cf & (int)ChargeItems.Drum) != 0 && o.nHit > 0 && charge >= ChargeCore.OverclockNeed)
                 {
@@ -583,8 +611,8 @@ namespace GpuSim
                     if (f >= 0)
                     {
                         o.cFired |= AxCharge.Bit(AxCharge.Whip);
-                        Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, ref charge);
-                        if (had && env.spendsTurn + o.nPays >= ChargeCore.WhipSpendsSecond) Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, ref charge);
+                        Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, fPaidMask, ref charge);
+                        if (had && env.spendsTurn + o.nPays >= ChargeCore.WhipSpendsSecond) Refire(T, ref s, ref st, ref o, ref env, ref board, m, nd, d0, d1, d2, tgt, f, fPaidMask, ref charge);
                     }
                 }
             }
@@ -608,8 +636,6 @@ namespace GpuSim
                 }
                 if ((pf & (int)PoisonItems.Taster) != 0 && o.attackDice > 0 && o.blockDice > 0) { o.poison += PoisonCore.TasterPoison; o.heal += PoisonCore.TasterHeal; }
                 if ((pf & (int)PoisonItems.Thorn) != 0 && o.blockDice > 0) o.blockAdd += PoisonCore.ThornBlock;
-                if ((pf & (int)PoisonItems.Mantle) != 0 && env.ePoison >= PoisonCore.MantleNeed) { o.takenMul = FX.Mul(o.takenMul, FX.Div((float)(100 - PoisonCore.MantleCutPct), 100f)); o.mantle = 1; }
-                if ((pf & (int)PoisonItems.Blowpipe) != 0 && env.ePoison >= PoisonCore.BlowpipeIgnoreAt) { o.ignoreDef = 1; o.blowpipe = 1; }
             }
             // ── 5e. シールドの品 (ShieldCore.ApplyToTerminals) ──
             if (s.shf != 0) o.shield += AxShield.Hits5e(s.shf, o.blockDice, nd, env.eAtk);
@@ -618,10 +644,10 @@ namespace GpuSim
             {
                 int aFired = 0;
                 for (int f = 0; f < o.nF; f++) if (CFL(T, ref s, PG(ref board, FS(ref o, f)), CF_Kind) == KAttack) aFired++;
-                int nh = o.nHit < 6 ? o.nHit : 6;   // [rest-d]
-                AxBleed.Hits5f(s.bf, env.eBleed, env.eHp, env.eMax, nh, aFired, o.hl0, o.hm0, o.hl1, o.hm1, o.hl2, o.hm2, o.hl3, o.hm3, o.hl4, o.hm4, o.hl5, o.hm5,   // [rest-d]
-                               out int a0, out int a1, out int a2, out int a3, out int a4, out int a5, out o.hb0, out o.hb1, out o.hb2, out o.hb3, out o.hb4, out o.hb5);   // [rest-d]
-                o.hv0 += a0; o.hv1 += a1; o.hv2 += a2; o.hv3 += a3; o.hv4 += a4; o.hv5 += a5; o.attackAdd += a0 + a1 + a2 + a3 + a4 + a5;   // [rest-d]
+                int nh = o.nHit < 9 ? o.nHit : 9;   // [rest-d]
+                AxBleed.Hits5f(s.bf, env.eBleed, env.eHp, env.eMax, nh, aFired, o.hl0, o.hm0, o.hl1, o.hm1, o.hl2, o.hm2, o.hl3, o.hm3, o.hl4, o.hm4, o.hl5, o.hm5, o.hl6, o.hm6, o.hl7, o.hm7, o.hl8, o.hm8,   // [rest-d]
+                               out int a0, out int a1, out int a2, out int a3, out int a4, out int a5, out int a6, out int a7, out int a8, out o.hb0, out o.hb1, out o.hb2, out o.hb3, out o.hb4, out o.hb5, out o.hb6, out o.hb7, out o.hb8);   // [rest-d]
+                o.hv0 += a0; o.hv1 += a1; o.hv2 += a2; o.hv3 += a3; o.hv4 += a4; o.hv5 += a5; o.hv6 += a6; o.hv7 += a7; o.hv8 += a8; o.attackAdd += a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8;   // [rest-d]
             }
             // ── 5g. 臨界の品 (HeatCore.ApplyToTerminals): 〈燻りの革胸当て〉のブロック (発動・再起動した防御の端子)・〈燧石の指輪〉 (臨界は ApplyTerminalOutcome の AddWiredHeat) ──
             if (s.hf != 0)
@@ -674,7 +700,7 @@ namespace GpuSim
                 int cEach = Chal.BladeAtk(s.chal.bufT) + (s.bActive != 0 ? Chal.PursuitAtk(s.chal.bufT) : 0);
                 if (cEach > 0 && o.nHit > 0)
                 {
-                    o.hv0 += cEach; if (o.nHit > 1) o.hv1 += cEach; if (o.nHit > 2) o.hv2 += cEach; if (o.nHit > 3) o.hv3 += cEach; if (o.nHit > 4) o.hv4 += cEach; if (o.nHit > 5) o.hv5 += cEach;
+                    o.hv0 += cEach; if (o.nHit > 1) o.hv1 += cEach; if (o.nHit > 2) o.hv2 += cEach; if (o.nHit > 3) o.hv3 += cEach; if (o.nHit > 4) o.hv4 += cEach; if (o.nHit > 5) o.hv5 += cEach; if (o.nHit > 6) o.hv6 += cEach; if (o.nHit > 7) o.hv7 += cEach; if (o.nHit > 8) o.hv8 += cEach;
                     o.attackAdd += cEach * o.nHit;
                 }
                 int db = Chal.DisposeBlock(s.chal.bufT);
@@ -682,7 +708,7 @@ namespace GpuSim
                 int fsb = st.tturn == 1 ? Chal.FirstStrikeBleed(s.chal.bufT) : 0;
                 if (fsb > 0 && o.nHit > 0)
                 {
-                    o.hb0 += fsb; if (o.nHit > 1) o.hb1 += fsb; if (o.nHit > 2) o.hb2 += fsb; if (o.nHit > 3) o.hb3 += fsb; if (o.nHit > 4) o.hb4 += fsb; if (o.nHit > 5) o.hb5 += fsb;
+                    o.hb0 += fsb; if (o.nHit > 1) o.hb1 += fsb; if (o.nHit > 2) o.hb2 += fsb; if (o.nHit > 3) o.hb3 += fsb; if (o.nHit > 4) o.hb4 += fsb; if (o.nHit > 5) o.hb5 += fsb; if (o.nHit > 6) o.hb6 += fsb; if (o.nHit > 7) o.hb7 += fsb; if (o.nHit > 8) o.hb8 += fsb;
                 }
             }
         }
@@ -705,16 +731,30 @@ namespace GpuSim
         }
 
         /// <summary>5c の Refire: 発動した端子 (発動の並びの f 番目) の効果を、 控えた量でもう 1 回 (倍化は掛けない・攻撃の端子なら撃を後ろへ 1 つ)。</summary>
-        static void Refire(ArrayView<int> T, ref St s, ref TS st, ref TO o, ref TEnv env, ref Pk board, int m, int nd, int d0, int d1, int d2, ulong tgt, int f, ref int charge)
+        static void Refire(ArrayView<int> T, ref St s, ref TS st, ref TO o, ref TEnv env, ref Pk board, int m, int nd, int d0, int d1, int d2, ulong tgt, int f, uint fPaidMask, ref int charge)
         {
             int sl = FS(ref o, f), g = Glob(ref s, PG(ref board, sl));
             int eff = CF(T, g, CF_Eff), kind = CF(T, g, CF_Kind);
             bool up = (CF(T, g, CF_Flags) & FL_Up) != 0;
             int a0 = o.attackAdd, b0 = o.blockAdd;
             int emp = eff == E_Copier || eff == E_BurnOut ? Empty(T, ref s, ref board, m, ref o, sl, tgt) : -1;
+            int fnum = f == 0 ? o.fnum0 : f == 1 ? o.fnum1 : o.fnum2;
+            bool chargePaid = ((fPaidMask >> sl) & 1u) != 0u;
             Effect(T, ref st, ref o, ref env, eff, up, g, f == 0 ? o.fsum0 : f == 1 ? o.fsum1 : o.fsum2, f == 0 ? o.fraw0 : f == 1 ? o.fraw1 : o.fraw2,
-                   f == 0 ? o.fnum0 : f == 1 ? o.fnum1 : o.fnum2, 0, ref charge, emp);
-            if (kind == KAttack) { FaceOf(ref o, nd, d0, d1, d2, sl, out int mn, out int mx); PushHit(ref o, o.attackAdd - a0, 0, sl, mn, mx); o.nRbA++; }
+                   fnum, 0, chargePaid, ref charge, emp);
+            if (kind == KAttack)
+            {
+                FaceOf(ref o, nd, d0, d1, d2, sl, out int mn, out int mx);
+                int hitGain = o.attackAdd - a0;
+                if (fnum >= 2 && (eff == E_Twin || eff == E_TwinShot))
+                {
+                    int h1 = (hitGain + 1) / 2, h2 = hitGain - h1;
+                    PushHit(ref o, h1, 0, sl, mn, mx);
+                    PushHit(ref o, h2, 0, sl, mn, mx);
+                    o.nRbA += 2;
+                }
+                else { PushHit(ref o, hitGain, 0, sl, mn, mx); o.nRbA++; }
+            }
             else if (kind == KBlock) { o.blockTerminals++; o.nRebBlk++; }
             int da = o.attackAdd - a0, db = o.blockAdd - b0;
             if (f == 0) { o.fatk0 += da; o.fblk0 += db; } else if (f == 1) { o.fatk1 += da; o.fblk1 += db; } else { o.fatk2 += da; o.fblk2 += db; }
@@ -747,7 +787,7 @@ namespace GpuSim
         }
 
         /// <summary>TerminalCards.Effect (:1458)。 emp = 〈影写し〉〈火葬の剣〉の対象 (呼び手が Empty で決めた)。</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)] static void Effect(ArrayView<int> T, ref TS st, ref TO o, ref TEnv env, int id, bool up, int g, int sum, int raw, int num, int paidAll, ref int charge, int emp)
+        [MethodImpl(MethodImplOptions.NoInlining)] static void Effect(ArrayView<int> T, ref TS st, ref TO o, ref TEnv env, int id, bool up, int g, int sum, int raw, int num, int paidAll, bool chargePaid, ref int charge, int emp)
         {
             int p1 = up ? TerminalCards.UpPip : 0, p2 = up ? TerminalCards.UpPipBlock2 : 0;
             switch (id)
@@ -756,14 +796,30 @@ namespace GpuSim
                 case E_Relay: case E_Grinder: case E_Counter: o.attackAdd += sum; break;
                 case E_Twin: o.attackAdd += sum + (num >= 2 ? (up ? TerminalCards.TwinPairBonusUp : TerminalCards.TwinPairBonus) : 0); break;
                 case E_Harvester: o.attackAdd += sum; o.killMaxHp += up ? TerminalCards.HarvesterMaxHpUp : TerminalCards.HarvesterMaxHp; break;
-                case E_LootBox: o.attackAdd += sum; o.killGold += up ? TerminalCards.LootGoldUp : TerminalCards.LootGold; break;
+                case E_LootBox: o.attackAdd += sum + (up ? TerminalCards.LootAttackUp : TerminalCards.LootAttack); o.killGold += up ? TerminalCards.LootGoldUp : TerminalCards.LootGold; break;
                 case E_Stripper: o.attackAdd += sum; o.killChoices += up ? TerminalCards.StripperChoicesUp : TerminalCards.StripperChoices; break;
                 case E_Block: o.blockAdd += sum + p1; break;
-                case E_Charge: o.chargeAdd += sum + p1; break;
-                case E_Igniter: o.attackAdd += up ? TerminalCards.IgniterAttackUp : TerminalCards.IgniterAttack; break;
+                case E_Charge:
+                {
+                    if (env.prevHpLoss > 0 && sum > 0)
+                    {
+                        int pct = sum * (up ? TerminalCards.FirstAidBasicPctUp : TerminalCards.FirstAidBasicPct);
+                        if (pct > 100) pct = 100;
+                        int h = (env.prevHpLoss * pct + 50) / 100;
+                        if (h < 1) h = 1;
+                        if (h > env.prevHpLoss) h = env.prevHpLoss;
+                        int can = env.prevHpLoss - o.faBasicHeal;
+                        if (can < 0) can = 0;
+                        int add = h < can ? h : can;
+                        o.faBasicHeal += add;
+                        o.heal += add;
+                    }
+                    break;
+                }
+                case E_Igniter: o.attackAdd += up ? TerminalCards.IgniterAttackUp : TerminalCards.IgniterAttack; o.bossGaugeAdd += up ? TerminalCards.IgniterGaugeUp : TerminalCards.IgniterGauge; break;
                 case E_Detector: o.attackAdd += sum * TerminalCards.DetectorMul + (up ? TerminalCards.DetectorBonusUp : 0); break;
-                case E_DischargeTube: o.attackAdd += sum * TerminalCards.DischargeMul; break;
-                case E_Deathwish: o.attackAdd += sum * TerminalCards.DeathwishMul; break;
+                case E_DischargeTube: o.attackAdd += chargePaid ? sum * TerminalCards.DischargeMul : sum; break;
+                case E_Deathwish: o.attackAdd += sum * (up ? TerminalCards.DeathwishMulUp : TerminalCards.DeathwishMul); break;
                 case E_Oscillator:
                     // 連続は 1 ターンに 1 つだけ進める (oscCounted / oscCountedUp)
                     if (up)
@@ -783,37 +839,45 @@ namespace GpuSim
                 case E_Parry:
                 {
                     o.blockAdd += sum + p1; o.parryBlock += sum + p1;
+                    int mp = up ? TerminalCards.ParryMulPctUp : TerminalCards.ParryMulPct;
+                    if (mp > o.parryMulPct) o.parryMulPct = mp;
                     int ea = env.eAtk > 0 ? env.eAtk : 0;
-                    int est = (o.parryBlock < ea ? o.parryBlock : ea) - o.parryStore;
+                    int est = (o.parryBlock < ea ? o.parryBlock : ea) * o.parryMulPct / 100 - o.parryStore;
                     st.storedNext += est; o.parryStore += est; break;
                 }
-                case E_Breaker: o.enemyAtkMul = FX.Mul(o.enemyAtkMul, 1f - TerminalCards.BreakerCutPct / 100f); break;
+                case E_Breaker: o.blockAdd += sum; if (chargePaid) o.enemyAtkMul = FX.Mul(o.enemyAtkMul, 1f - TerminalCards.BreakerCutPct / 100f); break;
                 case E_Rectifier: o.blockAdd += sum; o.chargeAdd += sum * TerminalCards.RectifierMul + (up ? TerminalCards.RectifierBonusUp : TerminalCards.RectifierBonus); break;
-                case E_Battery: o.blockAdd += sum; o.chargeAdd += sum + (up ? TerminalCards.BatteryBonusUp : TerminalCards.BatteryBonus); break;
+                case E_Battery: o.blockAdd += sum; o.chargeAdd += sum + (up ? TerminalCards.BatteryBonusUp : TerminalCards.BatteryBonus); st.extraNext += 1; break;
                 case E_Heal: o.heal += sum * TerminalCards.HealMul; if (up) o.shield += TerminalCards.HealShieldUp; break;   // HealMulNow = HealMul (測定の口なし・CPU の見張り)
-                case E_Capacitor: o.blockAdd += sum; st.stored += TerminalCards.CapacitorAttack * GaugeOf(T, ref st, g, sum, 0x7FFFFFFF); break;
+                case E_Capacitor: o.blockAdd += sum; st.stored += sum * (up ? TerminalCards.CapacitorMulUp : TerminalCards.CapacitorMul); break;
                 case E_Arrester: o.blockAdd += sum + p1; if (GaugeOf(T, ref st, g, sum, 0x7FFFFFFF) > 0) o.takenMul = FX.Mul(o.takenMul, 0.5f); break;
-                case E_Transformer: o.attackAdd += sum + p2; o.blockAdd += sum * TerminalCards.TransformerBlockMul; break;
+                case E_Transformer: o.blockAdd += sum; o.attackAdd += sum * 4 + p2; break;
                 case E_Switchboard: o.blockAdd += sum + p2; st.extraNext += up ? TerminalCards.SwitchboardDrawUp : TerminalCards.SwitchboardDraw; break;
-                case E_Amplifier: o.damageMul = FX.Mul(o.damageMul, FX.Add(1f, FX.Mul(TerminalCards.AmplifierPerPip, (float)sum))); break;
+                case E_Amplifier:
+                {
+                    o.attackAdd += sum;
+                    float add = FX.Mul(TerminalCards.AmplifierPerPip, (float)sum);
+                    st.battleOutPct = FX.Add(st.battleOutPct, add);
+                    o.outPct = FX.Add(o.outPct, add);
+                    break;
+                }
                 case E_VacuumTube: o.forceCrit = 1; o.critAdd = FX.Add(o.critAdd, up ? TerminalCards.VacuumCritMultUp : TerminalCards.VacuumCritMult); break;
-                case E_Resonator: o.damageMul = FX.Mul(o.damageMul, TerminalCards.ResonatorMul); break;
+                case E_Resonator: o.attackAdd += sum; o.damageMul = FX.Mul(o.damageMul, TerminalCards.ResonatorMul); break;
                 case E_Foundry:
                 {
                     o.blockAdd += sum;
-                    int got = GaugeOf(T, ref st, g, sum, TerminalCards.FoundryMaxPerTurn - st.foundryTurn);
-                    st.foundryTurn += got; st.foundry += got; break;
+                    st.foundry += TerminalCards.FoundryPipGain; break;
                 }
-                case E_Coolant: o.blockAdd += (sum + 1) / 2; o.retreat += GaugeOf(T, ref st, g, sum, 0x7FFFFFFF); break;
+                case E_Coolant: o.blockAdd += sum; o.retreat += GaugeOf(T, ref st, g, sum, 0x7FFFFFFF); break;
                 case E_Clock: o.escClock += sum; break;   // [rest-c] 時計の賽の〈時計〉(TerminalCards.cs:1524)
                 case E_Preheater: o.blockAdd += sum + p2; st.ignNext = 1; break;
                 case E_Mains: o.attackAdd += sum + TerminalCards.MainsPerUse * st.mains; st.mains++; break;
                 case E_TwinShot: o.attackAdd += sum * (up ? TerminalCards.TwinShotMulUp : TerminalCards.TwinShotMul); break;
                 case E_Whet:
-                    o.attackAdd += sum + env.whet; o.killWhet += TerminalCards.WhetGain;   // env.whetBonus = run.terminalWhetBonus (1 戦闘 = 1 ランの始めは 0・ヴェスカの段の撃破で増える = 第 4 波)
-                    if (up && env.eMax > 0 && env.eHp * 2 <= env.eMax) o.attackAdd += TerminalCards.WhetLowHpAttackUp;
+                    o.attackAdd += sum + env.whet; o.killWhet += up ? TerminalCards.WhetGainUp : TerminalCards.WhetGain;
+                    if (env.eMax > 0 && env.eHp * 2 <= env.eMax) o.attackAdd += up ? TerminalCards.WhetLowHpAttackUp : TerminalCards.WhetLowHpAttack;
                     break;
-                case E_Doubler: o.chargeAdd += sum; break;
+                case E_Doubler: break;
                 case E_Retainer: o.blockAdd += sum + p2; o.recall = 1; break;   // 手札の持ち越しの規則: 捨て札から 1 枚戻す
                 case E_StopSignal: o.stunNext = 1; if (up) o.blockAdd += sum; break;
                 case E_Fork: o.attackAdd += sum; o.blockAdd += sum + p1; break;
@@ -843,14 +907,14 @@ namespace GpuSim
                 case E_Piercer: o.attackAdd += sum * (up ? TerminalCards.PiercerMulUp : TerminalCards.PiercerMul); o.ignoreDef = 1; break;
                 case E_ReliefValve: o.takenMul = FX.Mul(o.takenMul, 1f - TerminalCards.ReliefCutPct / 100f); if (up) o.shield += TerminalCards.ReliefShieldUp; break;
                 case E_FirstAid: { int h = sum * TerminalCards.FirstAidMul + (up ? TerminalCards.FirstAidBonusUp : 0); o.heal += h; if (up) o.overheal += h; break; }
-                case E_FullCharge: o.chargeFill = 1; if (up) o.capAdd += TerminalCards.FullChargeCapUp; break;
-                case E_CoolShot: o.retreat++; if (up) o.blockAdd += sum; break;
-                case E_Copier: o.copyTarget = emp; o.chargeAdd += sum + p2; break;
+                case E_FullCharge: o.chargeFill = 1; o.capAdd += up ? TerminalCards.FullChargeCapUp * 2 : TerminalCards.FullChargeCapUp; break;
+                case E_CoolShot: o.retreat++; o.blockAdd += up ? sum * 2 : sum; break;
+                case E_Copier: o.copyTarget = emp; o.blockAdd += sum + p2; break;
                 case E_BurnOut: o.attackAdd += sum * (up ? TerminalCards.BurnOutMulUp : TerminalCards.BurnOutMul); o.burnTarget = emp; break;
                 case E_BurnSlash: o.attackAdd += sum * (up ? TerminalCards.BurnSlashMulUp : TerminalCards.BurnSlashMul) + st.disposedTotal * (up ? TerminalCards.BurnSlashPerUp : TerminalCards.BurnSlashPer); break;
-                case E_Reload: o.chargeAdd += sum + p2; break;
+                case E_Reload: o.blockAdd += sum + p2; break;
                 case E_OneCut: o.attackAdd += sum * (up ? TerminalCards.OneCutMulUp : TerminalCards.OneCutMul); o.ignoreDef = 1; break;
-                case E_Bell: st.bells++; o.chargeAdd += sum + p2; break;
+                case E_Bell: st.bells++; o.blockAdd += sum + p2; break;
                 case E_Mikiri: o.blockAdd += (sum + TerminalCards.MikiriBonus) * (env.heavy != 0 ? 2 : 1); break;   // 大技のターンは ×2 (TerminalCards.cs:1572)
                 case E_Crush: o.attackAdd += sum * TerminalCards.CrushMul + p2; break;   // 混乱の満ちたターンの追加は通常の敵に無い
                 case E_ReloadStand: o.blockAdd += up ? sum : (sum + 1) / 2; break;
@@ -861,7 +925,7 @@ namespace GpuSim
         [MethodImpl(MethodImplOptions.NoInlining)] static void Support6d(ArrayView<int> T, ref St s, ref TS st, ref Pk board, int nd, bool doubler, ref TEnv env, ref TO o)
         {
             AxRole.LoadSup(ref s, out var sup);
-            if (Fx.Owns(ref s, AxWeapon.Muga) && o.nHit >= 2) sup.weaponAtk = 0;
+            if (Fx.Owns(ref s, AxWeapon.Muga) && o.atkCards >= 2) sup.weaponAtk = 0;
             if (sup.turn <= 0) sup.turn = st.tturn > 0 ? st.tturn : 1;
             int simHp = env.eHp > 0 ? env.eHp : int.MaxValue;
             var wiredFx = default(SupportCore.StepEffects);

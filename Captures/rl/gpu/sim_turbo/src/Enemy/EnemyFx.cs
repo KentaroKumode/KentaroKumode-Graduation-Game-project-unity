@@ -63,7 +63,8 @@ namespace GpuSim
                 dmg -= a;
                 if (dmg <= 0) return 0;
             }
-            s.php = s.php - dmg > 0 ? s.php - dmg : 0;
+            int minHp = s.cPain != 0 && s.php > 0 ? 1 : 0;
+            s.php = s.php - dmg > minHp ? s.php - dmg : minHp;
             return dmg;
         }
 
@@ -79,6 +80,8 @@ namespace GpuSim
             {
                 s.php = s.php - 3 > 1 ? s.php - 3 : 1;
                 s.pmax = s.pmax - 3 > 1 ? s.pmax - 3 : 1;
+                RestB.CheckOath(ref s);
+                AxShield.CheckBeat(ref s, T);
                 Mark(ref s, DemonAura);
             }
         }

@@ -111,7 +111,7 @@ namespace AutoTest
             if (o.firedNonBasic >= TerminalCards.SwitchboardNeed && Has(ids, GameLoop.ItemIds.DeckSwitchboard)) perHit += ItemSystem.PassiveSkills.Effects.PrimedSwitchboard.Gauge;
             if (hits == 1 && s.focusCount >= CritCore.FocusNeedCount && Has(ids, GameLoop.ItemIds.CritNick)) once += ItemSystem.PassiveSkills.Effects.NickAppraisal.Gauge;
             if (hits == 1 && s.focusCount >= CritCore.FocusNeedCount && Has(ids, GameLoop.ItemIds.CritHeaven)) once += ItemSystem.PassiveSkills.Effects.HeavenEyeGuard.Gauge;
-            if (hits == 1 && Has(ids, ItemSystem.PassiveSkills.Effects.GaryoTensei.Id))
+            if (o.attackCardCount == 1 && Has(ids, ItemSystem.PassiveSkills.Effects.GaryoTensei.Id))
             {
                 int gp = CombatRules.GaryoPct(ws.atkFaceMax, ws.rolledMax, s.dieMaxFace);
                 if (gp >= ItemSystem.PassiveSkills.Effects.GaryoTensei.FinalPct) once += ItemSystem.PassiveSkills.Effects.GaryoTensei.NotchPct;
@@ -132,7 +132,7 @@ namespace AutoTest
             int k = rolls.Length;
             var ws = WiredSums.None();
             // ---- 今ターンの合計と個数 (本体 CombatManager.Turn の「5. 配線」と同じく、 端子の結果から) ----
-            ws.aCount = o.attackDice; ws.bCount = o.blockDice; ws.aHits = o.attackHits.Count;
+            ws.aCount = o.attackDice; ws.bCount = o.blockDice; ws.aHits = o.attackHits.Count; ws.aCards = o.attackCardCount;
             ws.aSum = o.attackAdd; ws.blockRaw = o.blockAdd; ws.chargeRaw = o.chargeAdd;
             for (int i = 0; i < k && i < o.kindOfDie.Length; i++)
             {
@@ -149,7 +149,7 @@ namespace AutoTest
             }
             //   武器の配線の後のブロック (2026-11-22): 竜閃〈無我無心〉攻撃の端子 1 枚なら防御の出目 1 個 +3 / 短剣〈連刃〉追撃するターン +4。
             //   shortcut: 本体は品のブロック (遺物 % の後) に足すが、 ここは端子のブロックに足す (遺物・大罪の % がずれる)
-            if (s.rung.muga && ws.aHits == 1) ws.blockRaw += CombatSystem.CombatRules.MugaBlock(ws.bCount);
+            if (s.rung.muga && ws.aCards == 1) ws.blockRaw += CombatSystem.CombatRules.MugaBlock(ws.bCount);
             if (s.rung.chainRatePct > 0 && ws.aHits >= ItemSystem.PassiveSkills.Effects.ChainBlade.NeedTerminals) ws.blockRaw += ItemSystem.PassiveSkills.Effects.ChainBlade.Block;
             //   〈狙い目の刻み〉: 撃ごとの挿した目 (本体の撃の輪と同じ CritCore.HitFaceMax)
             if (s.aim && o.attackHits.Count > 0)
@@ -173,9 +173,26 @@ namespace AutoTest
             if (s.needleFirst && !s.readOut && o.attackDice > 0) { ws.forceCrit = true; ws.ignoreDefense = true; }
             ws.shield = o.shield - o.shieldSpend; ws.heal = o.heal; ws.selfDamage = o.selfDamage;
             //   〈応急箱＋〉: 最大 HP を超えた分はシールドになる (本体 ApplyTerminalOutcome と同じ・回復する前の空きを超えた分)
-            if (o.overhealToShield > 0) ws.shield += Math.Max(0, o.overhealToShield - Math.Max(0, env.maxHp - env.hp));
+            int over = o.overhealToShield > 0 ? Math.Max(0, o.overhealToShield - Math.Max(0, env.maxHp - env.hp)) : 0;
+            if (over > 0) ws.shield += over;
             // ---- 端子の解決の外で効く品 (段 3・2026-11-21・_sight)。 量は品の定数を読む (写しを持たない) ----
             var sg = _sight;
+            if (sg.veteran && o.shieldSpend > 0)
+            {
+                int availSh = Math.Max(0, env.shield + over);
+                int spentSh = Math.Min(o.shieldSpend, availSh);
+                if (spentSh > 0)
+                {
+                    int vn = (sg.vetTally + spentSh) / ItemSystem.PassiveSkills.Effects.VeteranPatch.Every
+                           - sg.vetTally / ItemSystem.PassiveSkills.Effects.VeteranPatch.Every;
+                    if (vn > 0)
+                    {
+                        int vNew = Math.Min(ItemSystem.PassiveSkills.Effects.VeteranPatch.Max, sg.vetStk + vn);
+                        int vDelta = vNew - sg.vetStk;
+                        if (vDelta > 0) ws.outPctAdd += vDelta * ItemSystem.PassiveSkills.Effects.VeteranPatch.PctPer;
+                    }
+                }
+            }
             float sightFlat = 0f, sightHp = 0f;      // 与ダメ相当 (下で dw を掛ける) / HP 相当
             if (o.disposedNow > 0)
             {
@@ -199,27 +216,35 @@ namespace AutoTest
             // 〈蓋付きの毒指輪〉＆〈劇毒の火薬庫〉の【起爆】(毒の BOT の規則・2026-11-27):
             //   指輪 = 1〜5 ターン目に毒 26 以上で攻撃の撃があれば自動起爆。
             //   火薬庫 = 1 ターンに与えた毒 8 以上＆敵の毒 18 以上で即座に自動起爆。
-            if (sg.ring || sg.magazine)
+            bool liveMantle = (sg.poisonItems & PoisonItems.Mantle) != 0;
+            bool liveBlowpipe = (sg.poisonItems & PoisonItems.Blowpipe) != 0;
+            if (sg.ring || sg.magazine || liveMantle || liveBlowpipe)
             {
                 int pRel = ItemSystem.PassiveSkills.AxisRules.Count(GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Poison);
                 int ringAdd = o.poison > 0 && (sg.poisonItems & PoisonItems.Ring) != 0 && sg.turn <= PoisonCore.RingAssassinTurns ? PoisonCore.RingBonusPoison : 0;
                 int addedP = o.poison + ringAdd;
                 int pz = env.enemyPoison + addedP;
                 int detN = sg.detonates;
+                bool downOrStagger = s.enemyDown || s.enemyStagger;
                 if (sg.magazine && sg.magGiven + addedP >= PoisonCore.MagazineGiven && pz >= PoisonCore.MagazineMinPoison)
                 {
                     int sp = PoisonCore.Spend(pz);
-                    ws.extraDmg += PoisonCore.Damage(sp, sg.poisonItems, detN, s.enemyDown, sg.enemyMaxHp, 100, sg.turn, pRel);
+                    ws.extraDmg += PoisonCore.Damage(sp, sg.poisonItems, detN, downOrStagger, sg.enemyMaxHp, 100, sg.turn, pRel);
                     ws.takenMul *= (100 + ItemSystem.PassiveSkills.Effects.PoisonMagazine.TakenBonusPct) / 100f;
                     pz -= sp;
                     detN++;
                 }
+                if (liveBlowpipe && pz >= PoisonCore.BlowpipeIgnoreAt)
+                    ws.ignoreDefense = true;
                 if (sg.ring && o.attackHits.Count > 0 && pz >= PoisonCore.RingNeed)
                 {
                     int sp = PoisonCore.Spend(pz);
-                    ws.extraDmg += PoisonCore.Damage(sp, sg.poisonItems, detN, s.enemyDown, sg.enemyMaxHp, 100, sg.turn, pRel);
+                    ws.extraDmg += PoisonCore.Damage(sp, sg.poisonItems, detN, downOrStagger, sg.enemyMaxHp, 100, sg.turn, pRel);
                     ws.takenMul *= (100 + ItemSystem.PassiveSkills.Effects.HollowPoisonRing.TakenBonusPct) / 100f;
+                    pz -= sp;
                 }
+                if (liveMantle && pz >= PoisonCore.MantleNeed)
+                    ws.takenMul *= (100 - PoisonCore.MantleCutPct) / 100f;
             }
             // 〈灼線鞭〉〈焦げ導線〉〈溜め撃ちの誘導コイル〉(2026-11-26 再起動連動強化)
             if ((sg.chargeItems & ChargeItems.Whip) != 0 && o.attackHits.Count > 0 && o.rebooted.Count > 0)
@@ -406,7 +431,7 @@ namespace AutoTest
             {
                 var sup = env.support;
                 if (sup.weaponAtk <= 0 && sup.turn <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
-                if (s.rung.muga && o.attackHits.Count >= 2) sup.weaponAtk = 0;
+                if (s.rung.muga && o.attackCardCount >= 2) sup.weaponAtk = 0;
                 var si = sup.items;
                 if ((si & SupportItems.WatchBow) != 0 && !sup.watchBowArmedTurn && o.blockTerminals > 0)
                 {
@@ -841,7 +866,8 @@ namespace AutoTest
             /// <summary>〈焼き入れの挟み〉: 使い捨て 1 枚あたりの防御無視ダメージ (持っていなければ 0)。</summary>
             public int tongsDmg;
             /// <summary>〈破城斧〉: シールド 15 以上のターン、 撃ごとにシールド 8 を使い その撃の最終与ダメージ +80%・防御無視。</summary>
-            public bool siegeAxe;
+            public bool siegeAxe, veteran;
+            public int vetStk, vetTally;
             /// <summary>〈無害灯〉: 臨界 15 以上なら、 敵の直接攻撃で失う HP を無効にする (1 ターン 1 回・HarmlessLamp.Ready)。</summary>
             public bool lamp;
             /// <summary>臨界の盤面の写し (Kw.HeatState・HeatCore.Forecast に渡す) / 【過熱】/ 前のターンに爆発した / 〈二度目の打金〉〈烈刃〉を持つ。</summary>
@@ -871,6 +897,12 @@ namespace AutoTest
                 if (run == null || ctx == null) return v;
                 if (run.OwnsPassive(ItemIds.DeckTongs)) v.tongsDmg = ItemSystem.PassiveSkills.Effects.TemperTongs.Damage;
                 v.siegeAxe = run.OwnsPassive(ItemSystem.PassiveSkills.Effects.SiegeAxe.Id);
+                v.veteran = run.OwnsPassive("敗残兵の部隊章");
+                if (v.veteran)
+                {
+                    v.vetStk = (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.VeteranPatch.StkKey);
+                    v.vetTally = (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.VeteranPatch.TallyKey);
+                }
                 v.lamp = ItemSystem.PassiveSkills.Effects.HarmlessLamp.Ready(ctx);
                 v.heat = ItemSystem.PassiveSkills.Keywords.Kw.HeatState(ctx);
                 v.overheated = ItemSystem.PassiveSkills.Keywords.Kw.Overheated(ctx);

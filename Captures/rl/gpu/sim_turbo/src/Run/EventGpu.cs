@@ -272,14 +272,36 @@ namespace GpuSim
 
         // ── EventChoiceScorer の GPU 実装 ──
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static float DieRollChance(ref RunSt s, int target, ArrayView<int> ET)
+        public static bool EvalDieRoll2(int d1, int d2, int kind, int target)
         {
-            int o = ET[ETI.O_DieFaces] + s.equippedDiceId * 8;
+            if (kind == 1) return d1 + d2 >= target;
+            if (kind == 2) return d1 + d2 <= target;
+            if (kind == 3) return d1 == target || d2 == target;
+            if (kind == 4) return d1 == d2;
+            if (kind == 5) return (d1 & 1) == 0 && (d2 & 1) == 0;
+            if (kind == 6) return (d1 & 1) != 0 && (d2 & 1) != 0;
+            return d1 >= target;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static float DieRollChance(ref RunSt s, int kind, int target, ArrayView<int> ET)
+        {
+            int o = ET[ETI.O_DieFaces] + s.equippedDiceId * 10;
             int cnt = ET[o];
             if (cnt <= 0) return 0f;
             int ok = 0;
-            for (int i = 0; i < cnt; i++) if (ET[o + 1 + i] >= target) ok++;
-            return (float)ok / cnt;
+            if (kind <= 0)
+            {
+                for (int i = 0; i < cnt; i++) if (ET[o + 1 + i] >= target) ok++;
+                return (float)ok / cnt;
+            }
+            for (int i = 0; i < cnt; i++)
+            {
+                int d1 = ET[o + 1 + i];
+                for (int j = 0; j < cnt; j++)
+                    if (EvalDieRoll2(d1, ET[o + 1 + j], kind, target)) ok++;
+            }
+            return (float)ok / (cnt * cnt);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -524,7 +546,7 @@ namespace GpuSim
                 else if (ty == ET_DieRoll)
                 {
                     int bOff = ET[eo + ETI.EF_BrOff], bCnt = ET[eo + ETI.EF_BrCnt];
-                    float pSuc = DieRollChance(ref s, ET[eo + ETI.EF_Amount], ET);
+                    float pSuc = DieRollChance(ref s, ET[eo + ETI.EF_ParamId], ET[eo + ETI.EF_Amount], ET);
                     float win = 0f, lose = 0f;
                     int worstHp = int.MaxValue, worstMax = wMax, worstProv = wProv;
                     for (int bi = 0; bi < bCnt; bi++)
@@ -720,7 +742,7 @@ namespace GpuSim
                 case ET_HpDelta:
                     s.php += amt;
                     if (s.php < 0) s.php = 0; if (s.php > s.pmax) s.php = s.pmax;
-                    if (amt < 0 && s.php <= 0) return true;
+                    if (amt < 0 && s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT)) return true;
                     break;
                 case ET_HpFullHeal:
                     s.php = s.pmax;
@@ -728,7 +750,7 @@ namespace GpuSim
                 case ET_HpSetTo:
                     s.php = amt;
                     if (s.php < 0) s.php = 0; if (s.php > s.pmax) s.php = s.pmax;
-                    if (s.php <= 0) return true;
+                    if (s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT)) return true;
                     break;
                 case ET_HpHalve:
                 {
@@ -1044,10 +1066,21 @@ namespace GpuSim
                 else if (ty == ET_DieRoll)
                 {
                     int bOff = ET[eo + ETI.EF_BrOff], bCnt = ET[eo + ETI.EF_BrCnt];
-                    int dOff = ET[ETI.O_DieFaces] + s.equippedDiceId * 8;
+                    int dOff = ET[ETI.O_DieFaces] + s.equippedDiceId * 10;
                     int fCnt = ET[dOff];
-                    int face = ET[dOff + 1 + RunRng.Range(ref s.rng, RKTable, RK.EventDieRoll, 0, fCnt)];
-                    int picked = face >= ET[eo + ETI.EF_Amount] ? 0 : 1;
+                    int kind = ET[eo + ETI.EF_ParamId], target = ET[eo + ETI.EF_Amount];
+                    int picked;
+                    if (kind <= 0)
+                    {
+                        int face = ET[dOff + 1 + RunRng.Range(ref s.rng, RKTable, RK.EventDieRoll, 0, fCnt)];
+                        picked = face >= target ? 0 : 1;
+                    }
+                    else
+                    {
+                        int d1 = ET[dOff + 1 + RunRng.Range(ref s.rng, RKTable, RK.EventDieRoll, 0, fCnt)];
+                        int d2 = ET[dOff + 1 + RunRng.Range(ref s.rng, RKTable, RK.EventDieRoll, 0, fCnt)];
+                        picked = EvalDieRoll2(d1, d2, kind, target) ? 0 : 1;
+                    }
                     if (s.ev.pickedBranch < 0) s.ev.pickedBranch = picked;
                     if (picked < bCnt)
                     {

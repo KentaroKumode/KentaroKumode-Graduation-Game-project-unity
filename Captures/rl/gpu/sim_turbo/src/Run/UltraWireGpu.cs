@@ -11,7 +11,7 @@ namespace GpuSim
     {
         public ArrayView<float> W, SF;
         public ArrayView<int> UT, DT, RunIdx, BR, PL, S, SI;
-        public ArrayView<ulong> PC;
+        public ArrayView<ulong> PC, Diag;
         public long plCap;
         public int mode;   // 0 = 切, 1 = 最良の手 (greedy), 2 = 確率で引く (stochastic)
         public int scope;  // bit 0 (1): ボス戦のみ, 0: 基本以外の札を含む全戦闘; bit 1 (2): 拡張装備トークン + 上位10候補

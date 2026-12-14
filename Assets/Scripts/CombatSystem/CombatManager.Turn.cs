@@ -71,16 +71,28 @@ namespace CombatSystem
             var floorMod = GameLoop.GameManager.Instance?.ActiveModifier;
 
             // 死の宣告チェック（敵スキル由来の即死ダメージ）
+            int hpBeforeDeathSentence = playerHP;
             if (ctx.fixedDamageToPlayer >= 999 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
-                playerHP = 0;
+            {
+                if (ctx.painkillerArmedThisTurn && playerHP > 0)
+                {
+                    playerHP = 1;
+                    GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
+                }
+                else playerHP = 0;
+            }
 
             // コンテキストにHP同期
             SyncHPToContext(ctx);
             ctx.enemyMaxHP = currentEnemy.maxHP;
 
+            if (hpBeforeDeathSentence > 0 && playerHP <= 0 && ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP))
+                enemyHP = ctx.enemyCurrentHP;
+
             // ラストスタンド: **combatLethalThisTurn の確定より前**。 ここを後ろへ動かすと
             //   「致死が確定した後で HP を戻す」形になり、 蘇生禁止の判定と噛み合わない。
             TryLastStandRevive(ctx);
+            CheckPostPlayerHpLoss(ctx);
 
             // 戦闘ダメージ（メイン/固定/scratch/死の宣告）でこのターンに致死へ至ったか。
             // これ以降のターン終了回復(活力/継続回復/剣鎧等)で蘇生させないための確定フラグ。
@@ -139,7 +151,10 @@ namespace CombatSystem
                 int drain = GameLoop.GateFlaws.RepairDrainAmount(drainRun, playerMaxHP);
                 if (drain > 0 && playerHP > 0 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
                 {
-                    playerHP = Math.Max(0, playerHP - drain);
+                    int minHp = ctx.painkillerArmedThisTurn ? 1 : 0;
+                    if (minHp == 1 && playerHP - drain <= 0)
+                        GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
+                    playerHP = Math.Max(minHp, playerHP - drain);
                     ctx.playerCurrentHP = playerHP;
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[不完全な修復] 身体が保たない -{drain} (HP: {playerHP}/{playerMaxHP})");
                 }
@@ -149,13 +164,24 @@ namespace CombatSystem
             if (floorMod != null && floorMod.perTurnSelfDamage > 0 && playerHP > 0 && enemyHP > 0 && !LethalParry.InvincibleThisTurn)
             {
                 int dmg = floorMod.perTurnSelfDamage;
-                playerHP = Math.Max(0, playerHP - dmg);
+                int minHp = ctx.painkillerArmedThisTurn ? 1 : 0;
+                if (minHp == 1 && playerHP - dmg <= 0)
+                    GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
+                playerHP = Math.Max(minHp, playerHP - dmg);
                 ctx.playerCurrentHP = playerHP;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] フロアデバフ: 自傷-{dmg} (HP: {playerHP}/{playerMaxHP})");
             }
 
             // ターン終了スキルによるHP変動をCombatManagerに反映（剣鎧等）
             SyncHPFromContext(ctx);
+            if (!combatLethalThisTurn)
+            {
+                if (playerHP <= 0 && ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP))
+                    enemyHP = ctx.enemyCurrentHP;
+                if (playerHP <= 0)
+                    TryLastStandRevive(ctx);
+                CheckPostPlayerHpLoss(ctx);
+            }
             // ボスのダウン (2026-11-13): このターンに割った目盛りを数える (ターン終了時の削りを拾った後・段の交代の後 = 新しい段は満タンなので数えない)
             NoteBossDownTurnEnd();
 
@@ -198,16 +224,7 @@ namespace CombatSystem
                 playerHP = 0;
                 ctx.playerCurrentHP = 0;
                 result.playerHPAfter = 0;
-            }
-
-            // 2026-06-28: 痛覚遮断剤 (狂戦士スターター): proc 後の攻撃終了時に死亡確定
-            if (ctx.painkillerProcced && playerHP > 0)
-            {
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[痛覚遮断剤] 強化攻撃終了 → 死亡 (HP {playerHP}→0)");
-                playerHP = 0;
-                ctx.playerCurrentHP = 0;
-                ctx.painkillerProcced = false;
-                result.playerHPAfter = 0;
+                if (turnLog.Count > 0) turnLog[turnLog.Count - 1] = result;
             }
 
             // 7層ヴェスカ連戦: 敵 HP が 0 なら **戦闘終了より先に**次形態へ移す。
@@ -230,6 +247,21 @@ namespace CombatSystem
                 secondaryHP = 0;
             }
 
+            // 2026-06-28: 痛覚遮断剤 (狂戦士スターター): 強化攻撃終了時に戦闘が完了しなかった場合、死亡確定
+            // （敵を倒し切って戦闘が完了した場合は生存勝利。ヴェスカ連戦で次形態へ移行し enemyHP > 0 になった場合は未完了として死亡）
+            if (ctx.painkillerProcced)
+            {
+                ctx.painkillerProcced = false;
+                if (playerHP > 0 && enemyHP > 0)
+                {
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[痛覚遮断剤] 強化攻撃終了・戦闘未完了 → 死亡 (HP {playerHP}→0)");
+                    playerHP = 0;
+                    ctx.playerCurrentHP = 0;
+                    result.playerHPAfter = 0;
+                    if (turnLog.Count > 0) turnLog[turnLog.Count - 1] = result;
+                }
+            }
+
             // 戦闘終了チェック
             if (playerHP <= 0 || enemyHP <= 0)
             {
@@ -237,6 +269,23 @@ namespace CombatSystem
             }
 
             return result;
+        }
+
+        /// <summary>解決フェーズ中に積まれた遅延ダメージ (Kw.DamageEnemy) と〈遅効の毒刃〉の処刑判定を敵 HP へ反映する。</summary>
+        private void FlushPendingEnemyDamageAndSlowBlade(CombatContext ctx)
+        {
+            if (ctx == null) return;
+            int pendingKw = ItemSystem.PassiveSkills.Keywords.Kw.TakePendingEnemyDamage(ctx);
+            if (pendingKw > 0) EnemyDamage.Apply(ref enemyHP, pendingKw, DamageChannel.PostAttackDirect);
+            if (enemyHP > 0 && (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.Psn.SlowBladeExecTurnKey) == ctx.currentTurn && ctx.CanExecuteEnemy())
+            {
+                int sbLine = PoisonCore.SlowBladeKillLine(ctx.EnemyPoison, currentEnemy != null && GameLoop.BossIds.IsBoss(currentEnemy.id));
+                if (sbLine >= 0 && enemyHP <= sbLine)
+                {
+                    int left = ExecuteEnemy(DamageChannel.ExecuteSlowBlade);
+                    if (Debug.unityLogger.logEnabled) Debug.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {sbLine} (毒 {ctx.EnemyPoison}) → 倒す");
+                }
+            }
         }
 
         /// <summary>
@@ -582,11 +631,12 @@ namespace CombatSystem
                 && CombatRules.ExecuteKills(playerHP, playerMaxHP))
             {
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[処刑人の烙印] HP {playerHP}/{playerMaxHP} が 20% 以下 — 9999 の軽減不可ダメージ");
-                playerHP = 0;
-                ctx.playerCurrentHP = 0;
+                playerHP = ctx.painkillerArmedThisTurn ? 1 : 0;
+                ctx.playerCurrentHP = playerHP;
+                ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP);
                 // 通常被ダメと区別する (§13-3 の死因診断は「総被ダメに占める支配率」で本命レバーを選ぶため、
                 // 処刑を Normal に混ぜると敵攻撃値のレバーへ誤誘導される)
-                ctx.lastDamageCause = ItemSystem.PassiveSkills.DeathCause.Other;
+                if (playerHP <= 0) ctx.lastDamageCause = ItemSystem.PassiveSkills.DeathCause.Other;
             }
         }
 
@@ -737,9 +787,13 @@ namespace CombatSystem
                 ctx.lastDamageCause = ItemSystem.PassiveSkills.DeathCause.Normal;
             }
 
+            int hpBeforeTurnStartEnemy = playerHP;
             psm.FireEnemyTrigger(PassiveSkillTrigger.OnTurnStart);
             _enemyTurnStartFiredThisTurn = true;
             SyncHPFromContext(ctx);
+            if (hpBeforeTurnStartEnemy > 0 && playerHP <= 0 && ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP))
+                ctx.enemyCurrentHP = enemyHP;
+            CheckPostPlayerHpLoss(ctx);
             ApplyGuardCycle(ctx);
             // [M8] 敵 OnTurnStart の playerAttackPowerPenalty を援護の武器素攻撃力へ同期 (通常 mutualAttackBonus は混ぜない)
             if (ctx != null) ctx.supportState.weaponAtk = Math.Max(0, playerAttackPower - ctx.playerAttackPowerPenalty);
@@ -1112,6 +1166,7 @@ namespace CombatSystem
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.EnemyAtkPreDefense] = 0f;
             ctx.accumulatedValues[ItemSystem.PassiveSkills.Effects.MutualKeys.HpLossFromEnemy] = 0f;
             ctx.prevTurnEnemyHpLoss = 0;
+            ctx.attackCardCount = term != null ? term.attackCardCount : 0;
             psm.FireTrigger(PassiveSkillTrigger.OnWired);
 
             var result = new TurnResult
@@ -1203,6 +1258,7 @@ namespace CombatSystem
                             + $"(素火力{playerAttackPower} 込み {atkBase} / 追撃 {ctx.pursuitDamage} を破棄)");
                 atkBase = 0;
                 hitBases.Clear();
+                ctx.attackCardCount = 0;
                 ctx.pursuitDamage = 0;
             }
             // 7層ヴェスカ〈麻痺毒の小瓶〉・敵〈罠師〉〈呪縛〉: このターンのプレイヤー攻撃力を減算 (0 で床)。
@@ -1307,7 +1363,16 @@ namespace CombatSystem
                     if (comboHit && whipPct > 0)
                         ComboAttribution.NoteHitFinalPct(GameLoop.ItemIds.ChargeWhip, ItemDatabase.DisplayNameOf(GameLoop.ItemIds.ChargeWhip), true, whipPct);
                 }
+                int vetBeforeHit = (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.VeteranPatch.StkKey);
                 var (d, f, c) = psm.ProcessDamage(h < hitBases.Count ? hitBases[h] : 0, h == 0 ? ctx.pursuitDamage : 0, playerCritBaseRate);
+                int vetDeltaHit = (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.VeteranPatch.StkKey) - vetBeforeHit;
+                if (vetDeltaHit > 0)
+                {
+                    float vetPoolAdd = vetDeltaHit * ItemSystem.PassiveSkills.Effects.VeteranPatch.PctPer;
+                    if (hitPool <= 0f) hitPool = 1f;
+                    hitPool += vetPoolAdd;
+                    if (h > 0 || refire || echoing) afterPool += vetPoolAdd;
+                }
                 d = ApplyWinDamageModifiers(d, ref f, ref c, lbStage, psm, ctx);
                 //   出血の品 (5f・BleedCore・2026-11-21): その撃が当たった直後に、 撃ごとの出血を入れる (次の撃は増えた出血を見る)
                 if (d > 0 && h < hitBases.Count && h < term.attackHitBleed.Count && term.attackHitBleed[h] > 0) ctx.AddEnemyBleed(term.attackHitBleed[h]);
@@ -1566,10 +1631,13 @@ namespace CombatSystem
                 int reflect = Mathf.RoundToInt(ctx.vescaShieldAbsorbedThisTurn * ctx.vescaShieldReflectRate);
                 if (reflect > 0)
                 {
-                    playerHP = Math.Max(0, playerHP - reflect);
+                    int minHp = ctx.painkillerArmedThisTurn ? 1 : 0;
+                    playerHP = Math.Max(minHp, playerHP - reflect);
                     ctx.playerCurrentHP = playerHP;
                     ctx.playerDamageThisTurn += reflect;
                     ctx.AddPlayerDamageSource(DeathCause.Reflect, reflect);
+                    ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP);
+                    CheckPostPlayerHpLoss(ctx);
                     if (playerHP <= 0)
                     {
                         ctx.lastDamageCause = DeathCause.Reflect;
@@ -1618,6 +1686,9 @@ namespace CombatSystem
                 EnemyDamage.Apply(ref enemyHP, EnemyDamage.ProbePassive(bleedDmg), DamageChannel.Bleed);   // [測定用の物差し] 入る量だけ
             }
 
+            // 攻撃フェーズ中に積まれた遅延ダメージ (Kw.DamageEnemy) と〈遅効の毒刃〉の処刑判定を敵の攻撃より前に確定する。
+            FlushPendingEnemyDamageAndSlowBlade(ctx);
+
             // --- 〈天与の才〉踏みとどまり (2026-08-16) ---
             //   まだ通過していない閾値 (最大HP の 66% / 33%) を跨ぐダメージは、
             //   その閾値ちょうどで止める。 通過の記録は同ターン末の DivineTalent.Execute が行う。
@@ -1630,11 +1701,9 @@ namespace CombatSystem
             //   「閾値を割る一撃」を素通しすると、 火力が高いほど踏みとどまりが起きなくなり、
             //   この仕組みそのものが無意味になる。
             if (!roleOutcome.yachtFired)
-            {
                 ClampDivineTalentThreshold(ctx);
-                ctx.enemyCurrentHP = enemyHP;
-                EnemyHpLedger.CtxOverwritten();
-            }
+            ctx.enemyCurrentHP = enemyHP;
+            EnemyHpLedger.CtxOverwritten();
 
             // 吸血 / シールドバッシュ (旧法の勝利分岐と同一)
             if (ctx.lifestealPct > 0f && dealtDmg > 0 && playerHP > 0)
@@ -1879,6 +1948,7 @@ namespace CombatSystem
                         ctx.playerCurrentHP = 1;
                         GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
                     }
+                    ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP);
 
                     // [計測] 7層でこのターンにプレイヤーが落ちたなら、 出ていた遺物を致死側へ計上する。
                     if (playerHP <= 0 && IsVescaBossId(ctx.bossId))
@@ -1886,6 +1956,7 @@ namespace CombatSystem
 
                     ctx.playerCurrentHP = playerHP;
                     ApplyVescaOnHitEffects(ctx, takenApplied);
+                    CheckPostPlayerHpLoss(ctx);
 
                     // 反撃固定ダメ (Counter/Riposte 等)
                     if (counterFixed > 0)
@@ -1981,12 +2052,15 @@ namespace CombatSystem
 
                         if (secTaken > 0)
                         {
-                            playerHP = Math.Max(0, playerHP - secTaken);
+                            int minHp = ctx.painkillerArmedThisTurn ? 1 : 0;
+                            playerHP = Math.Max(minHp, playerHP - secTaken);
                             takenApplied += secTaken;
                             ctx.playerCurrentHP = playerHP;
                             ctx.playerDamageThisTurn += secTaken;
                             ctx.AddPlayerDamageSource(ctx.lastDamageCause, secTaken);
+                            ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP);
                         }
+                        CheckPostPlayerHpLoss(ctx);
                     }
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[{(twinOnly ? "連撃" : "2体戦")}] {(twinOnly ? currentEnemy.displayName : secondaryEnemy.displayName)} 攻撃 {secAtkValue} − ブロック {blockSum} "
                             + $"→ 被ダメ {secTaken} (HP {playerHP})");
@@ -2029,19 +2103,7 @@ namespace CombatSystem
             //   よってこの 2 点セットで 1 ターン分を覆う。 ClampToThreshold は冪等。
             // (臨界の攻撃に挿した出目の半分は 2026-11-25 から配線のとき = 攻撃の前に溜める・CombatManager.Terminals の ApplyTerminalOutcome)
             // 攻撃の後に品が預けた敵へのダメージ (Kw.DamageEnemy) をここで通す。 踏みとどまりの clamp より前。
-            {
-                int pendingKw = ItemSystem.PassiveSkills.Keywords.Kw.TakePendingEnemyDamage(ctx);
-                if (pendingKw > 0) EnemyDamage.Apply(ref enemyHP, pendingKw, DamageChannel.PostAttackDirect);
-                if (enemyHP > 0 && (int)ctx.GetAccumulated(ItemSystem.PassiveSkills.Effects.Psn.SlowBladeExecTurnKey) == ctx.currentTurn && ctx.CanExecuteEnemy())
-                {
-                    int sbLine = PoisonCore.SlowBladeKillLine(ctx.EnemyPoison, currentEnemy != null && GameLoop.BossIds.IsBoss(currentEnemy.id));
-                    if (sbLine >= 0 && enemyHP <= sbLine)
-                    {
-                        int left = ExecuteEnemy(DamageChannel.ExecuteSlowBlade);
-                        if (Debug.unityLogger.logEnabled) Debug.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {sbLine} (毒 {ctx.EnemyPoison}) → 倒す");
-                    }
-                }
-            }
+            FlushPendingEnemyDamageAndSlowBlade(ctx);
             if (!roleOutcome.yachtFired)
                 ClampDivineTalentThreshold(ctx);
             ctx.enemyCurrentHP = enemyHP;
@@ -2080,6 +2142,7 @@ namespace CombatSystem
             // 収支トリガーの中で敵のパッシブが動かす HP (〈尾撃〉〈地獄の業火〉〈重甲〉の固定ダメージ・シュヴァリエの反撃と「ボスへ 15」) を残す (2026-11-11 #104)。
             //   鳴らす前に ctx の HP を CombatManager の値へ揃え、 鳴らした後に拾う。 揃えるのは FinishTurnCommon の頭の書き戻しと同じ値
             //   なので、 それ以外の挙動は変わらない。 旧実装は ctx にだけ書かれ、 FinishTurnCommon の書き戻しで消えていた。
+            int hpBeforeBalance = playerHP;
             SyncHPToContext(ctx);
             if (ctx.playerWonRoll)
                 psm.FireEnemyTrigger(PassiveSkillTrigger.OnRollLose);
@@ -2088,6 +2151,9 @@ namespace CombatSystem
             else
                 psm.FireEnemyTrigger(PassiveSkillTrigger.OnRollDraw);
             SyncHPFromContext(ctx);
+            if (hpBeforeBalance > 0 && playerHP <= 0 && ItemSystem.PassiveSkills.Effects.UnyieldingHeat.TryPreventLethal(ctx, ref playerHP))
+                enemyHP = ctx.enemyCurrentHP;
+            CheckPostPlayerHpLoss(ctx);
 
             // 〈後の先〉: Resolve が入れた見込みを、 ブロックで実際に防いだ量へ直す (敵が攻撃しなかったターンは 0)
             SettleParry(term, parryBlocked);
@@ -2303,6 +2369,7 @@ namespace CombatSystem
                 TryAdvanceVescaAtTurnStart(ctx, boon, ref stageEntryHp);
                 if (enemyHP <= 0)
                 {
+                    ctx.painkillerProcced = false;
                     if (secondaryHP > 0) secondaryHP = 0;
                     ctx.accumulatedValues[ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey] = 0;
                     var winRes = new TurnResult

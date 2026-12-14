@@ -38,6 +38,7 @@
        ref_root_v2_rl の戦闘のファイルは〈使命感〉の作り替えの前の版なので、 規則は ref_root_v2 のまま・AutoTest の 9 ファイルだけを差し替える (どちらも書き換えない)。
        RL の口は旗 (rlMacroStdio ほか) が切れていれば何もしない = Super の記録は変わらない。 -->
   <PropertyGroup>
+    <RlRoot Condition="'$(RlRoot)' == '' and Exists('$(MSBuildThisFileDirectory)work\rl_synced\Assets\Scripts\AutoTest')">$(MSBuildThisFileDirectory)work\rl_synced\</RlRoot>
     <RlRoot Condition="'$(RlRoot)' == ''">$(MSBuildThisFileDirectory)work\ref_rl_v3\</RlRoot>
     <RlTest>Assets\Scripts\AutoTest\</RlTest>
     <DefineConstants Condition="'$(NoRl)' == 'true'">$(DefineConstants);NO_RL</DefineConstants>

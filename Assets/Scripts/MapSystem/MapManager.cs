@@ -278,6 +278,8 @@ namespace MapSystem
                 MetaProgression.Achievements.AchievementService.NoteExternalHpDamage(paid);
                 GameLoop.HpOutsideDiag.Add(reason, paid);   // [計装 2026-11-05]
                 GameLoop.GameManager.Instance?.NoteNavHpPaid(paid, reason);   // 合図 (#318・音の係が hurt を鳴らす)
+                if (run.playerHP <= 0 && CombatSystem.DiePassives.TryGravestoneSurvive(run))
+                    return false;
                 return run.playerHP <= 0;
             }
         }

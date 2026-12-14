@@ -23,7 +23,7 @@ namespace GpuSim
         public int wMaxFace, wRolled, wOther;               // 装備ダイスの最大の目 / このターン振った目の最大 / 攻撃以外の端子に挿した目の和 (〈画竜点睛〉〈無我無心〉)
         public int wFlags, wBash, wBashAll, wBul, wBulJust, wDuel, wShat, wChainR;   // BOT の段 (WeaponRungModel・戦闘の始めに表から)
         public int wBrkAmt, wBrkT, wBrkN;                   // 〈鎧砕き〉AmountKey [persistent] / TurnKey・CountKey
-        public int wBlood, wSpent, wPerm, wHealT;           // 〈血令〉BloodKey・SpentKey・PermAtkKey・HealTurnKey
+        public int wBlood, wBloodPost, wSpent, wPerm, wHealT;           // 〈血令〉BloodKey・PostRollBloodKey・SpentKey・PermAtkKey・HealTurnKey
         public int wGaryoG, wGaryoB;                        // 〈画竜点睛〉GaugeKey (このターンの混乱 +N)・BrokeKey (1 ターン 1 回) [まとめ 3]
         public int wStreak, wChain, wVital, wExec, wBashT, wReady, wGaryoT;   // 〈不滅の刃〉・〈連刃〉RateKey・〈急所〉・〈処刑〉・〈シールドバッシュ〉TurnKey・〈堅守の構え〉ReadyKey・〈画竜点睛〉TurnKey
     }
@@ -106,11 +106,14 @@ namespace GpuSim
                     if (NoBlock(ref s)) Final(ref s, Recklessness.Pct);
                     return;
                 case Blood:                                       // 血令
-                    if (trig == Fx.TPostRoll) { s.wSpent = 0; if (s.wBlood + s.wPerm > 0) s.atkBonus += s.wBlood + s.wPerm; return; }
+                    if (trig == Fx.TPostRoll) { s.wSpent = 0; s.wBloodPost = s.wBlood; if (s.wBlood + s.wPerm > 0) s.atkBonus += s.wBlood + s.wPerm; return; }
                     if (trig == Fx.TWired)
                     {
                         if (s.kAtkDice <= 0) return;
-                        int spent = s.wBlood; s.wSpent = spent; s.wBlood = 0;
+                        int spent = s.wBlood;
+                        int delta = spent - s.wBloodPost;
+                        if (delta > 0) s.atkBonus += delta;
+                        s.wSpent = spent; s.wBlood = 0; s.wBloodPost = 0;
                         if (spent >= BloodEdict.PermDiv) { int pm = s.wPerm + spent / BloodEdict.PermDiv; s.wPerm = pm < BloodEdict.PermMax ? pm : BloodEdict.PermMax; }
                         return;
                     }
@@ -193,7 +196,7 @@ namespace GpuSim
                     bool just = JgNow(ref s);
                     int dmg = CombatRules.DaybreakCut(s.emax, units, just), before = s.ehp;
                     s.ehp = VescaFx.ClampHp(ref s, T, s.ehp - dmg > 0 ? s.ehp - dmg : 0);   // [rest-a] 下の行: Daybreak.DealtKey (2 体目へ写す・WeaponFamilyEffects.cs:472)
-                    if (before > s.ehp) s.sDb = before - s.ehp;   // [rest-a]
+                    if (before > s.ehp) { s.sDb = before - s.ehp; if (DiagGpu.Lane0(ref s)) s.dgOther += before - s.ehp; }   // [rest-a]
                     // 第 4 波: 〈天与の才〉の踏みとどまり (WeaponFamilyEffects.cs:470)
                     if (just && before > s.ehp) BossFx.AddGaugeIn(ref s, T, ItemSystem.PassiveSkills.Effects.Daybreak.JustGauge);   // 【ジャスト防御】なら混乱 +3 (まとめ 3)
                     return;
@@ -206,7 +209,7 @@ namespace GpuSim
                         if (s.wGaryoG > 0) BossFx.AddGaugeIn(ref s, T, s.wGaryoG);
                         return;
                     }
-                    if (!RealHit(ref s) || s.hitCount != 1 || s.hitIdx != 0) return;
+                    if (!RealHit(ref s) || s.kAtkCards != 1 || s.hitIdx != 0 || s.crRefire != 0 || s.wGaryoT == s.turn) return;
                     int pct = CombatRules.GaryoPct(s.crFace, s.wRolled, s.wMaxFace);
                     if (pct <= 0) return;
                     s.hitFinal += pct; s.wGaryoT = s.turn; s.wGaryoG = pct >= GaryoTensei.FinalPct ? GaryoTensei.NotchPct : GaryoTensei.RollMaxNotchPct;
@@ -214,7 +217,7 @@ namespace GpuSim
                 }
                 case Muga:                                        // 無我無心 (OnWired)
                 {
-                    int n = s.kHits;
+                    int n = s.kAtkCards;
                     if (n <= 0) return;
                     if (n >= 2) { s.atkBonus -= s.atkPow; s.mugaZero = 1; return; }
                     s.itemBlock += CombatRules.MugaBlock(s.kBlockDice);

@@ -102,9 +102,11 @@ namespace GpuSim
             {
                 AxShield.ApplyLossMods(ref s, ref sl, T);
                 if (term) { int bb = a < blockSum ? a : blockSum; parryBlocked += s.tw.parry < bb ? s.tw.parry : bb; }   // Turn.cs:1621
-                sl = term ? AxTerm.Guard(ref s, sl, guardPct, s.tw.mantle) : SimKernel.RoleGuard(ref s, sl, mantle, guardPct, mode, T);
+                sl = term ? AxTerm.Guard(ref s, sl, guardPct, T) : SimKernel.RoleGuard(ref s, sl, mantle, guardPct, mode, T);
                 AxHeat.LampApply(ref s, ref sl, T);   // 〈無害灯〉(1 体目で使っていれば何もしない)
-                if (sl > 0) { s.php = s.php - sl > 0 ? s.php - sl : 0; taken += sl; }
+                if (sl > 0) { int mh = s.cPain != 0 ? 1 : 0; s.php = s.php - sl > mh ? s.php - sl : mh; taken += sl; AxHeat.AshenSave(ref s, T); }
+                RestB.CheckOath(ref s);
+                AxShield.CheckBeat(ref s, T);
             }
             return true;
         }

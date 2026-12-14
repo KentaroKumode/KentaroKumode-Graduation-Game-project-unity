@@ -404,7 +404,7 @@ namespace GpuSim
             for (int tid = 0; tid < nTerms; tid++)
             {
                 int fl = RT[tb + tid * RTI.TermStride + RTI.TF_Flags];
-                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded)) != 0) continue;
+                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded | RTI.TFlagRetired)) != 0) continue;
                 bool rare = (fl & RTI.TFlagRare) != 0;
                 if (rare != boss) continue;
                 if (!LootPool.AxisOpen(ref s, RT[tb + tid * RTI.TermStride + RTI.TF_Axis])) continue;
@@ -455,7 +455,7 @@ namespace GpuSim
         public static int Step(ref RunSt s, PostCombatOut co, PostCtx cx, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> PC, ArrayView<int> ML, int mb, UltraCtx u)
         {
             if (s.phase == RunPhase.Combat) return CombatEnd(ref s, co, cx, RT, RK, PC, u);
-            if (s.phase == RunPhase.BattleResult) return ConfirmBattleResult(ref s, RT, RK, PC, ML, mb);
+            if (s.phase == RunPhase.BattleResult) return ConfirmBattleResult(ref s, RT, RK, PC, ML, mb, u);
             if (s.phase == RunPhase.Reward) return RewardStep(ref s, RT, PT, PC, ML, mb, u);
             return Stop(ref s, SPhase);
         }
@@ -523,6 +523,7 @@ namespace GpuSim
                     if (cnt > 0)
                     {
                         int pick = TermBot.ChooseReward(ref s, offers, cnt, RT, 0, u);
+                        DiagGpu.RecordTermOffer(offers, cnt, (pick >= 0 && pick < cnt) ? pick : -1, false, u.Diag);
                         if (pick >= 0 && pick < cnt) RunStOps.PushDeck(ref s, (int)((offers >> (pick * 8)) & 0xFFUL));
                     }
                 }
@@ -536,7 +537,7 @@ namespace GpuSim
         }
 
         // ── GameManager.ConfirmBattleResult ──
-        static int ConfirmBattleResult(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PC, ArrayView<int> ML, int mb)
+        static int ConfirmBattleResult(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PC, ArrayView<int> ML, int mb, UltraCtx u)
         {
             int c = s.post.ctx;
             bool mapEnc = (c & (CPursuer | CFamiliar)) != 0;
@@ -593,10 +594,10 @@ namespace GpuSim
                 // HandlePursuerWon
                 s.post.mapAct = MBodyWon;
                 WinInstability(ref s, PC[PCI.InstKill], RT, PC, ML, mb);
-                int sup = PC[PCI.PursuerSupply]; if (RunStOps.Owns(ref s, RT[RTI.ID_NavHunterBlade])) sup = PC[PCI.PursuerSupplyHunter];
+                int sup = PC[PCI.PursuerSupply];   // 〈追っ手殺しの刃〉→〈狩人の誓約剣〉(2026-12-11 リワークで物資 ×1.5 撤去)
                 Supply(ref s, sup);
                 int pid = PickBonusPassive(ref s, RT, RK);
-                if (pid > 0) { RunFlow.GainItem(ref s, pid, RT); AddRelicInst(ref s, pid, RT, PC, ML, mb); }
+                if (pid > 0) { RunFlow.GainItem(ref s, pid, RT); DiagGpu.RecordItemDirect(u.Diag, pid); AddRelicInst(ref s, pid, RT, PC, ML, mb); }
                 s.phase = RunPhase.MapNavigation; s.post.flushArrival = 1;
                 return 0;
             }
@@ -679,10 +680,15 @@ namespace GpuSim
                 int sg = SkipGoldFor(ref s, o, RT, PC);
                 int pick = 0;
                 if (sg > 0) pick = PassBot.ChooseOrSkip(ref s, o0, 0UL, n, RT, PT, sg, u);
-                if (pick < 0 && sg > 0) Gain(ref s, sg);
+                if (pick < 0 && sg > 0)
+                {
+                    DiagGpu.RecordPassiveOffer(ref s, o0, 0UL, n, -1, true, RT, u.Diag);
+                    Gain(ref s, sg);
+                }
                 else
                 {
                     int at = pick; if (at < 0) at = 0; if (at > n - 1) at = n - 1;
+                    DiagGpu.RecordPassiveOffer(ref s, o0, 0UL, n, at, true, RT, u.Diag);
                     int id = OfferGet(o, at);
                     RunFlow.GainItem(ref s, id, RT);
                     AddRelicInst(ref s, id, RT, PC, ML, mb);

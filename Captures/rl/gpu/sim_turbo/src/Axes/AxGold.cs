@@ -57,24 +57,11 @@ namespace GpuSim
         {
             switch (code)
             {
-                case Sword:   // 溶金の領主剣 (StatModifierEffect: OnPostRoll atk +2/100 spent, OnPreDealDamage dmgPct +10%/50 coins max 8 when hit)
-                    if (trig == Fx.TPostRoll)
+                case Sword:   // 溶金の領主剣 (2026-12-12 R3: OnPreDealDamage dmgPct +0.25% × coinsSpent 無限スケール)
+                    if (trig == Fx.TPreDeal && s.finalDmg > 0 && s.gShopSpent > 0)
                     {
-                        int n = s.gShopSpent / 100;
-                        if (n > 0) s.atkBonus += 2 * n;
-                    }
-                    else if (trig == Fx.TPreDeal)
-                    {
-                        if (s.finalDmg > 0)
-                        {
-                            int n = s.gCoins / 50;
-                            if (n > 8) n = 8;
-                            if (n > 0)
-                            {
-                                if (s.outPool <= 0f) s.outPool = 1f;
-                                s.outPool = FX.Add(s.outPool, FX.Mul(0.1f, (float)n));
-                            }
-                        }
+                        if (s.outPool <= 0f) s.outPool = 1f;
+                        s.outPool = FX.Add(s.outPool, FX.Mul(0.0025f, (float)s.gShopSpent));
                     }
                     return;
 

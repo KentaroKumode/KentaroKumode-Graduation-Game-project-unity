@@ -124,6 +124,7 @@ namespace GpuSim
                 tunerLeft = AxCharge.TunerLeft(ref s), capSim = cap > 0 ? cap : 30, forkCost = s.chgForkCost, spendsTurn = s.chgSpends,
                 bursts = s.hTotal, heatHot = s.hBurstT > 0 && (s.hBurstT == s.turn || s.hBurstT == s.turn - 1) ? 1 : 0,
                 heavy = BossFx.IsHeavy(ref s, T, s.bEb, s.turn) ? 1 : 0,
+                prevHpLoss = s.prevHpLoss,
             };
         }
 
@@ -482,7 +483,7 @@ namespace GpuSim
                                                                      ref TEnv env, ref SuperWire.BT b, ref SuperWire.WS w)
         {
             int k = nd;
-            w.aCount = o.attackDice; w.bCount = o.blockDice; w.aHits = o.nHit; w.aSum = o.attackAdd; w.blockRaw = o.blockAdd; w.chargeAdd = o.chargeAdd;
+            w.aCount = o.attackDice; w.bCount = o.blockDice; w.aHits = o.nHit; w.aCards = o.atkCards; w.aSum = o.attackAdd; w.blockRaw = o.blockAdd; w.chargeAdd = o.chargeAdd;
             for (int i = 0; i < nd; i++)
             {
                 int sl = SD(ref o, i); if (sl < 0) continue;
@@ -490,7 +491,7 @@ namespace GpuSim
                 if (kd == KBlock && r > w.maxBlockDie) w.maxBlockDie = r;
                 if (kd == KAttack && r > w.faceMax) w.faceMax = r;
             }
-            w.f0 = o.hm0; w.f1 = o.hm1; w.f2 = o.hm2; w.f3 = o.hm3; w.f4 = o.hm4; w.f5 = o.hm5;   // [rest-d]
+            w.f0 = o.hm0; w.f1 = o.hm1; w.f2 = o.hm2; w.f3 = o.hm3; w.f4 = o.hm4; w.f5 = o.hm5; w.f6 = o.hm6; w.f7 = o.hm7; w.f8 = o.hm8;   // [rest-d]
             w.aPips = o.attackPips; w.gPips = GaugePips(T, ref s, ref o, ref board, nd); w.nRbA = o.nRbA; w.nReb = o.nReb; w.nPays = o.nPays; w.cSpend = o.chargeSpend; w.blkFired = o.blockTerminals;
             w.nonAtk = o.blockDice + o.chargeDice + o.supportDice;
             w.other = OtherDice(T, ref s, ref o, ref board, nd, d0, d1, d2);   // [rest-d] ws.otherDice (武器 × 端子の流れ)
@@ -501,10 +502,27 @@ namespace GpuSim
             if (o.overheal > 0) { int room = env.maxHp - env.hp; if (room < 0) room = 0; over = o.overheal - room; if (over < 0) over = 0; }
             w.wsShield = o.shield - o.shieldSpend + over;                                        // ws.shield (+〈応急箱＋〉の溢れ)
             { int g = env.shield + over - o.shieldSpend; w.guardShield = (g > 0 ? g : 0) + o.shield; }   // ShieldCore.ShieldAfterWiring
-            w.g0 = o.hb0; w.g1 = o.hb1; w.g2 = o.hb2; w.g3 = o.hb3; w.g4 = o.hb4; w.g5 = o.hb5; w.oheat   // [rest-d] (この行の g4・g5)
+            w.g0 = o.hb0; w.g1 = o.hb1; w.g2 = o.hb2; w.g3 = o.hb3; w.g4 = o.hb4; w.g5 = o.hb5; w.g6 = o.hb6; w.g7 = o.hb7; w.g8 = o.hb8; w.oheat   // [rest-d] (この行の g4〜g8)
  = o.heat;
             w.capAdd = o.capAdd; w.chargeFill = o.chargeFill; w.armorPen = o.armorPen; w.bleedOnHit = o.bleedOnHit; w.force = o.forceCrit;
             w.takenMul = o.takenMul; w.outPct = o.outPct; w.critAdd = o.critAdd; w.damageMul = o.damageMul; w.enemyAtkMul = o.enemyAtkMul;
+            if (o.shieldSpend > 0 && Fx.Owns(ref s, AxShield.Veteran))
+            {
+                int availSh = env.shield + over > 0 ? env.shield + over : 0;
+                int spentSh = o.shieldSpend < availSh ? o.shieldSpend : availSh;
+                if (spentSh > 0)
+                {
+                    int vn = (s.shVetTally + spentSh) / ItemSystem.PassiveSkills.Effects.VeteranPatch.Every
+                           - s.shVetTally / ItemSystem.PassiveSkills.Effects.VeteranPatch.Every;
+                    if (vn > 0)
+                    {
+                        int vNew = s.shVetStk + vn;
+                        if (vNew > ItemSystem.PassiveSkills.Effects.VeteranPatch.Max) vNew = ItemSystem.PassiveSkills.Effects.VeteranPatch.Max;
+                        int vDelta = vNew - s.shVetStk;
+                        if (vDelta > 0) w.outPct = FX.Add(w.outPct, FX.Mul((float)vDelta, ItemSystem.PassiveSkills.Effects.VeteranPatch.PctPer));
+                    }
+                }
+            }
             w.supAmmo0 = o.supAmmo0; w.supAmmo1 = o.supAmmo1; w.supShots = o.supShots; w.supDmg = o.supDmg; w.supSmoke = o.supSmoke; w.supPostBlk = o.supPostBlk; w.supPostSmoke = o.supPostSmoke;
             w.kill = FX.Add(FX.Add(FX.Add(FX.Add(FX.Mul((float)o.killMaxHp, 1.5f), FX.Mul((float)o.killWhet, 3f)), FX.Mul((float)o.killGold, 0.15f)), FX.Mul((float)o.killChoices, 1.5f)), (float)o.killRefund);
             // ---- 先のターンに効く分 (Terminals.cs:256-294・本物の行の順) ----
@@ -534,6 +552,8 @@ namespace GpuSim
                 flat = FX.Add(flat, FX.Mul(FX.Mul((float)d, perPip), 0.5f));
             }
             flat = FX.Add(flat, FX.Mul(FX.Mul((float)((af.foundry - s.ts.foundry) * k * turns), 0.7f), dw));
+            if (af.battleOutPct > s.ts.battleOutPct)
+                flat = FX.Add(flat, FX.Mul(FX.Mul(FX.Mul(FX.Sub(af.battleOutPct, s.ts.battleOutPct), (float)(turns > 1 ? turns : 1)), 18f), dw));
             flat = FX.Add(flat, FX.Mul(FX.Mul((float)o.retreat, 2f), escDelayWorth));
             if (af.ignNext != 0 && s.ts.ignNext == 0) flat = FX.Add(flat, FX.Mul(3f, dw));
             { int xd = af.extraNext - s.ts.extraNext; flat = FX.Add(flat, FX.Mul(FX.Mul((float)(xd > 0 ? xd : 0), 4f), dw)); }

@@ -38,7 +38,8 @@ namespace GpuSim
             switch (code)
             {
                 case Bangle: return new[] { PST.OnTurnStart };
-                case Wedge: case Thorn: case Mantle: return new[] { PST.OnTurnEnd };
+                case Wedge: case Thorn: return new[] { PST.OnTurnEnd };
+                case Mantle: return new[] { PST.OnBattleStart, PST.OnTurnEnd };
                 case Acid: return new[] { PST.OnWired, PST.OnTurnEnd };
                 case Needle: case SlowBlade: return new[] { PST.OnPostDealDamage };
                 case Leaf: return new[] { PST.OnTurnStart, PST.OnPostRoll };

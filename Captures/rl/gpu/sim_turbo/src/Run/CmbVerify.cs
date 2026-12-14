@@ -119,7 +119,6 @@ namespace GpuSim
             }
             b[CombatBridge.B_StartDie] = Array.IndexOf(RunTables.NameByDieId, GameLoop.DieIds.Starting);   // [まとめ 9]
             if (b[CombatBridge.B_StartDie] < 0) throw new Exception("最初の賽が賽の表に無い");
-            if (string.Join(",", GameLoop.EquippedDie.FacesOf(GameLoop.DieIds.Gravestone)) != string.Join(",", GameLoop.EquippedDie.FacesOf(GameLoop.DieIds.Starting))) throw new Exception("墓標の賽と最初の賽の面が違う (砕けた後の面の入れ替えは移していない)");
             b[CombatBridge.B_Timed] = b.Count;   // [F-cmb2] 時限の効果 (バフ 16・デバフ 16)
             for (int q = 0; q < 32; q++)
             {
@@ -142,6 +141,14 @@ namespace GpuSim
                 if (nm != null) Console.WriteLine($"[cmb2] 時限 {(q < 16 ? "バフ" : "デバフ")} {q & 15} {nm} = {v} ({EventSystem.TimedEffects.TimedEffectRegistry.Get(nm)?.Trigger})");
             }
             for (int k = 0; k < 16; k++) b[CombatBridge.B_ConsBack + k] = k < RestBTables.ConsIds.Length && RunTables.ConsIdByName.TryGetValue(RestBTables.ConsIds[k], out int ci) ? ci : -1;
+            b[CombatBridge.B_ItemAx] = b.Count;
+            b.Add(0);
+            for (int i = 1; i <= nI; i++)
+            {
+                var nm = RunTables.NameByItemId[i]; var data = nm != null ? ItemSystem.ItemDatabase.Instance.GetItem(nm) : null;
+                int ax = (data != null && (data.category == ItemSystem.ItemCategory.Passive || data.category == ItemSystem.ItemCategory.PassiveItem)) ? RunTables.AxisIdOf(data.axis) : 0;
+                b.Add(ax);
+            }
             return b.ToArray();
         }
 
@@ -321,11 +328,7 @@ namespace GpuSim
                 for (int i = 0; i < n; i++)
                 {
                     var s = input[i];
-                    bool nb = (s.equippedDiceId >= 0 && s.equippedDiceId < RunTables.NameByDieId.Length && RunTables.NameByDieId[s.equippedDiceId] == GameLoop.DieIds.Clock)
-                           || GameLoop.GateBoons.RelicKind(s.gateBoon) == GameLoop.GateBoons.KindDeck
-                           || (s.chal.diff != 0 && Chal.OpeningDraw(s.chal.bufT) > 0);
-                    for (int k = 0; !nb && k < s.nfx; k++) { int id = RunStOps.GetFx(ref s, k); if (id > 0 && RunTables.RT[oItems + id * RTI.ItemStride + RTI.IF_Axis] == deckAx) nb = true; }
-                    for (int k = 0; !nb && k < s.deckCount; k++) { var nm = RunTables.NameByTermId[RunStOps.GetDeck(ref s, k)]; var dd = CombatSystem.TerminalCards.All.Find(x => x.id == nm); if (dd != null && !dd.basic) nb = true; }
+                    bool nb = true;
                     if (nb == term) idxL.Add(i);
                 }
                 for (int f = 0; f < idxL.Count; f += Chunk)

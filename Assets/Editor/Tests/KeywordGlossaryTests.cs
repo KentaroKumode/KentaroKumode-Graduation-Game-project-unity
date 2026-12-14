@@ -18,6 +18,13 @@ namespace AutoTest.EditorTests
             var terms = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(sp, x => x.term != null), x => x.term));
             CollectionAssert.AreEqual(new[] { "毒", "大出血", "【劇症】", "混乱" }, terms, "大出血は出血より先・〈〉の中の毒は拾わない");
             foreach (var t in terms) Assert.IsNotNull(KeywordGlossary.Explain(t), t);
+
+            const string superHeat = "超臨界爆発の倍率を強化し、臨界が閾値で爆発する。";
+            var spHeat = KeywordGlossary.Spans(superHeat);
+            Assert.AreEqual(superHeat, string.Concat(System.Linq.Enumerable.Select(spHeat, x => x.text)), "超臨界爆発の切り出しが元の文へ戻る");
+            var heatTerms = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(spHeat, x => x.term != null), x => x.term));
+            CollectionAssert.AreEqual(new[] { "超臨界爆発", "臨界", "爆発" }, heatTerms, "超臨界爆発は臨界・爆発より先にマッチする");
+            Assert.IsNotNull(KeywordGlossary.Explain("超臨界爆発"));
         }
 
         [Test]

@@ -219,14 +219,14 @@ namespace GpuSim
             buf[ETI.O_Effects] = AddSec(effArr);
             buf[ETI.O_Branches] = AddSec(brArr);
 
-            // DieFaces (N_Dice × 8)
+            // DieFaces (N_Dice × 10: count, f0..f8 — 8面賽〈古銭の賽〉を切らずに格納)
             int nDice = RunTables.RT[RTI.N_Dice];
-            var df = new int[nDice * 8];
+            var df = new int[nDice * 10];
             for (int di = 0; di < nDice; di++)
             {
                 var faces = EquippedDie.FacesOf(RunTables.NameByDieId[di]);
-                int o = di * 8;
-                df[o] = faces != null ? Math.Min(7, faces.Length) : 0;
+                int o = di * 10;
+                df[o] = faces != null ? Math.Min(9, faces.Length) : 0;
                 for (int k = 0; k < df[o]; k++) df[o + 1 + k] = faces[k];
             }
             buf[ETI.O_DieFaces] = AddSec(df);
@@ -387,6 +387,9 @@ namespace GpuSim
                     break;
                 case EventEffectType.OfferTerminals:
                     paramId = (e.param == EventEffectRoles.RareTerminal) ? 1 : 0;
+                    break;
+                case EventEffectType.DieRoll:
+                    paramId = (int)e.dieRollKind;
                     break;
                 case EventEffectType.Requirement:
                     if (e.param == EventEffectRoles.ReqAxis) { paramId = 1; argId = RunTables.AxisIdOf(e.arg); }

@@ -119,7 +119,7 @@ namespace GpuSim
             it[rb + R_AtkPair] = Bits((float)K(y, "AttackMulPair")); it[rb + R_AtkTri] = Bits((float)K(y, "AttackMulTriple"));
             it[rb + R_PurPair] = Bits((float)K(y, "PursuitPair")); it[rb + R_PurTri] = Bits((float)K(y, "PursuitTriple"));
             it[rb + R_GuardPair] = (int)K(y, "GuardPairPct"); it[rb + R_GuardTri] = (int)K(y, "GuardTriplePct");
-            it[rb + R_ChargePair] = (int)K(y, "ChargePair");
+            it[rb + R_ChargePair] = (int)K(y, "ShieldPair");
             it[rb + R_HealPair] = (int)K(y, "HealPair"); it[rb + R_HealTri] = (int)K(y, "HealTriple");
             it[rb + R_Delay] = (int)K(y, "EscalationDelayPair"); it[rb + R_Seal] = (int)K(y, "SealPassiveTurns");
             it[rb + R_FreePair] = (int)K(y, "FreeRerollPair");

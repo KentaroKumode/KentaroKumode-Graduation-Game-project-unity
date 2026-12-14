@@ -35,6 +35,7 @@ namespace GpuSim
         public int sbLent;                // 〈行商人の見本箱〉が戦闘の頭で借りた消耗品の番号 + 1 (戦闘の頭の行に載せ、 戦闘のカーネルへは除いて渡す)
         public int sawRift, sawD6;        // 行を書く所で立てる印: 裂け目の局面 (= ヴェスカ撃破) の行・深さ 6 以上の行があった (行の置き場を持たない時の結果)
         public ulong tbSlot, tbFree; public int tbCnt, tbFreeN;   // run.timedBuffs (Dictionary) の枠の番号 (種類ごと 4 bit)・空き枠の積み (後から入れた物が先)・使った枠の数 → 列挙の順 (gazeFirst)
+        public uint diagLockDepths; public int diagFlags;         // [diag-deep] 4 bytes lock depths + gate flags (not hashed by RunSum.Hash)
     }
 
     /// <summary>run.timedBuffs の列挙の順 (.NET の Dictionary: 消した枠は空きの積みへ・足す時は積みの上から、 無ければ新しい枠)。 〈時の凝視〉と〈星の加護〉の並び (cmb.gazeFirst) のため。
@@ -95,6 +96,7 @@ namespace GpuSim
         public ulong master;
         public int maxRows;
         public UltraCtx U;   // [まとめ 9] Ultra の束 (U.mode = 0 なら Super だけ・部屋のカーネルが U.i にランを入れて渡す)
+        public ArrayView<ulong> Diag;
     }
 
     /// <summary>DT (ホストが本物から作る表) の並び。</summary>
@@ -129,8 +131,20 @@ namespace GpuSim
             if (t.Stat[i] != Drv.StShop) return;
             RunSt s = runs[i];
             int next = Drv.ANone;
-            if (s.drv.act == Drv.AOpenShop) ShopGpu.OpenShop(ref s, t.RT, t.RK);
+            if (s.drv.act == Drv.AOpenShop) { ShopGpu.OpenShop(ref s, t.RT, t.RK); DiagGpu.RecordShopShelf(ref s, t.RT, t.Diag, 0, 0, true); }
             else { ShopBot.Visit(ref s, t.RT, t.RK, t.PT, t.ST, Drv.UC(ref t, i)); if (s.phase != RunPhase.MapNavigation) next = Drv.Stop(ref s, Drv.SShop, s.phase); }
+            s.drv.act = Drv.AfterAct(ref s, next);
+            t.Stat[i] = Drv.BackStat(ref s);
+            runs[i] = s;
+        }
+
+        public static void KernelShopSuper(Index1D i, ArrayView<RunSt> runs, DrvTabs t)
+        {
+            if (t.Stat[i] != Drv.StShop) return;
+            RunSt s = runs[i];
+            int next = Drv.ANone;
+            if (s.drv.act == Drv.AOpenShop) { ShopGpu.OpenShop(ref s, t.RT, t.RK); DiagGpu.RecordShopShelf(ref s, t.RT, t.Diag, 0, 0, true); }
+            else { ShopBot.VisitSuper(ref s, t.RT, t.RK, t.PT, t.ST, t.Diag); if (s.phase != RunPhase.MapNavigation) next = Drv.Stop(ref s, Drv.SShop, s.phase); }
             s.drv.act = Drv.AfterAct(ref s, next);
             t.Stat[i] = Drv.BackStat(ref s);
             runs[i] = s;
@@ -141,7 +155,7 @@ namespace GpuSim
             if (t.Stat[i] != Drv.StShop) return;
             RunSt s = runs[i];
             int next = Drv.ANone;
-            if (s.drv.act == Drv.AOpenShop) ShopGpu.OpenShop(ref s, t.RT, t.RK);
+            if (s.drv.act == Drv.AOpenShop) { ShopGpu.OpenShop(ref s, t.RT, t.RK); DiagGpu.RecordShopShelf(ref s, t.RT, t.Diag, 0, 0, true); }
             else { ShopBot.VisitUltra(ref s, t.RT, t.RK, t.PT, t.ST, Drv.UC(ref t, i)); if (s.phase != RunPhase.MapNavigation) next = Drv.Stop(ref s, Drv.SShop, s.phase); }
             s.drv.act = Drv.AfterAct(ref s, next);
             t.Stat[i] = Drv.BackStat(ref s);
@@ -177,6 +191,13 @@ namespace GpuSim
             int ii = Grid.IdxX * Group.DimX + Group.IdxX;
             if (ii >= count) return;
             DrvShop.KernelShop(q[ii], runs, t);
+        }
+
+        public static void KernelShopSuperQX(ArrayView<RunSt> runs, DrvTabs t, ArrayView<int> q, int count)
+        {
+            int ii = Grid.IdxX * Group.DimX + Group.IdxX;
+            if (ii >= count) return;
+            DrvShop.KernelShopSuper(q[ii], runs, t);
         }
 
         public static void KernelShopWQ(ArrayView<RunSt> runs, DrvTabs t, ArrayView<int> q, int count)
@@ -674,27 +695,16 @@ namespace GpuSim
             if ((mode & 1) != 0) PushBucket(st, i, qAll, qCnt, qStride, bankMask);
         }
 
-        static bool IsTermDeck(ref RunSt s, ArrayView<int> RT, ArrayView<int> DT)
-        {
-            if (s.equippedDiceId == DT[DTI.ClockDie]) return true;
-            if (GameLoop.GateBoons.RelicKind(s.gateBoon) == GameLoop.GateBoons.KindDeck) return true;
-            if (s.chal.diff != 0 && Chal.OpeningDraw(s.chal.bufT) > 0) return true;
-            int oItems = RT[RTI.O_Items];
-            for (int k = 0; k < s.nfx; k++)
-            {
-                int id = RunStOps.GetFx(ref s, k);
-                if (id > 0 && RT[oItems + id * RTI.ItemStride + RTI.IF_Axis] == 7) return true;   // AxisRules.Deck (RunTables.AxisIdOf)
-            }
-            for (int k = 0; k < s.deckCount; k++) { int id = RunStOps.GetDeck(ref s, k); if (id >= 0 && id < 256 && DT[DTI.TermBasic + id] == 0) return true; }
-            return false;
-        }
+        static bool IsTermDeck(ref RunSt s, ArrayView<int> RT, ArrayView<int> DT) => true;
 
         // ── ランの始まり (AutoRunner.RunOne → StartNewRun → 最初の航行の手まで・本物の記録の行 0 は最初の航行の 1 手の後) ──
         static int DoStart(ref RunSt s, ref DrvTabs t, int i)
         {
             int diff = t.Diff.Length > i ? t.Diff[i] : 0;
             int r = RunStart.Begin(ref s, t.master, t.RunIdx[i], i * 6 + t.DT[DTI.NodeDepthIdx + 0], diff, t.RT, t.RK, t.PT, t.TT, t.ML, UC(ref t, i));
+            uint savedLockDepths = s.drv.diagLockDepths;
             s.drv = default; s.drv.started = 1; s.drv.navLayout = -1; s.drv.prevPhase = RunPhase.Title;
+            s.drv.diagLockDepths = savedLockDepths;
             // AutoRunner.RebuildRunRng: イベントの同点割りの System.Random の種 (GameRng.Range(0, int.MaxValue, "autorun.eventTiebreak", runIndex))
             s.ev.tieSeed = SimKernel.Range(0, int.MaxValue, SimKernel.Draw(s.rng.salt, t.RK[GpuSim.RK.AutoRunEventTiebreak], t.RunIdx[i])); s.ev.tieDraws = 0;
             s.ev.ashRevisit = t.DT[DTI.AshRevisit]; s.ev.lastRes = -1;
@@ -923,7 +933,7 @@ namespace GpuSim
             if (survey)
             {
                 TileRoom.SetPerks(ref rs.map, TileRoom.PerksOf(ref rs, RT, TT));
-                rs.drv.ev = FreeMapGpu.Survey(ML, b, ref rs);
+                rs.drv.ev = FreeMapGpu.Survey(ML, b, ref rs, RT);
                 rs.map.rev0 |= rs.map.knownMask;
                 ns.surveyAt = FreeMapGpu.SetBit(ns.surveyAt, at);
                 return 3;
@@ -1051,9 +1061,20 @@ namespace GpuSim
         static int DoEv(ref RunSt s, ref DrvTabs t, int i)
         {
             EvMap m = EvMapOf(ref s, ref t);
+            bool evWin = s.phase == RunPhase.BattleResult && s.post.stop == PostCombat.SEventWin;
+            int instB0 = s.drv.instB;
+            bool vaneHit = evWin && (s.post.ctx & PostCombat.CInstMode) != 0 && (s.post.ctx & PostCombat.CVaneStorm) != 0 && RunStOps.Owns(ref s, t.EV[EVI.K_Vane]);
             int r = EventRoom.Step(ref s, m, t.RT, t.ET, t.EV, t.RK, t.PT, t.ST, UC(ref t, i));
             if (r == EventRoom.SBoss) { s.ev.stop = 0; FlushEvInst(ref s, ref t); return ABoss; }
             if (r != 0) return Stop(ref s, SEvent, r);
+            if (evWin && s.map.layoutIdx >= 0)
+            {
+                // GameManager.AddBattleWinInstability: 勝ちの +pts → 〈嵐読みの風見鶏〉の −VaneCalm を順に適用 (Phase 3 跨ぎの Goal 公開・0 下限クランプを 1-bit 一致させる)
+                int b = Base(ref s);
+                int winAdd = s.drv.instB - instB0;
+                if (winAdd > 0) { FreeMapGpu.AddInstability(t.ML, b, ref s.map, winAdd); s.ev.instPts -= winAdd; }
+                if (vaneHit) { int vc = t.EV[EVI.K_VaneCalm]; FreeMapGpu.AddInstability(t.ML, b, ref s.map, -vc); s.ev.instPts += vc; }
+            }
             return AEvAfter;
         }
 
@@ -1084,7 +1105,7 @@ namespace GpuSim
             if (t.ML[b + MLI.Storm] != 0 && (s.map.dead != 0 || s.map.contact != 0)) return ANone;
             // FreeMapSim.PassEventTurns: 嵐待機HP (不安定化加算前の InStorm) → 不安定化 (イベントのターン) → ターン
             int instAdd = t.ML[b + MLI.Storm] != 0 ? t.DT[DTI.PtsEvTurn] * n : 0;
-            int ev = FreeMapGpu.PassTurnsExternalEx(t.ML, b, ref s, n, instAdd);
+            int ev = FreeMapGpu.PassTurnsExternalEx(t.ML, b, ref s, n, instAdd, t.RT);
             s.map.rev0 |= s.map.knownMask;
             s.drv.ev = ev;
             return AMapEv;
@@ -1288,7 +1309,7 @@ namespace GpuSim
                 // BuildPursuerEnemy: その層の精鋭の写し × 性質 (表のキー CmbVerify.PursuerKey・ホストが (ラン, 深さ, 回数) で前もって引く)。 〈追っ手殺しの刃〉なら 2 体目なし
                 int k = s.drv.pursuerN - 1; if (k >= PursPerFloor) k = PursPerFloor - 1;
                 if (di >= 0) { int po = i * FamW + FamPurs + (di * PursPerFloor + k) * 2; e1 = t.FAM[po]; e2 = t.FAM[po + 1]; }
-                if (RunStOps.Owns(ref s, t.RT[RTI.ID_NavHunterBlade])) e2 = 0;
+                // 〈追っ手殺しの刃〉→〈狩人の誓約剣〉(2026-12-11): 追跡者連戦無効は撤去済み
                 s.cmb.pursuerProfile = di >= 0 ? t.FAM[i * FamW + FamPProf + di] : 0; s.cmb.pursuerFight = s.drv.pursuerN;
             }
             if (e1 <= 0) return Stop(ref s, SUnported, UEnemy);
@@ -1394,7 +1415,13 @@ namespace GpuSim
             {
                 if (hasMap && (s.post.ctx & PostCombat.CInstMode) != 0)
                 {
-                    int ptsAfter = s.map.instability + t.EV[EVI.K_InstWin];
+                    int winPts = t.EV[EVI.K_InstWin];
+                    if (RunStOps.Owns(ref s, t.EV[EVI.K_Tent]))
+                    {
+                        int tu = s.tentDepth == s.depth ? s.tentUses : 0;
+                        if (tu < t.EV[EVI.K_TentActions]) winPts = winPts / 2;
+                    }
+                    int ptsAfter = s.map.instability + winPts;
                     if (FreeMapGpu.InStorm(t.ML, b, s.map.me, ptsAfter - FreeMapGpu.InstabilityPhase1At(t.ML[b + MLI.Floor])))
                         s.post.ctx |= PostCombat.CVaneStorm;
                 }

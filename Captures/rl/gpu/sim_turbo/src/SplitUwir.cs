@@ -58,23 +58,23 @@ namespace GpuSim
             bool keyTurn = (gauge && (s.bDown != 0 || toH == 0)) || decNow;
             bool saveTurn = gauge && !keyTurn && (toH == 1 || toH == 2);
             if (s.rrTurn >= (heavyNow || keyTurn ? MaxPerTurn + 1 : MaxPerTurn)) return 0;
+            bool hasFree = s.rrLeft > 0;
+            bool gamble = !hasFree && AxDie.Gamble(ref s);
+            if (!hasFree && (!gamble || s.php <= DiePassives.GambleHpCost)) return 0;
             float meanFace = CombatBridge.AvgFace(ref s, T);
             bool straight = s.dieK == AxDie.K_Straight;
             if (!decNow && AxRole.RoleOf(nd, Chal.RoleDie(s.chal.slothPack, 0, d0), Chal.RoleDie(s.chal.slothPack, 1, d1), Chal.RoleDie(s.chal.slothPack, 2, d2), straight, false) >= 0) return 0;
-            int nth = s.rrCombat + 1;
             if (keyTurn)
             {
-                int costK = Cost(ref s, nd, nth, T);
-                if (s.charge < costK) return 0;
-                costKOut = costK;
+                costKOut = hasFree ? 0 : 1;
                 return -1;
             }
             if (heavyNow && sum < atk && (float)sum < FX.Mul(FX.Mul(meanFace, (float)nd), HeavyLine))
-                return s.charge >= Cost(ref s, nd, nth, T) ? 1 : 0;
+                return 1;
             if ((float)sum >= FX.Add(FX.Mul(meanFace, (float)nd), RolePips(ref s, T, nd, straight))) return 0;
-            int cost = Cost(ref s, nd, nth, T);
-            int reserve = Reserve + (saveTurn ? Cost(ref s, nd, nth + 1, T) : 0);
-            return s.charge - reserve >= cost ? 1 : 0;
+            if (saveTurn && hasFree && s.rrLeft <= 1) return 0;
+            if (!hasFree && s.php * 2 <= mhp) return 0;
+            return 1;
         }
     }
 
@@ -727,6 +727,7 @@ namespace GpuSim
         public ArrayView<float> UwirEncIn, UwirH1, UwirE, UwirUbase, UwirCandTail, UwirTtail;
         public ArrayView<float> WT;
         public ArrayView<SplitWirePart> WireParts;
+        public ArrayView<ulong> Diag;
     }
 
     public static class SplitUwir
@@ -929,7 +930,7 @@ namespace GpuSim
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void FinishAndGatherLane0(ref St s, ref SplitMeta meta, ArrayView<RunSt> runs, ArrayView<int> T, ArrayView<int> B,
-            ArrayView<int> outp, ArrayView<int> dStat)
+            ArrayView<int> outp, ArrayView<int> dStat, ArrayView<ulong> diag)
         {
             int r = meta.r;
             ref RunSt rs = ref runs[r];
@@ -943,7 +944,7 @@ namespace GpuSim
             outp[oo + CombatBridge.OutPhp0] = meta.h3;
             outp[oo + CombatBridge.OutEhp0] = meta.h4;
             outp[oo + CombatBridge.OutDice] = meta.h5;
-            CombatBridge.Finish(ref s, ref rs, T, B, outp, oo, ks);
+            CombatBridge.FinishDiag(ref s, ref rs, T, B, outp, oo, ks, diag);
             int aBlk = 0, aBlkN = 0;
             if (meta.farm == 0) { aBlk = s.rBlk; aBlkN = s.rBlkN; }
             if (s.cmbStop == 0 && ks == 0)
@@ -1034,7 +1035,7 @@ namespace GpuSim
             for (int i = 1; i < fc; i++)
             {
                 int cur = CombatBridge.Face(ref s, T, i);
-                if (cur <= prev || cur > 255) return false;
+                if (cur < prev || cur > 255) return false;
                 prev = cur;
             }
             return true;
@@ -1161,7 +1162,7 @@ namespace GpuSim
 
                 if (s.cmbStop != 0 || s.done != 0)
                 {
-                    FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat);
+                    FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat, sb.Diag);
                     shMeta[1] = 1;
                 }
                 else
@@ -1252,7 +1253,7 @@ namespace GpuSim
                             }
                         }
                         meta.g++;
-                        FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat);
+                        FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat, sb.Diag);
                         sb.Meta[slot] = meta;
                         shCtl[0] = 0;
                     }
@@ -1305,32 +1306,24 @@ namespace GpuSim
                     else
                     {
                         int nd = meta.nd;
-                        int keepI = meta.rrKeepI;
-                        int cost = meta.rrCost;
                         int attempt = meta.rrAttempt;
-                        bool usedFree = AxReroll.SplitFreeLeft(ref s, T) > 0;
-                        AxCharge.Consume(ref s, cost, T);
-                        bool bag = s.rrDone == 0 && Fx.Owns(ref s, AxRole.PowderPouch);
-                        if (usedFree && !bag && s.cbFree >= 1) s.cbFree--;
-                        else if (usedFree && !bag && AxDie.SparkLeft(ref s, T) > 0) { s.sparkUsed++; s.rrSparkN++; }
-                        if (usedFree && bag) Fx.Mark(ref s, AxRole.PowderPouch);
-                        if (!usedFree && !AxDie.Gamble(ref s) && AxDie.Surcharge(ref s, T) > 0) s.rrSurN++;
-                        if (AxDie.Gamble(ref s)) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
-                        if (keepI >= 0) s.dieN++;
+                        bool usedFree = s.rrLeft > 0;
+                        bool gamblePay = !usedFree && AxDie.Gamble(ref s);
+                        if (usedFree) s.rrLeft--;
+                        if (gamblePay) { s.php -= DiePassives.GambleHpCost; if (s.ctxHpOn != 0) s.ctxHp = s.php; s.dieN++; }
                         s.rrDone = 1;
                         int fc = CombatBridge.FaceN(ref s, T);
                         int fnd = s.ts.foundry;
                         int slCut = Chal.Active(ref s.chal) ? Chal.SinSlothDieCut(s.chal.sinMeta) : 0;
                         for (int i = 0; i < nd; i++)
                         {
-                            if (i == keepI) continue;
                             int v = CombatBridge.Face(ref s, T, SimKernel.Range(0, fc, SimKernel.Draw(s.salt, K[TI.K_RerollFace], SimKernel.RngIdx(s.combatSeq, s.turn, 20 + i + attempt * 8))));
                             if (slCut > 0) v = Chal.ApplySlothCut(ref s.chal.slothPack, i, v, slCut);
                             if (fnd > 0) { v += fnd; if (slCut > 0) Chal.AddSlothFoundry(ref s.chal.slothPack, i, fnd); }
                             if (i == 0) s.rd0 = v; else if (i == 1) s.rd1 = v; else s.rd2 = v;
                         }
                         s.rrMask = 0;
-                        if (s.vRodDie != keepI) s.vRodDie = -1;
+                        s.vRodDie = -1;
                         if (!usedFree) s.rrCombat++;
                         s.rrTurn++;
 
@@ -1349,11 +1342,10 @@ namespace GpuSim
                 if (needStartAttempt)
                 {
                     int nd = meta.nd;
-                    int nth = s.rrCombat + 1;
-                    bool canTry = !(AxDie.Gamble(ref s) && s.php <= DiePassives.GambleHpCost);
-                    int keepI = canTry ? AxDie.AppraiserKeep(ref s, nd) : -1;
-                    int cost = canTry ? AxReroll.SplitCost(ref s, keepI >= 0 ? nd - 1 : nd, nth, T) : 0;
-                    if (!canTry || s.charge < cost)
+                    bool canTry = s.rrLeft > 0 || (AxDie.Gamble(ref s) && s.php > DiePassives.GambleHpCost);
+                    int keepI = -1;
+                    int cost = 0;
+                    if (!canTry)
                     {
                         goAfterReroll = true;
                     }
@@ -1739,10 +1731,8 @@ namespace GpuSim
                 {
                     s.rrCur = (int)Interop.FloatAsInt(cur);
                     s.rrEv = (int)Interop.FloatAsInt(ev);
-                    float rK = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
-                    rK = rK < 0f ? 0f : (rK > 1f ? 1f : rK);
-                    float scK = FX.Sub(1f, rK);
-                    supWant = FX.Sub(ev, FX.Mul(FX.Mul(AxReroll.SplitChargeUtility(), scK), (float)meta.rrCostK)) > cur;
+                    float gamblePen = meta.rrCostK > 0 ? 2.0f : 0f;
+                    supWant = FX.Sub(ev, gamblePen) > cur;
                 }
                 else
                 {
@@ -1750,11 +1740,8 @@ namespace GpuSim
                 }
 
                 float gain = FX.Sub(ev, cur);
-                float rChg = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
-                rChg = rChg < 0f ? 0f : (rChg > 1f ? 1f : rChg);
-                float scarcity = FX.Sub(1f, rChg);
-                float costWorth = FX.Mul(FX.Mul(AxReroll.SplitChargeUtility(), scarcity), (float)meta.rrCost);
-                float margin = FX.Sub(gain, costWorth);
+                float costWorth = 0f;
+                float margin = gain;
 
                 TEnv env = job.env;
                 int boardCount = AxTerm.PN(s.perm) + AxTerm.PN(s.hand);
@@ -2098,10 +2085,8 @@ namespace GpuSim
                 {
                     s.rrCur = (int)Interop.FloatAsInt(cur);
                     s.rrEv = (int)Interop.FloatAsInt(ev);
-                    float rK = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
-                    rK = rK < 0f ? 0f : (rK > 1f ? 1f : rK);
-                    float scK = FX.Sub(1f, rK);
-                    supWant = FX.Sub(ev, FX.Mul(FX.Mul(AxReroll.SplitChargeUtility(), scK), (float)meta.rrCostK)) > cur;
+                    float gamblePen = meta.rrCostK > 0 ? 2.0f : 0f;
+                    supWant = FX.Sub(ev, gamblePen) > cur;
                 }
                 else
                 {
@@ -2109,11 +2094,8 @@ namespace GpuSim
                 }
 
                 float gain = FX.Sub(ev, cur);
-                float rChg = FX.Div((float)s.charge, (float)CombatManager.ChargeMax);
-                rChg = rChg < 0f ? 0f : (rChg > 1f ? 1f : rChg);
-                float scarcity = FX.Sub(1f, rChg);
-                float costWorth = FX.Mul(FX.Mul(AxReroll.SplitChargeUtility(), scarcity), (float)meta.rrCost);
-                float margin = FX.Sub(gain, costWorth);
+                float costWorth = 0f;
+                float margin = gain;
 
                 TEnv env = job.env;
                 int boardCount = AxTerm.PN(s.perm) + AxTerm.PN(s.hand);
@@ -3700,35 +3682,37 @@ namespace GpuSim
                     out int blockSum, out int itemBlockAtWiring, out int guardPct);
 
                 int attackDice = s.tw.atkDice, blockDice = s.tw.blkDice, chargeDice = s.tw.chgDice;
-                int nT = s.tw.nHit < 6 ? s.tw.nHit : 6, nh = s.tw.nHit - s.tw.nRbA, cReb = s.tw.nReb;
+                int nT = s.tw.nHit < 9 ? s.tw.nHit : 9, nh = s.tw.nHit - s.tw.nRbA, cReb = s.tw.nReb;
                 bool overclock = s.tw.oc != 0;
                 int h0 = s.tw.hv0, h1 = s.tw.hv1, h2 = s.tw.hv2, h3 = s.tw.hv3;
                 int px0 = s.tw.hm0, px1 = s.tw.hm1, px2 = s.tw.hm2, px3 = s.tw.hm3;
                 int g0 = s.tw.hb0, g1 = s.tw.hb1, g2 = s.tw.hb2, g3 = s.tw.hb3;
-                int h4 = s.tw.hv4, h5 = s.tw.hv5, px4 = s.tw.hm4, px5 = s.tw.hm5, g4 = s.tw.hb4, g5 = s.tw.hb5;
-                if (nT > 0) h0 += s.tw.atkAdd - (h0 + (nT > 1 ? h1 : 0) + (nT > 2 ? h2 : 0) + (nT > 3 ? h3 : 0) + (nT > 4 ? h4 : 0) + (nT > 5 ? h5 : 0));
+                int h4 = s.tw.hv4, h5 = s.tw.hv5, h6 = s.tw.hv6, h7 = s.tw.hv7, h8 = s.tw.hv8;
+                int px4 = s.tw.hm4, px5 = s.tw.hm5, px6 = s.tw.hm6, px7 = s.tw.hm7, px8 = s.tw.hm8;
+                int g4 = s.tw.hb4, g5 = s.tw.hb5, g6 = s.tw.hb6, g7 = s.tw.hb7, g8 = s.tw.hb8;
+                if (nT > 0) h0 += s.tw.atkAdd - (h0 + (nT > 1 ? h1 : 0) + (nT > 2 ? h2 : 0) + (nT > 3 ? h3 : 0) + (nT > 4 ? h4 : 0) + (nT > 5 ? h5 : 0) + (nT > 6 ? h6 : 0) + (nT > 7 ? h7 : 0) + (nT > 8 ? h8 : 0));
 
                 SimKernel.TurnPost(ref s, T, K, 0, true, meta.eb, meta.flags, false,
                     meta.berserkMul != 0, meta.ignoresGuard != 0, meta.atkPenalty, meta.playerDef,
                     atk, meta.atkPreDef, attackDice, blockDice, chargeDice, nh, nT,
-                    h0, h1, h2, h3, h4, h5, px0, px1, px2, px3, px4, px5, g0, g1, g2, g3, g4, g5,
+                    h0, h1, h2, h3, h4, h5, h6, h7, h8, px0, px1, px2, px3, px4, px5, px6, px7, px8, g0, g1, g2, g3, g4, g5, g6, g7, g8,
                     cReb, blockSum, itemBlockAtWiring, guardPct, overclock, false);
 
                 int doneNow = (s.done != 0 || meta.g + 1 >= SimKernel.MaxTrace) ? 1 : 0;
                 if (meta.farm == 0)
                 {
-                    meta.aDmg += s.kHpLoss;
+                    meta.aDmg += s.kHpLoss + s.kRefl;   // [parity 2026-12-12] 〈シールド反射〉も ctx.playerDamageThisTurn に入る (Turn.cs:1565)
                     if (s.eBoss == 0)
                     {
                         meta.aNt++;
                         meta.aNd += s.lastPD > 0 ? s.lastPD : 0;
-                        meta.aNk += s.kHpLoss > 0 ? s.kHpLoss : 0;
+                        meta.aNk += s.kHpLoss + s.kRefl > 0 ? s.kHpLoss + s.kRefl : 0;
                     }
                 }
                 meta.g++;
                 if (doneNow != 0)
                 {
-                    FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat);
+                    FinishAndGatherLane0(ref s, ref meta, runs, T, B, sb.Outp, dStat, sb.Diag);
                 }
                 else
                 {
@@ -4152,7 +4136,7 @@ namespace GpuSim
             }
         }
 
-        static SplitBufs MakeBufs() => new SplitBufs
+        static SplitBufs MakeBufs(ArrayView<ulong> diag) => new SplitBufs
         {
             St = dSt.View,
             Meta = dMeta.View,
@@ -4180,6 +4164,7 @@ namespace GpuSim
             UwirTtail = dUwirTtail.View,
             WT = dWT.View,
             WireParts = dWireParts.View,
+            Diag = diag,
         };
 
         static void ExecuteUwirGemmsAndFinalize(
@@ -4264,7 +4249,7 @@ namespace GpuSim
             combatsOut = initCnt;
 
             cublas.BindStream(stream);
-            var sb = MakeBufs();
+            var sb = MakeBufs(wctx.Diag);
             int smallB = SplitSmallB;
             int tailThresh = SplitTailThresh;
             int tailBatch = SplitTailBatch;

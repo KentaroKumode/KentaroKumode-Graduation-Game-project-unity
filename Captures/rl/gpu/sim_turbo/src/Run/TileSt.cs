@@ -90,7 +90,7 @@ namespace GpuSim
             if (ranked.Length != 8) throw new Exception("TileTables: 軸が 8 でない");
             for (int a = 0; a < 8; a++) if (RunTables.AxisIdOf(ranked[a]) != a + 1) throw new Exception("TileTables: AxisRules.Ranked の並びが軸の番号と違う");
             if (t[TTI.StartBiasBits] != 0) throw new Exception("TileTables: 開幕の秘宝のレア度の寄せは移していない");
-            if (FreeMapParams.StartLures != 2) throw new Exception("TileTables: 開始の囮罠が 2 個でない (RunFlow の写し)");
+            if (FreeMapParams.StartLures != 0) throw new Exception("TileTables: 開始の囮罠が 0 個でない (RunFlow の写し)");
             // 挑戦カード (回復倍率・通行料・見送り換金) は GPU でラン単位 (RunSt.chal) に動的に効かせるため起動時ガードを解除
             t[TTI.HealMulBits] = FB(1f);
             if (GameManager.SuppressEvents || (bool)(typeof(GameManager).GetField("SuppressConvictionChain", PS)?.GetValue(null) ?? false)) throw new Exception("TileTables: SuppressEvents は移していない");

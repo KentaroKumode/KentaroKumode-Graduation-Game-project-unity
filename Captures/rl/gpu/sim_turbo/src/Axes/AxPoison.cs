@@ -24,6 +24,7 @@ namespace GpuSim
         public int pDet, pSlowT, pCenser, pNeedleT, pLeafT, pRingT, pMagT, pMagN, pMagNT;   // 品の数・ターンの鍵 [persistent]
         public int pDecayTick;                              // PoisonCore.DecayTickKey (OnPoisonTick を配っている間だけ)
         public int pTickFixed;                              // ターンの頭の毒のダメージ (固定ダメの枠・ctx.fixedDamageToEnemy) [perTurn]
+        public int pTickTurnDmg, pTickDoubled;              // ターン開始毒実ダメ累計・〈骨溶かしの黒油〉2倍化済みか [perTurn]
         // (MutualKeys.BlockDiceCount は共有の St.kBlockDice・取りまとめ 1)
     }
 
@@ -83,12 +84,13 @@ namespace GpuSim
             int stacks = s.poison;
             if (stacks <= 0) return;
             int dmg = Dot(ref s, stacks, s.emax, T);
-            if (s.pDownDouble != 0 && BossFx.PendingLands(ref s)) { dmg *= PoisonCore.OilDownMul; Fx.Mark(ref s, Oil); }   // 第 3 波: 〈骨溶かしの黒油〉このターンがダウン (待ちのダウンが来る) なら ×2 (CombatContext.cs:948)
+            if (s.pDownDouble != 0 && BossFx.PendingLands(ref s)) { dmg *= PoisonCore.OilDownMul; s.pTickDoubled = 1; Fx.Mark(ref s, Oil); }   // 第 3 波: 〈骨溶かしの黒油〉このターンがダウン (待ちのダウンが来る) なら ×2 (CombatContext.cs:948)
             int ticks = s.pDouble != 0 && stacks >= PoisonCore.PoolNeed ? 2 : 1;
             if (ticks == 2) Fx.Mark(ref s, Keeper);
             for (int tk = 0; tk < ticks; tk++)
             {
                 s.pTickFixed += dmg;
+                s.pTickTurnDmg += dmg;
                 s.pDecayTick = tk == 0 ? 1 : 0;
                 Fx.Fire(ref s, TTick, dmg, true, T);
                 s.pDecayTick = 0;
@@ -105,6 +107,7 @@ namespace GpuSim
             int stacks = s.poison;
             if (stacks <= 0) return 0;
             int dmg = Dot(ref s, stacks, s.emax, T) * powerPct / 100; if (dmg < 1) dmg = 1;
+            if (s.pDownDouble != 0 && (s.bActive != 0 || s.bStagger != 0)) { dmg *= PoisonCore.OilDownMul; Fx.Mark(ref s, Oil); }
             Fx.Fire(ref s, TTick, dmg, true, T);
             return dmg;
         }
@@ -140,15 +143,15 @@ namespace GpuSim
             int spent = PoisonCore.Spend(p);
             s.poison = p - spent;
             int before = s.pDet;
-            int dmg = Damage(spent, s.pf, before, s.bActive != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon, Chal.Active(ref s.chal) ? Chal.DetonateMulTenths(s.chal.bufT) : 0);
+            int dmg = Damage(spent, s.pf, before, s.bActive != 0 || s.bStagger != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon, Chal.Active(ref s.chal) ? Chal.DetonateMulTenths(s.chal.bufT) : 0);
             if ((s.pf & FRing) != 0 && s.turn >= 1 && s.turn <= PoisonCore.RingAssassinTurns) Fx.Mark(ref s, Ring);
             if ((s.pf & FSlowBlade) != 0 && before > 0) Fx.Mark(ref s, SlowBlade);
             s.pDet = before + 1;
-            Fx.DamageEnemy(ref s, dmg, T);
+            Fx.DamageEnemyTag(ref s, dmg, T, 3);
             if ((s.pf & FSlowBlade) != 0)
             {
                 if (s.resolving != 0) s.pSlowT = s.turn;
-                else if (s.ehp > 0 && VescaFx.CanExec(ref s)) { int line = PoisonCore.SlowBladeKillLine(s.poison, s.eBoss != 0); if (line >= 0 && s.ehp <= line) { s.ehp = 0; Fx.Mark(ref s, SlowBlade); } }
+                else if (s.ehp > 0 && VescaFx.CanExec(ref s)) { int line = PoisonCore.SlowBladeKillLine(s.poison, s.eBoss != 0); if (line >= 0 && s.ehp <= line) { if (DiagGpu.Lane0(ref s)) s.dgPoisonDet += s.ehp; s.ehp = 0; Fx.Mark(ref s, SlowBlade); } }
             }
             Fx.Raise(ref s, TDet, dmg);
         }
@@ -158,7 +161,7 @@ namespace GpuSim
         {
             if (s.ehp <= 0 || s.pSlowT != s.turn || !VescaFx.CanExec(ref s)) return;   // 第 4 波: CanExecuteEnemy (〈回帰性真理〉)
             int line = PoisonCore.SlowBladeKillLine(s.poison, s.eBoss != 0);
-            if (line >= 0 && s.ehp <= line) { s.ehp = 0; Fx.Mark(ref s, SlowBlade); }
+            if (line >= 0 && s.ehp <= line) { if (DiagGpu.Lane0(ref s)) s.dgPoisonDet += s.ehp; s.ehp = 0; Fx.Mark(ref s, SlowBlade); }
         }
 
         /// <summary>PoisonCore.ApplyToTerminals (5d): 撃の数 nh・攻撃 / 防御に挿した個数・撃ごとの挿した目の最大 (順は問わない)・配線の時点の毒 p。
@@ -177,8 +180,14 @@ namespace GpuSim
             }
             if ((f & FTaster) != 0 && aDice > 0 && bDice > 0) { poison += PoisonCore.TasterPoison; heal += PoisonCore.TasterHeal; }
             if ((f & FThorn) != 0 && bDice > 0) block += PoisonCore.ThornBlock;
-            if ((f & FMantle) != 0 && p >= PoisonCore.MantleNeed) mantle = true;
-            if ((f & FBlowpipe) != 0 && p >= PoisonCore.BlowpipeIgnoreAt) ignore = true;
+        }
+
+        /// <summary>敵攻撃解決時のライブ毒で〈瘴気の外套〉(毒 8 以上で −25%) を役〈守り〉＋端子軽減へ合成する (CombatManager.EffectiveGuardCutPct)。</summary>
+        public static int LiveGuardPct(ref St s, int guardPct, ArrayView<int> T, out bool mantleActive)
+        {
+            mantleActive = (s.pf & FMantle) != 0 && s.poison >= PoisonCore.MantleNeed;
+            if (!mantleActive) return guardPct;
+            return FX.RoundEven(FX.Sub(100f, FX.Mul(FX.Sub(100f, (float)guardPct), MantleMul(T))));
         }
 
         /// <summary>5d の結果を戦闘へ (CombatManager.Terminals.cs:236・249・259 の順: 回復 → 毒 (OnPoisonGain) → 防御無視)。 効果の外から呼ぶ。</summary>
@@ -196,30 +205,36 @@ namespace GpuSim
         public static float PoisonDmg(ArrayView<int> T) => F(T, P_DeckPoisonDmgBits);
         // (役〈攻め〉の +0.40 は共有の TI.RoleOutMulBits へまとめた・取りまとめ 1。 P_RoleAtkMulBits は空き)
 
-        /// <summary>BOT の【起爆】の見積もり (DeckSums・Terminals.cs:181-202)。 pGain = 5d の毒 (o.poison)。 float は FX (GPU)。</summary>
-        public static void Sight(ref St s, ArrayView<int> T, int pGain, int aHits, ref int extraDmg, ref float takenMul)
+        /// <summary>BOT の【起爆】・ライブ〈麻痺の吹き矢〉・ライブ〈瘴気の外套〉の見積もり (DeckSums・Terminals.cs:219-245)。 pGain = 5d の毒 (o.poison)。 float は FX (GPU)。</summary>
+        public static void Sight(ref St s, ArrayView<int> T, int pGain, int aHits, ref int extraDmg, ref float takenMul, ref int pIgn)
         {
             int f = s.pf;
             bool ring = (f & FRing) != 0 && s.turn <= PoisonCore.RingAssassinTurns && s.pRingT != s.turn;
             bool mag = (f & FMagazine) != 0 && s.pMagT != s.turn;
-            if (!ring && !mag) return;
+            bool liveMantle = (f & FMantle) != 0;
+            bool liveBlowpipe = (f & FBlowpipe) != 0;
+            if (!ring && !mag && !liveMantle && !liveBlowpipe) return;
             int ringAdd = pGain > 0 && (f & FRing) != 0 && s.turn <= PoisonCore.RingAssassinTurns ? PoisonCore.RingBonusPoison : 0;
             int added = pGain + ringAdd;
             int pz = s.poison + added, detN = s.pDet;
+            bool downOrStagger = s.bDown != 0 || s.bStagger != 0;
             int dt = Chal.Active(ref s.chal) ? Chal.DetonateMulTenths(s.chal.bufT) : 0;
             if (mag && Fx.TurnN(s.turn, s.pMagN, s.pMagNT) + added >= PoisonCore.MagazineGiven && pz >= PoisonCore.MagazineMinPoison)
             {
                 int sp = PoisonCore.Spend(pz);
-                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon, dt);
+                extraDmg += Damage(sp, f, detN, downOrStagger, s.emax, 100, s.turn, s.pRel, s.cx.boon, dt);
                 takenMul = FX.Mul(takenMul, F(T, P_MagTakenBits));
                 pz -= sp; detN++;
             }
+            if (liveBlowpipe && pz >= PoisonCore.BlowpipeIgnoreAt) pIgn = 1;
             if (ring && aHits > 0 && pz >= PoisonCore.RingNeed)
             {
                 int sp = PoisonCore.Spend(pz);
-                extraDmg += Damage(sp, f, detN, s.bDown != 0, s.emax, 100, s.turn, s.pRel, s.cx.boon, dt);
+                extraDmg += Damage(sp, f, detN, downOrStagger, s.emax, 100, s.turn, s.pRel, s.cx.boon, dt);
                 takenMul = FX.Mul(takenMul, F(T, P_RingTakenBits));
+                pz -= sp;
             }
+            if (liveMantle && pz >= PoisonCore.MantleNeed) takenMul = FX.Mul(takenMul, MantleMul(T));
         }
 
         /// <summary>効果クラスの Execute (PoisonEffects.cs)。 trig は Fx が本物の Triggers で絞ってから渡す。</summary>
@@ -307,7 +322,10 @@ namespace GpuSim
                     if (Fx.Hit(ref s)) Fx.Raise(ref s, TGain, Add(ref s, RotBlade.Poison, T));
                     return;
                 case Moss: s.pKeep = RotMossBall.KeepPct; return;                                         // 腐れ沼の苔玉【規則】
-                case Blowpipe: s.pen += s.poison / ItemSystem.PassiveSkills.Effects.Blowpipe.Every; return; // 麻痺の吹き矢 (OnWired・全部無視は 5d)
+                case Blowpipe:                                                                             // 麻痺の吹き矢 (OnWired・配線後の毒で判定)
+                    s.pen += s.poison / ItemSystem.PassiveSkills.Effects.Blowpipe.Every;
+                    if (s.poison >= PoisonCore.BlowpipeIgnoreAt) { s.pen += DefenseFormula.IgnoreAll; if (s.enemyDef > 0 && s.kHits > 0) Fx.Mark(ref s, Blowpipe); }
+                    return;
                 case Magazine:                                                                             // 劇毒の火薬庫
                     if (trig == Fx.TPreRecv) { if (s.isWon == 0 && s.finalDmg > 0 && s.pMagT == s.turn) s.finalDmg = (int)((long)s.finalDmg * (100 + PoisonMagazine.TakenBonusPct) / 100); return; }
                     Fx.AddTurnN(s.turn, ref s.pMagN, ref s.pMagNT, s.kwAmount);
@@ -317,11 +335,12 @@ namespace GpuSim
                 case SlowBlade:                                                                            // 遅効の毒刃 (OnPostDealDamage・起爆の +30% と処刑は旗)
                     if (Fx.Hit(ref s)) Fx.Raise(ref s, TGain, Add(ref s, SlowPoisonBlade.Poison, T));
                     return;
-                case Mantle:                                                                               // 瘴気の外套 (OnTurnEnd・解決の外なので HP を直に減らす)
+                case Mantle:                                                                               // 瘴気の外套 (OnBattleStart / OnTurnEnd・解決の外なので HP を直に減らす)
                 {
+                    if (trig == Fx.TBattleStart) return;
                     int p = s.poison;
                     if (p < PoisonCore.MantleEchoNeed) return;
-                    Fx.DamageEnemy(ref s, Damage(PoisonCore.Spend(p), s.pf, s.pDet, s.bActive != 0, s.emax, PoisonCore.MantleEchoPct, 99, s.pRel, 0, Chal.Active(ref s.chal) ? Chal.DetonateMulTenths(s.chal.bufT) : 0), T);
+                    Fx.DamageEnemyTag(ref s, Damage(PoisonCore.Spend(p), s.pf, s.pDet, s.bActive != 0 || s.bStagger != 0, s.emax, PoisonCore.MantleEchoPct, s.turn, s.pRel, s.cx.boon, Chal.Active(ref s.chal) ? Chal.DetonateMulTenths(s.chal.bufT) : 0), T, 3);   // [parity 2026-12-12] 門の毒の遺物 (+20〜85%) も掛ける (PoisonCore.Damage は run.gateBoon を読む)
                     return;
                 }
                 case Keeper: s.pDouble = 1; return;                                                          // 毒溜まりの主

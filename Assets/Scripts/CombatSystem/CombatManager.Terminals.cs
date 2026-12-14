@@ -265,6 +265,7 @@ namespace CombatSystem
             {
                 playerHP = Math.Max(1, playerHP - o.selfDamage);
                 ctx.playerCurrentHP = playerHP;
+                CheckPostPlayerHpLoss(ctx);
             }
             if (o.shieldSpend > 0) ItemSystem.PassiveSkills.Keywords.Kw.SpendShield(ctx, o.shieldSpend);
             GainPlayerShield(ctx, o.shield, "端子");
@@ -320,7 +321,7 @@ namespace CombatSystem
             if (ctx == null || o == null || _deck == null) return;
             ctx.supportState.enemyDefense = ctx.enemyDefense;
             // [M8] 竜閃〈無我無心〉: 攻撃のカードを 2 枚以上発動したターンは武器の攻撃力 0 (配線フェーズ援護にも即時反映)
-            if (HasMugaMushin() && o.attackHits.Count >= 2)
+            if (HasMugaMushin() && o.attackCardCount >= 2)
                 ctx.supportState.weaponAtk = 0;
             var liveFx = default(SupportCore.StepEffects);
             var board = _deck.board;

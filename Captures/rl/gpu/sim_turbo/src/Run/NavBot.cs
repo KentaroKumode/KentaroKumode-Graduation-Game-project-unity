@@ -514,7 +514,7 @@ namespace GpuSim
                 }
                 if (unknown >= 2 && rs.map.dead == 0 && rs.map.contact == 0)
                 {
-                    int ev = FreeMapGpu.Survey(ML, b, ref rs);
+                    int ev = FreeMapGpu.Survey(ML, b, ref rs, RT);
                     rs.map.rev0 |= rs.map.knownMask;
                     ns.surveyAt = FreeMapGpu.SetBit(ns.surveyAt, at);
                     HandleEvent(ML, b, ref rs, ref ns, ev);
@@ -548,7 +548,7 @@ namespace GpuSim
                 bool unknownFight = !tEnc && (!Revealed(ref rs, target) || tt == (int)TileType.Battle || tt == (int)TileType.EliteBattle);
                 if (unknownFight && rs.map.dead == 0 && rs.map.contact == 0)
                 {
-                    int ev = FreeMapGpu.Survey(ML, b, ref rs);
+                    int ev = FreeMapGpu.Survey(ML, b, ref rs, RT);
                     rs.map.rev0 |= rs.map.knownMask;
                     ns.surveyAt = FreeMapGpu.SetBit(ns.surveyAt, at);
                     HandleEvent(ML, b, ref rs, ref ns, ev);

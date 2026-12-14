@@ -233,7 +233,7 @@ namespace GpuSim
                 int v = i == 0 ? d0 : i == 1 ? d1 : d2, kd = (int)((kinds >> (4 * sl)) & 15);
                 int dv = Die(ref s, v, kd) - v;
                 if (dv == 0) continue;
-                if (kd == 0) aSum += dv; else if (kd == 1) blockRaw += dv; else if (kd == 2) chargeAdd += dv;
+                if (kd == 0) aSum += dv; else if (kd == 1) blockRaw += dv;
                 sums = (ulong)((long)sums + ((long)dv << (8 * sl)));
             }
         }
@@ -276,13 +276,16 @@ namespace GpuSim
             int cmEhp = swapped ? s.ehp : s.vCmHp;
             // 3 つとも CombatManager の playerHP (= s.vCmPhp・OnTurnEnd の品の回復は足してある) から引いて ctx へ写す = OnTurnEnd の品の ctx だけの削りは消える (この後の SyncHPFromContext)
             int xb = XB(T);
-            if ((s.cx.on & BPoison) != 0 && !invincible) { int d = T[xb + X_Poison]; s.vCmPhp = s.vCmPhp - d > 0 ? s.vCmPhp - d : 0; s.php = s.vCmPhp; }
+            int minHp = s.cPain != 0 && s.vCmPhp > 0 ? 1 : 0;
+            if ((s.cx.on & BPoison) != 0 && !invincible) { int d = T[xb + X_Poison]; s.vCmPhp = s.vCmPhp - d > minHp ? s.vCmPhp - d : minHp; s.php = s.vCmPhp; }
+            minHp = s.cPain != 0 && s.vCmPhp > 0 ? 1 : 0;
             if ((s.cx.flaws & FRepair) != 0 && s.pmax > 0 && s.vCmPhp > 0 && cmEhp > 0 && !invincible)
             {
                 uint db = (uint)T[xb + X_DrainBits];
-                if ((db & 0x7FFFFFFF) != 0) { int d = SoftF.MulTrunc(db, s.pmax); if (d < 1) d = 1; s.vCmPhp = s.vCmPhp - d > 0 ? s.vCmPhp - d : 0; s.php = s.vCmPhp; }
+                if ((db & 0x7FFFFFFF) != 0) { int d = SoftF.MulTrunc(db, s.pmax); if (d < 1) d = 1; s.vCmPhp = s.vCmPhp - d > minHp ? s.vCmPhp - d : minHp; s.php = s.vCmPhp; }
             }
-            if (s.cx.fSelf > 0 && s.vCmPhp > 0 && cmEhp > 0 && !invincible) { s.vCmPhp = s.vCmPhp - s.cx.fSelf > 0 ? s.vCmPhp - s.cx.fSelf : 0; s.php = s.vCmPhp; }   // 層のデバフ〈深淵の洗礼〉の自傷 (Turn.cs:146)
+            minHp = s.cPain != 0 && s.vCmPhp > 0 ? 1 : 0;
+            if (s.cx.fSelf > 0 && s.vCmPhp > 0 && cmEhp > 0 && !invincible) { s.vCmPhp = s.vCmPhp - s.cx.fSelf > minHp ? s.vCmPhp - s.cx.fSelf : minHp; s.php = s.vCmPhp; }   // 層のデバフ〈深淵の洗礼〉の自傷 (Turn.cs:146)
         }
 
         /// <summary>層のデバフ〈深淵の洗礼〉の敵の毎ターンの回復 (Turn.cs:491・ApplyGuardCycle の後・〈血の楔〉が削る)。 ctx の敵の HP も写す。</summary>
@@ -324,11 +327,11 @@ namespace GpuSim
         public static int IgOf(ref St s, ArrayView<int> T) => (s.cx.flaws & FIgnition) != 0 ? T[XB(T) + X_IgBits] : 0;
         /// <summary>GateFlaws.ApplyIgnitionCut: x − floor(x × 率) (x > 0 だけ)。</summary>
         public static int Ig(int x, int igBits) => igBits == 0 || x <= 0 ? x : x - SoftF.MulTrunc((uint)igBits, x);
-        public static void Ignition(ref St s, ArrayView<int> T, ref int h0, ref int h1, ref int h2, ref int h3, ref int h4, ref int h5, ref int h6)
+        public static void Ignition(ref St s, ArrayView<int> T, ref int h0, ref int h1, ref int h2, ref int h3, ref int h4, ref int h5, ref int h6, ref int h7, ref int h8, ref int h9)
         {
             int ig = IgOf(ref s, T);
             if (ig == 0) return;
-            h0 = Ig(h0, ig); h1 = Ig(h1, ig); h2 = Ig(h2, ig); h3 = Ig(h3, ig); h4 = Ig(h4, ig); h5 = Ig(h5, ig); h6 = Ig(h6, ig);
+            h0 = Ig(h0, ig); h1 = Ig(h1, ig); h2 = Ig(h2, ig); h3 = Ig(h3, ig); h4 = Ig(h4, ig); h5 = Ig(h5, ig); h6 = Ig(h6, ig); h7 = Ig(h7, ig); h8 = Ig(h8, ig); h9 = Ig(h9, ig);
         }
         /// <summary>GateFlaws.RepairDrainAmount: floor(pmax × 率) (1 以上)。</summary>
         public static int RepairDrain(ref St s, ArrayView<int> T)

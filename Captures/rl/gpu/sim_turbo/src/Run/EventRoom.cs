@@ -114,14 +114,24 @@ namespace GpuSim
             return worst;
         }
 
-        /// <summary>EventEffectRoles.DieRollChance (装備の賽の面のうち目標値以上の割合)。</summary>
-        static float DieChance(ref RunSt s, int target, ArrayView<int> EV)
+        /// <summary>EventEffectRoles.DieRollChance (2 個振り 5 種 + 旧 1 個振り互換)。</summary>
+        static float DieChance(ref RunSt s, int kind, int target, ArrayView<int> EV)
         {
             int o = EV[EV[EVI.O_Faces] + s.equippedDiceId * 2], n = EV[EV[EVI.O_Faces] + s.equippedDiceId * 2 + 1];
             if (n <= 0) return 0f;
             int ok = 0;
-            for (int i = 0; i < n; i++) if (EV[o + i] >= target) ok++;
-            return FX.Div((float)ok, (float)n);
+            if (kind <= 0)
+            {
+                for (int i = 0; i < n; i++) if (EV[o + i] >= target) ok++;
+                return FX.Div((float)ok, (float)n);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int d1 = EV[o + i];
+                for (int j = 0; j < n; j++)
+                    if (EventGpu.EvalDieRoll2(d1, EV[o + j], kind, target)) ok++;
+            }
+            return FX.Div((float)ok, (float)(n * n));
         }
 
         // ── 選べるか (EventChoice.UnavailableReason / Selectable) ──
@@ -246,7 +256,7 @@ namespace GpuSim
             for (int tid = 0; tid < nT; tid++)
             {
                 int fl = RT[tb + tid * RTI.TermStride + RTI.TF_Flags];
-                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded)) != 0) continue;
+                if ((fl & (RTI.TFlagBasic | RTI.TFlagUpgraded | RTI.TFlagRetired)) != 0) continue;
                 if (((fl & RTI.TFlagRare) != 0) != rare) continue;
                 sum = FX.Add(sum, TermBot.BaseScore(ref s, tid, RT));
                 n++;
@@ -492,7 +502,7 @@ namespace GpuSim
             if (!br) return single;
             if (prob) return wsum > 0f ? FX.Div(exp, wsum) : 0f;
             if (nb == 0) return 0f;
-            float p = DieChance(ref s, ET[eo + ETI.EF_Amount], EV);
+            float p = DieChance(ref s, ET[eo + ETI.EF_ParamId], ET[eo + ETI.EF_Amount], EV);
             return FX.Add(FX.Mul(p, win), FX.Mul(FX.Sub(1f, p), lose));
         }
 
@@ -527,7 +537,7 @@ namespace GpuSim
                     int bOff = ET[eo + ETI.EF_BrOff], bCnt = ET[eo + ETI.EF_BrCnt];
                     if (bCnt == 0) continue;
                     float pS = -1f;
-                    if (ty == EventGpu.ET_DieRoll) pS = DieChance(ref s, ET[eo + ETI.EF_Amount], EV);
+                    if (ty == EventGpu.ET_DieRoll) pS = DieChance(ref s, ET[eo + ETI.EF_ParamId], ET[eo + ETI.EF_Amount], EV);
                     int worst = int.MaxValue, wMax = maxHp, wProv = prov;
                     for (int bi = 0; bi < bCnt; bi++)
                     {
@@ -834,10 +844,12 @@ namespace GpuSim
             int pick = PassBot.ChooseOrSkip(ref s, o0, o1, n, RT, PT, gold, u);
             if (pick < 0)
             {
+                DiagGpu.RecordPassiveOffer(ref s, o0, o1, n, -1, false, RT, u.Diag);
                 RunFlow.AddCoins(ref s, gold);
                 return;
             }
             int at = pick > n - 1 ? n - 1 : pick;
+            DiagGpu.RecordPassiveOffer(ref s, o0, o1, n, at, false, RT, u.Diag);
             RunFlow.AddPassive(ref s, OfferAt(o0, o1, at), RT);
         }
 
@@ -862,13 +874,13 @@ namespace GpuSim
                 case EventGpu.ET_None: break;
                 case EventGpu.ET_HpDelta:
                     s.php += amt; if (s.php < 0) s.php = 0; if (s.php > s.pmax) s.php = s.pmax;
-                    if (amt < 0 && s.php <= 0) trig |= 8;   // P1-10: playerDied
+                    if (amt < 0 && s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT)) trig |= 8;   // P1-10: playerDied
                     if (amt > 0) gains += 0;   // 回復は数えない (Instability.CountsAsEventGain)
                     break;
                 case EventGpu.ET_HpFullHeal: s.php = s.pmax; break;
                 case EventGpu.ET_HpSetTo:
                     s.php = amt; if (s.php < 0) s.php = 0; if (s.php > s.pmax) s.php = s.pmax;
-                    if (s.php <= 0) trig |= 8;   // P1-10: playerDied
+                    if (s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT)) trig |= 8;   // P1-10: playerDied
                     break;
                 case EventGpu.ET_HpHalve: { int n = (s.php + 1) / 2; s.php = n < 1 ? 1 : n; break; }
                 case EventGpu.ET_MaxHpDelta: s.pmax += amt; if (s.pmax < 1) s.pmax = 1; if (s.php > s.pmax) s.php = s.pmax; break;
@@ -897,6 +909,7 @@ namespace GpuSim
                     if (id > 0)
                     {
                         RunFlow.AddPassive(ref s, id, RT);
+                        DiagGpu.RecordItemDirect(u.Diag, id);
                         if (CountsRelic(id, ET)) relics++;
                         PassiveBonus(ref s, id, ET);
                     }
@@ -917,6 +930,7 @@ namespace GpuSim
                     if (paramId <= 0) return SEffect;
                     if (argId == 1) return SEffect;   // 武器の Loadout.Gain (入れ替え・TryAutoEquip) は移していない
                     RunFlow.GainItem(ref s, paramId, RT);
+                    DiagGpu.RecordItemDirect(u.Diag, paramId);
                     if (CountsRelic(paramId, ET)) relics++;
                     PassiveBonus(ref s, paramId, ET);
                     break;
@@ -925,14 +939,14 @@ namespace GpuSim
                 case EventGpu.ET_DiscardFlag: if (paramId >= 0) RunStOps.SetFlag(ref s, paramId, false); break;
                 case EventGpu.ET_DiscardPassive:
                     if (hasParam && paramId > 0)
-                        for (int k = 0; k < s.nfx; k++) if (RunStOps.GetFx(ref s, k) == paramId) { RunFlow.RemovePassiveAt(ref s, k); break; }
+                        for (int k = 0; k < s.nfx; k++) if (RunStOps.GetFx(ref s, k) == paramId) { DiagGpu.RecordItemRemoved(u.Diag, paramId); RunFlow.RemovePassiveAt(ref s, k); break; }
                     break;
                 case EventGpu.ET_EnterCombat: trig |= 1; break;
                 case EventGpu.ET_EnterElite: trig |= 2; break;
                 case EventGpu.ET_RandomEvent: trig |= 4; break;
                 case EventGpu.ET_CircusHandover: break;
                 case EventGpu.ET_VescaClock:
-                    if (!RunStOps.Owns(ref s, ET[ETI.ID_VescaClock])) { RunFlow.AddPassive(ref s, ET[ETI.ID_VescaClock], RT); relics++; }
+                    if (!RunStOps.Owns(ref s, ET[ETI.ID_VescaClock])) { RunFlow.AddPassive(ref s, ET[ETI.ID_VescaClock], RT); DiagGpu.RecordItemDirect(u.Diag, ET[ETI.ID_VescaClock]); relics++; }
                     break;
                 case EventGpu.ET_GainTruth:
                     // ConvictionSystem.RevealTruthInLayer6: 〈決意〉を〈真理〉へ
@@ -1050,7 +1064,7 @@ namespace GpuSim
                         }
                     }
                     int got = PickHigher(ref s, lowRar, RT, RK);
-                    if (got > 0) { RunFlow.RemovePassiveAt(ref s, idx); RunFlow.GainItem(ref s, got, RT); }
+                    if (got > 0) { DiagGpu.RecordItemRemoved(u.Diag, RunStOps.GetFx(ref s, idx)); RunFlow.RemovePassiveAt(ref s, idx); RunFlow.GainItem(ref s, got, RT); DiagGpu.RecordItemDirect(u.Diag, got); }
                     break;
                 }
                 case EventGpu.ET_ForgeWeapon: RunFlow.TryUpgradeWeapon(ref s, false, RT); break;
@@ -1094,10 +1108,11 @@ namespace GpuSim
                     for (int k = 0; k < cn; k++)
                     {
                         int d = k == 0 ? c0 : c1;
+                        DiagGpu.RecordDieEv(u.Diag, d, false);
                         int dd = ST[ST[SBI.H_ODieDelta] + s.equippedDiceId * nDice + d];
                         if (dd > bestD) { bestD = dd; best = d; }
                     }
-                    if (best >= 0) s.equippedDiceId = best;
+                    if (best >= 0) { s.equippedDiceId = best; DiagGpu.RecordDieEv(u.Diag, best, true); }
                     break;
                 }
                 case EventGpu.ET_OfferTerminals:
@@ -1110,6 +1125,7 @@ namespace GpuSim
                     gains++;
                     ulong offers = (ulong)(uint)(r0 & 0xFF) | ((ulong)(uint)(r1 & 0xFF) << 8) | ((ulong)(uint)(r2 & 0xFF) << 16) | ((ulong)(uint)(r3 & 0xFF) << 24);
                     int pick = TermBot.ChooseReward(ref s, offers, cnt, RT, 0, u);
+                    DiagGpu.RecordTermOffer(offers, cnt, (pick >= 0 && pick < cnt) ? pick : -1, true, u.Diag);
                     if (pick >= 0 && pick < cnt) RunStOps.PushDeck(ref s, (int)((offers >> (pick * 8)) & 0xFFUL));
                     break;
                 }
@@ -1117,7 +1133,7 @@ namespace GpuSim
                 {
                     if (s.deckCount <= EV[EVI.K_MinDeck]) break;
                     int at = TermBot.PruneTarget(ref s, RT);
-                    if (at >= 0 && RunFlow.CanRemoveTerminalAt(ref s, at, RT)) RunStOps.RemoveDeckAt(ref s, at);
+                    if (at >= 0 && RunFlow.CanRemoveTerminalAt(ref s, at, RT)) { DiagGpu.RecordTermEvent(u.Diag, RunStOps.GetDeck(ref s, at), DiagIdx.TM_EvRemoved); RunStOps.RemoveDeckAt(ref s, at); }
                     break;
                 }
                 case EventGpu.ET_ObsCopy: break;   // [F-run] ObservatoryState.TakeCopy (ランの外の記録・次のランから効く・得に数えない)
@@ -1185,8 +1201,18 @@ namespace GpuSim
                     else
                     {
                         int dOff = EV[EV[EVI.O_Faces] + s.equippedDiceId * 2], dN = EV[EV[EVI.O_Faces] + s.equippedDiceId * 2 + 1];
-                        int face = EV[dOff + RunRng.Range(ref s.rng, RK, GpuSim.RK.EventDieRoll, 0, dN)];
-                        picked = face >= ET[eo + ETI.EF_Amount] ? 0 : 1;
+                        int kind = ET[eo + ETI.EF_ParamId], target = ET[eo + ETI.EF_Amount];
+                        if (kind <= 0)
+                        {
+                            int face = EV[dOff + RunRng.Range(ref s.rng, RK, GpuSim.RK.EventDieRoll, 0, dN)];
+                            picked = face >= target ? 0 : 1;
+                        }
+                        else
+                        {
+                            int d1 = EV[dOff + RunRng.Range(ref s.rng, RK, GpuSim.RK.EventDieRoll, 0, dN)];
+                            int d2 = EV[dOff + RunRng.Range(ref s.rng, RK, GpuSim.RK.EventDieRoll, 0, dN)];
+                            picked = EventGpu.EvalDieRoll2(d1, d2, kind, target) ? 0 : 1;
+                        }
                         if (picked >= bCnt) continue;
                     }
                     int bo = brBase + (bOff + picked) * ETI.BrStride;
@@ -1366,12 +1392,12 @@ namespace GpuSim
         }
 
         // ── GameManager.ConfirmEventEncounter ──
-        static int Confirm(ref RunSt s)
+        static int Confirm(ref RunSt s, ArrayView<int> RT)
         {
             bool curNull = s.ev.currentEvId < 0;
             if (s.ev.resolved == 0 && !curNull) return 0;
             s.ev.currentEvId = -1;
-            if (s.php <= 0)
+            if (s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT))
             {
                 s.ev.bossAsh = 0; s.ev.pendTurns = 0; s.ev.nav0 = -1; s.ev.nav1 = -1; s.ev.postCh = -1;
                 s.isRunActive = 0; s.phase = RunPhase.GameOver;
@@ -1413,8 +1439,8 @@ namespace GpuSim
                 int cur = s.ev.currentEvId;
                 if (cur >= 0 && (EV[EV[EVI.O_Ev] + cur * EVI.EvStride + EVI.ES_Flags] & EVI.EF_Obs) != 0 && s.ev.obsEv <= 0) return Stop(ref s, SObs);   // [F-run] 版が分かれば部屋を回す
                 s.ev.stuck++;
-                if (s.ev.stuck > 40) { s.ev.currentEvId = -1; int r = Confirm(ref s); s.ev.lastRes = cur; return r; }
-                if (cur < 0 || cur == s.ev.lastRes) return Confirm(ref s);
+                if (s.ev.stuck > 40) { s.ev.currentEvId = -1; int r = Confirm(ref s, RT); s.ev.lastRes = cur; return r; }
+                if (cur < 0 || cur == s.ev.lastRes) return Confirm(ref s, RT);
                 int mask = SelectableMask(ref s, cur, m, RT, ET, EV);
                 int hit = FloorMaxHit(ref s, EV);
                 int unk = 0;
@@ -1438,7 +1464,7 @@ namespace GpuSim
             {
                 if (ch >= 0) Settle(ref s, relics, gains, true, (s.post.ctx & PostCombat.CInstMode) != 0, EV);
                 s.ev.postCh = -1; s.ev.currentEvId = -1;
-                if (s.php <= 0)
+                if (s.php <= 0 && !RunFlow.TryGravestoneSurvive(ref s, RT))
                 {
                     s.ev.pendTurns = 0; s.ev.nav0 = -1; s.ev.nav1 = -1;
                     s.isRunActive = 0; s.phase = RunPhase.GameOver;
@@ -1458,12 +1484,19 @@ namespace GpuSim
             s.ev.resolved = 1;
             if ((trig & 8) != 0 || s.php <= 0)
             {
-                // P1-10: 非戦闘イベント・戦闘突入前効果で HP <= 0 なら即座に敗北終了
-                s.ev.evCombat = 0; s.ev.bossAsh = 0;
-                s.ev.pendTurns = 0; s.ev.nav0 = -1; s.ev.nav1 = -1;
-                s.ev.postCh = -1; s.ev.currentEvId = -1;
-                s.isRunActive = 0; s.phase = RunPhase.GameOver;
-                return 0;
+                if (s.php <= 0 && RunFlow.TryGravestoneSurvive(ref s, RT))
+                {
+                    trig &= ~8;
+                }
+                else
+                {
+                    // P1-10: 非戦闘イベント・戦闘突入前効果で HP <= 0 なら即座に敗北終了
+                    s.ev.evCombat = 0; s.ev.bossAsh = 0;
+                    s.ev.pendTurns = 0; s.ev.nav0 = -1; s.ev.nav1 = -1;
+                    s.ev.postCh = -1; s.ev.currentEvId = -1;
+                    s.isRunActive = 0; s.phase = RunPhase.GameOver;
+                    return 0;
+                }
             }
             if ((trig & 3) != 0)
             {

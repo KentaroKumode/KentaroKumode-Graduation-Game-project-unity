@@ -154,8 +154,8 @@ namespace ItemSystem.PassiveSkills.Effects
     /// さらに解放した血の 1/5 (切り捨て) が戦闘終了まで永続の基礎攻撃力 (最大 +10) として積み上がり、 攻撃が通ったら使った血の 1/3 だけ HP を回復する。</summary>
     public class BloodEdict : IPassiveSkillEffect
     {
-        /// <summary>[persistent・戦闘開始で 0] 溜まっている血・永続攻撃力 / [perTurn] このターンの攻撃に使った血。</summary>
-        public const string BloodKey = "bloodEdictBlood", SpentKey = "bloodEdictSpent", PermAtkKey = "bloodEdictPermAtk", HealTurnKey = "bloodEdictHealTurn";
+        /// <summary>[persistent・戦闘開始で 0] 溜まっている血・永続攻撃力 / [perTurn] このターンの攻撃に使った血・OnPostRoll で先行加算した血。</summary>
+        public const string BloodKey = "bloodEdictBlood", SpentKey = "bloodEdictSpent", PermAtkKey = "bloodEdictPermAtk", HealTurnKey = "bloodEdictHealTurn", PostRollBloodKey = "bloodEdictPostRollBlood";
         public const int StorePct = 70, DownBlood = 12, HealDiv = 3;
         public const int BurstNeed = 20, BurstMaxPct = 60;
         public const int PermDiv = 5, PermMax = 10;
@@ -175,7 +175,7 @@ namespace ItemSystem.PassiveSkills.Effects
             switch (t)
             {
                 case PassiveSkillTrigger.OnBattleStart:
-                    ctx.accumulatedValues[BloodKey] = 0f; ctx.accumulatedValues[SpentKey] = 0f; ctx.accumulatedValues[PermAtkKey] = 0f;
+                    ctx.accumulatedValues[BloodKey] = 0f; ctx.accumulatedValues[SpentKey] = 0f; ctx.accumulatedValues[PermAtkKey] = 0f; ctx.accumulatedValues[PostRollBloodKey] = 0f;
                     break;
                 case PassiveSkillTrigger.OnBossDown:
                     ctx.accumulatedValues[BloodKey] = ctx.GetAccumulated(BloodKey) + DownBlood;
@@ -185,6 +185,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     ctx.accumulatedValues[SpentKey] = 0f;
                     int blood = (int)ctx.GetAccumulated(BloodKey);
                     int perm = (int)ctx.GetAccumulated(PermAtkKey);
+                    ctx.accumulatedValues[PostRollBloodKey] = blood;
                     if (blood + perm > 0) ctx.AddPlayerAttackOrDiceBonus(blood + perm);   // 攻撃しないターンは攻撃値が使われないだけ (血と永続攻撃は残る)
                     break;
                 }
@@ -192,8 +193,12 @@ namespace ItemSystem.PassiveSkills.Effects
                 {
                     if (ctx.GetAccumulated(MutualKeys.AttackDiceCount) <= 0f) return;
                     int spent = (int)ctx.GetAccumulated(BloodKey);
+                    int addedAtPostRoll = (int)ctx.GetAccumulated(PostRollBloodKey);
+                    int delta = spent - addedAtPostRoll;
+                    if (delta > 0) ctx.AddPlayerAttackOrDiceBonus(delta);
                     ctx.accumulatedValues[SpentKey] = spent;
                     ctx.accumulatedValues[BloodKey] = 0f;
+                    ctx.accumulatedValues[PostRollBloodKey] = 0f;
                     if (spent >= PermDiv)
                     {
                         int perm = System.Math.Min(PermMax, (int)ctx.GetAccumulated(PermAtkKey) + spent / PermDiv);
@@ -511,7 +516,7 @@ namespace ItemSystem.PassiveSkills.Effects
         {
             if (t == PassiveSkillTrigger.OnPreDealDamage)
             {
-                if (!ctx.IsRealHit || ctx.hitCount != 1 || ctx.hitIndex != 0) return;
+                if (!ctx.IsRealHit || ctx.attackCardCount != 1 || ctx.hitIndex != 0 || ctx.isRefireHit || (int)ctx.GetAccumulated(TurnKey) == ctx.currentTurn) return;
                 int pct = CombatRules.GaryoPct(ctx.hitFaceMax, RolledMax(ctx), MaxFace(ctx));
                 if (pct <= 0) return;
                 ctx.hitFinalDamagePct += pct;   // 確定会心は 2026-11-23 に撤去 (〈竜閃〉は武器の会心率 100%)
@@ -557,7 +562,7 @@ namespace ItemSystem.PassiveSkills.Effects
         {
             var cm = CombatManager.Instance;
             var o = cm?.LastTerminalOutcome;
-            int n = o?.attackHits.Count ?? 0;
+            int n = o != null ? o.attackCardCount : ctx.attackCardCount;
             if (n <= 0) return;
             if (n >= 2) { ctx.AddPlayerAttackOrDiceBonus(-cm.PlayerAttackPower); ctx.supportState.weaponAtk = 0; Rw.Log($"[無我無心] 攻撃の端子 {n} 枚 → 武器の攻撃力 0"); return; }
             int block = CombatRules.MugaBlock(o.blockDice);

@@ -94,7 +94,13 @@ namespace EventSystem
                     int hpBefore = run.playerHP;
                     run.playerHP = Mathf.Clamp(run.playerHP + eff.amount, 0, run.playerMaxHP);
                     GameLoop.HpOutsideDiag.Add("イベント:HP減", hpBefore - run.playerHP);   // [計装 2026-11-05]
-                    if (eff.amount < 0 && run.playerHP <= 0) result.playerDied = true;
+                    if (eff.amount < 0 && run.playerHP <= 0)
+                    {
+                        if (CombatSystem.DiePassives.TryGravestoneSurvive(run))
+                            result.log.Add("墓標の賽が砕け、HP 1 で踏みとどまった");
+                        else
+                            result.playerDied = true;
+                    }
                 }
                     result.log.Add($"HP{eff.amount:+0;-0} (現在 {run.playerHP}/{run.playerMaxHP})");
                     if (eff.amount > 0) result.NoteGain(MapSystem.FreeMove.EventGainKind.Heal);
@@ -109,7 +115,13 @@ namespace EventSystem
                 case EventEffectType.HpSetTo:
                     GameLoop.HpOutsideDiag.Add("イベント:HP設定", run.playerHP - Mathf.Clamp(eff.amount, 0, run.playerMaxHP));   // [計装 2026-11-05]
                     run.playerHP = Mathf.Clamp(eff.amount, 0, run.playerMaxHP);
-                    if (run.playerHP <= 0) result.playerDied = true;
+                    if (run.playerHP <= 0)
+                    {
+                        if (CombatSystem.DiePassives.TryGravestoneSurvive(run))
+                            result.log.Add("墓標の賽が砕け、HP 1 で踏みとどまった");
+                        else
+                            result.playerDied = true;
+                    }
                     result.log.Add($"HP→{run.playerHP}");
                     break;
 

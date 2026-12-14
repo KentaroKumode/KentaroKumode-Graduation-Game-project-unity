@@ -34,7 +34,8 @@ namespace GpuSim
         {
             bool sketch = RunStOps.Owns(ref s, RT[RTI.ID_NavMapSketch]);
             bool mirror = RunStOps.Owns(ref s, RT[RTI.ID_NavMirrorCharm]), night = RunStOps.Owns(ref s, RT[RTI.ID_NavNightRing]);
-            bool bird = RunStOps.Owns(ref s, RT[RTI.ID_NavBirdCompass]), flag = RunStOps.Owns(ref s, RT[RTI.ID_NavOutpostFlag]);
+            bool bird = RunStOps.Owns(ref s, RT[RTI.ID_NavBirdCompass]);
+            const bool flag = false;   // 〈前哨の旗〉→〈先陣の軍旗〉(2026-12-11 リワーク済み)
             bool boots = RunStOps.Owns(ref s, RT[RTI.ID_NavOiledBoots]);
             int vision = TT[TTI.Vision]; if (night) vision = TT[TTI.NightVision];
             vision += TT[TTI.MetaVision];
@@ -87,8 +88,9 @@ namespace GpuSim
             if (n <= 0) return;
             int sg = SkipGold(ref s, o0, o1, n, RT, TT);   // [まとめ 9] 見送りの額 (Ultra の特徴と同じ値・乱数は引かない)
             int pick = PassBot.ChooseOrSkip(ref s, o0, o1, n, RT, PT, sg, u);
-            if (pick < 0) { Gain(ref s, sg); return; }
+            if (pick < 0) { DiagGpu.RecordPassiveOffer(ref s, o0, o1, n, -1, false, RT, u.Diag); Gain(ref s, sg); return; }
             int at = pick; if (at > n - 1) at = n - 1;
+            DiagGpu.RecordPassiveOffer(ref s, o0, o1, n, at, false, RT, u.Diag);
             RunFlow.AddPassive(ref s, PassBot.OfferAt(o0, o1, at), RT);
         }
 
@@ -389,16 +391,25 @@ namespace GpuSim
             }
             if (ph == RunPhase.GateRitual)
             {
+                s.drv.diagFlags |= 1;
                 if (TT[TTI.SkipsAll] == 0)
                 {
                     if (u.mode != 0 && u.attLoaded != 0 && (u.attFlags & AWI.FlagGate) != 0)
                         GateUltra(ref s, RT, PT, TT, u);
                     else
                     {
+                        int demand = GameLoop.GateBoons.CalcBloodDemand(s.pmax);
+                        bool elig = TT[TTI.GateBlood] != 0 && s.lastStandActive == 0 && s.pmax - demand >= 1;
                         bool bloodOk = RunFlow.BotDecideGateBlood(ref s, RT);
+                        if (!elig) s.drv.diagFlags |= 8;
+                        else s.drv.diagFlags |= bloodOk ? 2 : 4;
                         RunFlow.OfferGateBlood(ref s, TT[TTI.GateBlood] != 0 && bloodOk);
-                        RunFlow.OfferGateRelicAt(ref s, TT[TTI.GateRelic] != 0 ? RunFlow.BotDecideGateRelicIndex(ref s, RT) : -1, RT);
-                        RunFlow.OfferGateTransfer(ref s, TT[TTI.GateTransfer] != 0 && RunFlow.BotDecideGateTransfer(ref s, RT));
+                        int rIdx = TT[TTI.GateRelic] != 0 ? RunFlow.BotDecideGateRelicIndex(ref s, RT) : -1;
+                        if (rIdx >= 0 && rIdx < s.nfx && s.lastStandActive == 0) { s.drv.diagFlags |= 16; DiagGpu.RecordItemRemoved(u.Diag, RunStOps.GetFx(ref s, rIdx)); }
+                        RunFlow.OfferGateRelicAt(ref s, rIdx, RT);
+                        bool trOk = TT[TTI.GateTransfer] != 0 && RunFlow.BotDecideGateTransfer(ref s, RT);
+                        if (trOk && s.lastStandActive == 0 && s.coins >= GameLoop.GateBoons.TransferMinGold) s.drv.diagFlags |= 32;
+                        RunFlow.OfferGateTransfer(ref s, trOk);
                     }
                 }
                 return ToMap(ref s, ML);   // CompleteGateRitual
@@ -688,13 +699,17 @@ namespace GpuSim
             if (chosenAct >= 100 && chosenAct < 200)
             {
                 int at = chosenAct - 100;
+                int preTid = (at >= 0 && at < s.deckCount) ? RunStOps.GetDeck(ref s, at) : -1;
                 if (!RunFlow.RestUpgradeTerminal(ref s, at, RT)) return RestHeal(ref s, RT, ML, TT);
+                DiagGpu.RecordTermEvent(u.Diag, preTid, DiagIdx.TM_RestUpgraded);
                 return ReturnToMapOrClear(ref s, TT, ML);
             }
             if (chosenAct >= 200 && chosenAct < 300)
             {
                 int at = chosenAct - 200;
+                int remTid = (at >= 0 && at < s.deckCount) ? RunStOps.GetDeck(ref s, at) : -1;
                 if (!RunFlow.RestRemoveTerminal(ref s, at, RT)) return RestHeal(ref s, RT, ML, TT);
+                DiagGpu.RecordTermEvent(u.Diag, remTid, DiagIdx.TM_RestRemoved);
                 return ReturnToMapOrClear(ref s, TT, ML);
             }
             return RestHeal(ref s, RT, ML, TT);
@@ -736,9 +751,10 @@ namespace GpuSim
                 PutTileCand(u, i, 1, 0, AWI.TokGateRefuseBlood, -1.50f, 0.25f, 0f, 0f, s.php / 100f, s.pmax / 100f, 1f, 0f, 0f, 0f, !botBlood);
                 int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
                 int pick = UltraGpu.Decide(u, i, nOwn, 2, botBlood ? 0 : 1, UltraGpu.PortGate, over);
+                s.drv.diagFlags |= pick == 0 ? 2 : 4;
                 RunFlow.OfferGateBlood(ref s, pick == 0);
             }
-            else RunFlow.OfferGateBlood(ref s, false);
+            else { s.drv.diagFlags |= 8; RunFlow.OfferGateBlood(ref s, false); }
 
             // 工程 ②: 秘宝の炉心
             if (TT[TTI.GateRelic] != 0 && s.lastStandActive == 0 && s.nfx > 0)
@@ -803,6 +819,7 @@ namespace GpuSim
                     int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
                     int pick = UltraGpu.Decide(u, i, nOwn, eligN + 1, botCi, UltraGpu.PortGate, over);
                     int chosenFx = (pick >= 0 && pick < eligN) ? u.I[iOff + pick] : -1;
+                    if (chosenFx >= 0 && chosenFx < s.nfx) { s.drv.diagFlags |= 16; DiagGpu.RecordItemRemoved(u.Diag, RunStOps.GetFx(ref s, chosenFx)); }
                     // C# の OfferGateRelicAt(ownedIndex) ではなく GPU は fx の添字を直接渡す (junk は fx に入っていないため 1:1 対応)
                     RunFlow.OfferGateRelicAt(ref s, chosenFx, RT);
                 }
@@ -822,6 +839,7 @@ namespace GpuSim
                 PutTileCand(u, i, 1, 0, AWI.TokGateRefuseTransfer, -1.50f, 0.75f, s.coins / 100f, 0f, 0f, ownsSword ? 1f : 0f, 1f, 0f, 0f, 0f, !botTrans);
                 int nOwn = UltraGpu.PutState(ref s, RT, u, i, ref over);
                 int pick = UltraGpu.Decide(u, i, nOwn, 2, botTrans ? 0 : 1, UltraGpu.PortGate, over);
+                if (pick == 0) s.drv.diagFlags |= 32;
                 RunFlow.OfferGateTransfer(ref s, pick == 0);
             }
             else RunFlow.OfferGateTransfer(ref s, false);
@@ -872,7 +890,7 @@ namespace GpuSim
             if (r != 0 || s.phase != RunPhase.MapNavigation) return r;
             int b = s.map.layoutIdx * MLI.Stride;
             SetPerks(ref s.map, PerksOf(ref s, RT, TT));
-            int ev = FreeMapGpu.PassTurnsExternal(ML, b, ref s, TT[TTI.RestMoreTurns]);
+            int ev = FreeMapGpu.PassTurnsExternal(ML, b, ref s, TT[TTI.RestMoreTurns], RT);
             s.map.rev0 |= s.map.knownMask;
             if ((ev & (int)FreeMapEvent.Died) != 0) { s.isRunActive = 0; s.phase = RunPhase.GameOver; return 0; }
             if ((ev & ((int)FreeMapEvent.FamiliarContact | (int)FreeMapEvent.Caught)) != 0) { s.phase = RunPhase.Combat; return HPursuer; }
@@ -1039,6 +1057,7 @@ namespace GpuSim
                 int pick = PassBot.ChooseByBuyScore(ref s, o0, 0UL, cnt, RT, PT);
                 if (pick < 0) return TileRoom.Stop(ref s, TileRoom.SStartSkip);
                 if (pick > cnt - 1) pick = cnt - 1;
+                DiagGpu.RecordPassiveOffer(ref s, o0, 0UL, cnt, pick, false, RT, u.Diag);
                 RunFlow.AddPassive(ref s, PassBot.OfferAt(o0, 0UL, pick), RT);
             }
             // 〈戦術の懐刀〉
@@ -1051,9 +1070,7 @@ namespace GpuSim
                     RunStOps.AddCons(ref s, RT[RT[RTI.O_TacticPool] + pick], 1);
                 }
             }
-            // 囮罠 (GrantStartingMapTools: 2 個・TileTables が見張る)
-            int lureCid = RT[RTI.ID_LureCons];
-            if (lureCid >= 0) RunStOps.AddCons(ref s, lureCid, 2);
+            // 囮罠 (GrantStartingMapTools: 0 個・TileTables が見張る)
             s.phase = RunPhase.RunStart;
             return FloorEntry.Enter(ref s, layout0, RT, RK, TT, ML, u);
         }

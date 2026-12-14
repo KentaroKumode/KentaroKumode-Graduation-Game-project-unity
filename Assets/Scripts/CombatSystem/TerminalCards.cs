@@ -308,6 +308,8 @@ namespace CombatSystem
         public int attackPips;
         /// <summary>このターンに発動した防御の種類の端子の数 (【再起動】の分も 1 回・2026-11-22 〈受け流しの扇〉)。</summary>
         public int blockTerminals;
+        /// <summary>このターンに発動した攻撃のカードのユニーク枚数 (多段ヒットや【再起動】では増えない・〈画竜点睛〉〈無我無心〉が読む)。</summary>
+        public int attackCardCount;
         /// <summary>別枠の与ダメージの掛け算 (1 = なし)。</summary>
         public float damageMul = 1f;
         /// <summary>他の与ダメ% と足す分。</summary>
@@ -1100,8 +1102,9 @@ namespace CombatSystem
                 for (int i = 0; i < n; i++) if (o.slotOfDie[i] == s) { sum += EventSystem.TimedEffects.TimedDebuffRule.CutBlockDie(v[i] + foundryNow + env.cardDieBonus, cutHere); num++; }
                 bool gearHere = gearPip > 0 && !gearUsed && !d.basic;
                 if (gearHere) sum += gearPip * num;
-                int raw = sum;      // 〈剛腕〉で 2 倍にする前 (〈反復突き〉の「同じ目」はこれで見る)
+                int raw = sum;      // 〈剛腕〉・〈兆し読みの賽〉で 2 倍にする前 (〈反復突き〉の「同じ目」はこれで見る)
                 if (d.kind == TerminalKind.Attack) sum *= pipMul;
+                if (env.dieId == GameLoop.DieIds.HeavyRead && env.heavyTurn && (d.kind == TerminalKind.Attack || d.kind == TerminalKind.Block)) sum *= 2;
                 //   払う物 (充電・HP) は 1 回だけ、 効果は〈残響〉で 2 回 (2026-11-20〜・充電は 3. で 1 回払っている)。
                 //   〈諸刃の剣〉: 出目の半分 (切り上げ) の HP を払う。 払うと HP が 0 になる (足りない) なら不発 (旧: 払える分だけ払って攻撃は全部入った・〈残響〉で 2 回払った)
                 if (id == TerminalIds.Deathwish)
@@ -1119,7 +1122,7 @@ namespace CombatSystem
                 if (!d.basic) o.firedNonBasic++;
                 switch (d.kind)
                 {
-                    case TerminalKind.Attack: o.attackDice += num; o.attackPips += raw; break;
+                    case TerminalKind.Attack: o.attackDice += num; o.attackPips += raw; o.attackCardCount++; break;
                     case TerminalKind.Block: o.blockDice += num; o.blockTerminals++; break;
                     default: o.supportDice += num; break;
                 }
@@ -1473,7 +1476,7 @@ namespace CombatSystem
             SupportCore.State sup = env.support;
             if (sup.items == SupportItems.None && st.supportItems != SupportItems.None) sup.items = st.supportItems;
             if (sup.weaponAtk <= 0 && sup.turn <= 0) sup.weaponAtk = SupportCore.DefaultWeaponAtk;
-            if (env.mugaWeapon && o.attackHits.Count >= 2) sup.weaponAtk = 0;
+            if (env.mugaWeapon && o.attackCardCount >= 2) sup.weaponAtk = 0;
             if (sup.supplyFireBlock == 0 && CardRules.SupportFireBlock > 0) sup.supplyFireBlock = CardRules.SupportFireBlock;
             if (sup.turn <= 0) sup.turn = Math.Max(1, st.turn > 0 ? st.turn : 1);
 

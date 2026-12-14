@@ -22,6 +22,20 @@ namespace GpuSim
         public int killChoicesTw, killPendChoices, runChoices;   // [F-run] 〈剥ぎ取り〉の撃破のボーナス (run.terminalExtraChoices へ)
         public int sKeyOff;                                           // [F-cmb] 2 体目の出目の鍵のずれ (同じ敵の 2 体戦 = 敵の数: K の後ろの "enemy.atkRoll.<id>#2")                    // [F-cmb] 層の修飾 (敗北時の被ダメ軽減・毎ターン自傷・敵の毎ターン回復)     // [F-cmb] 端子の撃破のボーナスのうちランへ書く物 (〈賞金狩り〉の金・〈魂狩り〉の最大 HP)
         public int phaseStart;                                        // Escalation.PhaseStartTurn (戦闘開始 = 1・ヴェスカ段切替 = turn + 1)
+        // [diag-deep] Pure diagnostic accumulators (written on lane 0 only, flushed in Finish)
+        public int dgMain, dgBleedDot, dgBleedPress, dgBleedSakura, dgBleedCleaver, dgBleedOther;
+        public int dgHeatNorm, dgHeatSuper, dgPoisonDot, dgPoisonDet, dgSupport, dgOther;
+        public int dgPendBleedPress, dgPendBleedOther, dgPendPoisonDet, dgPendOther;
+        public int dgSakuraPct, dgHitSakuraSum;
+        public int dgBldT1, dgBldT2, dgBldT3, dgBldT5, dgBldPeak;
+        public int dgHeatT1, dgHeatT2, dgHeatT3, dgHeatT5, dgHeatPeak;
+        public int dgHeatBursts, dgHeatSuperBursts, dgHeatFirstTurn;
+        public int dgTurnMask, dgTaken;
+        public ulong dgAxCounts;
+        // [diag-charge-audit] Zero-side-effect Charge & Reroll telemetry (lane 0 only)
+        public int dgChgBasicHand, dgChgBasicPlug, dgChgKindHand, dgChgKindPlug;
+        public int dgRrPaid, dgRrFree, dgRrCost;
+        public int dgChgGain, dgChgSpendGen, dgChgSpendCore;
     }
 
     public static class CombatBridge
@@ -41,7 +55,7 @@ namespace GpuSim
         //   [7] RestB の種類 → 消耗品の番号 (16)
         public const int B_N = 0, B_Item = 1, B_Wpn = 2, B_Term = 3, B_Cons = 4, B_NTerm = 5, B_NCons = 6, B_ConsBack = 7, B_WCrit = B_ConsBack + 16 /* 武器の会心率 % (float のビット・RunTables の品の番号ごと・0 番 = 武器なし 5%) の表の先頭 */,
             B_Timed = B_WCrit + 1 /* [F-cmb2] 時限の効果の表の先頭 (32: バフ 16 + デバフ 16・RunTables の番号ごと): CxFx.B* の旗 | 戦闘で 1 減る (TDec)・−1 = 移していない (止める) */,
-            B_Die = B_Timed + 1 /* [F-cmb2] 賽の表の先頭 (RunTables の賽の番号ごとに 3 語: 面の数 (0 = 表 T の面のまま・−1 = 移していない)・面の 8 bit × 4 が 2 語) */, B_StartDie = B_Die + 1 /* [まとめ 9] 最初の賽の RunTables の番号 (〈墓標の賽〉が砕けた後) */, B_Size = B_StartDie + 1;
+            B_Die = B_Timed + 1 /* [F-cmb2] 賽の表の先頭 (RunTables の賽の番号ごとに 3 語: 面の数 (0 = 表 T の面のまま・−1 = 移していない)・面の 8 bit × 4 が 2 語) */, B_StartDie = B_Die + 1 /* [まとめ 9] 最初の賽の RunTables の番号 (〈墓標の賽〉が砕けた後) */, B_ItemAx = B_StartDie + 1 /* [diag-deep] RunTables の品の番号 0..N → AxisIdOf (1..8=Ranked) */, B_Size = B_ItemAx + 1;
         public const int TDec = 1 << 24, TSprout = 1 << 25;   // [F-cmb2] 戦闘で 1 減る・〈芽吹きの祈り〉(CombatEnd: 物資 +1)
 
         /// <summary>戦闘を始める (SimKernel.Init の写し・戦闘の番号の式の代わりに RunSt から)。 RunSt にも StartCombatInternal が書く物を書く (lane 0 だけが書く所は Finish)。</summary>
@@ -103,6 +117,7 @@ namespace GpuSim
             s.emax = T[eb + TI.E_MaxHp];
             s.enemyDef = T[eb + TI.E_Def];
             s.eBoss = T[eb + TI.E_Flags2] & 1;
+            s.gHunterTarget = (s.eBoss != 0 || rs.cmb.nodeType == (int)MapSystem.TileType.EliteBattle || rs.cmb.nodeType == (int)MapSystem.TileType.Boss || rs.cmb.pursuer != 0 || (T[eb + TI.E_Flags2] & 2) != 0) ? 1 : 0;
             if (Chal.Active(ref s.chal))
             {
                 // M6: StartCombatInternal は 2 段階 RoundToInt (ThickSkinMul → BossHpMul)
@@ -137,9 +152,20 @@ namespace GpuSim
             int ib = T[TI.ItemBase];
             int tbTerm = T[TI.TermBase], abTerm = tbTerm + AxTerm.TM_Card + AxTerm.CS * T[tbTerm + AxTerm.TM_NCard];
             ulong extraAx = 0;
+            int bAxOff = B[B_ItemAx];
+            ulong dgAxC = 0;
             for (int k = 0; k < rs.nfx; k++)
             {
                 int id = RunStOps.GetFx(ref rs, k);
+                if (id > 0 && id <= nItem)
+                {
+                    int rax = B[bAxOff + id];
+                    if (rax >= 1 && rax <= 8)
+                    {
+                        int sh = (rax - 1) * 8;
+                        if (((dgAxC >> sh) & 0xFFUL) < 255UL) dgAxC += 1UL << sh;
+                    }
+                }
                 int code = id > 0 && id <= nItem ? B[B[B_Item] + id] : -1;
                 if (code == 0) continue;                                   // 武器・効果の無い品 (RunPassiveSync が入れない)
                 if (code < 0) { s.cmbStop |= code == -3 ? S_Named : S_Item; continue; }   // −3 = 名前付き固有パッシブ (PassiveItemManager の戦闘の始めと終わり・移していない)
@@ -151,6 +177,7 @@ namespace GpuSim
                 }
                 else Loadout.Push(ref s, code);
             }
+            s.dgAxCounts = dgAxC;
             Loadout.Sign(ref s);
             if (s.cx.ls != 0 && s.eBoss == 0) { int tc = T[CxFx.XB(T) + CxFx.X_TorchCode]; if (tc > 0 && Fx.Owns(ref s, tc)) s.cx.ls = 0; }   // [F-cmb2] ラストスタンドは〈ちいさな灯火〉に譲る (LastStand.cs:119・ボス戦でない時)
             int w = rs.equippedWeaponId > 0 && rs.equippedWeaponId <= nItem ? B[B[B_Wpn] + rs.equippedWeaponId] : 0;
@@ -192,7 +219,7 @@ namespace GpuSim
                 AxRole.BeginBattle(ref s, T, AxDie.SparkSupFlat(T), gPct, supBlk);
             }
             AxGold.BeginBattle(ref s, 0, T);
-            if (s.gShopSpent != 0) { s.cmbGold = 1; s.gCoins = rs.coins; s.gShopSpent = rs.swordShopSpent; s.gReceipt = rs.receiptRemovals; s.gAbacus = rs.abacusStacks; }   // お金の品を持つ戦闘だけ (AxGold.BeginBattle と同じ条件)
+            if (s.gShopSpent != 0) { s.cmbGold = 1; s.gCoins = rs.coins; s.gShopSpent = rs.coinsSpent; s.gReceipt = rs.receiptRemovals; s.gAbacus = rs.abacusStacks; }   // お金の品を持つ戦闘だけ (〈溶金の領主剣〉は累計消費 coinsSpent を読む)
             else if (dieKind == AxDie.K_OldCoin || dieKind == AxDie.K_Scavenger) { s.cmbGold = 1; s.gCoins = rs.coins; }   // 古銭・拾い物の賽のターン終了ゴールド
             AxGeneric.BeginBattle(ref s, 0, T);
             if (s.gBlade != 0) s.cmbStop |= S_Blade;
@@ -202,6 +229,7 @@ namespace GpuSim
             s.aStormIn = s.eBoss == 0 && rs.cmb.inStorm != 0 ? 1 : 0;      // 敵の〈嵐〉(StartCombatInternal:493)
             AxDeck.BeginBattle(ref s, T);
             AxDie.BeginBattle(ref s, T);
+            AxReroll.InitBattle(ref s, T);
             if (Chal.Active(ref s.chal)) { int od = Chal.OpeningDraw(s.chal.bufT); if (od > 0) s.ts.extraNext += od; }   // 挑戦カード〈手捌き〉(CombatManager.Terminals.cs:83)
             s.dieK = dieKind;   // [F-run] ランの賽 (表 T の D_Kind は起動時の賽 = 最初の賽)
             if (dieKind == AxDie.K_Clock) s.perm = AxTerm.PPush(s.perm, AxDie.ClockLocal);   // 時計の賽の常設〈時計〉(〈常設の作業台〉の後)
@@ -234,6 +262,8 @@ namespace GpuSim
                 {
                     int cut = FX.RoundEven(FX.Div(FX.Mul((float)s.php, wp), 100f));
                     s.php = s.php - cut > 1 ? s.php - cut : 1;
+                    RestB.CheckOath(ref s);
+                    AxShield.CheckBeat(ref s, T);
                 }
             }
             AxRole.CheckBattleStartKill(ref s, T);
@@ -265,7 +295,7 @@ namespace GpuSim
                 d = AxTerm.PPush(d, loc);
                 if (AxTerm.CF(T, g, AxTerm.CF_Eff) == AxTerm.E_Counter) ctr |= (AxTerm.CF(T, g, AxTerm.CF_Flags) & AxTerm.FL_Up) != 0 ? 2 : 1;
             }
-            s.termOn = nonBasic > 0 ? 1 : 0;
+            s.termOn = 1;
             s.deckN = AxTerm.PN(d); s.deckCounter = ctr; s.deck0 = d;
             float share = FX.Div((float)CombatSystem.TerminalCards.HandSize, (float)AxTerm.PN(d)); if (share > 1f) share = 1f;
             float v = 0f;
@@ -304,6 +334,10 @@ namespace GpuSim
         /// <summary>戦闘の終わり (CombatManager.FinishCombat → OnCombatEnd まで) の RunSt への書き戻し。 HP は HandleCombatEnd が書く (ここでは書かない・結果の欄)。</summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Finish(ref St s, ref RunSt rs, ArrayView<int> T, ArrayView<int> B, ArrayView<int> outp, long o, int stopKernel)
+            => FinishDiag(ref s, ref rs, T, B, outp, o, stopKernel, default);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void FinishDiag(ref St s, ref RunSt rs, ArrayView<int> T, ArrayView<int> B, ArrayView<int> outp, long o, int stopKernel, ArrayView<ulong> diag)
         {
             outp[o + OutStop] = s.cmbStop; outp[o + OutKStop] = stopKernel;
             outp[o + OutWon] = s.php > 0 && s.ehp <= 0 ? 1 : 0; outp[o + OutTurns] = s.turnsRun; outp[o + OutPhp] = s.php; outp[o + OutEhp] = s.ehp;
@@ -350,6 +384,7 @@ namespace GpuSim
                 int vSt = T[TI.EnemyBase + s.eIdx * TI.EnemyStride + TI.E_VStage];
                 Chal.RecordCombatProg(ref rs, vSt > 0 ? 1 : 0, vSt, s.ehp, s.emax, s.eBoss, won ? 1 : 0);
             }
+            if (diag.Length > 1) DiagGpu.FlushCombat(ref s, ref rs, diag);
         }
 
         /// <summary>入口 (基本の札だけの山札)。 runs[first + 糸 ÷ 32] を回す。</summary>
@@ -360,15 +395,15 @@ namespace GpuSim
             => Run(T, K, B, runs, idx, outp, trace, count, mode, traceOn, true, cs, ca, slice);
 
         /// <summary>[速さ] 常駐ワープが仕事キュー qHead[0] から戦闘を順に引き抜いて終わりまで回す (Windows の TDR 避けで maxNs を超えたら 4 ターン境目で cs/ca に退避して帰る)。</summary>
-        public static void KernelRunBasicQ(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs)
-            => RunQBasic(T, K, B, runs, idx, outp, trace, count, traceOn, true, cs, ca, qHead, maxNs);
+        public static void KernelRunBasicQ(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, ArrayView<ulong> diag)
+            => RunQBasic(T, K, B, runs, idx, outp, trace, count, traceOn, true, cs, ca, qHead, maxNs, diag);
         public static void KernelRunTermQ(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, WireCtx wc)
-            => RunQTerm(T, K, B, runs, idx, outp, trace, count, traceOn, true, cs, ca, qHead, maxNs, wc);
+            => RunQTerm(T, K, B, runs, idx, outp, trace, count, traceOn, true, cs, ca, qHead, maxNs, wc, wc.Diag);
         /// <summary>[速さ・Linux/Blackwell] TDR 退避 (cs/ca 読み書き・ターン境目の時計) を完全に外した常駐ワープ版。</summary>
-        public static void KernelRunBasicQL(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs)
-            => RunQBasic(T, K, B, runs, idx, outp, trace, count, traceOn, false, cs, ca, qHead, 0UL);
+        public static void KernelRunBasicQL(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, ArrayView<ulong> diag)
+            => RunQBasic(T, K, B, runs, idx, outp, trace, count, traceOn, false, cs, ca, qHead, 0UL, diag);
         public static void KernelRunTermQL(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, WireCtx wc)
-            => RunQTerm(T, K, B, runs, idx, outp, trace, count, traceOn, false, cs, ca, qHead, 0UL, wc);
+            => RunQTerm(T, K, B, runs, idx, outp, trace, count, traceOn, false, cs, ca, qHead, 0UL, wc, wc.Diag);
 
         // [区切り] 1 回の起動で 1 戦闘を slice ターンまで進め、 終わらなければ St とランの数えを global (cs・ca・ランの番号ごと) に置いて帰る。 次の巡の起動が続きから回す。
         //   ターンの境目の状態は St (共有メモリーに置く唯一の物) と下の数えだけ。 Init (RunSt にも書く) は 1 回目だけ・Finish は最後だけ。 slice = 0 なら区切らない (今まで通り)。
@@ -410,7 +445,7 @@ namespace GpuSim
                 for (; g < SimKernel.MaxTrace && g < lim && s.done == 0; g++)
                 {
                     SimKernel.Turn(ref s, s.eIdx, T, K, mode, 1, lane, trace, traceOn >= 2 && g == traceOn - 2 ? (long)count * SimKernel.MaxTrace * TrW + (long)ii * T[TI.DbgStride] : -1, term);   // [F-run] 調べ: traceOn = ターン + 1 ならそのターンの候補ごとの効用を記録の後ろへ
-                    if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }   // [F-run] shortcut: 被ダメ = 敵から受けた HP (ダウンの削りは数えない)
+                    if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss + s.kRefl; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss + s.kRefl > 0 ? s.kHpLoss + s.kRefl : 0; } }   /* [parity 2026-12-12] 〈シールド反射〉も playerDamageThisTurn (Turn.cs:1565) */   // [F-run] shortcut: 被ダメ = 敵から受けた HP (ダウンの削りは数えない)
                     if (traceOn > 0 && lane == 0)
                     {
                         long tb = ((long)ii * SimKernel.MaxTrace + g) * TrW;
@@ -441,7 +476,7 @@ namespace GpuSim
             if (s.cmbStop == 0 && ks == 0) { rs.blockSeenSum += aBlk; rs.blockSeenCount += aBlkN; rs.fightDamageSum += aDmg; rs.navTurns += aNt; rs.navDealt += aNd; rs.navTaken += aNk; }   // [F-run]
         }
 
-        static void RunQBasic(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, bool allowSave, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs)
+        static void RunQBasic(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, bool allowSave, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, ArrayView<ulong> diag)
         {
             int lane = Group.IdxX;
             ref St s = ref SharedMemory.Allocate<St>(1)[0];
@@ -496,7 +531,7 @@ namespace GpuSim
                     while (g < SimKernel.MaxTrace && s.done == 0)
                     {
                         SimKernel.Turn(ref s, s.eIdx, T, K, 0, 1, lane, trace, -1, false);
-                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
+                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss + s.kRefl; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss + s.kRefl > 0 ? s.kHpLoss + s.kRefl : 0; } }   /* [parity 2026-12-12] 〈シールド反射〉も playerDamageThisTurn (Turn.cs:1565) */
                         g++;
                         if (allowSave && (g & 3) == 0 && maxNs > 0 && canSave && s.done == 0 && g < SimKernel.MaxTrace)
                         {
@@ -530,7 +565,7 @@ namespace GpuSim
                     outp[oo + OutPhp0] = h3; outp[oo + OutEhp0] = h4; outp[oo + OutDice] = h5;
                     outp[oo + OutPending] = 0;
                     if (s.tmOn != 0) { outp[oo + OutTimeUs] = (int)((GTimer.Now() - tc0) / 1000UL); outp[oo + OutBotUs] = (int)(s.tBot / 1000UL); }
-                    Finish(ref s, ref rs, T, B, outp, oo, ks);
+                    FinishDiag(ref s, ref rs, T, B, outp, oo, ks, diag);
                     if (!farm) { aBlk = s.rBlk; aBlkN = s.rBlkN; }
                     if (s.cmbStop == 0 && ks == 0) { rs.blockSeenSum += aBlk; rs.blockSeenCount += aBlkN; rs.fightDamageSum += aDmg; rs.navTurns += aNt; rs.navDealt += aNd; rs.navTaken += aNk; }
                 }
@@ -538,7 +573,7 @@ namespace GpuSim
             }
         }
 
-        static void RunQTerm(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, bool allowSave, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, WireCtx wc)
+        static void RunQTerm(ArrayView<int> T, ArrayView<ulong> K, ArrayView<int> B, ArrayView<RunSt> runs, ArrayView<int> idx, ArrayView<int> outp, ArrayView<int> trace, int count, int traceOn, bool allowSave, ArrayView<St> cs, ArrayView<int> ca, ArrayView<int> qHead, ulong maxNs, WireCtx wc, ArrayView<ulong> diag)
         {
             int lane = Group.IdxX;
             ref St s = ref SharedMemory.Allocate<St>(1)[0];
@@ -596,7 +631,7 @@ namespace GpuSim
                     while (g < SimKernel.MaxTrace && s.done == 0)
                     {
                         SimKernel.TurnTermW(ref s, s.eIdx, T, K, 0, 1, lane, trace, -1, r, wc);
-                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss > 0 ? s.kHpLoss : 0; } }
+                        if (s.earlyWin == 0 && !farm) { aDmg += s.kHpLoss + s.kRefl; if (s.eBoss == 0) { aNt++; aNd += s.lastPD > 0 ? s.lastPD : 0; aNk += s.kHpLoss + s.kRefl > 0 ? s.kHpLoss + s.kRefl : 0; } }   /* [parity 2026-12-12] 〈シールド反射〉も playerDamageThisTurn (Turn.cs:1565) */
                         g++;
                         if (allowSave && (g & 3) == 0 && maxNs > 0 && canSave && s.done == 0 && g < SimKernel.MaxTrace)
                         {
@@ -629,7 +664,7 @@ namespace GpuSim
                     outp[oo + OutPending] = 0;
                     outp[oo + OutPdef] = h0; outp[oo + OutPen] = h1; outp[oo + OutCrit] = h2; outp[oo + OutPhp0] = h3; outp[oo + OutEhp0] = h4; outp[oo + OutDice] = h5;
                     if (s.tmOn != 0) { outp[oo + OutTimeUs] = (int)((GTimer.Now() - tc0) / 1000UL); outp[oo + OutBotUs] = (int)(s.tBot / 1000UL); }
-                    Finish(ref s, ref rs, T, B, outp, oo, ks);
+                    FinishDiag(ref s, ref rs, T, B, outp, oo, ks, diag);
                     if (!farm) { aBlk = s.rBlk; aBlkN = s.rBlkN; }
                     if (s.cmbStop == 0 && ks == 0) { rs.blockSeenSum += aBlk; rs.blockSeenCount += aBlkN; rs.fightDamageSum += aDmg; rs.navTurns += aNt; rs.navDealt += aNd; rs.navTaken += aNk; }
                 }

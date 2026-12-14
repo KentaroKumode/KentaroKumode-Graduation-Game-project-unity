@@ -42,8 +42,8 @@ namespace GpuSim
                 case Push: return new[] { PST.OnWired };
                 case Silent: return new[] { PST.OnTurnEnd, PST.OnPreDealDamage };
                 case Siege: return new[] { PST.OnPreDealDamage };
-                case Beat: return new[] { PST.OnPostReceiveDamage, PST.OnShieldAbsorb };
-                case Castle: return new[] { PST.OnShieldAbsorb, PST.OnShieldDecay, PST.OnTurnEnd, PST.OnWired, PST.OnPreDealDamage };
+                case Beat: return new[] { PST.OnBattleStart, PST.OnShieldAbsorb };
+                case Castle: return new[] { PST.OnShieldAbsorb, PST.OnShieldDecay, PST.OnShieldSpend, PST.OnTurnEnd, PST.OnWired, PST.OnPreDealDamage };
                 case Standard: return new[] { PST.OnJustGuard };
                 default: return new PST[0];   // 旗だけの品 (5e・許容幅)
             }

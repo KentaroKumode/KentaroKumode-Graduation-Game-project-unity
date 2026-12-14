@@ -126,6 +126,12 @@ namespace CombatSystem
         /// 「ダウン中は発動しない」を名乗ったパッシブの止め (<c>PassiveSkillManager.FireEnemyTrigger</c>) が読む。</summary>
         public static bool ActiveNow;
 
+        /// <summary>Instant 規則でこのターンに「よろめき」(<see cref="DownKind.Stagger"/>) が入ったか (CombatManager.ApplyInstantBreak が立て、 次のターンの頭・戦闘の始めと終わりに戻す)。</summary>
+        public static bool StaggerNow;
+
+        /// <summary>このターンがダウン中またはよろめき中か (〈骨溶かしの黒油〉の毒・【劇症】×2 判定)。</summary>
+        public static bool DownOrStaggerNow => ActiveNow || StaggerNow;
+
         /// <summary>このターンのダウンが受けるダメージ ×<see cref="TakenMul"/> を持つか (ダウン。 ひびで割れたよろめきは false・2026-11-14。 〈骨溶かしの黒油〉を持てばよろめきも true・2026-11-25)。
         /// 敵の HP を減らす口 (<c>HpLossDiag.Lose</c>・主攻撃の <c>ApplyWinDamageModifiers</c>・品の直接の削り) が <see cref="ApplyTakenNow"/> で読む。</summary>
         public static bool TakenMulNow;

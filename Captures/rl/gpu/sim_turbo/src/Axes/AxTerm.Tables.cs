@@ -14,7 +14,7 @@ namespace GpuSim
         /// <summary>追加の札の候補の絞り (0 = 全部・1 = 使い捨て・補助・常設・条件つきの札だけ・--items deck+ = 山札の軸の品が働く札)。</summary>
         public static int PoolBias;
         /// <summary>候補に入れない札 (理由): 基本の札・〈時計〉= 時計の賽の札 (山札に入らない)。 〈火種〉(臨界を起こす) は第 3 波で通した。</summary>
-        static bool Excluded(TerminalDef d) => d.basic;
+        static bool Excluded(TerminalDef d) => d.basic || d.retired;
 
         static readonly string[] EffIds =
         {
@@ -29,11 +29,11 @@ namespace GpuSim
             TerminalIds.BurnOut, TerminalIds.BurnSlash, TerminalIds.Reload, TerminalIds.OneCut, TerminalIds.Gear, TerminalIds.Bell, TerminalIds.Mikiri, TerminalIds.Crush,
             TerminalIds.ReloadStand, TerminalIds.CommandArrow,
         };
-        /// <summary>溜まりの欄 (札の名前ごと): 〈力溜め〉〈力溜め＋〉〈防御陣〉〈防御陣＋〉〈打ち直し〉〈鎮静香〉〈鎮静香＋〉。</summary>
+        /// <summary>溜まりの欄 (札の名前ごと): 〈防御陣〉〈防御陣＋〉〈鎮静香〉〈鎮静香＋〉 (2026-12-11: 力溜め・打ち直しは即時化)。</summary>
         public static readonly string[] GaugeNames =
         {
-            TerminalIds.Capacitor, TerminalIds.Upgraded(TerminalIds.Capacitor), TerminalIds.Arrester, TerminalIds.Upgraded(TerminalIds.Arrester),
-            TerminalIds.Foundry, TerminalIds.Coolant, TerminalIds.Upgraded(TerminalIds.Coolant),
+            TerminalIds.Arrester, TerminalIds.Upgraded(TerminalIds.Arrester),
+            TerminalIds.Coolant, TerminalIds.Upgraded(TerminalIds.Coolant),
         };
         public static readonly List<int> PoolCodes = new List<int>();
         /// <summary>軸の名前 (AxisRules・CF_Axis と品の軸の添字 + 1)。</summary>
@@ -140,7 +140,7 @@ namespace GpuSim
                 throw new Exception("会心倍率の式 (基 + 上乗せ + 超過) が EffectiveMul と違う");
             var y = typeof(YachtRoleEffects);
             int K(string n) => (int)y.GetField(n, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).GetRawConstantValue();
-            t[TM_DelayPair] = K("EscalationDelayPair"); t[TM_ChargePair] = K("ChargePair"); t[TM_HealPair] = K("HealPair");
+            t[TM_DelayPair] = K("EscalationDelayPair"); t[TM_ChargePair] = K("ShieldPair"); t[TM_HealPair] = K("HealPair");
             return t;
         }
 
@@ -189,7 +189,7 @@ namespace GpuSim
         public static void CheckTurn(CombatManager cm, ItemSystem.PassiveSkills.CombatContext ctx, TerminalDeckState deck)
         {
             var to = (TerminalOutcome)_termOutcome.GetValue(cm);
-            if (to != null && to.attackHits.Count > 6) throw new Exception("端子の撃が 7 つ以上 (GPU の端子の結果は 6 つまで)");   // [rest-d]
+            if (to != null && to.attackHits.Count > 9) throw new Exception("端子の撃が 10 つ以上 (GPU の端子の結果は 9 つまで)");   // [rest-d]
 
             // (段階の遅れの上限の見張りは第 3 波で外した: atkGrowth の表は 起点のターン − 遅れ を詰めて引くので、 遅れに上限が無い・SimTables の TI.AGLo)
             if (deck.board.Count > 15) throw new Exception("場が 15 枚を超えた");

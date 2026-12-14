@@ -126,6 +126,7 @@ namespace ItemSystem
         /// <summary>武器スキル定義を用語辞書 (<see cref="UI.Game2D.KeywordGlossary"/>) へ同期する。</summary>
         public void SyncWeaponSkillGlossary()
         {
+#if !HEADLESS
             UI.Game2D.KeywordGlossary.ClearWeaponSkills();
             if (_skillDefs != null && _skillDefs.Count > 0)
             {
@@ -147,6 +148,7 @@ namespace ItemSystem
                     UI.Game2D.KeywordGlossary.RegisterWeaponSkill(ps.skillName, ps.description, ps.simpleDescription);
                 }
             }
+#endif
         }
         
         /// <summary>

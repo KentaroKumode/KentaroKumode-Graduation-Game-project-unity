@@ -326,7 +326,7 @@ namespace GpuSim
                 t[b + TI.E_Profile] = Array.IndexOf(profs, e.EffectiveEscalationProfile);
                 if (t[b + TI.E_Profile] < 0) throw new Exception("段階の型が想定外: " + e.EffectiveEscalationProfile);
                 t[b + TI.E_Flags] = EnemyTables.Flags(e);   // 第 2 波・敵のパッシブ (移していないパッシブで止まる)
-                t[b + TI.E_Flags2] = BossIds.IsBoss(e.id) ? 1 : 0;   // ボス (EnemyFx の eBoss)
+                t[b + TI.E_Flags2] = (BossIds.IsBoss(e.id) ? 1 : 0) | (e.elite ? 2 : 0);   // bit0=ボス (eBoss), bit1=精鋭 (HunterOathBlade)
                 BossTables.Fill(t, b, e, gaugeTab, 0);   // 第 3 波 (ボス): 満タンの表の位置は下で T の後ろへ足してからずらす
                 VescaTables.Fill(t, b, e, EnemyIds);     // 第 4 波 (ヴェスカ): 段・次の段・パッシブの定数
                 k.Add(Fnv("enemy.atkRoll." + e.id));

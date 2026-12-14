@@ -129,6 +129,41 @@ namespace GpuSim
             return pick;
         }
 
+        /// <summary>Super 専用 ChooseReward (UltraGpu を参照せず PTX 肥大化を防ぐ・u.mode == 0 と 1-bit 同一)。</summary>
+        public static int ChooseRewardSuper(ref RunSt s, ulong offers, int n, ArrayView<int> RT)
+        {
+            if (n <= 0) return -1;
+            int total = s.deckCount, atk = 0, blk = 0;
+            for (int i = 0; i < total; i++)
+            {
+                int f = TFlags(RT, RunStOps.GetDeck(ref s, i));
+                if ((f & RTI.TFlagAtk) != 0) atk++; else if ((f & RTI.TFlagBlk) != 0) blk++;
+            }
+            float shareNow = total > 0 ? FX.Div((float)atk, (float)total) : 0f, blkShareNow = total > 0 ? FX.Div((float)blk, (float)total) : 0f;
+            int extra = total - Ib(RT, BotK.FreeSize); if (extra < 0) extra = 0;
+            float threshold = FX.Add(Fb(RT, BotK.RejectBelow), FX.Mul(Fb(RT, BotK.PerCard), (float)extra));
+            float minAtk = Fb(RT, BotK.MinAtkShare), minBlk = Fb(RT, BotK.MinBlkShare), need = Fb(RT, BotK.AtkNeedBonus), dil = Fb(RT, BotK.DilutePen), dup = Fb(RT, BotK.DupPen);
+            float atkAfter = FX.Div((float)atk, (float)(total + 1)), blkAfter = FX.Div((float)blk, (float)(total + 1));
+            int best = -1; float bestScore = float.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                int tid = (int)((offers >> (i * 8)) & 0xFFUL);
+                float sc = BaseScore(ref s, tid, RT);
+                int f = TFlags(RT, tid);
+                bool isAtk = (f & RTI.TFlagAtk) != 0;
+                if (shareNow < minAtk && isAtk) sc = FX.Add(sc, need);
+                if (!isAtk && atkAfter < minAtk) sc = FX.Sub(sc, dil);
+                bool isBlk = (f & RTI.TFlagBlk) != 0;
+                if (blkShareNow < minBlk && isBlk) sc = FX.Add(sc, need);
+                if (!isBlk && blkAfter < minBlk) sc = FX.Sub(sc, dil);
+                int copies = 0;
+                for (int k = 0; k < total; k++) if (RunStOps.GetDeck(ref s, k) == tid) copies++;
+                sc = FX.Sub(sc, FX.Mul(dup, (float)copies));
+                if (sc > bestScore) { bestScore = sc; best = i; }
+            }
+            return bestScore >= threshold ? best : -1;
+        }
+
         /// <summary>PruneTarget (AutoRunner.Terminals.cs:1824)。 山札の添字・−1 = 抜かない。</summary>
         public static int PruneTarget(ref RunSt s, ArrayView<int> RT)
         {

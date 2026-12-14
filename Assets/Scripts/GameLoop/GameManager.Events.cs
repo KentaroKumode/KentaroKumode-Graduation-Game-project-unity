@@ -158,16 +158,23 @@ namespace GameLoop
             // 非戦闘イベント・イベント戦闘突入前効果で HP <= 0 になったら即座に敗北終了（0 HP ゾンビ状態防止）
             if (Run != null && (result.playerDied || Run.playerHP <= 0))
             {
-                string eventName = ee.Current?.name;
-                returnToMapAfterEventCombat = false;
-                _bossAfterAshBase = false;
-                ee.TakePendingTurns();
-                ee.TakePendingNav();
-                ee.PendingPostCombatEffects.Clear();
-                ee.Clear();
-                Log("イベントの代償により力尽きた");
-                EndRunAsGameOver(BuildEventDeathSummary(eventName));
-                return;
+                if (Run.playerHP <= 0 && CombatSystem.DiePassives.TryGravestoneSurvive(Run))
+                {
+                    result.playerDied = false;
+                }
+                else
+                {
+                    string eventName = ee.Current?.name;
+                    returnToMapAfterEventCombat = false;
+                    _bossAfterAshBase = false;
+                    ee.TakePendingTurns();
+                    ee.TakePendingNav();
+                    ee.PendingPostCombatEffects.Clear();
+                    ee.Clear();
+                    Log("イベントの代償により力尽きた");
+                    EndRunAsGameOver(BuildEventDeathSummary(eventName));
+                    return;
+                }
             }
 
             // 〈灰に埋もれた基地・再訪〉の「手記の最後の頁を開く」で〈真理〉を立てるのは、 選択肢の効果「真理を得る」(EventEffectType.GainTruth・
@@ -215,7 +222,7 @@ namespace GameLoop
             if (!eventChoiceResolved && !curNull) return;
             string eventName = EventEncounter.Instance?.Current?.name;
             EventEncounter.Instance?.Clear();
-            if (Run != null && Run.playerHP <= 0)
+            if (Run != null && Run.playerHP <= 0 && !CombatSystem.DiePassives.TryGravestoneSurvive(Run))
             {
                 _bossAfterAshBase = false;
                 EventEncounter.Instance?.TakePendingTurns();

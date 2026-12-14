@@ -692,7 +692,7 @@ namespace GpuSim
                         }
                         if (unknown >= 2 && rs.map.dead == 0 && rs.map.contact == 0)
                         {
-                            int ev = FreeMapGpu.Survey(ML, b, ref rs); rs.map.rev0 |= rs.map.knownMask;
+                            int ev = FreeMapGpu.Survey(ML, b, ref rs, RT); rs.map.rev0 |= rs.map.knownMask;
                             ns.surveyAt = FreeMapGpu.SetBit(ns.surveyAt, at);
                             NavBot.HandleEvent(ML, b, ref rs, ref ns, ev);
                             sI[6] = 3; sNs[0] = ns; sRs[0] = rs;
@@ -1059,7 +1059,7 @@ namespace GpuSim
                         bool unknownFight = !tEnc && (!Revealed(ref rs, target) || tt == (int)TileType.Battle || tt == (int)TileType.EliteBattle);
                         if (unknownFight && rs.map.dead == 0 && rs.map.contact == 0)
                         {
-                            int ev = FreeMapGpu.Survey(ML, b, ref rs); rs.map.rev0 |= rs.map.knownMask;
+                            int ev = FreeMapGpu.Survey(ML, b, ref rs, RT); rs.map.rev0 |= rs.map.knownMask;
                             ns.surveyAt = FreeMapGpu.SetBit(ns.surveyAt, at);
                             NavBot.HandleEvent(ML, b, ref rs, ref ns, ev);
                             kind = 3;
@@ -1865,7 +1865,7 @@ namespace GpuSim
                             if (unknown >= 2 && rsL.map.dead == 0 && rsL.map.contact == 0)
                             {
                                 TileRoom.SetPerks(ref rsL.map, TileRoom.PerksOf(ref rsL, RT, TT));
-                                rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL);
+                                rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL, RT);
                                 rsL.map.rev0 |= rsL.map.knownMask;
                                 nsL.surveyAt = FreeMapGpu.SetBit(nsL.surveyAt, at);
                                 sI[6] = 3;
@@ -2383,7 +2383,7 @@ namespace GpuSim
                             if (unknownFight && rsL.map.dead == 0 && rsL.map.contact == 0)
                             {
                                 TileRoom.SetPerks(ref rsL.map, TileRoom.PerksOf(ref rsL, RT, TT));
-                                rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL);
+                                rsL.drv.ev = FreeMapGpu.Survey(ML, b, ref rsL, RT);
                                 rsL.map.rev0 |= rsL.map.knownMask;
                                 nsL.surveyAt = FreeMapGpu.SetBit(nsL.surveyAt, at);
                                 kind = 3;

@@ -30,7 +30,7 @@ namespace ItemSystem.PassiveSkills.Effects
             ctx.enemyStatusStacks[StatusRegistry.PoisonId] = remPoison;
             int before = Count(ctx, DetonateCountKey);
             var flags = PoisonCore.ItemsOf(Rw.Run);
-            int dmg = PoisonCore.Damage(spent, flags, before, BossDown.ActiveNow, ctx.enemyMaxHP, 100, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
+            int dmg = PoisonCore.Damage(spent, flags, before, BossDown.DownOrStaggerNow, ctx.enemyMaxHP, 100, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
             ctx.accumulatedValues[DetonateCountKey] = before + 1;
             ctx.accumulatedValues[DetonatedTurnKey] = ctx.currentTurn;
             CombatManager.DetonateFired++;
@@ -303,14 +303,19 @@ namespace ItemSystem.PassiveSkills.Effects
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.poisonKeepPct = KeepPct;
     }
 
-    /// <summary>麻痺の吹き矢 (分岐 A): 敵の毒 2 につき敵の防御を 1 無視する (OnWired・貫通)。 毒 12 以上なら全部無視 (PoisonCore の旗・Resolve の 5d)。</summary>
+    /// <summary>麻痺の吹き矢 (分岐 A): 敵の毒 2 につき敵の防御を 1 無視する (OnWired・貫通)。 毒 12 以上なら全部無視 (OnWired・配線後の毒で判定)。</summary>
     public class Blowpipe : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.PoisonBlowpipe;
         public const int Every = 2;
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(ctx.EnemyPoison / Every);
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.playerArmorPen += ctx.EnemyPoison / Every;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            int p = ctx.EnemyPoison;
+            ctx.playerArmorPen += p / Every;
+            if (p >= PoisonCore.BlowpipeIgnoreAt) ctx.playerArmorPen += DefenseFormula.IgnoreAll;
+        }
     }
 
     /// <summary>劇毒の火薬庫 (分岐 B・2026-11-27 即時起爆＆代償): 【起爆】の倍率が ×4 → ×5 (PoisonCore の旗)。 1 ターンに敵へ毒を合計 8 以上与え、かつ敵の毒が 18 以上になったとき、 即座に自動で【起爆】(1 ターン 1 回)。
@@ -353,18 +358,20 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>瘴気の外套: 敵の毒が 15 以上の間、 受けるダメージ −35% (敵の直接攻撃・固定ダメージを除く・PoisonCore の旗)。
-    /// ターンの終わり、 敵の毒が 25 以上なら、 毒を消費せずに【起爆】の 50% のダメージ (起爆の回数には数えない・ボスの目盛りは上げない)。</summary>
+    /// <summary>瘴気の外套: 敵の毒が 8 以上の間、 敵の攻撃による被ダメージ −25% (固定ダメージを除く・敵攻撃解決時のライブ毒で判定)。
+    /// ターンの終わり、 敵の毒が 15 以上なら、 毒を消費せずに【劇症】の 50% のダメージ (起爆の回数には数えない・ボスの目盛りは上げない)。</summary>
     public class MiasmaMantle : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.PoisonMantle;
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnTurnEnd };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.EnemyPoison >= PoisonCore.MantleNeed);
-        public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
+        public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
+            if (t == PassiveSkillTrigger.OnBattleStart) { ctx.poisonMantle = true; return; }
             int p = ctx.EnemyPoison;
             if (p < PoisonCore.MantleEchoNeed) return;
-            int dmg = PoisonCore.Damage(PoisonCore.Spend(p), PoisonCore.ItemsOf(Rw.Run), Psn.Count(ctx, Psn.DetonateCountKey), BossDown.ActiveNow, ctx.enemyMaxHP, PoisonCore.MantleEchoPct, 99, ctx.AxisDepth(AxisRules.Poison));
+            int dmg = PoisonCore.Damage(PoisonCore.Spend(p), PoisonCore.ItemsOf(Rw.Run), Psn.Count(ctx, Psn.DetonateCountKey), BossDown.DownOrStaggerNow, ctx.enemyMaxHP, PoisonCore.MantleEchoPct, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
             Kw.DamageEnemy(ctx, dmg);
             Rw.Log($"[瘴気の外套] 毒 {p} → 消費せずに起爆の 50% ({dmg})");
         }
@@ -394,7 +401,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => GameLoop.ItemIds.PoisonOil;
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBossDown };
-        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(BossDown.ActiveNow);
+        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(BossDown.DownOrStaggerNow);
         public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {

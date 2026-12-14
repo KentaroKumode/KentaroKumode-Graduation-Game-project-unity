@@ -87,8 +87,15 @@ namespace GpuSim
             // 逆巻きの賽 (第 2 段): 段階の戻しは AxDie.Rewind・敵の攻撃の段階 (EnemyFx.AttackValue)・atkGrowth の表の組 (AxDie.RwGroups)・〈背水の錨〉
             for (int q = 1; q <= 4; q++) it[TI.I_Die + AxDie.D_RwPct + q - 1] = (int)(float)Math.Round(Escalation.NegativeStageBuff(q) * 100f);   // DiePassives.cs:212 の式のまま ((int)GetAccumulated)
             if (Escalation.MinStage != -4) throw new Exception("Escalation.MinStage が −4 でない");
-            if (k == AxDie.K_Grave && string.Join(",", EquippedDie.FacesOf(DieIds.Gravestone)) != string.Join(",", EquippedDie.FacesOf(DieIds.Starting)))
-                throw new Exception("墓標の賽と最初の賽の面が違う (砕けた後の面の入れ替えは移していない)");
+            var stFaces = EquippedDie.FacesOf(DieIds.Starting);
+            if (stFaces == null || stFaces.Length <= 0 || stFaces.Length > 8) throw new Exception("最初の賽の面が想定外");
+            ulong stPack = 0; float stSum = 0f; int stMin = 255;
+            for (int i = 0; i < stFaces.Length; i++) { int f = stFaces[i]; stPack |= (ulong)(byte)f << (8 * i); stSum += f; if (f < stMin) stMin = f; }
+            it[TI.I_Die + AxDie.D_StartN] = stFaces.Length;
+            it[TI.I_Die + AxDie.D_StartPackLo] = (int)(uint)stPack;
+            it[TI.I_Die + AxDie.D_StartPackHi] = (int)(uint)(stPack >> 32);
+            it[TI.I_Die + AxDie.D_StartAvgBits] = BitConverter.SingleToInt32Bits(stSum / stFaces.Length);
+            it[TI.I_Die + AxDie.D_StartMin] = stMin;
             if (k == AxDie.K_Clock && TerminalCards.All[AxDie.ClockLocal].id != TerminalIds.Clock) throw new Exception("TerminalCards.All[3] が〈時計〉でない");
             if (AxTerm.Mode == 0 && TerminalCards.HandSize + MetaProgression.MetaBuffApplicator.GetSparkDeckOpeningDraw() > 8)
                 throw new Exception("基本の道の場は 8 枚まで (山札の種火)");

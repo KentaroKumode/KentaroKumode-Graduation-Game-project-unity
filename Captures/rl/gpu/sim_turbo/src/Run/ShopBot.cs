@@ -541,7 +541,7 @@ namespace GpuSim
             pw = 0f;
             ulong v = ShopGpu.GetSlotRaw(ref s.shop, i);
             if (ShopGpu.SlotSold(v)) return false;
-            if (ShopGpu.SlotPrice(v) > s.coins - reserve) return false;
+            if (ShopGpu.EffectiveSlotPrice(ref s, i, RT) > s.coins - reserve) return false;
             int kind = ShopGpu.SlotKind(v), id = ShopGpu.SlotId(v);
             if (skipDeadVesca && kind == ShopGpu.KindPassive && id > 0 && (RT[RT[RTI.O_Items] + id * RTI.ItemStride + RTI.IF_Flags] & RTI.FlagDeadVesca) != 0) return false;
             if (kind == ShopGpu.KindWeapon) return false;   // botBuysWeapons = false (Check)
@@ -585,10 +585,11 @@ namespace GpuSim
         }
 
         /// <summary>Buy (AutoRunner.DoShop の局所関数)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool Buy(ref RunSt s, int i, int reserve, ArrayView<int> RT, ArrayView<int> ST)
         {
             ulong v = ShopGpu.GetSlotRaw(ref s.shop, i);
-            if (ShopGpu.SlotSold(v) || ShopGpu.SlotPrice(v) > s.coins - reserve) return false;
+            if (ShopGpu.SlotSold(v) || ShopGpu.EffectiveSlotPrice(ref s, i, RT) > s.coins - reserve) return false;
             int before = s.coins;
             ShopGpu.TryBuy(ref s, i, RT);
             if (ST[SBI.H_Trace] != 0) Interop.WriteLine("  buy slot={0} kind={1} id={2} coins {3} -> {4}", i, ShopGpu.SlotKind(v), ShopGpu.SlotId(v), before, s.coins);
@@ -597,6 +598,7 @@ namespace GpuSim
         }
         static bool Buy(ref RunSt s, int i, ArrayView<int> RT, ArrayView<int> ST) => Buy(ref s, i, 0, RT, ST);
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool BuyPriorityPass(ref RunSt s, float minPower, int reserve, bool skipDeadVesca, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> ST)
         {
             float dyn = DynMinPower(Band(ref s, RT, ST), ST);
@@ -618,6 +620,7 @@ namespace GpuSim
             return Buy(ref s, bestIdx, reserve, RT, ST);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool BuyRanked(ref RunSt s, int k, int coinGate, int reserve, bool skipDeadVesca, ArrayView<int> RT, ArrayView<int> PT, ArrayView<int> ST)
         {
             if (s.coins <= coinGate) return false;
@@ -635,6 +638,7 @@ namespace GpuSim
         }
 
         /// <summary>BuyKind (武器は WouldBuyWeapon = false で買わない)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool BuyKind(ref RunSt s, int k, int reserve, ArrayView<int> RT, ArrayView<int> ST)
         {
             if (k == ShopGpu.KindWeapon) return false;
@@ -676,6 +680,7 @@ namespace GpuSim
             return bestIdx >= 0 && Buy(ref s, bestIdx, reserve, RT, ST);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool EnsureHealStock(ref RunSt s, int reserve, ArrayView<int> RT, ArrayView<int> ST)
         {
             if (ConsCount(ref s, SBI.F_Heal, RT, ST) > 0) return false;
@@ -699,6 +704,7 @@ namespace GpuSim
         }
 
         /// <summary>AuditedReroll。 need &lt; 0 = 軸を考えない。 reserve &gt; 0 のときは温存額を割る有料リロールを弾く。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool Reroll(ref RunSt s, int need, int reserve, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> ST)
         {
             int rp = ShopGpu.CurrentRerollPrice(ref s.shop);
@@ -714,6 +720,7 @@ namespace GpuSim
         }
         static bool Reroll(ref RunSt s, int need, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> ST) => Reroll(ref s, need, 0, RT, RK, ST);
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static void StockDefensive(ref RunSt s, int cap, int reserve, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> ST)
         {
             int guard = 24;
@@ -776,6 +783,7 @@ namespace GpuSim
         }
 
         /// <summary>SellOneScore0: 秘宝の並び (fx と、 その間に入った消耗品 junk) を本物の順に見て、 点 0 以下の売れる品を 1 つ売る。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static bool SellOneScore0(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> ST)
         {
             int j = 0;
@@ -832,12 +840,51 @@ namespace GpuSim
                 int pick = TermBot.ChooseReward(ref s, offers, n, RT, 1, u);
                 if (pick < 0) break;
                 int at = i0; if (pick == 1) at = i1; else if (pick == 2) at = i2;
+                int buyTid = ShopGpu.TermTid(ShopGpu.GetTermRaw(ref s.shop, at));
                 if (!ShopGpu.ShopBuyTerminal(ref s, at)) break;
+                DiagGpu.RecordTermEvent(u.Diag, buyTid, DiagIdx.TM_ShopBought);
             }
             int pt = TermBot.PruneTarget(ref s, RT);
-            if (pt >= 0 && s.deckCount > RT[RTI.C_MinDeckSize] && s.coins - ShopGpu.TerminalRemovePrice(ref s, RT) >= reserve) ShopGpu.ShopRemoveTerminal(ref s, pt, RT);
+            if (pt >= 0 && s.deckCount > RT[RTI.C_MinDeckSize] && s.coins - ShopGpu.TerminalRemovePrice(ref s, RT) >= reserve)
+            {
+                int remTid = RunStOps.GetDeck(ref s, pt);
+                if (ShopGpu.ShopRemoveTerminal(ref s, pt, RT)) DiagGpu.RecordTermEvent(u.Diag, remTid, DiagIdx.TM_ShopRemoved);
+            }
         }
         static void Terminals(ref RunSt s, ArrayView<int> RT, UltraCtx u) => Terminals(ref s, 0, RT, u);
+
+        /// <summary>Super 専用 Terminals (UltraGpu 参照なし・u.mode == 0 と 1-bit 同一)。</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void TerminalsSuper(ref RunSt s, int minReserve, ArrayView<int> RT, ArrayView<ulong> diag)
+        {
+            int reserve = RT[RT[RTI.O_Bot] + BotK.ShopReserve];
+            if (minReserve > reserve) reserve = minReserve;
+            for (int guard = 0; guard < 3; guard++)
+            {
+                ulong offers = 0; int n = 0, i0 = 0, i1 = 0, i2 = 0;
+                for (int i = 0; i < s.shop.termCount; i++)
+                {
+                    int ts = ShopGpu.GetTermRaw(ref s.shop, i);
+                    if (ShopGpu.TermSold(ts) || s.coins - ShopGpu.TermPrice(ts) < reserve) continue;
+                    offers |= (ulong)(uint)ShopGpu.TermTid(ts) << (n * 8);
+                    if (n == 0) i0 = i; else if (n == 1) i1 = i; else i2 = i;
+                    n++;
+                }
+                if (n == 0) break;
+                int pick = TermBot.ChooseRewardSuper(ref s, offers, n, RT);
+                if (pick < 0) break;
+                int at = i0; if (pick == 1) at = i1; else if (pick == 2) at = i2;
+                int buyTid = ShopGpu.TermTid(ShopGpu.GetTermRaw(ref s.shop, at));
+                if (!ShopGpu.ShopBuyTerminal(ref s, at)) break;
+                DiagGpu.RecordTermEvent(diag, buyTid, DiagIdx.TM_ShopBought);
+            }
+            int pt = TermBot.PruneTarget(ref s, RT);
+            if (pt >= 0 && s.deckCount > RT[RTI.C_MinDeckSize] && s.coins - ShopGpu.TerminalRemovePrice(ref s, RT) >= reserve)
+            {
+                int remTid = RunStOps.GetDeck(ref s, pt);
+                if (ShopGpu.ShopRemoveTerminal(ref s, pt, RT)) DiagGpu.RecordTermEvent(diag, remTid, DiagIdx.TM_ShopRemoved);
+            }
+        }
 
         static bool CanSpendMaterials(ref RunSt s, ArrayView<int> RT)
         {
@@ -916,10 +963,11 @@ namespace GpuSim
                 for (int k = 0; k < s.shop.slotCount; k++)
                 {
                     ulong v = ShopGpu.GetSlotRaw(ref s.shop, k);
-                    if (ShopGpu.SlotSold(v) || ShopGpu.SlotPrice(v) > affordable) continue;
+                    if (ShopGpu.SlotSold(v)) continue;
+                    int price = ShopGpu.EffectiveSlotPrice(ref s, k, RT);
+                    if (price > affordable) continue;
                     int kind = ShopGpu.SlotKind(v);
                     int id = ShopGpu.SlotId(v);
-                    int price = ShopGpu.SlotPrice(v);
 
                     if (kind == ShopGpu.KindPassive || kind == ShopGpu.KindCons)
                     {
@@ -1083,7 +1131,7 @@ namespace GpuSim
                         {
                             ulong sl = ShopGpu.GetSlotRaw(ref s.shop, k);
                             if (ShopGpu.SlotSold(sl)) continue;
-                            int gap = ShopGpu.SlotPrice(sl) - affordable;
+                            int gap = ShopGpu.EffectiveSlotPrice(ref s, k, RT) - affordable;
                             if (gap > 0 && (minGap == 0 || gap < minGap)) minGap = gap;
                         }
 
@@ -1410,7 +1458,14 @@ namespace GpuSim
                 if (act == -2) break;
                 if (act == -1)
                 {
+                    int prevSold = 0, prevTermSold = 0;
+                    if (u.Diag.Length > 1)
+                    {
+                        for (int sk = 0; sk < s.shop.slotCount; sk++) if (ShopGpu.SlotSold(ShopGpu.GetSlotRaw(ref s.shop, sk))) prevSold |= 1 << sk;
+                        for (int tk = 0; tk < s.shop.termCount; tk++) if (ShopGpu.TermSold(ShopGpu.GetTermRaw(ref s.shop, tk))) prevTermSold |= 1 << tk;
+                    }
                     if (!ShopGpu.TryRerollCore(ref s, focus, RT, RK, unshackledTermExch)) break;
+                    DiagGpu.RecordShopShelf(ref s, RT, u.Diag, prevSold, prevTermSold, focus != 0 && unshackledTermExch);
                     matBuys = 0;
                     if (!unshackled) UltraEssentials(ref s, RT, ST);
                 }
@@ -1424,21 +1479,36 @@ namespace GpuSim
                 }
                 else if (act >= 300)
                 {
+                    int remTid = RunStOps.GetDeck(ref s, act - 300);
                     if (!ShopGpu.ShopRemoveTerminal(ref s, act - 300, RT)) break;
+                    DiagGpu.RecordTermEvent(u.Diag, remTid, DiagIdx.TM_ShopRemoved);
                     termRemoved = true;
                 }
                 else if (act >= 200)
                 {
+                    int buyTid = ShopGpu.TermTid(ShopGpu.GetTermRaw(ref s.shop, act - 200));
                     if (!ShopGpu.ShopBuyTerminal(ref s, act - 200)) break;
+                    DiagGpu.RecordTermEvent(u.Diag, buyTid, DiagIdx.TM_ShopBought);
                 }
                 else if (act >= 100)
                 {
+                    int sellId = RunStOps.GetFx(ref s, act - 100);
                     if (!ShopGpu.TrySellPassive(ref s, act - 100, RT, RK, ST)) break;
+                    DiagGpu.RecordItemRemoved(u.Diag, sellId);
                 }
                 else
                 {
-                    bool wasMat = ShopGpu.SlotKind(ShopGpu.GetSlotRaw(ref s.shop, act)) == ShopGpu.KindMaterial;
+                    ulong slBuy = ShopGpu.GetSlotRaw(ref s.shop, act);
+                    int bKind = ShopGpu.SlotKind(slBuy);
+                    int bId = ShopGpu.SlotId(slBuy);
+                    bool wasMat = bKind == ShopGpu.KindMaterial;
+                    bool wasStartDie = s.equippedDiceId == RT[RTI.ID_StartingDie];
+                    int coinsBef = s.coins;
+                    int bAx = (bKind == ShopGpu.KindPassive && bId > 0) ? RT[oItems + bId * RTI.ItemStride + RTI.IF_Axis] : 0;
+                    int bLst = bKind == ShopGpu.KindPassive ? DiagGpu.LockState(ref s, bAx) : 0;
                     if (!Buy(ref s, act, RT, ST)) break;
+                    if (bKind == ShopGpu.KindDice || bKind == ShopGpu.KindPassive)
+                        DiagGpu.RecordShopBuy(u.Diag, s.depth, bKind, bId, bAx, bLst, coinsBef - s.coins, wasStartDie);
                     if (wasMat) matBuys++;
                 }
             }
@@ -1457,12 +1527,6 @@ namespace GpuSim
                 float floorEff = Sf(ST, ST[SBI.H_OProvFloor] + d);
                 int guardPack = 0;
                 while (((float)s.provision <= floorEff || s.provision < s.provisionCap) && guardPack++ < ShopGpu.ProvisionPackStock && ShopGpu.TryBuyProvisionPack(ref s, RT)) { }
-                if ((ST[SBI.H_Wanderer] & (1 << d)) != 0 && s.depth >= 0 && s.depth <= 8)
-                {
-                    int have = RunStOps.GetCons(ref s, RT[RTI.ID_LureCons]);
-                    int guardLure = 0;
-                    while (have < 2 && s.coins >= 20 && guardLure++ < 2 && ShopGpu.TryBuyLure(ref s, RT)) have++;
-                }
             }
             if (!unshackledTermExch) Terminals(ref s, RT, u);
             Mark(1, ref s, ST);
@@ -1481,6 +1545,12 @@ namespace GpuSim
         public static void Visit(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> ST, UltraCtx u)
         {
             if (u.mode != 0) { VisitUltra(ref s, RT, RK, PT, ST, u); return; }
+            VisitSuper(ref s, RT, RK, PT, ST, u.Diag);
+        }
+
+        /// <summary>Super 専用店の入口 (UltraGpu / VisitUltra をインライン展開させず PTX サイズを激減させる)。</summary>
+        public static void VisitSuper(ref RunSt s, ArrayView<int> RT, ArrayView<ulong> RK, ArrayView<int> PT, ArrayView<int> ST, ArrayView<ulong> diag)
+        {
             float cut2 = Sf(ST, SBI.H_Cut2), cut3 = Sf(ST, SBI.H_Cut3);
             // 5c (2026-12-05): 深さ 7 の店では門の〈転移〉上限 (300G) を温存し、 ヴェスカ無効果パッシブを除外する
             int d7Res = s.depth >= 7 ? GameLoop.GateBoons.TransferCapGold : 0;
@@ -1609,7 +1679,7 @@ namespace GpuSim
 
             // 5d (2026-12-05): 端子の山札 (購入・除去) はフェーズ 3 の後に回す (旧 7 層全消費ブロックは撤去)
             Mark(7, ref s, ST);
-            Terminals(ref s, d7Res, RT, u);
+            TerminalsSuper(ref s, d7Res, RT, diag);
 
             // 最大難度 Super (diff>=10)・6層以降: IsSuperTailMode (AutoRunner.Shop.cs:1523-1556)
             if (s.chal.diff >= 10 && s.depth >= 6)

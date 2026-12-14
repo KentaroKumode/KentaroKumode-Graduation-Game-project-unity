@@ -18,6 +18,7 @@ namespace GpuSim
         // ヴェスカ (CombatContext の 7 層の欄・4 段を通して持つ [persistent])
         public int vShield, vAbs, vMBleed, vDodgeCd, vDouble, vThr, vHealHalved, vHealT, vFistPend, vFistStk, vLastStage, vRT, vDiceKey;
         public float vRefl, vDodge;                 // vescaShieldReflectRate・enemyDodgeChance
+        public int kRefl;                           // [parity 2026-12-12] このターンの〈シールド反射〉の被ダメ (ctx.playerDamageThisTurn += reflect・Turn.cs:1565) [perTurn]
         public int vBleedHit, vBite, vExec, vAwl, vRod;   // vescaBleedOnHit・vescaMaxHpBiteOnHit・vescaExecuteArmed・playerBlockIgnored・lightningRodArmed [perTurn]
         public int vDrawn;                          // vescaDrawnRelics (遺物の番号のビット・VescaRelicPool.All の添字)
         public int tPend, tLast, tRing;             // TenyoHeavy.Pending / Last / RingStopTurn (戦闘の始めと段の入れ替えで戻す)
@@ -111,7 +112,9 @@ namespace GpuSim
                 if (s.ehp > 0 && s.emax > 0)
                 {
                     int rl = s.emax != T[eb + TI.E_MaxHp] ? FX.Ceil(FX.Mul((float)s.emax, RiftHeldOpen.LossRate)) : T[eb + TI.E_VRift];
+                    int befV = s.ehp;
                     s.ehp = s.ehp - rl > 0 ? s.ehp - rl : 0; s.vFired |= Rift;
+                    if (DiagGpu.Lane0(ref s)) s.dgOther += befV - s.ehp;
                 }
                 s.vCmHp = cmHp; s.vCmOn = 1; s.vCmPhp = s.php;
                 if (s.php > 0 && s.pmax > 0) EnemyFx.Unmitigable(ref s, FX.Ceil(FX.Mul((float)s.pmax, RiftHeldOpen.PlayerLossRate)), false, T);
@@ -259,7 +262,7 @@ namespace GpuSim
         {
             if (s.vAbs <= 0 || !(s.vRefl > 0f) || s.php <= 0) return;
             int r = FX.RoundEven(FX.Mul((float)s.vAbs, s.vRefl));
-            if (r > 0) { s.php = s.php - r > 0 ? s.php - r : 0; s.ctxHpOn = 0; s.vFired |= FReflect; }   // ctx.playerCurrentHP = playerHP (〈無銘の剣舞譜〉の ctx だけの回復は消える)
+            if (r > 0) { int mh = s.cPain != 0 ? 1 : 0; s.php = s.php - r > mh ? s.php - r : mh; s.ctxHpOn = 0; s.vFired |= FReflect; s.kRefl += r; }   // ctx.playerCurrentHP = playerHP (〈無銘の剣舞譜〉の ctx だけの回復は消える)
         }
 
         /// <summary>〈天与の才〉の踏みとどまり (DivineTalent.ClampToThreshold・Turn.cs:1310・1719): まだ通っていない閾値を跨ぐ HP をその閾値で止める (致死打も)。</summary>
@@ -280,7 +283,7 @@ namespace GpuSim
         }
 
         /// <summary>ApplyVescaOnHitEffects (Turn.cs:323-360・敵の攻撃が入った後): 大出血 +N・最大 HP の削り (〈灼〉・天与の剣)・〈処刑人の烙印〉。 taken = takenApplied。</summary>
-        public static void OnHit(ref St s, int taken)
+        public static void OnHit(ref St s, int taken, ArrayView<int> T)
         {
             if (s.vBleedHit > 0 && taken > 0) s.vMBleed += s.vBleedHit;
             if (s.vBite > 0 && taken > 0)
@@ -289,7 +292,12 @@ namespace GpuSim
                 if (s.php > s.pmax) s.php = s.pmax;
                 s.vFired |= FBite;
             }
-            if (s.vExec != 0 && s.php > 0 && s.php <= FX.Ceil(FX.Mul((float)s.pmax, CombatSystem.CombatRules.ExecuteHpRatio))) { s.php = 0; s.vFired |= FExec; }   // CombatRules.ExecuteKills
+            if (s.vExec != 0 && s.php > 0 && s.php <= FX.Ceil(FX.Mul((float)s.pmax, CombatSystem.CombatRules.ExecuteHpRatio)))
+            {
+                s.php = s.cPain != 0 ? 1 : 0;
+                s.vFired |= FExec;
+                AxHeat.AshenSave(ref s, T);
+            }   // CombatRules.ExecuteKills
         }
 
         /// <summary>収支プラス (敵の OnRollLose): 〈解析演算〉の回避率 +2% (上限 100%)。 止まっていない時だけ (ダウン中も鳴る)。</summary>
@@ -365,7 +373,7 @@ namespace GpuSim
             int gMax = T[eb + TI.E_GaugeMax];
             s.bGaugeMax = Chal.Active(ref s.chal) ? Chal.ScaleGaugeMax(gMax, s.chal.debT) : gMax;
             s.bGauge = 0; s.bGaugeN = 0; s.bPend = 0; s.bDown = 0; s.bInterrupt = 0; s.bResetNext = 0;
-            s.bLate = 0; s.bCarry = 0; s.bActive = 0; s.bBonusNow = 0; s.bExtra = 0; s.bFullT = 0; s.bCrushT = 0; s.bHcNow = 0; s.bEb = eb;
+            s.bLate = 0; s.bCarry = 0; s.bActive = 0; s.bStagger = 0; s.bTakenMul = 0; s.bBonusNow = 0; s.bExtra = 0; s.bFullT = 0; s.bCrushT = 0; s.bHcNow = 0; s.bEb = eb;
             Clock(ref s, T, eb);
             // TenyoHeavy.OnStageSwap
             s.tPend = 0; s.tRing = -1;
@@ -379,6 +387,8 @@ namespace GpuSim
                     int cut = FX.RoundEven(FX.Div(FX.Mul((float)s.php, wp), 100f));
                     s.php = s.php - cut > 1 ? s.php - cut : 1;
                     s.ctxHpOn = 0;
+                    RestB.CheckOath(ref s);
+                    AxShield.CheckBeat(ref s, T);
                 }
             }
             // P1-17: 形態移行時に旧形態の敵パッシブ停止をリセットし新形態の OnBattleStart (〈回帰性真理〉等) 欠落を防ぐ

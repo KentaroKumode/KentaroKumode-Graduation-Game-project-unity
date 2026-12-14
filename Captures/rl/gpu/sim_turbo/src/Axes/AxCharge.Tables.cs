@@ -34,14 +34,14 @@ namespace GpuSim
             switch (code)
             {
                 case Motor: case Helm: case Leyden: return new[] { TE };
-                case Powder: case Hammer: return new[] { PR };
+                case Powder: return new[] { PR };
                 case Tuner: case Scorch: return new[] { BS, SP };
                 case Jar: return new[] { BS, TE };
                 case Catfish: return new[] { W, POST };
                 case Spear: return new[] { PRE };
                 case Lent: case Cuirass: case Gauntlet: case Stake: return new[] { SP };
                 case Gauge: return new[] { GA, OV, W };
-                case TopJar: case Blanket: case Flint: return new[] { W };
+                case TopJar: case Blanket: case Flint: case Hammer: return new[] { W };
                 case Leak: return new[] { TE, TS };
                 case Battery: case Drum: return new[] { BS };
                 case Cloak: return new[] { TS };

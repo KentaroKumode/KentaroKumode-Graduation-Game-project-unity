@@ -205,9 +205,24 @@ namespace CombatSystem
         public void DamagePlayerDirect(int amount)
         {
             if (amount <= 0 || !isCombatActive || LethalParry.InvincibleThisTurn) return;
-            playerHP = Math.Max(0, playerHP - amount);
             var ctx = PassiveSkillManager.Instance?.Context;
+            int minHp = ctx != null && ctx.painkillerArmedThisTurn && playerHP > 0 ? 1 : 0;
+            if (minHp == 1 && playerHP - amount <= 0)
+                GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Painkiller, playerMaxHP, 1, playerMaxHP);
+            playerHP = Math.Max(minHp, playerHP - amount);
             if (ctx != null) ctx.playerCurrentHP = playerHP;
+        }
+
+        /// <summary>実 HP 確定後の〈不抜の聖紋〉80% 割れ判定 &amp; 〈二拍目の心臓〉50% 以下即時発動チェック。</summary>
+        internal void CheckPostPlayerHpLoss(CombatContext ctx)
+        {
+            if (ctx == null) return;
+            if (ctx.oathArmed && !ctx.oathBroken && playerMaxHP > 0 && playerHP * 5 < playerMaxHP * 4)
+            {
+                ctx.oathBroken = true;
+                if (Debug.unityLogger.logEnabled) Debug.Log($"[不抜の聖紋] HP 80% 割れにより破棄 (HP {playerHP}/{playerMaxHP})");
+            }
+            ItemSystem.PassiveSkills.Effects.SecondBeatHeart.TryTrigger(ctx);
         }
 
         /// <summary>非タイル特殊戦（追跡者・使い魔・強盗）中は現在マスの種別（EliteBattle / Boss 等）を継承しない。</summary>
@@ -866,6 +881,7 @@ namespace CombatSystem
                     this.playerMaxHP = Math.Max(1, this.playerMaxHP - (int)hpReduction);
                     ctx.playerMaxHP = this.playerMaxHP;
                     ctx.playerCurrentHP = playerHP;
+                    CheckPostPlayerHpLoss(ctx);
                 }
             }
 
@@ -885,7 +901,7 @@ namespace CombatSystem
             var runForWrath = GameLoop.GameManager.Instance?.Run;
             var nodeForWrath = MapSystem.MapManager.Instance?.CurrentNode;
             if (runForWrath != null && !IsNonTileCombat() && nodeForWrath != null && nodeForWrath.type == MapSystem.TileType.Boss)
-                if (ApplyWrathHpCut("戦闘開始") && ctx != null) ctx.playerCurrentHP = playerHP;
+                if (ApplyWrathHpCut("戦闘開始") && ctx != null) { ctx.playerCurrentHP = playerHP; CheckPostPlayerHpLoss(ctx); }
 
             if (Debug.unityLogger.logEnabled) Debug.Log($"[CombatManager] ===== COMBAT START: {enemy.displayName} =====");
             if (Debug.unityLogger.logEnabled) Debug.Log($"  Player HP: {playerHP}/{this.playerMaxHP}, Dice: {playerDiceCount}d{playerDiceMax}, Crit: {playerCritBaseRate * 100f:F1}%");
@@ -1104,7 +1120,7 @@ namespace CombatSystem
                 ctx.phaseStartTurn = ctx.currentTurn + 1;
                 Escalation.PhaseStartTurn = ctx.phaseStartTurn;
                 // コルヴェンの憤怒 (挑戦カード IV): ボスの**各形態**の最初のターンも、 現在 HP −N%
-                if (CombatSystem.BossParams.IsBoss(newEnemy.id) && ApplyWrathHpCut("形態の交代")) ctx.playerCurrentHP = playerHP;
+                if (CombatSystem.BossParams.IsBoss(newEnemy.id) && ApplyWrathHpCut("形態の交代")) { ctx.playerCurrentHP = playerHP; CheckPostPlayerHpLoss(ctx); }
                 ctx.bossId = CombatSystem.BossParams.IsBoss(newEnemy.id) ? newEnemy.id : "";
                 ctx.lastDamageCause = ItemSystem.PassiveSkills.DeathCause.Normal; // 形態swapで死因タグをリセット (前形態の残留防止)
                 ctx.enemyPassivesDisabledTurns = 0; // 前形態の〈封じ〉が新形態の OnBattleStart（〈回帰性真理〉等）を潰さないようにリセット

@@ -61,6 +61,7 @@ namespace GpuSim
             long nx = (long)cur + n;
             int next = (int)(nx < cap ? nx : cap);
             s.charge = next; gain = next - cur; waste = n - gain;
+            if (DiagGpu.Lane0(ref s) && gain > 0) s.dgChgGain += gain;
         }
 
         /// <summary>ctx.AddCharge を本体 (出来事の外) から: OnChargeGain と OnOvercharge を順に配る。</summary>
@@ -251,8 +252,8 @@ namespace GpuSim
                     if (spare > 0) AddChargeIn(ref s, spare < InfiniteMotor.Max ? spare : InfiniteMotor.Max);
                     return;
                 }
-                case Powder: { int n = s.rrTurn < ThunderPowder.MaxPerTurn ? s.rrTurn : ThunderPowder.MaxPerTurn; if (n > 0) AddChargeIn(ref s, ThunderPowder.Per * n); return; }   // 呼雷粉 (OnPostRoll・振り直し 1 回ごとに充電 +4・1 ターン 2 回まで・第 4 波)
-                case Hammer: if (s.rrTurn > 0) s.firstHitBonus += RerollHammer.AtkPerReroll * s.rrTurn; return;                          // 引き直しの撃鉄 (OnPostRoll・振り直すたび最初の 1 撃 +7・第 4 波)
+                case Powder: { int n = s.rrTurn < ThunderPowder.MaxPerTurn ? s.rrTurn : ThunderPowder.MaxPerTurn; if (n > 0) AddChargeIn(ref s, ThunderPowder.Per * n); return; }   // 呼雷粉 (OnPostRoll・振り直し 1 回ごとに充電 +8・1 ターン 2 回まで)
+                case Hammer: { int rebs = s.chgRebTT == s.turn ? s.chgRebT : 0; if (rebs > 0) s.atkBonus += RerollHammer.AtkPerReroll * rebs; return; }   // 引き直しの撃鉄 (OnWired・再起動ごと基礎攻撃 +7)
                 case Tuner:                                                                                 // 過負荷チューナー
                 {
                     if (trig == Fx.TBattleStart) { s.chgTuner = 1; return; }
@@ -329,7 +330,7 @@ namespace GpuSim
                     s.chgGauge = 0;
                     s.atkBonus += OldGauge.Atk;
                     return;
-                case TopJar: if (s.kChargeDice > 0) AddChargeIn(ref s, ToppedJar.PerDie * s.kChargeDice); return;      // 継ぎ足しの蓄電瓶 (OnWired)
+                case TopJar: { int n = s.kBlockDice + s.kSupDice; if (n > 0) { int add = ToppedJar.PerDie * n; if (add > ToppedJar.MaxPerTurn) add = ToppedJar.MaxPerTurn; AddChargeIn(ref s, add); } return; }      // 継ぎ足しの蓄電瓶 (OnWired: 防御/補助挿し +2・最大 +4)
                 case Blanket: if (s.kBlockDice > 0) AddChargeIn(ref s, StaticBlanket.PerDie * s.kBlockDice); return;   // 静電気の毛布 (OnWired)
                 case Flint:                                                                                 // 火打ちの針 (OnWired・撃の数 = 端子の結果の撃・再起動も)
                 {
@@ -380,15 +381,22 @@ namespace GpuSim
                         s.hitFinal += FourthStrikeCore.NextPct;
                         return;
                     }
-                    int c = s.chgFour + 1;
-                    s.chgFour = c;
-                    if (c % FourthStrikeCore.Every != 0) return;
+                    int spentNow = s.kwAmount;
+                    if (spentNow <= 0) return;
+                    int prev = s.chgFour;
+                    int next = prev + spentNow;
+                    s.chgFour = next;
+                    int triggers = next / FourthStrikeCore.Every - prev / FourthStrikeCore.Every;
+                    if (triggers <= 0) return;
                     int done = Fx.TurnN(s.turn, s.chgFourN, s.chgFourT);
-                    if (done >= FourthStrikeCore.MaxPerTurn) return;
-                    s.chgFourT = s.turn; s.chgFourN = done + 1;
                     int dmg = FourthStrikeCore.DamageFor(s.chgRebB);
-                    if (dmg > 0 && s.ehp > 0) Fx.DamageEnemy(ref s, dmg, T);
-                    s.chgFourPend += 1;
+                    for (int k = 0; k < triggers && done < FourthStrikeCore.MaxPerTurn; k++)
+                    {
+                        done++;
+                        s.chgFourT = s.turn; s.chgFourN = done;
+                        if (dmg > 0 && s.ehp > 0) Fx.DamageEnemy(ref s, dmg, T);
+                        s.chgFourPend += 1;
+                    }
                     return;
                 }
                 case Leyden:                                                                                // 黒錫のライデン瓶 (OnTurnEnd・次のダウンの分は通常の敵では何もしない)

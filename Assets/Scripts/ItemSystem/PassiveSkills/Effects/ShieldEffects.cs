@@ -139,10 +139,10 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => "油染みの盾革";
         public const int KeepBonus = 20;
-        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.shieldKeepBonusPct >= KeepBonus);
+        public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.oiledShieldKeepBonusPct >= KeepBonus);
         public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
-            => ctx.shieldKeepBonusPct = Shd.JustGuardNow(ctx) || Psn.Shutout(ctx) ? KeepBonus : 0;   // 次のターンの頭の減衰 (BeginNewTurn) が読む
+            => ctx.oiledShieldKeepBonusPct = Shd.JustGuardNow(ctx) || Psn.Shutout(ctx) ? KeepBonus : 0;   // 次のターンの頭の減衰 (BeginNewTurn) が読む (門の恩恵 shieldKeepBonusPct を上書きしない)
     }
 
     /// <summary>割れ盾の仕返し: シールドで敵のダメージを吸収するたび、 吸収した量の 100% の軽減不可ダメージを敵へ返す (2026-11-27 反射強化)。
@@ -210,13 +210,14 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>敗残兵の部隊章: シールドを消費・吸収・減衰で 8 失うたび【反骨】+1 (最大 10)。 【反骨】1 つにつき与ダメージ +10% (与ダメ % の池・戦闘の間・減らない)。</summary>
+    /// <summary>敗残兵の部隊章: シールドを消費・吸収・減衰で 6 失うたび【反骨】+1 (最大 10)。 【反骨】1 つにつき与ダメージ +12% (与ダメ % の池・戦闘の間・減らない・ターン途中の獲得分も即時加算)。</summary>
     public class VeteranPatch : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "敗残兵の部隊章";
         public const int Every = 6, Max = 10;
         public const float PctPer = 0.12f;
-        private const string Stk = "shd.veteran", Tally = "shd.veteranTally";
+        public const string StkKey = Stk, TallyKey = Tally;
+        private const string Stk = "shd.veteran", Tally = "shd.veteranTally", RollTurnKey = "shd.veteranRollTurn";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnPostRoll };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Count(Shd.Count(ctx, Stk));
         public PassiveSkillTrigger[] Triggers => _triggers;
@@ -224,12 +225,21 @@ namespace ItemSystem.PassiveSkills.Effects
         {
             if (t == PassiveSkillTrigger.OnPostRoll)
             {
+                ctx.accumulatedValues[RollTurnKey] = ctx.currentTurn;
                 int s = Shd.Count(ctx, Stk);
                 if (s > 0) ctx.AddOutgoingPct(s * PctPer);
                 return;
             }
+            int oldS = Shd.Count(ctx, Stk);
             int n = Kw.Tally(ctx, Tally, Kw.EventAmount(ctx), Every);
-            if (n > 0) ctx.accumulatedValues[Stk] = System.Math.Min(Max, Shd.Count(ctx, Stk) + n);
+            if (n > 0)
+            {
+                int newS = System.Math.Min(Max, oldS + n);
+                ctx.accumulatedValues[Stk] = newS;
+                int delta = newS - oldS;
+                if (delta > 0 && ctx.currentTurn > 0 && Shd.Count(ctx, RollTurnKey) == ctx.currentTurn)
+                    ctx.AddOutgoingPct(delta * PctPer);
+            }
         }
     }
 
@@ -338,39 +348,47 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>二拍目の心臓: 戦闘中初めて HP が 50% 以下になった瞬間、 最大 HP の 30% (切り上げ) のシールドを得て、 以後この戦闘のシールドの獲得量 ×1.5 (ctx.shieldGainPct += 50・1 戦闘 1 回)。
-    /// さらに発動後、 シールドで敵のダメージを吸収するたび、 吸収した量の 100% の軽減不可ダメージを敵へ返す (2026-11-27 反射追加)。</summary>
+    /// <summary>二拍目の心臓: 戦闘中初めて実 HP が 50% 以下になった瞬間、 最大 HP の 20% (切り上げ) のシールドを得て、 以後この戦闘のシールドの獲得量 +35% (ctx.shieldGainPct += 35・1 戦闘 1 回)。
+    /// さらに発動後、 シールドで敵のダメージを吸収するたび、 吸収した量の 100%〜 の軽減不可ダメージを敵へ返す (2026-11-27 反射追加)。</summary>
     public class SecondBeatHeart : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "二拍目の心臓";
         public const int ShieldPct = 20, GainPct = 35;
-        private const string Once = "shd.secondBeat";
-        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnPostReceiveDamage, PassiveSkillTrigger.OnShieldAbsorb };
+        private const string Once = "shd.secondBeat", HeldKey = "shd.secondBeat.held";
+        private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnShieldAbsorb };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Shd.Count(ctx, Once) > 0, true);
         public PassiveSkillTrigger[] Triggers => _triggers;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
-            if (t == PassiveSkillTrigger.OnShieldAbsorb)
+            if (t == PassiveSkillTrigger.OnBattleStart)
             {
-                if (Shd.Count(ctx, Once) <= 0) return;
-                int abs = Kw.EventAmount(ctx);
-                if (abs > 0)
-                {
-                    float scale = 1f + System.Math.Max(0, ctx.consShield + abs) / 30f;
-                    int dmg = (int)(abs * scale);
-                    ctx.shieldCounterDamageThisTurn += dmg;
-                    Kw.DamageEnemy(ctx, dmg);
-                    Rw.Log($"[二拍目の心臓] シールド吸収 {abs} (×{scale:F2}) → {dmg} を返す");
-                }
+                ctx.accumulatedValues[HeldKey] = 1;
                 return;
             }
+            if (Shd.Count(ctx, Once) <= 0) return;
+            int abs = Kw.EventAmount(ctx);
+            if (abs > 0)
+            {
+                float scale = 1f + System.Math.Max(0, ctx.consShield + abs) / 30f;
+                int dmg = (int)(abs * scale);
+                ctx.shieldCounterDamageThisTurn += dmg;
+                Kw.DamageEnemy(ctx, dmg);
+                Rw.Log($"[二拍目の心臓] シールド吸収 {abs} (×{scale:F2}) → {dmg} を返す");
+            }
+        }
+
+        /// <summary>実 HP が減算・同期された直後に呼び出し、 50% 以下なら即座に 1 戦闘 1 回の緊急シールド＆獲得量強化を発動する。</summary>
+        public static void TryTrigger(CombatContext ctx)
+        {
+            if (ctx == null || ctx.GetAccumulated(HeldKey) <= 0f) return;
             if (ctx.playerMaxHP <= 0 || ctx.playerCurrentHP <= 0) return;
             if (ctx.playerCurrentHP * 100 > ctx.playerMaxHP * 50) return;
             if (!Rw.OncePerBattle(ctx, Once)) return;
             int shield = (ctx.playerMaxHP * ShieldPct + 99) / 100;
-            Rw.Shield(ctx, shield, SkillId);
+            Rw.Shield(ctx, shield, "二拍目の心臓");
             ctx.shieldGainPct += GainPct;
-            Rw.Log($"[二拍目の心臓] HP 50% 以下 → シールド +{shield}・以後シールドの獲得 ×1.5");
+            RelicFireProbe.NotifyFired("二拍目の心臓");
+            Rw.Log($"[二拍目の心臓] HP 50% 以下 → シールド +{shield}・以後シールドの獲得 +{GainPct}%");
         }
     }
 

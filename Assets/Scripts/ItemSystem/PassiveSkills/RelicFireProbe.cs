@@ -138,6 +138,7 @@ namespace ItemSystem.PassiveSkills
             h = MixI(h, ctx.burstStackBonus);
             h = MixI(h, ctx.burstFlatBonus);
             h = MixI(h, ctx.shieldKeepBonusPct);
+            h = MixI(h, ctx.oiledShieldKeepBonusPct);
             h = MixI(h, ctx.shieldGainPct);
             h = MixI(h, ctx.shieldNoDecayAt);
             h = MixB(h, ctx.shieldKeepOnBossDown);

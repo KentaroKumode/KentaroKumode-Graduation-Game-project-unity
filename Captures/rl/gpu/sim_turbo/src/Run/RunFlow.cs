@@ -71,6 +71,15 @@ namespace GpuSim
                 s.crownProvisionLocked = 1;
         }
 
+        /// <summary>墓標の賽: 非戦闘 (マップ・嵐・イベント等) で HP が 0 以下になったとき一度だけ砕けて HP 1 で踏みとどまり、〈角の取れた賽〉へ戻す。</summary>
+        public static bool TryGravestoneSurvive(ref RunSt s, ArrayView<int> RT)
+        {
+            if (s.php > 0 || s.equippedDiceId != RT[RTI.ID_GravestoneDie]) return false;
+            s.equippedDiceId = RT[RTI.ID_StartingDie];
+            s.php = 1;
+            return true;
+        }
+
         // PassiveAddHelper.AddPassiveItem の写し
         public static bool AddPassive(ref RunSt s, int itemId, ArrayView<int> RT)
         {
@@ -97,10 +106,14 @@ namespace GpuSim
                 int ax = RT[io + RTI.IF_Axis];
                 if (ax >= 1 && ax <= 8)
                 {
-                    if (RunStOps.AddLockedAxis(ref s, ax) && s.lockCount == 4)
+                    if (RunStOps.AddLockedAxis(ref s, ax))
                     {
-                        int lhp = RT[RTI.MB_LockHp];
-                        if (lhp > 0) { s.pmax += lhp; s.php = s.pmax; }
+                        s.drv.diagLockDepths |= ((uint)(s.depth & 0xFF)) << ((s.lockCount - 1) << 3);
+                        if (s.lockCount == 4)
+                        {
+                            int lhp = RT[RTI.MB_LockHp];
+                            if (lhp > 0) { s.pmax += lhp; s.php = s.pmax; }
+                        }
                     }
                 }
             }
@@ -231,9 +244,7 @@ namespace GpuSim
                 }
             }
 
-            // 開始時囮罠配布 (GrantStartingMapTools: StartLures = 2)
-            int lureCid = RT[RTI.ID_LureCons];
-            if (lureCid >= 0) RunStOps.AddCons(ref s, lureCid, 2);
+            // 開始時囮罠配布 (GrantStartingMapTools: StartLures = 0)
 
             s.phase = RunPhase.RunStart;
             EnterFloor(ref s, RT);

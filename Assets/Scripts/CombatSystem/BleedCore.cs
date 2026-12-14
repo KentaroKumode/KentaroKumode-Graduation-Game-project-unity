@@ -124,7 +124,7 @@
                     g += PendantBleed; atk += PendantAtk;
                     if (o.attrEntries != null) o.AddAttr(h, GameLoop.ItemIds.BleedPendant, null, TerminalAttrKind.AddBase, PendantAtk, true);
                 }
-                if ((f & BleedItems.Needles) != 0 && h >= 1 && g > 0) g += NeedlesBleed;
+                if ((f & BleedItems.Needles) != 0 && h >= 1) g += NeedlesBleed;
                 if ((f & BleedItems.OpenNeedle) != 0)
                 {
                     int add = OpenNeedleAtk * (b / OpenNeedleEvery);

@@ -339,6 +339,7 @@ namespace CombatSystem
                 {
                     playerHP -= DiePassives.GambleHpCost;
                     ctx.playerCurrentHP = playerHP;
+                    CheckPostPlayerHpLoss(ctx);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[賽] 賭場の賽: 回数切れ後の振り直し HP −{DiePassives.GambleHpCost} → {playerHP}");
                 }
 
@@ -395,19 +396,9 @@ namespace CombatSystem
             if (run == null) return;
             // 墓標の賽 (ADR-0015): 1 度だけ砕けて HP 1 で踏みとどまる。 砕けた後は最初の賽に戻る (この戦闘の残りの面も替える)。
             //   ラストスタンド (メタ) より先 ── 賽の約束を先に果たし、 ラストスタンドは次の死に残す。
-            if (GameLoop.EquippedDie.IdOf(run) == GameLoop.DieIds.Gravestone)
+            if (DiePassives.TryGravestoneSurvive(run, ctx))
             {
-                GameLoop.EquippedDie.Equip(run, GameLoop.DieIds.Starting);
-                if (ctx != null)
-                {
-                    GameLoop.EquippedDie.Build(run, out var faces, out var tiers);
-                    ctx.equippedDiceFaces = faces;
-                    ctx.equippedFaceTiers = tiers;
-                }
                 playerHP = 1;
-                if (ctx != null) ctx.playerCurrentHP = playerHP;
-                GameLoop.LastStand.RecordExternalRevival(GameLoop.LastStand.RevivalKind.Gravestone, playerMaxHP, 1, playerMaxHP);
-                Debug.Log("[賽] 墓標の賽が砕けた: HP 1 で踏みとどまり、 角の取れた賽に戻った");
                 return;
             }
             bool isBoss = !IsNonTileCombat()
@@ -504,15 +495,25 @@ namespace CombatSystem
         /// <summary>端子〈打ち直し〉(ADR-0014) で増えた、 この戦闘中の出目 +N (DrawTerminalHand が置き、 自ロールの後に足す)。</summary>
         private const string FoundryBonusKey = "termFoundryBonus";
 
+        /// <summary>役〈守り〉＋端子の被ダメ軽減＋〈瘴気の外套〉(敵の攻撃解決時のライブ毒 8 以上で −25%) を合算した軽減率 (%)。</summary>
+        internal static int EffectiveGuardCutPct(CombatContext ctx, RoleOutcome outcome)
+        {
+            int cutPct = outcome.damageTakenCutPct;
+            if (ctx != null && ctx.poisonMantle && ctx.EnemyPoison >= PoisonCore.MantleNeed)
+                cutPct = Mathf.RoundToInt(100f - (100f - cutPct) * ((100 - PoisonCore.MantleCutPct) / 100f));
+            return cutPct;
+        }
+
         /// <summary>ADR-0011 〈守り〉(目 5): このターンの被ダメを N% 減らす。 T4 は減らした分の半分をシールドにする。
         /// 敵の直接攻撃パケットに置く ── fixedDamageToPlayer は別チャネルなので触らない。</summary>
         private int ApplyRoleGuard(CombatContext ctx, int takenDmg, RoleOutcome outcome)
         {
-            if (outcome.damageTakenCutPct <= 0 || takenDmg <= 0) return takenDmg;
+            int cutPct = EffectiveGuardCutPct(ctx, outcome);
+            if (cutPct <= 0 || takenDmg <= 0) return takenDmg;
             int before = takenDmg;
-            takenDmg = Mathf.Max(0, Mathf.RoundToInt(takenDmg * (1f - outcome.damageTakenCutPct / 100f)));
+            takenDmg = Mathf.Max(0, Mathf.RoundToInt(takenDmg * (1f - cutPct / 100f)));
             int saved = before - takenDmg;
-            if (Debug.unityLogger.logEnabled) Debug.Log($"[役] 守り: 被ダメ {before} → {takenDmg} (-{outcome.damageTakenCutPct}%)");
+            if (Debug.unityLogger.logEnabled) Debug.Log($"[役] 守り: 被ダメ {before} → {takenDmg} (-{cutPct}%)");
             if (outcome.guardToShield && saved / 2 > 0)
                 GainPlayerShield(ctx, saved / 2, "役〈守り〉");
             return takenDmg;

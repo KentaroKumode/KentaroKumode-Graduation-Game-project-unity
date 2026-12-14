@@ -119,7 +119,8 @@ namespace CombatSystem
 
             // 瞬間研磨剤 (剣士スターター・2026-07-27 リワーク): 次の 1 撃だけ 与ダメージ+150%。
             // 旧「ダイス合計+[本数×2]」は相互攻撃モデルで無効だったため倍率へ移設。
-            if (ctx.polishArmed)
+            // 攻撃 0 本 / 逃走ターン (skipAttack → ctx.hitCount == 0 → !ctx.IsRealHit) では空消費しない。
+            if (ctx.polishArmed && ctx.IsRealHit)
             {
                 if (ctx.outgoingDamageMultiplier <= 0f) ctx.outgoingDamageMultiplier = 1f;
                 ctx.outgoingDamageMultiplier += 1.5f;
@@ -350,7 +351,7 @@ namespace CombatSystem
             //   リスク軸〈剛胆〉へ完全リワークし、 被ダメには一切触れなくなった。
 
             // 2026-06-28: 不抜の聖紋 (騎士スターター): HP 80% 以上維持中 被ダメ -40%、
-            // 一度でも 80% を割ったら以後無効 (回復しても復活しない)
+            // 一度でも実 HP が 80% を割ったら以後無効 (回復しても復活しない。シールド等で防いで実 HP 80% 以上を維持した間は破棄しない)
             if (ctx.oathArmed && !ctx.oathBroken && playerMaxHP > 0)
             {
                 // 開始時点で既に 80% 未満なら即 break
@@ -364,12 +365,6 @@ namespace CombatSystem
                     int reduced = Mathf.CeilToInt(totalDmg * 0.4f);
                     totalDmg = Mathf.Max(0, totalDmg - reduced);
                     if (Debug.unityLogger.logEnabled) Debug.Log($"[不抜の聖紋] 被ダメ -{reduced} → {totalDmg} (HP {playerHP}/{playerMaxHP})");
-                    // この被ダメ適用後に 80% を割るなら次回以降は無効化
-                    if ((playerHP - totalDmg) * 5 < playerMaxHP * 4)
-                    {
-                        ctx.oathBroken = true;
-                        if (Debug.unityLogger.logEnabled) Debug.Log($"[不抜の聖紋] この被ダメで HP 80% 割れ予定 → 破棄");
-                    }
                 }
             }
 
@@ -519,10 +514,11 @@ namespace CombatSystem
 
             // 痛覚遮断剤クランプは致死パリィ判定より後なのでここでは適用しない。
 
-            if (roleOutcome.damageTakenCutPct > 0 && totalDmg > 0)
+            int guardCutPct = EffectiveGuardCutPct(ctx, roleOutcome);
+            if (guardCutPct > 0 && totalDmg > 0)
             {
                 int before = totalDmg;
-                totalDmg = Mathf.Max(0, Mathf.RoundToInt(totalDmg * (1f - roleOutcome.damageTakenCutPct / 100f)));
+                totalDmg = Mathf.Max(0, Mathf.RoundToInt(totalDmg * (1f - guardCutPct / 100f)));
                 int saved = before - totalDmg;
                 if (roleOutcome.guardToShield && saved / 2 > 0)
                 {

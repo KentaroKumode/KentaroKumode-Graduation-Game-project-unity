@@ -164,7 +164,7 @@ namespace CombatSystem
             if (b.super) d = d * (Has(s.items, HeatItems.Kiln) ? KilnSuperMulPct : SuperMulPct) / 100;
             if (Has(s.items, HeatItems.Spark)) d = d * (100 + System.Math.Min(SparkMaxPct, SparkPctPerBurst * s.burstsTotal)) / 100;
             if (Has(s.items, HeatItems.Ledger) && s.burstsTurn > 1) d = d * (100 + LedgerChainPct * (s.burstsTurn - 1)) / 100;   // 〈帳簿外の爆薬〉
-            if (Has(s.items, HeatItems.Flint) && s.doubled) d = d * (100 + FlintPctPerBurst * (s.burstsTurn - 1)) / 100;
+            if (Has(s.items, HeatItems.Flint)) d = d * (100 + FlintPctPerBurst * (s.burstsTurn - 1)) / 100;
             if (Has(s.items, HeatItems.Ashen) && b.super) d = d * AshenMulPct / 100;
             if (Has(s.items, HeatItems.Pillar))
             {

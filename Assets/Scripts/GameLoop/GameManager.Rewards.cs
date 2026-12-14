@@ -151,7 +151,7 @@ namespace GameLoop
                 string eventName = EventEncounter.Instance?.Current?.name;
                 EventEncounter.Instance?.ApplyPostCombatEffects();
                 EventEncounter.Instance?.Clear();
-                if (Run != null && Run.playerHP <= 0)
+                if (Run != null && Run.playerHP <= 0 && !CombatSystem.DiePassives.TryGravestoneSurvive(Run))
                 {
                     EventEncounter.Instance?.TakePendingTurns();
                     EventEncounter.Instance?.TakePendingNav();

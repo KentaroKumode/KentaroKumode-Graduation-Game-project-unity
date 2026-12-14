@@ -474,15 +474,15 @@ namespace GpuSim
             int short_ = cost - pay;
             if (short_ <= 0) return false;
             rs.php -= short_ * FreeMapParams.HpPerSupply;
-            if (rs.php <= 0) { rs.php = 0; return true; }
+            if (rs.php <= 0) { rs.php = 0; return !RunFlow.TryGravestoneSurvive(ref rs, RT); }
             return false;
         }
 
-        static bool PayHp(ref RunSt rs, int amount)
+        static bool PayHp(ref RunSt rs, int amount, ArrayView<int> RT)
         {
             if (amount <= 0) return false;
             rs.php -= amount;
-            if (rs.php <= 0) { rs.php = 0; return true; }
+            if (rs.php <= 0) { rs.php = 0; return !RunFlow.TryGravestoneSurvive(ref rs, RT); }
             return false;
         }
 
@@ -501,7 +501,7 @@ namespace GpuSim
 
             int ev = 0;
             if (PayWallet(ref rs, cost, RT)) ev |= (int)FreeMapEvent.Died;
-            if (hail > 0 && PayHp(ref rs, hail)) ev |= (int)FreeMapEvent.Died;
+            if (hail > 0 && PayHp(ref rs, hail, RT)) ev |= (int)FreeMapEvent.Died;
             rs.map.prevNode = rs.map.me;
             rs.map.me = j;
             rs.map.knownMask = SetBit(rs.map.knownMask, j);
@@ -537,24 +537,24 @@ namespace GpuSim
             return ev;
         }
 
-        public static int Wait(ArrayView<int> ML, int b, ref RunSt rs)
+        public static int Wait(ArrayView<int> ML, int b, ref RunSt rs, ArrayView<int> RT)
         {
             if (rs.map.dead != 0 || rs.map.contact != 0) { rs.map.lastEvent = 0; return 0; }
             int walk = ML[b + MLI.Storm] != 0 ? 1 : 0;
             int waitHp = InStormNow(ML, b, ref rs.map, rs.map.me) ? (ML[b + MLI.Floor] == 1 ? FreeMapParams.StormHpDepth1 : FreeMapParams.StormHp) : 0;
-            if (waitHp > 0 && PayHp(ref rs, waitHp)) { rs.map.dead = 1; rs.map.lastEvent = (int)FreeMapEvent.Died; return (int)FreeMapEvent.Died; }
+            if (waitHp > 0 && PayHp(ref rs, waitHp, RT)) { rs.map.dead = 1; rs.map.lastEvent = (int)FreeMapEvent.Died; return (int)FreeMapEvent.Died; }
             int ev = walk > 0 ? AddInstability(ML, b, ref rs.map, walk) : 0;
             ev |= PassTurns(ML, b, ref rs.map, 1, ref rs.runOver);
             rs.map.lastEvent = ev;
             return ev;
         }
 
-        public static int Survey(ArrayView<int> ML, int b, ref RunSt rs)
+        public static int Survey(ArrayView<int> ML, int b, ref RunSt rs, ArrayView<int> RT)
         {
             if (rs.map.dead != 0 || rs.map.contact != 0) { rs.map.lastEvent = 0; return 0; }
             int walk = ML[b + MLI.Storm] != 0 ? 1 : 0;
             int waitHp = InStormNow(ML, b, ref rs.map, rs.map.me) ? (ML[b + MLI.Floor] == 1 ? FreeMapParams.StormHpDepth1 : FreeMapParams.StormHp) : 0;
-            if (waitHp > 0 && PayHp(ref rs, waitHp)) { rs.map.dead = 1; rs.map.lastEvent = (int)FreeMapEvent.Died; return (int)FreeMapEvent.Died; }
+            if (waitHp > 0 && PayHp(ref rs, waitHp, RT)) { rs.map.dead = 1; rs.map.lastEvent = (int)FreeMapEvent.Died; return (int)FreeMapEvent.Died; }
             int ev = walk > 0 ? AddInstability(ML, b, ref rs.map, walk) : 0;
             Reveal(ML, b, ref rs.map, rs.map.me, FreeMapParams.SurveyRange, true);
             ev |= PassTurns(ML, b, ref rs.map, 1, ref rs.runOver);
@@ -636,10 +636,10 @@ namespace GpuSim
             }
         }
 
-        public static int PassTurnsExternal(ArrayView<int> ML, int b, ref RunSt rs, int n)
-            => PassTurnsExternalEx(ML, b, ref rs, n, FreeMapParams.InstabilityWalk * n);   // [F-tile] FreeMapSim.PassTurnsExternal (休憩の多めに休む: 嵐待機HP → 歩行不安定化 → ターン)
+        public static int PassTurnsExternal(ArrayView<int> ML, int b, ref RunSt rs, int n, ArrayView<int> RT)
+            => PassTurnsExternalEx(ML, b, ref rs, n, FreeMapParams.InstabilityWalk * n, RT);   // [F-tile] FreeMapSim.PassTurnsExternal (休憩の多めに休む: 嵐待機HP → 歩行不安定化 → ターン)
 
-        public static int PassTurnsExternalEx(ArrayView<int> ML, int b, ref RunSt rs, int n, int instAdd)
+        public static int PassTurnsExternalEx(ArrayView<int> ML, int b, ref RunSt rs, int n, int instAdd, ArrayView<int> RT)
         {
             if (rs.map.dead != 0 || rs.map.contact != 0 || n <= 0) return 0;
             int ev = 0;
@@ -647,7 +647,7 @@ namespace GpuSim
             {
                 int baseHp = ML[b + MLI.Floor] == 1 ? FreeMapParams.StormHpDepth1 : FreeMapParams.StormHp;
                 int waitHp = baseHp * n;
-                if (PayHp(ref rs, waitHp)) { rs.map.dead = 1; return (int)FreeMapEvent.Died; }
+                if (PayHp(ref rs, waitHp, RT)) { rs.map.dead = 1; return (int)FreeMapEvent.Died; }
             }
             if (instAdd != 0 && ML[b + MLI.Storm] != 0)
                 ev |= AddInstability(ML, b, ref rs.map, instAdd);

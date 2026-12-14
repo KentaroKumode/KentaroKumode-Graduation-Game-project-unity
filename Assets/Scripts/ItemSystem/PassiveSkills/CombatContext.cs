@@ -135,6 +135,8 @@ namespace ItemSystem.PassiveSkills
         /// <summary>[perTurn] (撃の前に CombatManager が書く) このターンの主攻撃の撃の数 (攻撃しないターンは 0)。 BeginNewTurn で 0。
         /// 攻撃しないターンも固定ダメの枠を取り出すために 1 回 ProcessDamage を通るので、 「撃ごと」の品は <c>hitIndex &lt; hitCount</c> で本物の撃か見る。</summary>
         public int hitCount;
+        /// <summary>[perTurn] (OnWired の前に CombatManager が書く) このターンに発動した攻撃のカードのユニーク枚数 (多段ヒットや【再起動】では増えない)。 BeginNewTurn で 0。</summary>
+        public int attackCardCount;
         /// <summary>[perTurn] (撃ごとに CombatManager が 0 に戻す) この 1 撃だけの与ダメ % の池への上乗せ (%)。 〈加重の拳套〉が OnPreDealDamage で書く。
         /// 与ダメ % の池 (<see cref="outgoingDamageMultiplier"/>) にその撃だけ足して掛ける (CombatManager.Damage.cs・池そのものは書き換えない)。</summary>
         public int hitOutgoingPct;
@@ -517,7 +519,8 @@ namespace ItemSystem.PassiveSkills
             }
 
             dbgChipToHp += dmg;
-            int hpAfter = playerCurrentHP = System.Math.Max(0, playerCurrentHP - dmg);
+            int minHp = painkillerArmedThisTurn && playerCurrentHP > 0 ? 1 : 0;
+            int hpAfter = playerCurrentHP = System.Math.Max(minHp, playerCurrentHP - dmg);
             if (cause.HasValue)
             {
                 AddPlayerDamageSource(cause.Value, dmg);
@@ -594,8 +597,14 @@ namespace ItemSystem.PassiveSkills
         public bool poisonTickOnEnemyAttack;
         /// <summary>[persistent] 〈毒溜まりの主〉: 敵の毒が <see cref="CombatSystem.PoisonCore.PoolNeed"/> 以上なら、 ターン開始の毒のダメージが 2 回入る (2 回目では毒が減らない・<see cref="TickStatuses"/>)。</summary>
         public bool poisonDoubleTick;
-        /// <summary>[persistent] 〈骨溶かしの黒油〉: ダウン中の敵への毒のダメージ ×2 (<see cref="TickStatuses"/>・起爆は PoisonCore.Damage)。</summary>
+        /// <summary>[persistent] 〈骨溶かしの黒油〉: ダウン中・よろめき中の敵への毒のダメージ ×2 (<see cref="TickStatuses"/>・<see cref="TickPoisonOnce"/>・起爆は PoisonCore.Damage)。</summary>
         public bool poisonDownDouble;
+        /// <summary>[persistent] 〈瘴気の外套〉: 敵の攻撃解決時にライブの敵毒 8 以上で被ダメージ −25% (<see cref="CombatSystem.CombatManager.EffectiveGuardCutPct"/>)。</summary>
+        public bool poisonMantle;
+        /// <summary>[perTurn] ターン開始時の毒 DoT で積まれた実ダメージ (よろめき時の〈骨溶かしの黒油〉×2 追補用)。 BeginNewTurn Phase B で 0。</summary>
+        public int poisonTurnStartTickDmg;
+        /// <summary>[perTurn] ターン開始時の毒 DoT が既に〈骨溶かしの黒油〉で 2 倍化済みか。 BeginNewTurn Phase B で false。</summary>
+        public bool poisonTurnStartDoubled;
 
         // ---- 軸の締めの LEGENDARY (2026-11-20・GAME.md §23-32) ----
         /// <summary>[persistent・戦闘開始で 0] 最終与ダメージ倍率の上乗せ (%)。 すべての倍率 (会心・与ダメ % の池・端子の別枠) の後、
@@ -626,8 +635,10 @@ namespace ItemSystem.PassiveSkills
         public int bleedDecayDivisorBonus;
         /// <summary>[persistent] 爆発の基礎への上乗せ (〈二度詰めの雷管〉が爆発のたびに +6・上限なし・減らない・CombatSystem.HeatCore)。</summary>
         public int burstStackBonus;
-        /// <summary>[persistent] ターン開始の減衰で残るシールドへの上乗せ (% ポイント)。 〈油染みの盾革〉が +20 (50% → 70%)。 残る割合は最大 80%。</summary>
+        /// <summary>[persistent] ターン開始の減衰で残るシールドへの上乗せ (% ポイント)。 門の恩恵 KindShield 等が積む。 残る割合は最大 80%。</summary>
         public int shieldKeepBonusPct;
+        /// <summary>[persistent] 〈油染みの盾革〉の前ターン成立による減衰維持率上乗せ (+20 / 0)。 門の恩恵 KindShield が書く <see cref="shieldKeepBonusPct"/> を上書きしないよう分離。</summary>
+        public int oiledShieldKeepBonusPct;
         /// <summary>[persistent] 会心した攻撃だけに足す貫通 (〈刃こぼれの見立て〉・CombatManager.Damage の防御の計算)。</summary>
         public int critArmorPen;
         /// <summary>[persistent] 充電の上限への上乗せ (〈雷鳴の太鼓〉・端子〈大導電＋〉・<see cref="ChargeCap"/>)。</summary>
@@ -906,6 +917,7 @@ namespace ItemSystem.PassiveSkills
             int stacks = EnemyPoison;
             if (stacks <= 0) return 0;
             int dmg = System.Math.Max(1, DotDamage(def, stacks) * powerPct / 100);
+            if (poisonDownDouble && CombatSystem.BossDown.DownOrStaggerNow) dmg *= CombatSystem.PoisonCore.OilDownMul;
             if (CombatSystem.CombatDiag.DiagnosticsEnabled) CombatSystem.CombatStats.DamageBreakdown[20] += dmg;   // [計装] 毒のダメージ
             Keywords.Kw.Raise(this, PassiveSkillTrigger.OnPoisonTick, dmg);
             CombatSystem.CombatManager.RaiseDotDamage(CombatSystem.CombatManager.DotKind.Poison, dmg);
@@ -996,7 +1008,11 @@ namespace ItemSystem.PassiveSkills
                         CombatSystem.HpLossDiag.Add("毒段n:T" + System.Math.Min(currentTurn, 8), 1);
                     }
                     // 〈骨溶かしの黒油〉: このターンがダウン (待っているダウンがある = ターンの頭でダウンになる) なら ×2
-                    if (poisonDownDouble && (CombatSystem.CombatManager.Instance?.PendingDownLandsAt(currentTurn) ?? false)) dmg *= CombatSystem.PoisonCore.OilDownMul;   // 溜めで無効になるダウンは数えない (2026-11-26)
+                    if (poisonDownDouble && (CombatSystem.CombatManager.Instance?.PendingDownLandsAt(currentTurn) ?? false))
+                    {
+                        dmg *= CombatSystem.PoisonCore.OilDownMul;   // 溜めで無効になるダウンは数えない (2026-11-26)
+                        poisonTurnStartDoubled = true;
+                    }
                 }
                 //   〈毒溜まりの主〉: 毒 20 以上なら 2 回 (2 回目の後には減らない ── 減るのは下の 1 回だけ)。 出来事は 1 回目だけ「減る前の毒のダメージ」(〈瘴気溜まりの壺〉)
                 int ticks = isPoison && poisonDoubleTick && stacks >= CombatSystem.PoisonCore.PoolNeed ? 2 : 1;
@@ -1008,6 +1024,7 @@ namespace ItemSystem.PassiveSkills
                         // [測定用の物差し 2026-11-10] 毒の tick が敵の HP に入る量だけ (出来事 OnPoisonTick へ渡す量・半減は素の量のまま)
                         int landed = def.id == StatusRegistry.PoisonId ? CombatSystem.EnemyDamage.ProbePassive(dmg) : dmg;
                         fixedDamageToEnemy += landed;
+                        if (isPoison) poisonTurnStartTickDmg += landed;
                         if (CombatSystem.CombatDiag.DiagnosticsEnabled)
                         {
                             CombatSystem.HpLossDiag.NoteSource("状態:" + def.id, landed, 0);
@@ -1116,7 +1133,8 @@ namespace ItemSystem.PassiveSkills
             isCritical = false;
             forceCritical = false;
             forceCritThisHit = false;
-            hitIndex = 0; hitCount = 0; hitFinalDamagePct = 0; hitOutgoingPct = 0; hitIgnoreDefense = false; hitArmorPen = 0; hitFaceMax = 0; critSkipRoll = false; hitCritRateMulAdd = 0f; hitIsFocused = false; hitFocusSpentRenki = 0; isRefireHit = false;
+            hitIndex = 0; hitCount = 0; attackCardCount = 0; hitFinalDamagePct = 0; hitOutgoingPct = 0; hitIgnoreDefense = false; hitArmorPen = 0; hitFaceMax = 0; critSkipRoll = false; hitCritRateMulAdd = 0f; hitIsFocused = false; hitFocusSpentRenki = 0; isRefireHit = false;
+            poisonTurnStartTickDmg = 0; poisonTurnStartDoubled = false;
             critSuppressed = false;
             lastCritAddPct = 0f;
             critRatePctAdd = 0f;
@@ -1247,8 +1265,8 @@ namespace ItemSystem.PassiveSkills
             bool keepForHeart = shieldNoDecayAt > 0 && _consShield >= shieldNoDecayAt;   // 〈脈打たぬ鋼の心臓〉(2026-11-21): シールド 25 以上なら減衰しない
             if (currentTurn > 1 && _consShield > 0 && !keepForDown && !keepForHeart)
             {
-                // 残る割合 50% + 上乗せ (〈油染みの盾革〉+20・最大 80%)
-                int keepPct = System.Math.Min(80, 50 + shieldKeepBonusPct + MetaProgression.MetaBuffApplicator.GetShieldKeepBonusPct());
+                // 残る割合 50% + 上乗せ (門の恩恵 + 〈油染みの盾革〉+20・最大 80%)
+                int keepPct = System.Math.Min(80, 50 + shieldKeepBonusPct + oiledShieldKeepBonusPct + MetaProgression.MetaBuffApplicator.GetShieldKeepBonusPct());
                 int lost = _consShield - _consShield * keepPct / 100;
                 _consShield -= lost;
                 Keywords.Kw.Raise(this, PassiveSkillTrigger.OnShieldDecay, lost);

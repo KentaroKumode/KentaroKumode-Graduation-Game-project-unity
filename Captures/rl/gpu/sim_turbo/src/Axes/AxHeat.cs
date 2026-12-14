@@ -25,13 +25,13 @@ namespace GpuSim
         public int hMeter, hThr, hKiln, hTotal, hStack, hFlat;   // rinkaiMeter・rinkaiThreshold・KilnCutKey・BurstTotalKey・burstStackBonus・burstFlatBonus [persistent]
         public int hCoalN, hCoalT, hBTurnN, hBTurnT, hDoubleT;   // CoalKey / TurnBurstsKey (TurnN の数とターン)・DoubleTurnKey
         public int hBurstT, hExcess, hDmgNow;               // BurstTurnKey・BurstExcessKey・BurstDamageNowKey
-        public int hArs, hWhet, hSpanT, hMold, hAshUsed, hLampHeld, hLampT, hLampN;   // 品のキー (〈工廠の材料箱〉〈荒砥〉〈点火スパナ〉〈溢れ取りの鋳型〉〈八日目の灰燼〉〈無害灯〉)
+        public int hArs, hWhet, hSpanT, hMold, hAshHeld, hAshUsed, hLampHeld, hLampT, hLampN;   // 品のキー (〈工廠の材料箱〉〈荒砥〉〈点火スパナ〉〈溢れ取りの鋳型〉〈八日目の灰燼〉〈無害灯〉)
     }
 
     /// <summary>HeatCore.State の写し (本体は St から Load・BOT は写しで Forecast)。 bool は int。</summary>
     public struct HS
     {
-        public int items, meter, thr, kiln, coal, bTurn, bTotal, stack, flat, eDef, doubled, down, boon, baseAdd, penAdd;   // down = 第 3 波 (BossDown.ActiveNow・〈柱折りの発破筒〉× 3)
+        public int items, meter, thr, kiln, coal, bTurn, bTotal, stack, flat, eDef, wAtk, doubled, down, boon, baseAdd, penAdd;   // down = 第 3 波 (BossDown.ActiveNow・〈柱折りの発破筒〉)
     }
 
     /// <summary>GPU の側 (カーネルが呼ぶ)。 CPU の側 (登録・表・見張り) は AxHeat.Tables.cs。</summary>
@@ -51,11 +51,15 @@ namespace GpuSim
 
         public static int StartThreshold(int f) { int t = HeatCore.Threshold - ((f & FKettle) != 0 ? HeatCore.KettleCut : 0); return t > HeatCore.ThresholdFloor ? t : HeatCore.ThresholdFloor; }
 
+        /// <summary>HeatCore.BaseDamage: 武器攻撃力連動の基礎爆発ダメージ。</summary>
+        public static int BaseDamage(ref HS h) => HeatCore.BurstBase + (h.wAtk > 0 ? h.wAtk : 0) * HeatCore.BurstWeaponAtkMul;
+
         /// <summary>HeatCore.Gain。 戻り値 = 足した量。</summary>
         public static int Gain(ref HS h, int n)
         {
             if (n <= 0 || h.thr <= 0) return 0;
             if ((h.items & FCoal) != 0 && h.coal < HeatCore.CoalMax) { n += HeatCore.CoalAdd; h.coal++; }
+            if ((h.items & FLedger) != 0) n = (n * (100 + HeatCore.LedgerGainBonusPct) + 99) / 100;
             if (h.doubled != 0) n *= 2;
             h.meter += n;
             return n;
@@ -75,13 +79,17 @@ namespace GpuSim
         /// <summary>HeatCore.Damage (TryBurst が回数を進めた後)。</summary>
         static int Damage(ref HS h, int excess, int meterAt, int super)
         {
-            long d = HeatCore.BurstBase + h.baseAdd + h.stack + h.flat + ((h.items & FMold) != 0 ? HeatCore.MoldPerExcess * excess : 0);
+            long d = BaseDamage(ref h) + h.baseAdd + h.stack + h.flat + ((h.items & FMold) != 0 ? HeatCore.MoldPerExcess * excess : 0);
             if (super != 0) d = MulPct(d, (h.items & FKiln) != 0 ? HeatCore.KilnSuperMulPct : HeatCore.SuperMulPct);
             if ((h.items & FSpark) != 0) { int p = HeatCore.SparkPctPerBurst * h.bTotal; d = MulPct(d, 100 + (p < HeatCore.SparkMaxPct ? p : HeatCore.SparkMaxPct)); }
             if ((h.items & FLedger) != 0 && h.bTurn > 1) d = MulPct(d, 100 + HeatCore.LedgerChainPct * (h.bTurn - 1));
-            if ((h.items & FFlint) != 0 && h.doubled != 0) d = MulPct(d, 100 + HeatCore.FlintPctPerBurst * (h.bTurn - 1));
-            if ((h.items & FAshen) != 0 && meterAt >= HeatCore.AshenNeed) d = MulPct(d, HeatCore.AshenMulPct);
-            if ((h.items & (int)HeatItems.Pillar) != 0 && h.down != 0) d = MulPct(d, HeatCore.PillarDownMulPct);   // 第 3 波: ダウン中の敵への爆発 ×3
+            if ((h.items & FFlint) != 0) d = MulPct(d, 100 + HeatCore.FlintPctPerBurst * (h.bTurn - 1));
+            if ((h.items & FAshen) != 0 && super != 0) d = MulPct(d, HeatCore.AshenMulPct);
+            if ((h.items & (int)HeatItems.Pillar) != 0)
+            {
+                if (h.down != 0) d = MulPct(d, HeatCore.PillarDownMulPct);
+                else if (super != 0) d = MulPct(d, HeatCore.PillarSuperMulPct);
+            }
             return d < int.MaxValue ? (int)d : int.MaxValue;
         }
 
@@ -103,7 +111,7 @@ namespace GpuSim
             int dmg = Damage(ref h, excess, meterAt, super);
             if (gateHeat) dmg = (int)((long)dmg * (100 + GameLoop.GateBoons.HeatBurstPct(gateTier)) / 100);
             landed = VsDefense(dmg, h.eDef, h.items, h.penAdd);
-            if ((h.items & FPrimer) != 0) h.stack = h.stack + HeatCore.PrimerAdd < HeatCore.PrimerMax ? h.stack + HeatCore.PrimerAdd : HeatCore.PrimerMax;
+            if ((h.items & FPrimer) != 0) h.stack += HeatCore.PrimerAdd;
             if (super != 0 && (h.items & FKiln) != 0 && h.kiln < HeatCore.KilnMax)
             {
                 int c = HeatCore.KilnMax - h.kiln < HeatCore.KilnStep ? HeatCore.KilnMax - h.kiln : HeatCore.KilnStep;
@@ -174,6 +182,7 @@ namespace GpuSim
             h.items = s.hf; h.meter = s.hMeter; h.thr = s.hThr; h.kiln = s.hKiln;
             h.coal = Fx.TurnN(s.turn, s.hCoalN, s.hCoalT); h.bTurn = Fx.TurnN(s.turn, s.hBTurnN, s.hBTurnT);
             h.bTotal = s.hTotal; h.stack = s.hStack; h.flat = s.hFlat; h.eDef = s.enemyDef;
+            h.wAtk = s.atkPow;
             h.doubled = s.turn > 0 && s.hDoubleT == s.turn ? 1 : 0;
             h.down = s.bActive;
             h.boon = s.cx.boon;
@@ -224,6 +233,7 @@ namespace GpuSim
             for (int g = 0; g < 16; g++)   // 〈帳簿外の爆薬〉で 1 ターン 5 回・それ以外は 1 回で閾値 (12 以上) の下へ戻る
             {
                 int stack0 = h.stack, thr0 = h.thr, kiln0 = h.kiln;
+                if (DiagGpu.Lane0(ref s) && h.meter > s.dgHeatPeak) s.dgHeatPeak = h.meter;
                 if (!TryBurst(ref h, out int thrAt, out int meterAt, out int excess, out int landed, out int super)) break;
                 bursts++;
                 Store(ref s, ref h);
@@ -234,11 +244,20 @@ namespace GpuSim
                 if ((h.items & FLedger) != 0 && meterAt > thrAt) Fx.Mark(ref s, Ledger);   // 溢れを 0 にせず持ち越した (超過は鋳型に入らない)
                 if ((h.items & FKettle) != 0 && meterAt < HeatCore.Threshold) Fx.Mark(ref s, Kettle);
                 if ((h.items & FSpark) != 0) Fx.Mark(ref s, Spark);
-                if ((h.items & FAshen) != 0 && meterAt >= HeatCore.AshenNeed) Fx.Mark(ref s, Ashen);
-                if ((h.items & FFlint) != 0 && h.doubled != 0 && h.bTurn > 1) Fx.Mark(ref s, Flint);
+                if ((h.items & FAshen) != 0 && super != 0) Fx.Mark(ref s, Ashen);
+                if ((h.items & FFlint) != 0 && h.bTurn > 1) Fx.Mark(ref s, Flint);
                 if (h.kiln != kiln0 || super != 0 && (h.items & FKiln) != 0) Fx.Mark(ref s, Kiln);
                 if ((h.items & FOven) != 0 && h.meter == HeatCore.OvenRestart) Fx.Mark(ref s, Oven);
+                int dgBefH = s.ehp;
                 Land(ref s, landed, T);
+                if (DiagGpu.Lane0(ref s))
+                {
+                    int dgActH = dgBefH - s.ehp;
+                    if (super != 0) { s.dgHeatSuper += dgActH; s.dgHeatSuperBursts++; }
+                    else { s.dgHeatNorm += dgActH; }
+                    s.dgHeatBursts++;
+                    if (s.dgHeatFirstTurn == 0) s.dgHeatFirstTurn = s.turn;
+                }
                 if (super != 0 && (h.items & (int)HeatItems.Pillar) != 0) { if (BossFx.Enabled(ref s) && s.bExtNext == 0 && s.bExtUsed < CombatSystem.BossDown.ExtendMaxPerFight && s.ehp > 0) Fx.Mark(ref s, Pillar); BossFx.ExtendNext(ref s); }   // 第 3 波: 超臨界で次のダウンを 1 ターン延ばす
                 RaiseBurst(ref s, thrAt, T);
                 h = Load(ref s);   // 出来事の品が臨界を動かしても続きは今の値から (この軸の品は動かさない)
@@ -312,9 +331,24 @@ namespace GpuSim
             if (loss <= 0 || !LampReady(ref s)) return;
             s.hLampT = s.turn; s.hLampN++;
             s.hMeter -= HarmlessLamp.Pay;
-            Land(ref s, VsDefense((HeatCore.BurstBase + s.hStack + s.hFlat) * HarmlessLamp.BackPct / 100, s.enemyDef, s.hf, Chal.Active(ref s.chal) ? Chal.BurstPenAddPct(s.chal.bufT) : 0), T);
+            var lh = Load(ref s);
+            Land(ref s, VsDefense((BaseDamage(ref lh) + s.hStack + s.hFlat) * HarmlessLamp.BackPct / 100, s.enemyDef, s.hf, Chal.Active(ref s.chal) ? Chal.BurstPenAddPct(s.chal.bufT) : 0), T);
             loss = 0;
             Fx.Mark(ref s, Lamp);
+        }
+
+        /// <summary>UnyieldingHeat.TryPreventLethal (実 HP 減算で致死 HP &lt;= 0 に至った瞬間): 臨界 18 以上かつ未使用なら HP 1 で踏みとどまり、 臨界 × 4 の防御無視爆発。</summary>
+        public static bool AshenSave(ref St s, ArrayView<int> T)
+        {
+            if (s.php > 0 || s.hAshHeld <= 0 || s.hMeter < UnyieldingHeat.Need || s.hAshUsed != 0) return false;
+            s.hAshUsed = 1;
+            int used = s.hMeter;
+            s.php = 1;
+            s.ctxHpOn = 0;
+            s.hMeter = 0;
+            Land(ref s, used * UnyieldingHeat.Mul, T);
+            Fx.Mark(ref s, Ashen);
+            return true;
         }
 
         /// <summary>OnRinkaiBurst の効果 (RaiseBurst が配る)。</summary>
@@ -414,20 +448,19 @@ namespace GpuSim
                 case Hope:                                                                                 // 燐晶 (OnTurnEnd)。 OnBattleEnd の最大 HP は戦闘の外 (RefHarness が戦闘ごとに戻す)
                     if (Overheated(ref s)) Fx.Heal(ref s, HopeShard.Heal);
                     return;
-                case Ashen:                                                                                // 八日目の灰燼 (OnPreReceiveDamage): 致死なら HP 1 で踏みとどまり、 臨界 × 3 の防御無視
-                {
-                    if (s.finalDmg <= 0 || s.finalDmg < Fx.CtxHp(ref s) || s.hMeter < UnyieldingHeat.Need || s.hAshUsed != 0) return;
-                    s.hAshUsed = 1;
-                    int used = s.hMeter;
-                    s.finalDmg = Fx.CtxHp(ref s) - 1 > 0 ? Fx.CtxHp(ref s) - 1 : 0;   // ctx.playerCurrentHP (〈無銘の剣舞譜〉の回復を含む)
-                    s.hMeter = 0;
-                    Land(ref s, used * UnyieldingHeat.Mul, T);
-                    Fx.Mark(ref s, Ashen);   // [診断] finalDmg は Fx.Sig に入っていない
+                case Ashen:                                                                                // 八日目の灰燼 (OnBattleStart): 持っている印 (実 HP 致死時に AshenSave で発動)
+                    s.hAshHeld = 1;
                     return;
-                }
                 case Fierce:                                                                               // 烈刃 (OnPreDealDamage)
                     if (Fx.RealHit(ref s) && Overheated(ref s)) s.hitFinal += FiercePct(s.hTotal);
                     return;
+                case Flint:                                                                                // 燧石の指輪 (OnPreDealDamage・このターンの爆発 × +20%)
+                {
+                    if (!Fx.RealHit(ref s)) return;
+                    int bt = Fx.TurnN(s.turn, s.hBTurnN, s.hBTurnT);
+                    if (bt > 0) s.hitFinal += bt * HeatCore.FlintFinalPctPerBurst;
+                    return;
+                }
                 case Lamp:                                                                                 // 無害灯 (OnBattleStart): 持っている印
                     s.hLampHeld = 1;
                     return;

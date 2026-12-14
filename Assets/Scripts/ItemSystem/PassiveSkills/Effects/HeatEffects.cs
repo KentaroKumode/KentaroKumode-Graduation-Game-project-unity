@@ -201,25 +201,32 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── L: 規則破壊 ── (〈燧石の指輪〉〈暴れ窯の火床〉〈柱折りの発破筒〉は HeatCore の旗)
 
-    /// <summary>八日目の灰燼: 致死のダメージを受けたとき臨界が 25 以上あれば HP 1 で踏みとどまり、 臨界を全部使って 使った量 × 3 の防御無視のダメージを敵へ (1 戦闘 1 回)。
-    /// 臨界 40 以上で起きた爆発 ×1.6 は HeatCore の旗。</summary>
+    /// <summary>八日目の灰燼: 実 HP 減算で致死 (HP 0 以下) に至るダメージを受けたとき臨界が 18 以上あれば HP 1 で踏みとどまり、 臨界を全部使って 使った量 × 4 の防御無視のダメージを敵へ (1 戦闘 1 回)。
+    /// 臨界 36 以上で起きた爆発 ×1.75 は HeatCore の旗。</summary>
     public class UnyieldingHeat : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.HeatAshen;
         public const int Need = 18, Mul = 4;
-        /// <summary>[persistent] この戦闘で使った (1/0)。</summary>
-        private const string UsedKey = "heat.ashen.used";
+        /// <summary>[persistent] この品を持っている / [persistent] この戦闘で使った (1/0)。</summary>
+        private const string HeldKey = "heat.ashen.held", UsedKey = "heat.ashen.used";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Rw.Count(ctx, UsedKey) > 0, ctx.rinkaiMeter >= Need);
-        public PassiveSkillTrigger[] Triggers => Rw.PreReceive;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.accumulatedValues[HeldKey] = 1;
+
+        /// <summary>実 HP 減算で致死 (HP &gt; 0 → &lt;= 0) に至った瞬間に呼び出す。 臨界 18 以上かつ未使用なら HP 1 で踏みとどまり、 臨界 × 4 の防御無視爆発ダメージを与える。</summary>
+        public static bool TryPreventLethal(CombatContext ctx, ref int playerHP)
         {
-            if (ctx.finalDamage <= 0 || ctx.finalDamage < ctx.playerCurrentHP || ctx.rinkaiMeter < Need || Rw.Count(ctx, UsedKey) > 0) return;
+            if (ctx == null || playerHP > 0 || ctx.GetAccumulated(HeldKey) <= 0f) return false;
+            if (ctx.rinkaiMeter < Need || Rw.Count(ctx, UsedKey) > 0) return false;
             ctx.accumulatedValues[UsedKey] = 1;
-            int lethal = ctx.finalDamage, used = ctx.rinkaiMeter;
-            ctx.finalDamage = System.Math.Max(0, ctx.playerCurrentHP - 1);
+            int used = ctx.rinkaiMeter;
+            playerHP = 1;
+            ctx.playerCurrentHP = 1;
             ctx.rinkaiMeter = 0;
             CombatManager.Instance?.LandBurst(ctx, used * Mul);
-            Rw.Log($"[八日目の灰燼] 致命ダメ {lethal} → HP 1 で踏みとどまる・臨界 {used} を使って {used * Mul} の防御無視");
+            RelicFireProbe.NotifyFired(GameLoop.ItemIds.HeatAshen);
+            Rw.Log($"[八日目の灰燼] 致命傷 → HP 1 で踏みとどまる・臨界 {used} を使って {used * Mul} の防御無視");
+            return true;
         }
     }
 

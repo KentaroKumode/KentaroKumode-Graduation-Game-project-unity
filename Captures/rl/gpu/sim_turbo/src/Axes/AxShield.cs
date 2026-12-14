@@ -20,10 +20,10 @@ namespace GpuSim
     {
         public int shf;                                     // ShieldItems の旗 (持ち物から)
         public int shDepth;                                 // ctx.AxisDepth(シールド) (持っているシールドの秘宝の数・戦闘の間は変わらない)
-        public int shGainPct, shKeepBonus, shNoDecayAt;     // shieldGainPct / shieldKeepBonusPct / shieldNoDecayAt [persistent]
+        public int shGainPct, shKeepBonus, shOiledKeep, shNoDecayAt;     // shieldGainPct / shieldKeepBonusPct / oiledShieldKeepBonusPct / shieldNoDecayAt [persistent]
         public int shAbsAtk;                                // shieldAbsorbedAttackThisTurn [perTurn]
         public int shJgT, shJgN;                            // Shd.JustGuardTurnKey / JustGuardCountKey [persistent]
-        public int shCatchT, shGrudgeT, shStrainTally, shStrainStk, shVetTally, shVetStk, shCompOnce, shCompT, shStillT, shStillPct, shSiegeT, shBeatOnce;
+        public int shCatchT, shGrudgeT, shStrainTally, shStrainStk, shVetTally, shVetStk, shVetRollT, shCompOnce, shCompT, shStillT, shStillPct, shSiegeT, shBeatOnce, shBeatHeld;
         public int shLostN, shLostT, shCastleT, shCastleAtk;
         public int shHeroT, shHeroJgT, shKeepDown;          // 第 3 波: 〈英雄の意志〉shd.heroTurn / その .jg・〈重装兵の隠し刃〉shieldKeepOnBossDown [persistent]
     }
@@ -76,8 +76,9 @@ namespace GpuSim
             if (keepDown) return;
             if (keepHeart && s.turn > 1) Fx.Mark(ref s, Pulseless);   // [診断]
             if (s.turn <= 1 || s.shield <= 0 || keepHeart) return;
-            int keep = 50 + s.shKeepBonus; if (keep > 80) keep = 80;   // 整備盤の上乗せは 0 (起動時に確かめた)
-            if (s.shKeepBonus > 0 && s.shield * keep / 100 != s.shield * 50 / 100) Fx.Mark(ref s, Oiled);   // [診断]
+            int baseKeep = 50 + s.shKeepBonus; if (baseKeep > 80) baseKeep = 80;
+            int keep = 50 + s.shKeepBonus + s.shOiledKeep; if (keep > 80) keep = 80;   // 整備盤の上乗せは 0 (起動時に確かめた)
+            if (s.shOiledKeep > 0 && s.shield * keep / 100 != s.shield * baseKeep / 100) Fx.Mark(ref s, Oiled);   // [診断]
             int lost = s.shield - s.shield * keep / 100;
             s.shield -= lost;
             Fx.Fire(ref s, Fx.TShieldDecay, lost, true, T);
@@ -138,6 +139,8 @@ namespace GpuSim
                 if (s.shield <= 0) Fx.Fire(ref s, Fx.TShieldBreak, before, true, T);
                 loss -= a; s.shAbsAtk += a;
             }
+            // 〈痛覚遮断剤〉(Damage.cs:457・コントラタックの反射の後、役〈守り〉等の前): 致命ダメを HP=1 にクランプ
+            if (s.cPain != 0 && loss >= s.php && s.php > 0) loss = s.php - 1;
         }
 
         /// <summary>P1-13 (CombatManager.EstimateLossDamage): 致死パリィ判定用の副作用なしドライラン試算。</summary>
@@ -165,11 +168,12 @@ namespace GpuSim
                 d -= a;
                 simShieldAfter -= a;
             }
-            if (guardPct > 0 && d > 0)
+            int effGuard = AxPoison.LiveGuardPct(ref s, guardPct, T, out _);
+            if (effGuard > 0 && d > 0)
             {
                 d = (term || mode == 0)
-                    ? SoftF.MulRound(Interop.FloatAsInt(FX.Sub(1f, FX.Div((float)guardPct, 100f))), d)
-                    : SimKernel.PctRound(d, 100 - guardPct);
+                    ? SoftF.MulRound(Interop.FloatAsInt(FX.Sub(1f, FX.Div((float)effGuard, 100f))), d)
+                    : SimKernel.PctRound(d, 100 - effGuard);
                 if (d < 0) d = 0;
             }
             if (includePrimaryNegates)
@@ -199,7 +203,7 @@ namespace GpuSim
             if (Chal.Active(ref s.chal) && s.ehp > 0)
             {
                 int jc = Chal.JustCounter(s.chal.bufT);
-                if (jc > 0) { int d = Fx.Final(ref s, jc, T); s.ehp = s.ehp - d > 0 ? s.ehp - d : 0; }
+                if (jc > 0) { int bef = s.ehp; int d = Fx.Final(ref s, jc, T); s.ehp = s.ehp - d > 0 ? s.ehp - d : 0; if (DiagGpu.Lane0(ref s)) s.dgOther += bef - s.ehp; }
             }
         }
 
@@ -254,7 +258,7 @@ namespace GpuSim
                     ShieldFx(ref s, HeroWill.Shield);
                     return;
                 case Oiled:                                                                                // 油染みの盾革 (OnTurnEnd)
-                    s.shKeepBonus = JgNow(ref s) || Shutout(ref s) ? OiledShieldLeather.KeepBonus : 0;
+                    s.shOiledKeep = JgNow(ref s) || Shutout(ref s) ? OiledShieldLeather.KeepBonus : 0;
                     return;
                 case Grudge:                                                                               // 割れ盾の仕返し
                     if (trig == Fx.TShieldAbsorb)
@@ -276,10 +280,19 @@ namespace GpuSim
                     s.shStrainStk = 0;
                     return;
                 case Veteran:                                                                              // 敗残兵の部隊章
-                    if (trig == Fx.TPostRoll) { if (s.shVetStk > 0) AddOutgoing(ref s, FX.Mul((float)s.shVetStk, VeteranPatch.PctPer)); return; }
+                    if (trig == Fx.TPostRoll) { s.shVetRollT = s.turn; if (s.shVetStk > 0) AddOutgoing(ref s, FX.Mul((float)s.shVetStk, VeteranPatch.PctPer)); return; }
                     {
+                        int oldS = s.shVetStk;
                         int n = Tally(ref s.shVetTally, s.kwAmount, VeteranPatch.Every);
-                        if (n > 0) { int v = s.shVetStk + n; s.shVetStk = v < VeteranPatch.Max ? v : VeteranPatch.Max; }
+                        if (n > 0)
+                        {
+                            int v = oldS + n;
+                            int newS = v < VeteranPatch.Max ? v : VeteranPatch.Max;
+                            s.shVetStk = newS;
+                            int d = newS - oldS;
+                            if (d > 0 && s.turn > 0 && s.shVetRollT == s.turn)
+                                AddOutgoing(ref s, FX.Mul((float)d, VeteranPatch.PctPer));
+                        }
                     }
                     return;
                 case Trump:                                                                                // 重装兵の隠し刃 (OnBattleStart: ダウン中はシールドが減衰しない・第 3 波)
@@ -326,24 +339,16 @@ namespace GpuSim
                     return;
                 }
                 case Beat:                                                                                 // 二拍目の心臓
+                    if (trig == Fx.TBattleStart) { s.shBeatHeld = 1; return; }
                     if (trig == Fx.TShieldAbsorb)
                     {
                         if (s.shBeatOnce <= 0) return;
                         int abs = s.kwAmount;
                         if (abs <= 0) return;
                         int sh = s.shield + abs;
-                        float scale = FX.Add(1f, FX.Div((float)(sh > 0 ? sh : 0), 15f));
+                        float scale = FX.Add(1f, FX.Div((float)(sh > 0 ? sh : 0), 30f));
                         Fx.DamageEnemy(ref s, (int)FX.Mul((float)abs, scale), T);
                         return;
-                    }
-                    {                                                                                      // OnPostReceiveDamage
-                        int hp = Fx.CtxHp(ref s);   // ctx.playerCurrentHP (〈無銘の剣舞譜〉の回復を含む・Items.cs)
-                        if (s.pmax <= 0 || hp <= 0) return;
-                        if (hp * 100 > s.pmax * 50) return;
-                        if (s.shBeatOnce != 0) return;
-                        s.shBeatOnce = 1;
-                        ShieldFx(ref s, (s.pmax * SecondBeatHeart.ShieldPct + 99) / 100);
-                        s.shGainPct += SecondBeatHeart.GainPct;
                     }
                     return;
                 case Pulseless:                                                                            // 脈打たぬ鋼の心臓 (OnBattleStart・X は本物の側がランの始めの値に戻す)
@@ -379,10 +384,23 @@ namespace GpuSim
             }
         }
 
+        /// <summary>SecondBeatHeart.TryTrigger (実 HP 減算・同期後の 50% 以下即時発動チェック)。</summary>
+        public static void CheckBeat(ref St s, ArrayView<int> T)
+        {
+            if (s.shBeatHeld <= 0 || s.shBeatOnce != 0) return;
+            int hp = Fx.CtxHp(ref s);
+            if (s.pmax <= 0 || hp <= 0) return;
+            if (hp * 100 > s.pmax * 50) return;
+            s.shBeatOnce = 1;
+            GainTop(ref s, (s.pmax * SecondBeatHeart.ShieldPct + 99) / 100, T);
+            s.shGainPct += SecondBeatHeart.GainPct;
+            Fx.Mark(ref s, Beat);
+        }
+
         /// <summary>[診断] Fx.Sig へ足すこの軸の欄。</summary>
         public static int Sig(ref St s, int h)
         {
-            h = h * 31 + s.shield; h = h * 31 + s.shGainPct; h = h * 31 + s.shKeepBonus; h = h * 31 + s.shNoDecayAt; h = h * 31 + s.shCatchT;
+            h = h * 31 + s.shield; h = h * 31 + s.shGainPct; h = h * 31 + s.shKeepBonus; h = h * 31 + s.shOiledKeep; h = h * 31 + s.shNoDecayAt; h = h * 31 + s.shCatchT;
             h = h * 31 + s.shGrudgeT; h = h * 31 + s.shStrainTally; h = h * 31 + s.shStrainStk; h = h * 31 + s.shVetTally; h = h * 31 + s.shVetStk;
             h = h * 31 + s.shCompT; h = h * 31 + s.shStillT; h = h * 31 + s.shStillPct; h = h * 31 + s.shSiegeT; h = h * 31 + s.shLostN; h = h * 31 + s.shCastleT;
             return h;

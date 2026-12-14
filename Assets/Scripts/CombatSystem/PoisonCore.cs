@@ -120,8 +120,6 @@ namespace CombatSystem
             }
             if ((f & PoisonItems.Taster) != 0 && o.attackDice > 0 && o.blockDice > 0) { o.poison += TasterPoison; o.heal += TasterHeal; }
             if ((f & PoisonItems.Thorn) != 0 && o.blockDice > 0) o.blockAdd += ThornBlock;
-            if ((f & PoisonItems.Mantle) != 0 && env.enemyPoison >= MantleNeed) o.takenMul *= (100 - MantleCutPct) / 100f;
-            if ((f & PoisonItems.Blowpipe) != 0 && env.enemyPoison >= BlowpipeIgnoreAt) o.ignoreDefense = true;
         }
     }
 }

@@ -135,9 +135,6 @@ namespace CombatSystem
                     case DieIds.NightWatch:
                         if (k == TerminalKind.Block && val > env.enemyMaxDie) o.shield += val * NightWatchShieldPerPip;
                         break;
-                    case DieIds.HeavyRead:
-                        if (env.heavyTurn) AddByKind(o, k, val);
-                        break;
                 }
             }
         }
@@ -192,6 +189,29 @@ namespace CombatSystem
         {
             for (int i = 0; i < dice.Length; i++) if (dice[i] == face) return true;
             return false;
+        }
+
+        /// <summary>墓標の賽: HP が 0 以下になったとき一度だけ砕けて HP 1 で踏みとどまり、〈角の取れた賽〉へ戻す (戦闘中・マップ・イベント共通)。</summary>
+        public static bool TryGravestoneSurvive(RunState run, ItemSystem.PassiveSkills.CombatContext ctx = null)
+        {
+            if (run == null || EquippedDie.IdOf(run) != DieIds.Gravestone) return false;
+            if (ctx == null && run.playerHP > 0) return false;
+            EquippedDie.Equip(run, DieIds.Starting);
+            if (ctx != null)
+            {
+                EquippedDie.Build(run, out var faces, out var tiers);
+                ctx.equippedDiceFaces = faces;
+                ctx.equippedFaceTiers = tiers;
+                ctx.playerCurrentHP = 1;
+            }
+            else
+            {
+                run.playerHP = 1;
+            }
+            int maxHp = ctx != null && ctx.playerMaxHP > 0 ? ctx.playerMaxHP : run.playerMaxHP;
+            LastStand.RecordExternalRevival(LastStand.RevivalKind.Gravestone, maxHp, 1, maxHp);
+            if (UnityEngine.Debug.unityLogger.logEnabled) UnityEngine.Debug.Log("[賽] 墓標の賽が砕けた: HP 1 で踏みとどまり、 角の取れた賽に戻った");
+            return true;
         }
 
         /// <summary>逆巻きの賽: 攻撃の種類の端子に入った目がこれ以上のターンに発動する (2026-12-03 Rebalance v4: 3 → 2)。</summary>

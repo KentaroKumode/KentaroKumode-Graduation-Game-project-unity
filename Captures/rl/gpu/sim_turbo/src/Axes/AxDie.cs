@@ -33,7 +33,8 @@ namespace GpuSim
                          K_OldCoin = 15, K_Straight = 16, K_Scavenger = 17;
         /// <summary>品の表の区間 (T[T[TI.ItemBase] + TI.I_Die + …])。 D_Sur = 振り直しの上乗せ (〈無力感〉+〈重い賽〉)・D_Spark = 整備盤の無料振り直し・D_SparkDeck = 種火・山札の 1 ターン目の手札 +N・D_SparkSup* = 種火・援護・D_CardSup* = 挑戦カード〈補給線〉・D_GateBoon = 突き合わせの門の恩恵。</summary>
         public const int D_Kind = 0, D_Sur = 1, D_Spark = 2, D_SparkDeck = 3, D_RwPct = 4 /* 4: 段階 −1〜−4 の最終与ダメ % */,
-                         D_SparkSupAmmo = 8, D_SparkSupFlat = 9, D_CardSupAmmo = 10, D_CardSupBlk = 11, D_GateBoon = 12, Size = 13;
+                         D_SparkSupAmmo = 8, D_SparkSupFlat = 9, D_CardSupAmmo = 10, D_CardSupBlk = 11, D_GateBoon = 12,
+                         D_StartN = 13, D_StartPackLo = 14, D_StartPackHi = 15, D_StartAvgBits = 16, D_StartMin = 17, Size = 18;
         /// <summary>atkGrowth の表の段階の戻しの組の数 (0〜4・4 以上は全部の段階が 0 で同じ表)。 逆巻きの賽でない起動は 1 組。</summary>
         public const int RwGroups = 5;
         /// <summary>CurveMultiplier の段階 = clamp(EffectiveStage, 0, 4) (Escalation.cs:119・EffectiveStage = max(−4, StageOf − StageOffset))。</summary>
@@ -52,7 +53,7 @@ namespace GpuSim
             if (attackDice >= DiePassives.RewindNeed && eff > Escalation.MinStage) { s.rwOff++; s.rwN++; s.dieN++; eff = so - s.rwOff; if (eff < -4) eff = -4; }
             s.rwPct = eff < 0 ? I(T, D_RwPct + (-eff) - 1) : 0;
         }
-        const int KA = (int)TerminalKind.Attack, KB = (int)TerminalKind.Block, KC = (int)TerminalKind.Charge;
+        const int KA = (int)TerminalKind.Attack, KB = (int)TerminalKind.Block;
         /// <summary>局所の番号 3 = TerminalCards.All[3] = 〈時計〉(AxTerm.BeginBattle の cardG0・AxDie.Tables が確かめる)。</summary>
         public const int ClockLocal = 3;
 
@@ -96,12 +97,11 @@ namespace GpuSim
                 int v = Vi(i, v0, v1, v2), add = 0;
                 if (kind == K_Rusty) { if (k == KA && v >= DiePassives.RustyNailMin) atk += 1; }
                 else if (kind == K_Dull) { if (v % 2 == 0 && k == KB) blk += DiePassives.DullBonus; else if (v % 2 != 0 && k == KA) atk += DiePassives.DullBonus; }
-                else if (kind == K_Reverse) { if (k == KA) { int r = (7 - v) / 2; atk += r > 0 ? r : 0; } }
+                else if (kind == K_Reverse) { if (k == KA) { int r = DiePassives.ReverseBase - v; atk += r > 0 ? r : 0; } }
                 else if (kind == K_Scale) { if (nd == 3 && Between(v0, v1, v2, i)) add = DiePassives.ScaleBonus; }
                 else if (kind == K_Ferry) { if (rerolled && k == KA) atk += DiePassives.FerryAttack; }
                 else if (kind == K_Night) { if (k == KB && v > eMax) sh += v * DiePassives.NightWatchShieldPerPip; }
-                else if (kind == K_Heavy) { if (heavy) add = v / 2; }
-                if (add > 0) { if (k == KA) atk += add; else if (k == KB) blk += add; else if (k == KC) chg += add; }   // AddByKind (補助の端子には足さない)
+                if (add > 0) { if (k == KA) atk += add; else if (k == KB) blk += add; }   // AddByKind (補助の端子には足さない)
             }
         }
 
@@ -157,22 +157,19 @@ namespace GpuSim
         public static int Surcharge(ref St s, ArrayView<int> T) => I(T, D_Sur) + (Chal.Active(ref s.chal) ? Chal.HeavyDiceSurcharge(s.chal.debT) : 0);
         public static bool Gamble(ref St s) => s.dieK == K_Gamble;
         /// <summary>目利きの賽の残す目 (RerollPickForDie: いちばん大きい目・同じなら前・出目 2 つ以上)。 −1 = 全部振る。</summary>
-        public static int AppraiserKeep(ref St s, int nd)
-        {
-            if (s.dieK != K_Appraiser || nd < 2) return -1;
-            int best = 0, bv = s.rd0;
-            if (s.rd1 > bv) { best = 1; bv = s.rd1; }
-            if (nd > 2 && s.rd2 > bv) best = 2;
-            return best;
-        }
+        public static int AppraiserKeep(ref St s, int nd) => -1;
 
         // =====================================================================
         //  墓標 (TryLastStandRevive・Turn.cs:80 の FinishTurnCommon・〈死の宣告〉の 999 の後・致死の確定の前)
         // =====================================================================
-        public static void LastStand(ref St s)
+        public static void LastStand(ref St s, ArrayView<int> T)
         {
             if (s.php > 0 || s.dieK != K_Grave) return;
-            s.dieK = K_None;   // 最初の賽へ (面は同じ 2,3,4,5 = AxDie.Tables の見張り)
+            s.dieK = K_None;   // 最初の賽へ (面も Starting へ差し替える)
+            s.fcN = I(T, D_StartN);
+            s.fcPack = (ulong)(uint)I(T, D_StartPackLo) | ((ulong)(uint)I(T, D_StartPackHi) << 32);
+            s.fcAvgBits = I(T, D_StartAvgBits);
+            s.fcMin = I(T, D_StartMin);
             s.php = 1; if (s.ctxHpOn != 0) s.ctxHp = 1;
             s.dieN++;
         }

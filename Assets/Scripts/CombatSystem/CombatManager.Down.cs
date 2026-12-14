@@ -33,7 +33,7 @@ namespace CombatSystem
             if (VescaClockActive && newCombat && enemy?.id == GameLoop.BossIds.VescaP1)
                 if (Debug.unityLogger.logEnabled) Debug.Log("[戦闘] " + GameLoop.VescaClock.BattleLine);
             if (VescaClockActive) Debug.Log($"[ダウン] 〈{GameLoop.VescaClock.Name}〉: {enemy?.displayName} の混乱は {_down.gauge}/{_down.gaugeMax} から");
-            BossDown.ActiveNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
+            BossDown.ActiveNow = false; BossDown.StaggerNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
             if (newCombat) LethalParry.ResetCombat();
             if (newCombat) _down.ResetBuffs();   // 次のダウンを強める分は段の交代では消さない (2026-11-25)
             if (newCombat) { Escalation.HeavyCycleOffset = 0; Escalation.StageOffset = 0; Escalation.HeavyHpRatio = 1f; TenyoHeavy.Reset(); }
@@ -189,9 +189,12 @@ namespace CombatSystem
         private void OnBossGaugeFull(int turn)
         {
             _gaugeFullTurn = turn;
-            MetaProgression.Achievements.AchievementService.NoteBossDownBroken(++_gaugeFullsFight);   // 実績〈二枚抜き〉(1 戦闘で 2 回満たす)
-            ApplyInstantBreak(1, turn);
-            RaiseBossEvent(PassiveSkillManager.Instance?.Context, PassiveSkillTrigger.OnBossDown, 1, false);
+            var kind = ApplyInstantBreak(1, turn);
+            if (kind != DownKind.Resisted)
+            {
+                MetaProgression.Achievements.AchievementService.NoteBossDownBroken(++_gaugeFullsFight);   // 実績〈二枚抜き〉(1 戦闘で 2 回満たす)
+                RaiseBossEvent(PassiveSkillManager.Instance?.Context, PassiveSkillTrigger.OnBossDown, 1, false);
+            }
             BossDownDiag.NoteMainBreak(1, 0, 0);
         }
 
@@ -217,7 +220,7 @@ namespace CombatSystem
             // 灰燼の王の〈業火〉の周期は HP 50% で 4 → 3 ターン (2026-11-14)。 このターンの周期の数え方に使う HP の割合をターンの頭に決める (取り消しの判定より前)
             Escalation.HeavyHpRatio = currentEnemy != null ? enemyHP / (float)System.Math.Max(1, EnemyMaxHP) : 1f;
             FightEndDiag.NoteTurnHead(ctx?.currentTurn ?? 0, playerHP, Escalation.HeavyHpRatio);   // [計装 2026-11-18] 読むだけ
-            BossDown.ActiveNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
+            BossDown.ActiveNow = false; BossDown.StaggerNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
             if (!_down.Enabled || ctx == null) { _down.downNow = false; _down.downWeakNow = false; return; }
             bool downTurn = _down.BeginTurn();
             // ダウンの種類 (2026-11-26・BossDown.Classify): 来たターンで決める。 溜めで無効なら、 このターンは普段どおり (目盛りは消える)。
@@ -324,9 +327,12 @@ namespace CombatSystem
             int d = instantRule ? _down.BreakByMainHit(enemyHP, currentEnemy.maxHP, mainDmg, turn, out crackedBroken, out waitSum)
                                 : _down.NoteMainHit(enemyHP, currentEnemy.maxHP, mainDmg, turn, out crackedBroken, out waitSum);
             if (d <= 0) return 0;
-            if (instantRule) ApplyInstantBreak(d, turn);
-            MetaProgression.Achievements.AchievementService.NoteBossDownBroken(d);   // 実績〈二枚抜き〉(1 回の攻撃で 2 つ)
-            RaiseBossEvent(PassiveSkillManager.Instance?.Context, PassiveSkillTrigger.OnBossDown, d, false);   // 通常攻撃で割った (2026-11-21)
+            var kind = instantRule ? ApplyInstantBreak(d, turn) : DownKind.Big;
+            if (kind != DownKind.Resisted)
+            {
+                MetaProgression.Achievements.AchievementService.NoteBossDownBroken(d);   // 実績〈二枚抜き〉(1 回の攻撃で 2 つ)
+                RaiseBossEvent(PassiveSkillManager.Instance?.Context, PassiveSkillTrigger.OnBossDown, d, false);   // 通常攻撃で割った (2026-11-21)
+            }
             BossDownDiag.NoteMainBreak(d, crackedBroken, waitSum);
             if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] 通常攻撃で目盛りを {d} つ割った (HP {enemyHP}/{currentEnemy.maxHP}"
                     + (crackedBroken > 0 ? $"・うちひびの入った目盛り {crackedBroken}" : "") + $") → 次のターンからダウン {_down.pending} ターン");
@@ -338,14 +344,14 @@ namespace CombatSystem
         /// 山場のターン (と周期を持たない敵) = このターンの行動をキャンセルし、 次のターンは大ダウン (周期は大ダウンのターンの頭で頭へ) /
         /// チャージのターン = 溜め中は怯まない (無効・目盛りは消える) / 小技のターン = このターンの行動をキャンセル (よろめき・次のターンは普段どおり)。
         /// 1 ターンに 2 回の攻撃: 〈連撃〉〈多頭攻撃〉は両方止まる (同じ枝)・2 体戦は割った敵 (1 体目) だけ止まる。</summary>
-        private void ApplyInstantBreak(int d, int turn)
+        private DownKind ApplyInstantBreak(int d, int turn)
         {
             var ctx = PassiveSkillManager.Instance?.Context;
             if (_down.downNow && !_down.downWeakNow)
             {
                 BossDown.ExtraNotchesNow += d;
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] 大ダウン中に目盛りを {d} つ割った: このターンの残りの受けるダメージ ×{BossDown.MulNow:0.00}");
-                return;
+                return DownKind.Big;
             }
             TurnsToClimaxAt(currentEnemy, turn, Escalation.HeavyHpRatio, out int h, out int g, out int o);
             var kind = BossDown.ClassifyInstant(h, g, o);
@@ -354,7 +360,7 @@ namespace CombatSystem
             {
                 BossDownDiag.NoteResisted();
                 if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] T{turn} {currentEnemy.displayName}: 溜め中は怯まない ── 目盛り {d} つは無効 (消えた)");
-                return;
+                return DownKind.Resisted;
             }
             _down.interruptNow = true;
             bool canceled = kind == DownKind.Big && hadHeavy && h == 0;
@@ -370,9 +376,20 @@ namespace CombatSystem
             }
             else
             {
+                BossDown.StaggerNow = true;
+                if (ctx != null && ctx.poisonDownDouble)
+                {
+                    BossDown.TakenMulNow = true;
+                    if (!ctx.poisonTurnStartDoubled && ctx.poisonTurnStartTickDmg > 0)
+                    {
+                        ctx.poisonTurnStartDoubled = true;
+                        ItemSystem.PassiveSkills.Keywords.Kw.DamageEnemy(ctx, ctx.poisonTurnStartTickDmg);
+                    }
+                }
                 ApplyConfusionBossHooks(ctx, currentEnemy, turn, isBig: false);
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] T{turn} {currentEnemy.displayName}: よろめき ── 割った瞬間にこのターンの行動をキャンセル (次のターンは普段どおり)");
+                if (Debug.unityLogger.logEnabled) Debug.Log($"[ダウン] T{turn} {currentEnemy.displayName}: よろめき ── 割った瞬間にこのターンの行動をキャンセル (次のターンは普段どおり)" + (BossDown.TakenMulNow ? $"・骨溶かしの黒油で受けるダメージ ×{BossDown.MulNow:0.00}" : ""));
             }
+            return kind;
         }
 
         private const string AshRegrowthSkillId = "AshRegrowth";
@@ -452,7 +469,7 @@ namespace CombatSystem
         /// <summary>戦闘の終わり: ダウンの倍率を戻す。</summary>
         private void EndBossDown()
         {
-            BossDown.ActiveNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
+            BossDown.ActiveNow = false; BossDown.StaggerNow = false; BossDown.TakenMulNow = false; BossDown.TakenBonusPctNow = 0; BossDown.ExtraNotchesNow = 0;
             LethalParry.ResetCombat();
             _down.downNow = false; _down.downWeakNow = false;
             Escalation.HeavyCycleOffset = 0;

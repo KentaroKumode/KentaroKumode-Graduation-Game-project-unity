@@ -144,7 +144,9 @@ namespace GpuSim
                 {
                     if (s.ehp <= 0) return false;
                     int d = Fx.Final(ref s, GameLoop.Consumables.ChiselDamage, T);   // HpLossDiag.Lose: 最終与ダメージ倍率 → (徒労 0) → ダウンの ×倍率
+                    int befT = s.ehp;
                     s.ehp = s.ehp - d > 0 ? s.ehp - d : 0; s.ehpCtx = s.ehp;
+                    if (DiagGpu.Lane0(ref s)) s.dgOther += befT - s.ehp;
                     if (s.ehp > 0) BossFx.AddGauge(ref s, T, s.bEb, CombatSystem.CombatManager.ChiselGauge, false);
                     break;
                 }
