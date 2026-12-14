@@ -67,7 +67,7 @@ namespace UI.Game2D
             if (string.IsNullOrEmpty(name)) return null;
             if (_mono.TryGetValue(name, out var s)) return s;
             var a = Resources.Load<TextAsset>("Game2D/Icons/mono/" + name + ".png");
-            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
+            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); if (Application.isPlaying) Object.Destroy(t); else Object.DestroyImmediate(t); }
             return _mono[name] = s;
         }
 
@@ -122,7 +122,7 @@ namespace UI.Game2D
             if (string.IsNullOrEmpty(name)) return null;
             if (_art.TryGetValue(name, out var s)) return s;
             var a = Resources.Load<TextAsset>("Game2D/Gui/screens/" + name + ".png");
-            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); Object.Destroy(t); }
+            if (a != null) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(a.bytes); s = KitSrc.From(t); if (Application.isPlaying) Object.Destroy(t); else Object.DestroyImmediate(t); }
             else s = LoadReadable(Resources.Load<Texture2D>("Game2D/Gui/screens/" + name));
             return _art[name] = s;
         }
@@ -224,7 +224,7 @@ namespace UI.Game2D
             var prev = RenderTexture.active; Graphics.Blit(t, rt); RenderTexture.active = rt;
             var c = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false); c.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0); c.Apply(false);
             RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
-            var s = KitSrc.From(c); Object.Destroy(c);
+            var s = KitSrc.From(c); if (Application.isPlaying) Object.Destroy(c); else Object.DestroyImmediate(c);
             return s;
         }
 

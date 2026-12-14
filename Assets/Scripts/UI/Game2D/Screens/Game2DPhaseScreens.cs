@@ -171,10 +171,12 @@ namespace UI.Game2D
                 else { GameManager.EventKeysByScreen = false; return; }
             }
             var ph = gm.CurrentPhase;
-            // イベントの画面が出ている間は、 キーも画面が受ける (スクロール・選択肢移動・確定)
+            // イベント・裂け目の前が出ている間は、 キーも画面が受ける (スクロール・選択肢移動・確定)
             bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evLines != null && Game2DEventScreen.Showing && !modal.IsOpen;
-            GameManager.EventKeysByScreen = evKeys;
+            bool riftKeys = ph == GameManager.GamePhase.RiftChoice && Game2DEventScreen.Showing && !modal.IsOpen;
+            GameManager.EventKeysByScreen = evKeys || riftKeys;
             if (evKeys && !Game2DLoadingScreen.Blocking) EventKeys(gm);
+            else if (riftKeys && !Game2DLoadingScreen.Blocking) RiftKeys(gm);
             if (ph != _shown) { _shown = ph; _dirty = true; _shopTab = Game2DShopView.TabShelf; _robArmed = false; _weaponArmed = -1; _sellPage = 0; _exchangePage = 0; _shopAxis = false; _termDeckView = false; _termPick = TermPick.None; _termDeckPage = 0; modal.ResetDoubleClick(); if (ph != GameManager.GamePhase.Reward) { _rewardSessionOpen = false; _rewardSub = RewardSub.None; _activeRewardRow = null; } if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopInitVisit = true; _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) { _eventResult = null; _eventLogText = null; _eventPostText = null; _eventHasLog = false; _evView.dieOverlay.Clear(); _evView.rollingLines = null; _evView.rollingBar = null; } if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
@@ -430,20 +432,7 @@ namespace UI.Game2D
                     return d;
                 }
                 case GameManager.GamePhase.GateRitual: return Gate(gm);
-                case GameManager.GamePhase.RiftChoice:
-                {
-                    var d = New("裂け目の前", "最終選択", 460);
-                    d.body = "ヴェスカは倒れた。 裂け目の前に立っている。\n"
-                           + "・閉じる: 自分と遺物の山を対価に、 こちら側と向こう側の帳尻を合わせる。\n"
-                           + "・閉じない: 大穴の広がる速さを見るに、 亡びは孫の孫より遠い。";
-                    d.bodyLines = 5;
-                    d.Items.Add(new ModalItem { name = "裂け目を閉じる" });
-                    d.Items.Add(new ModalItem { name = "裂け目を閉じない" });
-                    d.footer = "この選択は取り消せない。 選んだ道で結末が決まる。";
-                    d.buttons.Add(B("決める", "do", true));
-                    d.onAction = (a, sel) => { if (a == "do") gm.ChooseRiftFate(sel == 1); Refresh(); };
-                    return d;
-                }
+                case GameManager.GamePhase.RiftChoice: return RiftChoice(gm);
                 case GameManager.GamePhase.RunClear:
                 case GameManager.GamePhase.GameOver:
                 {
@@ -2013,6 +2002,8 @@ namespace UI.Game2D
             _evLines = allLines; _evResolved = resolved; _evBuilt = true;
 
             var v = _evView;
+            v.voidPalette = false;
+            v.backdropOffset = default;
             v.backdrop = EventScreenView.BackdropName(ev);
             v.title = ev != null ? ev.name : "イベント";
             v.bar = EventBar(gm); v.pageMark = null; v.lines = allLines;
@@ -2182,6 +2173,85 @@ namespace UI.Game2D
             {
                 if (v.choices[v.sel].disabled) { Game2DSfx.Error(); return; }
                 Game2DSfx.Play("ui_confirm"); gm.ResolveEventChoice(v.sel); Refresh();
+            }
+        }
+
+        // ── 裂け目の前 (エンディング分岐・issue #66: 黒銀イベントフォーマット + END4 星十字背景) ──
+
+        /// <summary>「裂け目の前」(RiftChoice) 用の <see cref="EventScreenView"/> 内容を詰める（単体テスト・実描画検証共用）。</summary>
+        public static void PopulateRiftChoiceView(EventScreenView v, System.Action<bool> onChoose)
+        {
+            if (v == null) return;
+            v.voidPalette = true;
+            v.backdrop = "EndingArt/cross";
+            v.backdropOffset = new Vector2Int(-108, -44);
+            v.title = "裂け目の前";
+            v.bar = null;
+            v.pageMark = null;
+            v.lineColors = null;
+            v.rollingLines = null;
+            v.rollingBar = null;
+            v.dieOverlay.Clear();
+            v.scrollLine = 0;
+            v.lines = EventPaging.BuildScrollLines(
+                "ヴェスカは倒れた。 裂け目の前に立っている。\n\nこの選択は取り消せない。 選んだ道で結末が決まる。",
+                Game2DJpFont.Advance);
+            v.choices = new List<EventScreenView.Choice>
+            {
+                new EventScreenView.Choice
+                {
+                    name = "裂け目を閉じる",
+                    note = "自分と遺物の山を対価に、\nこちら側と向こう側の帳尻を合わせる。",
+                },
+                new EventScreenView.Choice
+                {
+                    name = "裂け目を閉じない",
+                    note = "大穴の広がる速さを見るに、\n亡びは孫の孫より遠い。",
+                },
+            };
+            v.buttons.Clear();
+            v.buttons.Add(new EventScreenView.Btn { label = "決める", action = "pick", primary = true });
+            v.hint = "1〜2 選択 / Enter 決定";
+            v.onBag = null;
+            v.onStatus = null;
+            v.onAction = (a, sel) => { if (a == "pick") onChoose?.Invoke(sel == 1); };
+        }
+
+        private ScreenDef RiftChoice(GameManager gm)
+        {
+            _evBuilt = true;
+            PopulateRiftChoiceView(_evView, leaveOpen => { gm.ChooseRiftFate(leaveOpen); Refresh(); });
+            if (_evSelFor != "rift") { _evSelFor = "rift"; _evView.ResetSelection(0); }
+            return null;
+        }
+
+        private void RiftKeys(GameManager gm)
+        {
+            if (Game2DTutorial.Blocking || _evView.choices == null || _evView.choices.Count == 0) return;
+            bool up = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W);
+            bool dn = Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S);
+            if (up || dn)
+            {
+                int next = Mathf.Clamp(_evView.sel + (up ? -1 : 1), 0, _evView.choices.Count - 1);
+                if (next != _evView.sel) { _evView.sel = next; Game2DSfx.Play("ui_hover", 0.7f); Game2DEventScreen.MarkDirty(); }
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1))
+            {
+                if (_evView.sel != 0) { _evView.sel = 0; Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); }
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2))
+            {
+                if (_evView.sel != 1) { _evView.sel = 1; Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); }
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            {
+                GameManager.ScreenUsedSpaceFrame = Time.frameCount;
+                Game2DSfx.Play("ui_confirm");
+                gm.ChooseRiftFate(_evView.sel == 1);
+                Refresh();
             }
         }
 

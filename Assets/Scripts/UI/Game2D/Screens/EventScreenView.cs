@@ -19,6 +19,27 @@ namespace UI.Game2D
             Bad = new Color32(246, 128, 114, 255), Off = new Color32(154, 144, 130, 255), NoBackdrop = new Color32(20, 15, 11, 255),
             VignetteCol = new Color32(10, 8, 6, 255), HairlineShadow = new Color32(32, 24, 16, 255);
 
+        // ── 黒銀パレット (voidPalette = true・裂け目の前 RiftChoice 等の Null Point 場面用・#66) ──
+        private static readonly Color32
+            VInk = new Color32(224, 228, 244, 255), VDim = new Color32(142, 148, 178, 255),
+            VPlateFill = new Color32(13, 13, 21, 255), VSelFill = new Color32(42, 44, 68, 255), VSelBar = new Color32(244, 246, 255, 255),
+            VGoldDim = new Color32(62, 66, 94, 255), VGoldMid = new Color32(124, 130, 166, 255), VGoldHi = new Color32(186, 194, 228, 255),
+            VAmberHi = new Color32(236, 240, 255, 255), VNoteTxt = new Color32(180, 194, 226, 255),
+            VNoBackdrop = new Color32(7, 6, 12, 255), VVignetteCol = new Color32(6, 6, 11, 255), VHairlineShadow = new Color32(16, 16, 28, 255);
+
+        private Color32 PInk => voidPalette ? VInk : Ink;
+        private Color32 PDim => voidPalette ? VDim : Dim;
+        private Color32 PPlateFill => voidPalette ? VPlateFill : PlateFill;
+        private Color32 PSelFill => voidPalette ? VSelFill : SelFill;
+        private Color32 PSelBar => voidPalette ? VSelBar : SelBar;
+        private Color32 PGoldDim => voidPalette ? VGoldDim : Game2DKit.K5bGoldDim;
+        private Color32 PGoldMid => voidPalette ? VGoldMid : Game2DKit.K5bGoldMid;
+        private Color32 PGoldHi => voidPalette ? VGoldHi : Game2DKit.K5bGoldHi;
+        private Color32 PAmberHi => voidPalette ? VAmberHi : Game2DKit.K5bAmberHi;
+        private Color32 PNoteTxt => voidPalette ? VNoteTxt : Warn;
+        private Color32 PVignette => voidPalette ? VVignetteCol : VignetteCol;
+        private Color32 PHairlineShadow => voidPalette ? VHairlineShadow : HairlineShadow;
+
         private static readonly RectInt ScrollRect = new RectInt(456, 200, 14, 60);
         private const int ScrollBarX = 462, ScrollBarY = 202, ScrollBarW = 4, ScrollBarH = 54;
 
@@ -81,11 +102,13 @@ namespace UI.Game2D
 
         // 対応表 (一度読んだら持っておく)
         private static Dictionary<string, string> _table;
+        private static readonly Dictionary<string, KitSrc> _endingArtCache = new Dictionary<string, KitSrc>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             _table = null;
+            _endingArtCache.Clear();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             QaBackdrop = null; QaPlateAlpha = -1;
 #endif
@@ -128,6 +151,10 @@ namespace UI.Game2D
 
         // ── 中身 (Game2DPhaseScreens が詰める) ──
         public string backdrop, title, pageMark, hint;
+        /// <summary>true で黒銀（Null Point）パレットへ切替（裂け目の前 #66）。false は既定の真鍮 K5b。</summary>
+        public bool voidPalette;
+        /// <summary>背景絵の表示オフセット (dot)。星十字を左上の開放領域へ寄せる等の微調整に使う。</summary>
+        public Vector2Int backdropOffset;
         public List<string> lines = new List<string>();
         /// <summary>ダイスロール再生中に本文帯へ残す導入文 (着地フレームで自動的に lines へ切り替わる)。</summary>
         public List<string> rollingLines;
@@ -186,13 +213,14 @@ namespace UI.Game2D
         public bool TickOverlay(float dt) => dieOverlay.Tick(dt);
 
         /// <summary>下部シネマティックビネット (y 158〜270・全幅 480px・alpha 32→232 へ滑らか遷移)。</summary>
-        private static void BottomVignette(KitPix p)
+        private void BottomVignette(KitPix p)
         {
             const int yStart = 158;
             int yBand = EventLayout.PlateY;
             int yEnd = p.h - 1;
             int bandTopA = ResolveAlpha(184);
             int bandBotA = ResolveAlpha(232);
+            var vig = PVignette;
             for (int y = yStart; y < p.h; y++)
             {
                 int a;
@@ -212,23 +240,23 @@ namespace UI.Game2D
                 {
                     var c = p.px[row + x];
                     p.px[row + x] = new Color32(
-                        (byte)((c.r * b + VignetteCol.r * a) / 255),
-                        (byte)((c.g * b + VignetteCol.g * a) / 255),
-                        (byte)((c.b * b + VignetteCol.b * a) / 255), 255);
+                        (byte)((c.r * b + vig.r * a) / 255),
+                        (byte)((c.g * b + vig.g * a) / 255),
+                        (byte)((c.b * b + vig.b * a) / 255), 255);
                 }
             }
         }
 
-        /// <summary>下部 30% 全幅ナラティブ帯 (y 177〜262): 真鍮ヘアライン + コンパス星 + 見出し・右寄せボタン + 縦スクロール本文ビューポート。</summary>
+        /// <summary>下部 30% 全幅ナラティブ帯 (y 177〜262): ヘアライン + コンパス星 + 見出し・右寄せボタン + 縦スクロール本文ビューポート。</summary>
         private void NarrativeBand(KitPix p, int LH, int cell)
         {
             int py = EventLayout.PlateY;
-            // 上端真鍮ヘアライン + 下影ヘアライン
-            p.Rect(EventLayout.PlateX, py, 4, 1, Game2DKit.K5bGoldDim);
-            p.Rect(12, py, 456, 1, Game2DKit.K5bGoldMid);
-            p.Rect(468, py, 4, 1, Game2DKit.K5bGoldDim);
-            p.Rect(12, py + 1, 456, 1, HairlineShadow);
-            // 9×9 アンティークコンパス星 (中心 18, 189)
+            // 上端ヘアライン + 下影ヘアライン
+            p.Rect(EventLayout.PlateX, py, 4, 1, PGoldDim);
+            p.Rect(12, py, 456, 1, PGoldMid);
+            p.Rect(468, py, 4, 1, PGoldDim);
+            p.Rect(12, py + 1, 456, 1, PHairlineShadow);
+            // 9×9 コンパス星 (中心 18, 189)
             DrawCompassStar(p, 18, 189);
             // 見出し行右寄せアクションボタン (選択肢列の真下・y 180)
             bool rolling = dieOverlay.IsRolling;
@@ -252,17 +280,17 @@ namespace UI.Game2D
                 for (int i = 0; i < buttons.Count; i++)
                 {
                     var b = buttons[i]; var r = _btnR[i]; bool off = IsOff(b), hv = i == _hoverBtn && !off;
-                    var bTint = off ? Game2DKit.K5bGoldDim : hv ? Game2DKit.K5bAmberHi : b.primary ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid;
+                    var bTint = off ? PGoldDim : hv ? PAmberHi : b.primary ? PGoldHi : PGoldMid;
                     int ba = b.primary && !off ? 218 : off ? 160 : 178;
-                    Shade(p, r.x, r.y, r.width, r.height, b.primary && !off ? SelFill : PlateFill, bTint, ba, shadow: true);
+                    Shade(p, r.x, r.y, r.width, r.height, b.primary && !off ? PSelFill : PPlateFill, bTint, ba, shadow: true);
                     int labelX = r.x + (r.width - Game2DJpFont.Width(b.label)) / 2;
-                    Text(p, b.label, labelX, ty, off ? Off : b.primary ? SelBar : Dim);
+                    Text(p, b.label, labelX, ty, off ? Off : b.primary ? PSelBar : PDim);
                 }
             }
             // 見出し題 (x 28, y 183) + 控えめな操作案内 (ボタン左へ綺麗に収める)
             int titleX = 28, titleY = py + EventLayout.TitleDy;
             int titleMaxW = Mathf.Max(60, btnLeft - titleX - 8);
-            int titleEnd = titleX + Text(p, Game2DJpFont.Clip(title ?? "", titleMaxW), titleX, titleY, Game2DKit.K5bAmberHi);
+            int titleEnd = titleX + Text(p, Game2DJpFont.Clip(title ?? "", titleMaxW), titleX, titleY, PAmberHi);
             string showHint = rolling ? "クリック / Enter スキップ" : hint;
             if (!string.IsNullOrEmpty(showHint))
             {
@@ -271,7 +299,7 @@ namespace UI.Game2D
                 {
                     string h = Game2DJpFont.Clip(showHint, avail);
                     int hw = Game2DJpFont.Width(h);
-                    Text(p, h, hintRight - hw, titleY, Dim);
+                    Text(p, h, hintRight - hw, titleY, PDim);
                 }
             }
             // 本文縦スクロールビューポート (x 20, y 202..258)
@@ -288,7 +316,7 @@ namespace UI.Game2D
                 int idx = scrollLine + k;
                 string ln = activeLines[idx];
                 if (string.IsNullOrEmpty(ln)) continue;
-                var col = activeCols != null && idx < activeCols.Count ? activeCols[idx] : Ink;
+                var col = activeCols != null && idx < activeCols.Count ? activeCols[idx] : PInk;
                 Text(p, ln, bodyX, bodyY + k * LH, col);
             }
             if (total > visible)
@@ -298,39 +326,39 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>9×9 アンティークコンパス星 (中心 cx, cy)。</summary>
-        private static void DrawCompassStar(KitPix p, int cx, int cy)
+        /// <summary>9×9 コンパス星 (中心 cx, cy)。</summary>
+        private void DrawCompassStar(KitPix p, int cx, int cy)
         {
-            p.Set(cx, cy - 4, Game2DKit.K5bGoldDim); p.Set(cx, cy + 4, Game2DKit.K5bGoldDim);
-            p.Set(cx - 4, cy, Game2DKit.K5bGoldDim); p.Set(cx + 4, cy, Game2DKit.K5bGoldDim);
-            p.Set(cx, cy - 3, Game2DKit.K5bGoldMid); p.Set(cx, cy + 3, Game2DKit.K5bGoldMid);
-            p.Set(cx - 3, cy, Game2DKit.K5bGoldMid); p.Set(cx + 3, cy, Game2DKit.K5bGoldMid);
-            p.Set(cx, cy - 2, Game2DKit.K5bGoldHi); p.Set(cx, cy + 2, Game2DKit.K5bGoldHi);
-            p.Set(cx - 2, cy, Game2DKit.K5bGoldHi); p.Set(cx + 2, cy, Game2DKit.K5bGoldHi);
-            p.Set(cx - 2, cy - 2, Game2DKit.K5bGoldDim); p.Set(cx + 2, cy - 2, Game2DKit.K5bGoldDim);
-            p.Set(cx - 2, cy + 2, Game2DKit.K5bGoldDim); p.Set(cx + 2, cy + 2, Game2DKit.K5bGoldDim);
-            p.Set(cx - 1, cy - 1, Game2DKit.K5bGoldMid); p.Set(cx + 1, cy - 1, Game2DKit.K5bGoldMid);
-            p.Set(cx - 1, cy + 1, Game2DKit.K5bGoldMid); p.Set(cx + 1, cy + 1, Game2DKit.K5bGoldMid);
-            p.Set(cx, cy - 1, Game2DKit.K5bAmberHi); p.Set(cx, cy + 1, Game2DKit.K5bAmberHi);
-            p.Set(cx - 1, cy, Game2DKit.K5bAmberHi); p.Set(cx + 1, cy, Game2DKit.K5bAmberHi);
-            p.Set(cx, cy, SelBar);
+            p.Set(cx, cy - 4, PGoldDim); p.Set(cx, cy + 4, PGoldDim);
+            p.Set(cx - 4, cy, PGoldDim); p.Set(cx + 4, cy, PGoldDim);
+            p.Set(cx, cy - 3, PGoldMid); p.Set(cx, cy + 3, PGoldMid);
+            p.Set(cx - 3, cy, PGoldMid); p.Set(cx + 3, cy, PGoldMid);
+            p.Set(cx, cy - 2, PGoldHi); p.Set(cx, cy + 2, PGoldHi);
+            p.Set(cx - 2, cy, PGoldHi); p.Set(cx + 2, cy, PGoldHi);
+            p.Set(cx - 2, cy - 2, PGoldDim); p.Set(cx + 2, cy - 2, PGoldDim);
+            p.Set(cx - 2, cy + 2, PGoldDim); p.Set(cx + 2, cy + 2, PGoldDim);
+            p.Set(cx - 1, cy - 1, PGoldMid); p.Set(cx + 1, cy - 1, PGoldMid);
+            p.Set(cx - 1, cy + 1, PGoldMid); p.Set(cx + 1, cy + 1, PGoldMid);
+            p.Set(cx, cy - 1, PAmberHi); p.Set(cx, cy + 1, PAmberHi);
+            p.Set(cx - 1, cy, PAmberHi); p.Set(cx + 1, cy, PAmberHi);
+            p.Set(cx, cy, PSelBar);
         }
 
         /// <summary>スクロール下端の小さな下向き v シェブロン (中心 cx, cy)。</summary>
-        private static void DrawDownChevron(KitPix p, int cx, int cy)
+        private void DrawDownChevron(KitPix p, int cx, int cy)
         {
-            var col = Game2DKit.K5bAmberHi;
+            var col = PAmberHi;
             p.Set(cx - 2, cy - 1, col); p.Set(cx + 2, cy - 1, col);
             p.Set(cx - 1, cy, col); p.Set(cx + 1, cy, col);
             p.Set(cx, cy + 1, col);
         }
 
-        /// <summary>上の帯: 暖色 K5b 半透明板 (alpha 175・K5bGoldDim) にアイコン付き航行値を並べる。</summary>
+        /// <summary>上の帯: 半透明板にアイコン付き航行値を並べる。</summary>
         private void TopBar(KitPix p, int cell)
         {
             var activeBar = dieOverlay.IsRolling && rollingBar != null && rollingBar.Count > 0 ? rollingBar : bar;
             if (activeBar == null || activeBar.Count == 0) return;
-            Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PlateFill, Game2DKit.K5bGoldDim, alpha: 175, shadow: false);
+            Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PPlateFill, PGoldDim, alpha: 175, shadow: false);
             int x = EventLayout.BarX + EventLayout.BarPadX, ty = EventLayout.BarY + EventLayout.TextDy(EventLayout.BarH, cell), right = EventLayout.BarX + EventLayout.BarW - EventLayout.BarPadX;
             foreach (var it in activeBar)
             {
@@ -342,8 +370,8 @@ namespace UI.Game2D
                     DrawBarIcon(p, it.icon, tx, EventLayout.BarY, EventLayout.BarH);
                     tx += EventLayout.BarIconW(it.icon) + EventLayout.BarIconGap;
                 }
-                if (!string.IsNullOrEmpty(it.label)) { Text(p, it.label, tx, ty, it.warn ? Warn : Dim); tx += Game2DJpFont.Width(it.label) + EventLayout.BarLabelGap; }
-                Text(p, it.value, tx, ty, it.warn ? Warn : Ink);
+                if (!string.IsNullOrEmpty(it.label)) { Text(p, it.label, tx, ty, it.warn ? Warn : PDim); tx += Game2DJpFont.Width(it.label) + EventLayout.BarLabelGap; }
+                Text(p, it.value, tx, ty, it.warn ? Warn : PInk);
                 x += w + EventLayout.BarItemGap;
             }
         }
@@ -383,14 +411,14 @@ namespace UI.Game2D
             {
                 var c = choices[i]; bool on = i == sel, hv = i == _hoverBox, isDie = c.dieCheck.HasValue;
                 var r = new RectInt(x, y, w, EventLayout.BoxH); _boxR.Add(r);
-                Color32 boxFill = isDie ? (on ? EventDieCheckOverlay.ChkSelFill : EventDieCheckOverlay.ChkFill) : (on ? SelFill : PlateFill);
+                Color32 boxFill = isDie ? (on ? EventDieCheckOverlay.ChkSelFill : EventDieCheckOverlay.ChkFill) : (on ? PSelFill : PPlateFill);
                 Color32 boxEdge = isDie
-                    ? (on ? EventDieCheckOverlay.ChkBorderSel : hv ? Game2DKit.K5bAmberHi : EventDieCheckOverlay.ChkBorder)
-                    : (c.disabled ? (on ? Bad : Game2DKit.K5bGoldDim) : (on ? Game2DKit.K5bAmberHi : hv ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid));
+                    ? (on ? EventDieCheckOverlay.ChkBorderSel : hv ? PAmberHi : EventDieCheckOverlay.ChkBorder)
+                    : (c.disabled ? (on ? Bad : PGoldDim) : (on ? PAmberHi : hv ? PGoldHi : PGoldMid));
                 Shade(p, r.x, r.y, r.width, r.height, boxFill, boxEdge, alpha: on ? (isDie ? 224 : 218) : (c.disabled ? 196 : isDie ? 196 : 178), shadow: true);
-                if (on) p.Rect(r.x + 2, r.y + (isDie ? 3 : 4), EventLayout.SelBarW, Mathf.Max(2, r.height - (isDie ? 6 : 8)), isDie ? EventDieCheckOverlay.ChkBar : SelBar);
+                if (on) p.Rect(r.x + 2, r.y + (isDie ? 3 : 4), EventLayout.SelBarW, Mathf.Max(2, r.height - (isDie ? 6 : 8)), isDie ? EventDieCheckOverlay.ChkBar : PSelBar);
                 int ty = y + EventLayout.TextDy(EventLayout.BoxH, cell);
-                Text(p, (i + 1).ToString(), x + EventLayout.NumDx, ty, c.disabled ? Off : on ? (isDie ? EventDieCheckOverlay.ChkBar : SelBar) : Dim);
+                Text(p, (i + 1).ToString(), x + EventLayout.NumDx, ty, c.disabled ? Off : on ? (isDie ? EventDieCheckOverlay.ChkBar : PSelBar) : PDim);
                 // 札 (右寄せ: ダイスチェック時は右端に成功率%、その左に既存コスト札)
                 int cx = x + w - EventLayout.ChipR;
                 int rightUsed = 0;
@@ -420,7 +448,7 @@ namespace UI.Game2D
                     }
                 }
                 int room = EventLayout.NameRoom(rightUsed);
-                Text(p, Game2DJpFont.Clip(c.name ?? "", room), x + EventLayout.NameDx, ty, c.disabled ? (on ? Dim : Off) : on ? SelBar : Ink);
+                Text(p, Game2DJpFont.Clip(c.name ?? "", room), x + EventLayout.NameDx, ty, c.disabled ? (on ? PDim : Off) : on ? PSelBar : PInk);
                 // 選んでいる箱の直下の説明 (ダイスチェック時は 62px 内訳カード、通常は半透明凹み SubPane)
                 if (on)
                 {
@@ -437,8 +465,8 @@ namespace UI.Game2D
                         y += EventLayout.BoxH + EventLayout.NoteGap;
                         int nh = EventLayout.NoteH(nl.Count, LH);
                         bool badNote = c.disabled || c.dangerNote;
-                        ShadeSubPane(p, x + 2, y, w - 4, nh, PlateFill, 214, badNote ? Bad : Game2DKit.K5bGoldDim);
-                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + 2 + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, badNote ? Bad : Warn);
+                        ShadeSubPane(p, x + 2, y, w - 4, nh, PPlateFill, 214, badNote ? Bad : PGoldDim);
+                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + 2 + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, badNote ? Bad : PNoteTxt);
                         y += nh + EventLayout.BoxGap;
                         continue;
                     }
@@ -466,9 +494,9 @@ namespace UI.Game2D
             int nx = Mathf.Max(8, EventLayout.ColX - nw - 6);
             int ny = Mathf.Clamp(_boxR[_hoverBox].y, 24, Mathf.Max(24, EventLayout.PlateY - nh - 4));
             bool badNote = c.disabled || c.dangerNote;
-            var edgeCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBorderSel : Game2DKit.K5bGoldHi;
-            var txtCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBar : Warn;
-            ShadeSubPane(p, nx, ny, nw, nh, PlateFill, 226, edgeCol);
+            var edgeCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBorderSel : PGoldHi;
+            var txtCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBar : PNoteTxt;
+            ShadeSubPane(p, nx, ny, nw, nh, PPlateFill, 226, edgeCol);
             for (int k = 0; k < nl.Count; k++)
                 Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, txtCol);
         }
@@ -498,11 +526,56 @@ namespace UI.Game2D
                     if (Hourglass[j][i] == '#') p.Set(x + i, y + j, c);
         }
 
-        /// <summary>背景の絵を 1 画素ずつそのまま写す (加工しない・<see cref="BattleBackdrops.Load"/> と同じ読み方)。 読めなければ暗い地。</summary>
+        private static KitSrc LoadEndingArt(string relName)
+        {
+            if (string.IsNullOrEmpty(relName)) return null;
+            if (_endingArtCache.TryGetValue(relName, out var cached)) return cached;
+            KitSrc s = null;
+            var ta = Resources.Load<TextAsset>("Game2D/" + relName + ".png");
+            if (ta != null)
+            {
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+                if (tex.LoadImage(ta.bytes) && tex.width > 0 && tex.height > 0) s = KitSrc.From(tex);
+                UnityEngine.Object.DestroyImmediate(tex);
+                Resources.UnloadAsset(ta);
+            }
+            _endingArtCache[relName] = s;
+            return s;
+        }
+
+        /// <summary>背景の絵を 1 画素ずつそのまま写す (<see cref="BattleBackdrops.Load"/> または <c>EndingArt/*</c>)。 読めなければ暗い地。</summary>
         private void Backdrop(KitPix p)
         {
+            var fallbackBg = voidPalette ? VNoBackdrop : NoBackdrop;
+            if (!string.IsNullOrEmpty(backdrop) && backdrop.StartsWith("EndingArt/", System.StringComparison.Ordinal))
+            {
+                var art = LoadEndingArt(backdrop);
+                p.Rect(0, 0, p.w, p.h, fallbackBg);
+                if (art == null || art.px == null) return;
+                int ox = (p.w - art.w) / 2 + backdropOffset.x;
+                int oy = (p.h - art.h) / 2 + backdropOffset.y;
+                for (int y = 0; y < p.h; y++)
+                {
+                    int sy = y - oy;
+                    if (sy < 0 || sy >= art.h) continue;
+                    int dstRow = (p.h - 1 - y) * p.w;
+                    int srcRow = sy * art.w;
+                    for (int x = 0; x < p.w; x++)
+                    {
+                        int sx = x - ox;
+                        if (sx < 0 || sx >= art.w) continue;
+                        var sc = art.px[srcRow + sx];
+                        if (sc.r > fallbackBg.r || sc.g > fallbackBg.g || sc.b > fallbackBg.b)
+                            p.px[dstRow + x] = new Color32(
+                                (byte)Mathf.Max(fallbackBg.r, sc.r),
+                                (byte)Mathf.Max(fallbackBg.g, sc.g),
+                                (byte)Mathf.Max(fallbackBg.b, sc.b), 255);
+                    }
+                }
+                return;
+            }
             var src = BattleBackdrops.Load(backdrop);
-            if (src == null || p.w != BattleBackdrops.W || p.h != BattleBackdrops.H) { p.Rect(0, 0, p.w, p.h, NoBackdrop); return; }
+            if (src == null || p.w != BattleBackdrops.W || p.h != BattleBackdrops.H) { p.Rect(0, 0, p.w, p.h, fallbackBg); return; }
             for (int y = 0; y < p.h; y++)
                 for (int x = 0; x < p.w; x++)
                 {
