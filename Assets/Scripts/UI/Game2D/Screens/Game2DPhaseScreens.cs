@@ -2196,7 +2196,7 @@ namespace UI.Game2D
             v.dieOverlay.Clear();
             v.scrollLine = 0;
             v.lines = EventPaging.BuildScrollLines(
-                "ヴェスカは倒れた。 裂け目の前に立っている。\n\nこの選択は取り消せない。 選んだ道で結末が決まる。",
+                "ヴェスカは倒れた。 裂け目の前に立っている。\n\nこの選択は取り消せない。",
                 Game2DJpFont.Advance);
             v.choices = new List<EventScreenView.Choice>
             {

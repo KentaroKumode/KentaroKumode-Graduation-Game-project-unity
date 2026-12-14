@@ -31,6 +31,7 @@ namespace AutoTest.EditorTests
             Assert.That(v.choices[0].note, Is.EqualTo("結末を決める"));
             Assert.That(v.choices[1].note, Is.EqualTo("結末を決める"));
             Assert.That(v.choiceColWidth, Is.GreaterThan(0).And.LessThan(EventLayout.ColW), "選択肢列を縮小して背景を広く見せること");
+            Assert.That(string.Join("\n", v.lines), Does.Not.Contain("選んだ道で結末が決まる"));
             Assert.That(v.buttons.Count, Is.EqualTo(1));
             Assert.That(v.buttons[0].label, Is.EqualTo("決める"));
 
