@@ -79,11 +79,25 @@ cs += ['', '        /// <summary>数字のキー (0〜9)。</summary>',
        '    }', '}', '']
 open(os.path.join(ROOT, 'Assets', 'Scripts', 'UI', 'Game2D', 'KeyGlyph.cs'), 'w', encoding='utf-8').write('\n'.join(cs))
 
-# 1 色の絵 (天候)。 WeatherKind の絵の名前 (Game2DNavExtras.WeatherIcons) と同じ名前で置く。 霧・雹は合う絵が無いので置かない (字のまま)
-MONO = {'still': (27, 11), 'sand': (26, 11), 'snow': (30, 12), 'bag': (47, 4), 'sword': (34, 6)}      # bag = 航行の持ち物のボタン, sword = コンボ基礎攻撃アイコン
+# 1 色の絵 (天候・UI 補助・ステータス能力アイコン)。 WeatherKind の絵の名前 (Game2DNavExtras.WeatherIcons) と同じ名前で置く。 霧・雹は合う絵が無いので置かない (字のまま)
+MONO = {
+    'still': (27, 11), 'sand': (26, 11), 'snow': (30, 12),
+    'bag': (47, 4), 'status': (27, 0), 'sword': (34, 6),
+    'stat_atk': (33, 8),   # ステータス画面: 攻撃 (樋入り幅広剣・chip_dmg の細剣と差別化)
+    'stat_pen': (32, 3),   # ステータス画面: 貫通 (槍)
+}
 d = os.path.join(ROOT, 'Assets', 'Resources', 'Game2D', 'Icons', 'mono'); os.makedirs(d, exist_ok=True)
 for name, (c, r) in MONO.items():
     ONE.crop((c * T, r * T, c * T + T, r * T + T)).save(os.path.join(d, name + '.png.bytes'), format='PNG')
+
+# ステータス画面: 与ダメ (整備盤 chip_dmg (32,7) に太めの上矢印 ↑ を左上に合成した 16×16 1-bit)
+img_dmg_up = ONE.crop((32 * T, 7 * T, 32 * T + T, 7 * T + T)).copy()
+px_du = img_dmg_up.load()
+for ay, row in enumerate(['..##..', '.####.', '######', '..##..', '..##..', '..##..']):
+    for ax, ch in enumerate(row):
+        if ch == '#':
+            px_du[1 + ax, 1 + ay] = (255, 255, 255, 255)
+img_dmg_up.save(os.path.join(d, 'stat_dmg_up.png.bytes'), format='PNG')
 
 # ── Tier 1 戦闘アイコン・共通ハート・反射アイコン (案4: フチなし＋右下 1px 暗影・モチーフごと最大 2 色) ──
 def shadow_icon(fg_map, w, h, sh_diag=(14, 12, 18, 196), sh_down=(14, 12, 18, 136)):
@@ -393,6 +407,13 @@ m_bag = bbox(mask(ONE, 47, 4))
 hb, wb = len(m_bag), len(m_bag[0])
 tier2_icons['ui_bag'] = shadow_icon(
     two_tone_mask(m_bag, (238, 230, 208, 255), (176, 166, 146, 255)), wb, hb
+)
+
+# 8b) ui_status (I-3 冒険者: Kenney (27,0) を ui_bag と同色の骨色 2 色フラット + 暗影で焼成)
+m_st = bbox(mask(ONE, 27, 0))
+hst, wst = len(m_st), len(m_st[0])
+tier2_icons['ui_status'] = shadow_icon(
+    two_tone_mask(m_st, (238, 230, 208, 255), (176, 166, 146, 255)), wst, hst
 )
 
 # 9) ui_sword (Kenney (34,6) フラット白銀記号 + 暗影)

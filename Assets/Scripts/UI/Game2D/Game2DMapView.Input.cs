@@ -56,9 +56,9 @@ namespace UI.Game2D
             if (Game2DModal.Active || Game2DLoadingScreen.Blocking) return;      // 画面 (ショップ・ロード画面など) が出ている間は、 地図を操作しない
             var gm = GameManager.Instance;
 
-            // キー: Z = 拡大を回す / C = 追従に戻る / WASD = 視点を動かす (拡大中)
+            // キー: Z = 拡大を回す / Home = 追従に戻る / WASD = 視点を動かす (拡大中) ※C はステータス見開き本専用
             if (Input.GetKeyDown(KeyCode.Z)) ZoomTo(_zoom >= 3 ? 1 : _zoom + 1);
-            if (Input.GetKeyDown(KeyCode.C)) _camManual = false;
+            if (Input.GetKeyDown(KeyCode.Home)) _camManual = false;
             float vx = (Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0), vy = (Input.GetKey(KeyCode.S) ? 1 : 0) - (Input.GetKey(KeyCode.W) ? 1 : 0);
             if (vx != 0 || vy != 0)
             {

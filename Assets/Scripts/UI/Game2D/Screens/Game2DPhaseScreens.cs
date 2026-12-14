@@ -235,13 +235,30 @@ namespace UI.Game2D
             _invOverlay = true;
         }
 
-        private ScreenDef AttachBag(ScreenDef d, GameManager gm, int bagY = 9)
+        /// <summary>判断画面・イベントの左上ステータスボタン (または C キー) から見開き本ステータス画面を開き、閉じたら元画面へ戻す。</summary>
+        private void OpenStatus(GameManager gm)
+        {
+            if (gm == null || gm.Run == null) return;
+            bool overEvent = _evBuilt && Game2DEventScreen.Showing && !_open;
+            if (!Game2DNavExtras.OpenStatusReadOnly(gm, () =>
+            {
+                _invOverlay = false;
+                if (overEvent) { modal?.Close(); Game2DEventScreen.MarkDirty(); }
+                else { _dirty = true; }
+            })) return;
+            _invOverlay = true;
+        }
+
+        private ScreenDef AttachBag(ScreenDef d, GameManager gm, int bagY = 9, bool statusBesideBag = false)
         {
             if (d != null && gm != null && gm.Run != null)
             {
                 d.showBag = true;
                 d.bagY = bagY;
                 d.onBag = () => OpenBag(gm);
+                d.showStatus = true;
+                d.statusBesideBag = statusBesideBag;
+                d.onStatus = () => OpenStatus(gm);
             }
             return d;
         }
@@ -2048,6 +2065,7 @@ namespace UI.Game2D
             }
             if (fresh && v.choices == null) v.ResetSelection(0);
             v.onBag = () => OpenBag(gm);
+            v.onStatus = () => OpenStatus(gm);
             v.onAction = (a, sel) =>
             {
                 switch (a)
@@ -2124,6 +2142,7 @@ namespace UI.Game2D
                 return;
             }
             if (Input.GetKeyDown(KeyCode.I)) { Game2DSfx.Play("ui_click"); OpenBag(gm); return; }
+            if (Input.GetKeyDown(KeyCode.C)) { Game2DSfx.Play("ui_click"); OpenStatus(gm); return; }
             bool pu = Input.GetKeyDown(KeyCode.PageUp), pd = Input.GetKeyDown(KeyCode.PageDown);
             bool lf = Input.GetKeyDown(KeyCode.LeftArrow), rt = Input.GetKeyDown(KeyCode.RightArrow);
             bool up = Input.GetKeyDown(KeyCode.UpArrow), dn = Input.GetKeyDown(KeyCode.DownArrow);
@@ -2503,7 +2522,7 @@ namespace UI.Game2D
                 plate = true,
                 bare = true,
                 canvas = v,
-            }, gm, 11);
+            }, gm, 11, statusBesideBag: true);
         }
 
         private ScreenDef GateRelicPicker(GameManager gm)

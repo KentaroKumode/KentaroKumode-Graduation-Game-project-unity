@@ -497,13 +497,12 @@ namespace UI.Game2D
                 (byte)Mathf.Clamp(a.b + (b.b - a.b) * t, 0, 255), 255);
 
         /// <summary>チップ専用ドット絵 + 内蔵液晶ディスプレイ描画 (案C: 暗室バックライト＋2pxドット格子＋斜めガラス反射＋1px液晶厚み影＋強走査線発光＋8fps微弱走査)。</summary>
-        private static void DrawChipAt(KitPix p, BoardPanelDef d, int rot, int ox, int oy, Color32 accent, float alpha, bool invalidGhost, int noiseTick, uint noiseSeed, bool liftedShadow, int glintTick = 0, float insertBootU = -1f, float insertRimBoost = 0f, bool insertDimLcd = false, int shadowDx = 1, int shadowDy = 3)
+        private static void DrawChipAt(KitPix p, BoardPanelDef d, int rot, int ox, int oy, Color32 accent, float alpha, bool invalidGhost, int noiseTick, uint noiseSeed, bool liftedShadow, int glintTick = 0, float insertBootU = -1f, float insertRimBoost = 0f, bool insertDimLcd = false, int shadowDx = 1, int shadowDy = 3, int clipX0 = 2, int clipX1 = RX - 3, int clipY0 = 16, int clipY1 = H - 4)
         {
             if (d == null) return;
             var src = MetaBoardArt.ChipSprite(d.shape, rot);
             if (src == null) return;
 
-            const int clipX0 = 2, clipX1 = RX - 3, clipY0 = 16, clipY1 = H - 4;
             if (liftedShadow)
             {
                 for (int y = 0; y < src.h; y++)
@@ -1774,6 +1773,95 @@ namespace UI.Game2D
                 p.TextC(i == 0 ? (afford ? "開ける" : "足りない") : "やめる", _confirmR[i], on ? Game2DKit.Ink : Game2DKit.Dim);
             }
         }
+
+        /// <summary>ステータス見開き本（閲覧専用）向けに、ラン固定の <see cref="MetaBoardSnapshot"/> をタイトル整備盤と同一の実体チップ＋液晶で 130×130 描画する。</summary>
+        internal static bool DrawSnapshotBoard(KitPix p, int plateX, int plateY, MetaBoardSnapshot snap, string selectedPanelId, int glintTick)
+        {
+            int openMask = snap != null ? snap.OpenMask : 0;
+            var panelArt = MetaBoardArt.Get("chip_panel", false);
+            if (panelArt != null) Blit(p, panelArt, plateX, plateY);
+            else p.NineSlice(MetaBoardArt.Get("board_plate", false), 18, Game2DKit.Off, plateX, plateY, PlateS, PlateS);
+
+            int cx0 = plateX + 20, cy0 = plateY + 20;
+            for (int c = 0; c < MetaBoard.Cells; c++)
+            {
+                var r = new RectInt(cx0 + (c % 3) * Pitch, cy0 + (c / 3) * Pitch, CellS, CellS);
+                bool open = (openMask & (1 << c)) != 0;
+                if (!open)
+                {
+                    p.Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, new Color32(0x1c, 0x1a, 0x18, 255));
+                    for (int hy = r.y + 3; hy < r.yMax - 3; hy += 3)
+                        p.Rect(r.x + 3, hy, r.width - 6, 1, new Color32(0x12, 0x11, 0x10, 255));
+                    Center(p, MetaBoardArt.Get("cell_locked"), r);
+                }
+                else if (panelArt == null)
+                {
+                    Center(p, MetaBoardArt.Get("cell_empty"), r);
+                }
+            }
+
+            if (snap == null || snap.ValidPlacements == null || snap.ValidPlacements.Count == 0) return false;
+            int clipX0 = plateX, clipX1 = plateX + PlateS - 1, clipY0 = plateY, clipY1 = plateY + PlateS - 1;
+            bool hasLcd = false;
+            foreach (var q in snap.ValidPlacements)
+            {
+                if (q == null) continue;
+                var d = MetaBoard.Get(q.id);
+                if (d == null) continue;
+                bool isSel = !string.IsNullOrEmpty(selectedPanelId) && q.id == selectedPanelId;
+                DrawChipAt(p, d, q.rot, cx0 + q.col * Pitch, cy0 + q.row * Pitch,
+                    AccentOf(d), 1f, false, -1, 0u, false, glintTick,
+                    insertBootU: -1f, insertRimBoost: isSel ? 0.55f : 0f, insertDimLcd: false,
+                    clipX0: clipX0, clipX1: clipX1, clipY0: clipY0, clipY1: clipY1);
+                hasLcd = true;
+            }
+            return hasLcd;
+        }
+
+        /// <summary>閲覧専用スナップショット盤 (plateX, plateY, 130×130) 上のクリック・ホバー位置にあるパネル id を返す。</summary>
+        internal static string HitTestSnapshotBoard(int plateX, int plateY, MetaBoardSnapshot snap, Vector2 local)
+        {
+            if (snap == null || snap.ValidPlacements == null) return null;
+            int cx0 = plateX + 20, cy0 = plateY + 20;
+            for (int c = 0; c < MetaBoard.Cells; c++)
+            {
+                int rx = cx0 + (c % 3) * Pitch, ry = cy0 + (c / 3) * Pitch;
+                if (local.x >= rx && local.x < rx + CellS && local.y >= ry && local.y < ry + CellS)
+                {
+                    foreach (var q in snap.ValidPlacements)
+                        if (q != null && System.Array.IndexOf(MetaBoard.CellsOf(q), c) >= 0) return q.id;
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>スナップショットの BoardStats から 0 以外の全補正トークンを収集する (見開き本 整備盤頁共用)。</summary>
+        internal static void CollectSnapshotStats(BoardStats e, List<string> parts)
+        {
+            parts.Clear();
+            if (e == null) return;
+            if (e.hp > 0) parts.Add("HP+" + e.hp);
+            if (e.defense > 0) parts.Add("防+" + e.defense);
+            if (e.damagePct > 0) parts.Add("与ダメ+" + e.damagePct + "%");
+            if (e.critPct > 0) parts.Add("会心+" + e.critPct + "%");
+            if (e.chargeOpening > 0) parts.Add("充電+" + e.chargeOpening);
+            if (e.blockTurn1 > 0) parts.Add("1T盾+" + e.blockTurn1);
+            if (e.handTurn1 > 0) parts.Add("1T札+" + e.handTurn1);
+            if (e.freeRerolls > 0) parts.Add("振直+" + e.freeRerolls);
+            if (e.saleSlots > 0) parts.Add("特売+" + e.saleSlots);
+            if (e.gold > 0) parts.Add("+" + e.gold + "G");
+            if (e.skipCashPct > 0) parts.Add("換金+" + e.skipCashPct + "%");
+            if (e.materialCutPct > 0) parts.Add("素材-" + e.materialCutPct + "%");
+            if (e.restHealPct > 0) parts.Add("休憩+" + e.restHealPct + "%");
+            if (e.outpostSupplyPct > 0) parts.Add("補給+" + e.outpostSupplyPct + "%");
+            if (e.vision > 0) parts.Add("視界+" + e.vision);
+            if (e.openerFights > 0) parts.Add(e.openerAtkCutPct > 0 ? "初戦敵-" + e.openerAtkCutPct + "%" : "初戦" + e.openerFights);
+            if (e.farmOffer > 0) parts.Add("支給+" + e.farmOffer);
+            if (e.lockHp > 0) parts.Add("ロックHP+" + e.lockHp);
+        }
+
+        internal static string ShapeLabel(string shape) => ShapeName(shape);
 
         private static string ShapeName(string shape) => shape switch
         {

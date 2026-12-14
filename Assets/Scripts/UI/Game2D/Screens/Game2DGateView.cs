@@ -138,9 +138,9 @@ namespace UI.Game2D
             BlendRect(p, 0, p.h - 16, p.w, 16, new Color32(52, 14, 22, 68));
             BlendRect(p, 0, p.h - 6, p.w, 6, new Color32(52, 14, 22, 92));
 
-            // 2) 上部 K5b ヘッダー帯 (y=10..34・左端 x=16..38 は共通バッグアイコン用)
-            p.DrawK5bFrame(42, 10, 420, 24, new Color32(28, 24, 26, 255), new Color32(176, 146, 94, 255), shadow: true);
-            Game2DJpFont.Draw(p, "〈門〉 決戦前の儀式", 50, 16, new Color32(248, 228, 178, 255));
+            // 2) 上部 K5b ヘッダー帯 (y=10..34・左端 x=16..64 は共通バッグ＋ステータスアイコン横並び用)
+            p.DrawK5bFrame(68, 10, 394, 24, new Color32(28, 24, 26, 255), new Color32(176, 146, 94, 255), shadow: true);
+            Game2DJpFont.Draw(p, "〈門〉 決戦前の儀式", 76, 16, new Color32(248, 228, 178, 255));
 
             int litCount = 0;
             for (int i = 0; i < 3; i++) if (altars[i].canOffer && altars[i].offered) litCount++;

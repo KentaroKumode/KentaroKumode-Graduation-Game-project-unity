@@ -171,8 +171,9 @@ namespace UI.Game2D
             bool parry = Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry;
             bool ready = !Stowed && !Game2DModal.Active && !parry && _screen != null;
             _hasMouse = ready && Game2DPointer.TryLcdDot(_screen, out _mouse);      // 湾曲を戻した液晶の dot (2026-11-16〜 変換は TryLcdDot の中・後掛けはしない)
-            // 持ち物の画面 (見るだけ): キー I。 窓が出ている間・つかんでいる間・致死パリィ中は開かない (旧画面と同じ条件)
+            // 持ち物の画面 (キー I) / ステータス見開き本 (キー C): 窓が出ている間・つかんでいる間・致死パリィ中は開かない
             if (ready && !PointerBusy && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.I)) OpenInventory();
+            else if (ready && !PointerBusy && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.C)) OpenStatus();
             if (!_hasMouse) { _hoverCard = _hoverRelic = -1; _hoverZone = Zone.None; if (!ready) CancelAll(); _sim.ClearDragHover(); return; }
             if ((_pressDie >= 0 || _pressCard >= 0) && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) { CancelAll(); return; }      // 画面の外で離した
             Pointer(_mouse);
@@ -309,6 +310,7 @@ namespace UI.Game2D
                 }
                 if (_hoverCard >= 0) { if (sim.CanOperate) { CommitRollBand(); _pressCard = _hoverCard; _pressDot = d; _moved = false; } return; }
                 if (ExtrasUp && In(d, InvRect())) { OpenInventory(); return; }
+                if (ExtrasUp && In(d, StatusRect())) { OpenStatus(); return; }
                 if (ExtrasUp && sim.CanOperate && ShowReroll && In(d, RerollRect())) { if (sim.CanRerollNow) sim.Reroll(); else Game2DSfx.Play("ui_click"); return; }
                 if (ExtrasUp && sim.CanOperate)
                 {
@@ -378,6 +380,12 @@ namespace UI.Game2D
         {
             if (Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry) return;
             if (_win != null) _win.OpenInventory();
+        }
+
+        private void OpenStatus()
+        {
+            if (Game2DParryOverlay.Active || CombatManager.Instance?.PendingDecision?.kind == TurnPauseKind.LethalParry) return;
+            if (_win != null) _win.OpenStatus();
         }
 
         // =====================================================================
@@ -490,6 +498,7 @@ namespace UI.Game2D
         private static RectInt HpRect() => new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, BattleLcdLayout.LeftW, BattleLcdLayout.HpPlateH);
         private RectInt DeckRect() { int w = DeckLay(0, 0, false); return new RectInt(BattleLcdLayout.DeckRight - w + RightOff, BattleLcdLayout.DeckY + TopOff, w, BattleLcdLayout.DeckH); }
         private RectInt InvRect() => new RectInt(BattleLcdLayout.InvX + LeftOff, BattleLcdLayout.InvY + TopOff, BattleLcdLayout.InvSize, BattleLcdLayout.InvSize);
+        private RectInt StatusRect() => new RectInt(BattleLcdLayout.StatusX + LeftOff, BattleLcdLayout.StatusY + TopOff, BattleLcdLayout.StatusSize, BattleLcdLayout.StatusSize);
         private RectInt HeadRect()
         {
             int top = HeadFeetNow + BattleLcdLayout.HeadNextDy - 3;
@@ -1371,14 +1380,35 @@ namespace UI.Game2D
             if (bagIc != null)
             {
                 StampSprite(bagIc, ir.x + (ir.width - bagIc.w) / 2, ir.y + (ir.height - bagIc.h) / 2, can ? 1f : 0.45f);
-                return;
             }
-            var m = Game2DKit.MonoIcon("bag"); var ic = can ? Bone : PlateFaint;
-            if (m == null) TxtC("袋", ir.x + ir.width / 2, ir.y + 4, ic, false);
             else
             {
-                int ox = ir.x + (ir.width - m.w) / 2, oy = ir.y + (ir.height - m.h) / 2;
-                for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Px(ox + i, oy + j, ic);
+                var m = Game2DKit.MonoIcon("bag"); var ic = can ? Bone : PlateFaint;
+                if (m == null) TxtC("袋", ir.x + ir.width / 2, ir.y + 4, ic, false);
+                else
+                {
+                    int ox = ir.x + (ir.width - m.w) / 2, oy = ir.y + (ir.height - m.h) / 2;
+                    for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Px(ox + i, oy + j, ic);
+                }
+            }
+
+            // 持ち物直下の独立ステータスボタン (I-3 冒険者・22×22・見開き本ステータス)
+            var sr = StatusRect();
+            Plate(sr, PlateBody, can && _hasMouse && In(_mouse, sr) ? Amber : PlateHi, PlateLo);
+            var stIc = Game2DBattleFx.GetIcon("ui_status");
+            if (stIc != null)
+            {
+                StampSprite(stIc, sr.x + (sr.width - stIc.w) / 2, sr.y + (sr.height - stIc.h) / 2, can ? 1f : 0.45f);
+            }
+            else
+            {
+                var ms = Game2DKit.MonoIcon("status"); var ic = can ? Bone : PlateFaint;
+                if (ms == null) TxtC("状", sr.x + sr.width / 2, sr.y + 4, ic, false);
+                else
+                {
+                    int ox = sr.x + (sr.width - ms.w) / 2, oy = sr.y + (sr.height - ms.h) / 2;
+                    for (int j = 0; j < ms.h; j++) for (int i = 0; i < ms.w; i++) if (ms.px[j * ms.w + i].a >= 128) Px(ox + i, oy + j, ic);
+                }
             }
         }
 

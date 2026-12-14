@@ -203,6 +203,18 @@ namespace UI.Game2D
             GoBody = new Color32(0x3a, 0x2e, 0x16, 255), OffBody = new Color32(0x1a, 0x16, 0x12, 255), OffHi = new Color32(0x3a, 0x36, 0x2f, 255),
             Band = new Color32(0x38, 0x2c, 0x1c, 255), Khaki = new Color32(0x6a, 0x56, 0x38, 255);
 
+        private static readonly Dictionary<string, KitSrc> _resTex = new Dictionary<string, KitSrc>();
+        /// <summary>Resources 配下の Texture2D を非 readable でも読める KitSrc としてキャッシュ取得する (kit_gui/book 等)。</summary>
+        internal static KitSrc LoadResourceTex(string resourcePath)
+        {
+            if (string.IsNullOrEmpty(resourcePath)) return null;
+            if (_resTex.TryGetValue(resourcePath, out var cached)) return cached;
+            var t = Resources.Load<Texture2D>(resourcePath);
+            var s = LoadReadable(t);
+            _resTex[resourcePath] = s;
+            return s;
+        }
+
         /// <summary>テクスチャを KitSrc にする。 取り込みで読み出し不可でも、 一度描き写して読む。 null なら null。</summary>
         private static KitSrc LoadReadable(Texture2D t)
         {

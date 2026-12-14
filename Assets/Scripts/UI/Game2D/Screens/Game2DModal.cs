@@ -158,6 +158,12 @@ namespace UI.Game2D
         public int bagY = 9;
         /// <summary>バッグアイコン押下または I キー時のコールバック。</summary>
         public System.Action onBag;
+        /// <summary>左上に共通のステータス冒険者アイコン (22×22) を表示し、押下または C キーで見開き本ステータスを開く。</summary>
+        public bool showStatus;
+        /// <summary>true ならステータスアイコンを鞄の右横 (〈門〉用)、false なら鞄の直下に配置する。</summary>
+        public bool statusBesideBag;
+        /// <summary>ステータスアイコン押下または C キー時のコールバック。</summary>
+        public System.Action onStatus;
     }
 
     /// <summary>
@@ -187,6 +193,8 @@ namespace UI.Game2D
         private int _hoverStep = -1;
         private RectInt _bagR;
         private bool _hoverBag;
+        private RectInt _statusR;
+        private bool _hoverStatus;
         private RectInt _descToggleR;
         private bool _hoverDescToggle;
 
@@ -511,6 +519,12 @@ namespace UI.Game2D
                             _def.onBag();
                             return;
                         }
+                        else if (_def.showStatus && _def.onStatus != null && Input.GetKeyDown(KeyCode.C))
+                        {
+                            Game2DSfx.Play("ui_click");
+                            _def.onStatus();
+                            return;
+                        }
                         else if (_def.canvas == null && _def.tabs == null && _def.topTabs == null && HasAnySimpleDesc(_def) && Input.GetKeyDown(KeyCode.Tab))
                         {
                             ItemCardInfo.ToggleSimpleDescMode();
@@ -631,7 +645,7 @@ namespace UI.Game2D
                 HandleConfirmPointer(cd, ok);
                 return;
             }
-            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverBag) { _hoverBag = false; _dirty = true; } if (_hoverDescToggle) { _hoverDescToggle = false; _dirty = true; } if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_hoverHead >= 0) { _hoverHead = -1; _dirty = true; } if (_hoverStep >= 0) { _hoverStep = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
+            if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverBag) { _hoverBag = false; _dirty = true; } if (_hoverStatus) { _hoverStatus = false; _dirty = true; } if (_hoverDescToggle) { _hoverDescToggle = false; _dirty = true; } if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_hoverHead >= 0) { _hoverHead = -1; _dirty = true; } if (_hoverStep >= 0) { _hoverStep = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
             bool hBag = _bagR.width > 0 && Hit(d, _bagR);
             if (hBag != _hoverBag)
             {
@@ -642,6 +656,18 @@ namespace UI.Game2D
             {
                 Game2DSfx.Play("ui_click");
                 _def.onBag();
+                return;
+            }
+            bool hSt = _statusR.width > 0 && Hit(d, _statusR);
+            if (hSt != _hoverStatus)
+            {
+                if (hSt) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverStatus = hSt; _dirty = true;
+            }
+            if (hSt && Input.GetMouseButtonDown(0) && _def.onStatus != null)
+            {
+                Game2DSfx.Play("ui_click");
+                _def.onStatus();
                 return;
             }
             bool hDt = _descToggleR.width > 0 && Hit(d, _descToggleR);
@@ -1925,6 +1951,11 @@ namespace UI.Game2D
             var d = _def; var p = Reuse(ref _lastPix, d.w, d.h);
             _rowR.Clear(); _tabR.Clear(); _btnR.Clear(); _barR.Clear(); _segR.Clear(); _iconR.Clear(); _topR.Clear(); _headR.Clear(); _headTip.Clear(); _stepR[0] = _stepR[1] = default;
             _bagR = d.showBag && d.onBag != null ? new RectInt(Mathf.Max(2, 16 - _px), Mathf.Max(2, d.bagY - _py), 22, 22) : default;
+            _statusR = d.showStatus && d.onStatus != null
+                ? (_bagR.width > 0
+                    ? (d.statusBesideBag ? new RectInt(_bagR.x + 26, _bagR.y, 22, 22) : new RectInt(_bagR.x, _bagR.y + 26, 22, 22))
+                    : new RectInt(Mathf.Max(2, 16 - _px), Mathf.Max(2, d.bagY - _py), 22, 22))
+                : default;
             _descToggleR = default;
             bool offerCards = IsOfferCards(d);
             if (offerCards) CardOfferScrimBackdrop(p);
@@ -1934,6 +1965,7 @@ namespace UI.Game2D
             {
                 if (d.canvas.Draw(p, new RectInt(0, 0, d.w, d.h), _glintTick)) _glintOn = true;
                 if (_bagR.width > 0) Game2DNavExtras.DrawBagButton(p, _bagR.x, _bagR.y, _hoverBag);
+                if (_statusR.width > 0) Game2DNavExtras.DrawStatusButton(p, _statusR.x, _statusR.y, _hoverStatus);
                 if (_confirm == null)
                 {
                     d.canvas.DrawOverlay(p);
@@ -2148,6 +2180,7 @@ namespace UI.Game2D
                 if (HeadTip(out var hTip, out var hAt)) ItemTip(p, hTip, hAt);
             }
             if (_bagR.width > 0) Game2DNavExtras.DrawBagButton(p, _bagR.x, _bagR.y, _hoverBag);
+            if (_statusR.width > 0) Game2DNavExtras.DrawStatusButton(p, _statusR.x, _statusR.y, _hoverStatus);
             if (HasAnySimpleDesc(d))
             {
                 int dx = offerCards ? (_bagR.width > 0 ? _bagR.x + _bagR.width + 6 : 16) : (d.w - Inset - 52);

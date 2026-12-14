@@ -96,8 +96,8 @@ namespace UI.Game2D
         public const int DeckRight = 464, DeckY = 9, DeckH = 19;
 
         // ── 左上 ──
-        /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 発動中秘宝の列の左端・上端・送り (18×18 RarityFrame + 2px 間隔 = 20px)・右の止め。</summary>
-        public const int InvX = 16, InvY = 9, InvSize = 22, RelicX = 46, RelicY = 10, RelicPitch = 20, RelicRight = 380;
+        /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 直下のステータスボタン、 発動中秘宝の列の左端・上端・送り (18×18 RarityFrame + 2px 間隔 = 20px)・右の止め。</summary>
+        public const int InvX = 16, InvY = 9, InvSize = 22, StatusX = InvX, StatusY = InvY + InvSize + 4, StatusSize = InvSize, RelicX = 46, RelicY = 10, RelicPitch = 20, RelicRight = 380;
 
         // ── 敵の頭上 ──
         /// <summary>予告の行 (Game2DBattleFx.DrawMarks と同じ行・足もとから) と、 その上の前触れの行 (16px アイコン非干渉)。 予告の行の下に HP の棒 (EBarDy)。</summary>

@@ -150,11 +150,14 @@ namespace UI.Game2D
         public System.Action<string, int> onAction;
         /// <summary>左上バッグアイコン押下時のコールバック (持ち物を閲覧専用で開く)。</summary>
         public System.Action onBag;
+        /// <summary>左上ステータスアイコン押下時のコールバック (見開き本ステータスを開く)。</summary>
+        public System.Action onStatus;
 
         private static readonly RectInt BagRect = new RectInt(16, 24, 22, 22);
+        private static readonly RectInt StatusRect = new RectInt(16, 50, 22, 22);
         private readonly List<RectInt> _boxR = new List<RectInt>(), _btnR = new List<RectInt>();
         private int _hoverBox = -1, _hoverBtn = -1, _lastVisible = EventPaging.TextLines;
-        private bool _hoverScroll, _dragScroll, _hoverBag;
+        private bool _hoverScroll, _dragScroll, _hoverBag, _hoverStatus;
 
         // ── 絵 ──
 
@@ -169,6 +172,7 @@ namespace UI.Game2D
             // 選択肢の列 (右上・本文帯より上・ダイス演出中は隠す)
             _boxR.Clear();
             if (!dieOverlay.IsActive && onBag != null) Game2DNavExtras.DrawBagButton(p, BagRect.x, BagRect.y, _hoverBag);
+            if (!dieOverlay.IsActive && onStatus != null) Game2DNavExtras.DrawStatusButton(p, StatusRect.x, StatusRect.y, _hoverStatus);
             if (!dieOverlay.IsActive && choices != null && choices.Count > 0)
             {
                 Column(p, LH, cell);
@@ -587,23 +591,30 @@ namespace UI.Game2D
             }
 
             int hb = -1, hk = -1;
-            bool hBag = false;
+            bool hBag = false, hSt = false;
             if (inside && !_dragScroll)
             {
                 hBag = onBag != null && Hit(local, BagRect);
+                hSt = onStatus != null && Hit(local, StatusRect);
                 for (int i = 0; i < _boxR.Count; i++) if (Hit(local, _boxR[i])) { hb = i; break; }
                 for (int i = 0; i < _btnR.Count && i < buttons.Count; i++) if (Hit(local, _btnR[i])) { hk = i; break; }
             }
-            if (hb != _hoverBox || hk != _hoverBtn || hBag != _hoverBag)
+            if (hb != _hoverBox || hk != _hoverBtn || hBag != _hoverBag || hSt != _hoverStatus)
             {
-                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn) || (hBag && !_hoverBag)) Game2DSfx.Play("ui_hover", 0.7f);
-                _hoverBox = hb; _hoverBtn = hk; _hoverBag = hBag; redraw = true;
+                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn) || (hBag && !_hoverBag) || (hSt && !_hoverStatus)) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverBox = hb; _hoverBtn = hk; _hoverBag = hBag; _hoverStatus = hSt; redraw = true;
             }
             if (!click || _dragScroll) return redraw;
             if (hBag && onBag != null)
             {
                 Game2DSfx.Play("ui_click");
                 onBag();
+                return true;
+            }
+            if (hSt && onStatus != null)
+            {
+                Game2DSfx.Play("ui_click");
+                onStatus();
                 return true;
             }
             if (hb >= 0)

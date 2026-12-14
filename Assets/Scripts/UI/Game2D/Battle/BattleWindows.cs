@@ -24,6 +24,14 @@ namespace UI.Game2D.Battle
             if (Game2DNavExtras.OpenInventoryInBattle(GameManager.Instance)) Game2DSfx.Play("ui_click");
         }
 
+        /// <summary>見開き本ステータス画面を開く (左上冒険者ボタン・キー C)。 戦闘の進行・乱数・判断待ちには触らない。</summary>
+        public void OpenStatus()
+        {
+            if (GameHooks.BotDriving || Game2DModal.Active || Game2DParryOverlay.Active
+                || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return;
+            if (Game2DNavExtras.OpenStatusInBattle(GameManager.Instance)) Game2DSfx.Play("ui_click");
+        }
+
         /// <summary>対象を取る端子の「対象: 〈◯◯〉」の行 (対象を取る端子でなければ null)。 解決の後は結果の対象を出す。</summary>
         public string TargetLine(int f)
         {

@@ -30,8 +30,10 @@ namespace UI.Game2D
         /// <summary>上の帯のうち、 板の並ぶ 1 段目 (地図のクリックを通さない所)。 2 段目は知らせの板が出る時だけ。</summary>
         private static readonly RectInt TopHit = new RectInt(16, 9, 448, TopH);
         private const int TopH = 19, MsgX = 24, MsgY = 21, MsgH = 17;
-        /// <summary>左上: 持ち物のボタン (K5b 1×1 dot 枠に合わせて 22×22)。 上の帯の下。</summary>
-        private static readonly RectInt LeftR = new RectInt(16, 42, 22, 22);
+        /// <summary>左上: 持ち物 (上 22×22) とステータス (下 22×22・間隔 4px) の 2 ボタン領域。</summary>
+        private static readonly RectInt LeftR = new RectInt(16, 42, 22, 48);
+        private static readonly RectInt BagHitR = new RectInt(16, 42, 22, 22);
+        private static readonly RectInt StatusHitR = new RectInt(16, 68, 22, 22);
         /// <summary>右の列: 操作 2 つ (測量 / 待つ) と所持している航行アイテム (最大 2 枠)。</summary>
         private static readonly RectInt RightR = new RectInt(416, 42, 48, 118);
         /// <summary>右列ボタン・枠ホバー時のヒント帯 (該当ボタンのすぐ左に右揃え表示・A-15)。</summary>
@@ -216,10 +218,11 @@ namespace UI.Game2D
             var slotItems = SlotItems(run);
             _slotCount = Mathf.Min(MaxSlots, slotItems.Count);
             bool free = sim != null && !Game2DModal.Active && !Game2DLoadingScreen.Blocking && !Battle.Game2DParryOverlay.Active;
-            _hoverSlot = -1; _hoverBtn = -1; _hoverBag = false; _hoverWeather = false; _hoverAxis = false;
+            _hoverSlot = -1; _hoverBtn = -1; _hoverBag = false; _hoverStatus = false; _hoverWeather = false; _hoverAxis = false;
             if (free && screen != null && Game2DPointer.TryDot(screen, out var hd))
             {
-                _hoverBag = In(hd, LeftR);
+                _hoverBag = In(hd, BagHitR);
+                _hoverStatus = In(hd, StatusHitR);
                 _hoverWeather = _weatherRect.width > 0 && In(hd, _weatherRect);
                 _hoverAxis = _axisRect.width > 0 && In(hd, _axisRect);
                 for (int i = 0; i < _slotCount; i++) if (In(hd, SlotRect(i))) _hoverSlot = i;
@@ -228,9 +231,11 @@ namespace UI.Game2D
             if (free && Input.GetMouseButtonDown(0) && screen != null && Game2DPointer.TryDot(screen, out var dot))
             {
                 if (_hoverBtn >= 0) PressButton(gm, sim, run, _hoverBtn);
-                else if (In(dot, LeftR)) OpenInventory(gm);
+                else if (In(dot, BagHitR)) { Game2DSfx.Play("ui_click"); OpenInventory(gm); }
+                else if (In(dot, StatusHitR)) { Game2DSfx.Play("ui_click"); OpenStatus(gm); }
                 else if (_hoverSlot >= 0) UseSlot(gm, _hoverSlot);
             }
+            if (free && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.C)) { Game2DSfx.Play("ui_click"); OpenStatus(gm); }
             if (free) for (int i = 0; i < SlotKeys.Length; i++) if (Input.GetKeyDown(SlotKeys[i])) UseSlot(gm, i);
             int floor = run != null ? run.currentFloor : 1, passives = run?.ownedPassiveItems?.Count ?? 0, cons = run?.ownedConsumables?.Count ?? 0;
             int weather = sim != null ? (int)sim.Weather : 0, foe = sim != null && sim.HasFoe && sim.FoeAlive ? (int)sim.FoeMode : -1;
@@ -249,7 +254,7 @@ namespace UI.Game2D
             int preBlink = pre > 0f ? 1 + (Mathf.FloorToInt(Time.unscaledTime / 0.18f) & 1) : 0;      // 物資の見込みの点滅 (180ms ごと)
             int h = floor * 7 + passives * 31 + cons * 131 + (run != null ? run.playerHP * 389 + run.playerMaxHP * 13 + run.provision * 977 + run.provisionCap * 53 + run.coins * 7333 : 0)
                     + weather * 17 + (foe + 2) * 1009 + (sim != null ? sim.Version * 7919 : 0) + blink * 104729 + (_hoverSlot + 2) * 15485863 + (_hoverBtn + 2) * 179424673
-                    + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0) + (_hoverBag ? 86028121 : 0)
+                    + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0) + (_hoverBag ? 86028121 : 0) + (_hoverStatus ? 1299709 : 0)
                     + (_hoverWeather ? 19349663 : 0) + (_hoverAxis ? 83492791 : 0) + _slotCount * 101 + Game2DJpFont.CharGap * 59;
             int lTick = Mathf.FloorToInt(Time.unscaledTime * 12f);
             if (h == _hash && Time.unscaledTime < _next && !Animating)
@@ -466,7 +471,7 @@ namespace UI.Game2D
         //   ほかの品は持っているだけで効くので、 持ち物の画面 (秘宝) で読む。 絵は無いので、 名前の最後の 1 字で出す。
 
         private int _hoverSlot = -1;
-        private bool _hoverBag;
+        private bool _hoverBag, _hoverStatus;
         private FreeMapSim _lastSim; private int _lastTurn, _jumpN; private float _jumpUntil;
 
         private static RectInt SlotRect(int i) => new RectInt(RightR.x + RightR.width - SlotSize, RightR.y + SlotTop + i * SlotPitch, SlotSize, SlotSize);
@@ -682,6 +687,7 @@ namespace UI.Game2D
         //   開いている間は GameManager のキー (Space で待つ・F・L・数字で動く) を止める (SyncInventoryInput)。
 
         private InventoryGridView _grid;
+        private StatusBookView _statusBook;
         private bool _invLocked; private int _invShownFrame = -1;
         /// <summary>戦闘の画面から開いた: 消耗品の [使う] は戦闘の口 (<see cref="Battle.BattleWindows.UseFromBag"/>) を通す。</summary>
         private bool _invBattle;
@@ -689,7 +695,7 @@ namespace UI.Game2D
         private bool _invReadOnly;
         private System.Action _invOnClose;
 
-        /// <summary>持ち物の画面 (升目・山札・ステータス) が開いているか。</summary>
+        /// <summary>持ち物・ステータス見開き本の画面が開いているか。</summary>
         public static bool IsInventoryShown => _instance != null && _instance.InventoryShown;
 
         /// <summary>戦闘の画面 (<see cref="Game2DBattleLcd"/> の [持ち物]・キー I) から持ち物の画面を開く。 開いたら true。
@@ -703,6 +709,15 @@ namespace UI.Game2D
             return me.OpenInventory(gm, battle: true, readOnly: false, onClose: null);
         }
 
+        /// <summary>戦闘の画面の左上ステータスボタンまたはキー C から見開き本ステータス画面を開く。</summary>
+        public static bool OpenStatusInBattle(GameManager gm, int startTab = 0)
+        {
+            var me = _instance;
+            if (me == null || gm == null || gm.CurrentPhase != GameManager.GamePhase.Combat) return false;
+            if (Battle.Game2DParryOverlay.Active || CombatSystem.CombatManager.Instance?.PendingDecision?.kind == CombatSystem.TurnPauseKind.LethalParry) return false;
+            return me.OpenStatus(gm, battle: true, readOnly: false, onClose: null, startTab: startTab);
+        }
+
         /// <summary>ショップ・休憩・〈門〉・秘宝/賽選択・イベントの左上バッグから閲覧専用で持ち物を開く。閉じたら onClose で元画面へ復帰する。</summary>
         public static bool OpenInventoryReadOnly(GameManager gm, System.Action onClose)
         {
@@ -710,6 +725,34 @@ namespace UI.Game2D
             if (me == null || gm == null || gm.Run == null || GameHooks.BotDriving) return false;
             return me.OpenInventory(gm, battle: false, readOnly: true, onClose: onClose);
         }
+
+        /// <summary>ショップ・休憩・〈門〉・秘宝/賽選択・イベントの左上ステータスボタンまたは C キーから見開き本ステータス画面を開く。</summary>
+        public static bool OpenStatusReadOnly(GameManager gm, System.Action onClose, int startTab = 0)
+        {
+            var me = _instance;
+            if (me == null || gm == null || gm.Run == null || GameHooks.BotDriving) return false;
+            return me.OpenStatus(gm, battle: false, readOnly: true, onClose: onClose, startTab: startTab);
+        }
+
+        private bool OpenStatus(GameManager gm, bool battle = false, bool readOnly = false, System.Action onClose = null, int startTab = 0)
+        {
+            if (modal == null || gm == null || gm.Run == null || GameHooks.BotDriving) return false;
+            _invBattle = battle;
+            _invReadOnly = readOnly;
+            _invOnClose = onClose;
+            if (_statusBook == null)
+                _statusBook = new StatusBookView { onClose = CloseInventory };
+            else
+                _statusBook.onClose = CloseInventory;
+            _statusBook.ResetView(startTab);
+            var def = StatusBookScreen();
+            if ((readOnly || InventoryShown) && modal.IsOpen) modal.Replace(def);
+            else modal.Open(def);
+            return true;
+        }
+
+        private ScreenDef StatusBookScreen()
+            => new ScreenDef { id = "status_book", jp = true, bare = true, w = Game2DLayout.Width, h = Game2DLayout.Height, canvas = _statusBook };
 
         private bool OpenInventory(GameManager gm, bool battle = false, bool readOnly = false, System.Action onClose = null)
         {
@@ -726,7 +769,7 @@ namespace UI.Game2D
                 _grid.onButtonAction = a => HandleInventoryAction(GameManager.Instance, a);
             }
             _grid.ResetView(playAnim: true);
-            if (readOnly && modal.IsOpen) modal.Replace(Inventory(gm));
+            if ((readOnly || InventoryShown) && modal.IsOpen) modal.Replace(Inventory(gm));
             else modal.Open(Inventory(gm));
             return true;
         }
@@ -740,9 +783,12 @@ namespace UI.Game2D
             else modal?.Close();
         }
 
-        /// <summary>持ち物の画面 (升目・山札・ステータスの頁) が出ているか。</summary>
-        private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null && _grid != null
-                                       && (modal.Current.canvas == _grid || modal.Current.id == "status_jp" || modal.Current.id == "deck_jp");
+        /// <summary>持ち物・山札・ステータス見開き本のいずれかが出ているか。</summary>
+        private bool InventoryShown => modal != null && modal.IsOpen && modal.Current != null
+                                       && ((_grid != null && modal.Current.canvas == _grid)
+                                           || (_statusBook != null && modal.Current.canvas == _statusBook)
+                                           || modal.Current.id == "status_jp"
+                                           || modal.Current.id == "deck_jp");
 
         /// <summary>出ている間は GameManager のキーを止める。 BOT が動き出した・致死パリィ開始時は閉じる。</summary>
         private void SyncInventoryInput()
@@ -754,13 +800,21 @@ namespace UI.Game2D
             {
                 if (!_invLocked) { Game2DModal.LockScreenInput(this); _invLocked = true; }
                 _invShownFrame = Time.frameCount;
+                bool isBook = _statusBook != null && modal.Current.canvas == _statusBook;
                 if (!Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.I))
                 {
                     Game2DSfx.Play("ui_click");
-                    CloseInventory();
+                    if (isBook) OpenInventory(GameManager.Instance, _invBattle, _invReadOnly, _invOnClose);
+                    else CloseInventory();
                     return;
                 }
-                // 山札・ステータスの頁の Esc は升目へ戻る (升目の Esc は InventoryGridView が閉じる)
+                if (!isBook && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.C))
+                {
+                    Game2DSfx.Play("ui_click");
+                    OpenStatus(GameManager.Instance, _invBattle, _invReadOnly, _invOnClose);
+                    return;
+                }
+                // 山札の頁の Esc は升目へ戻る (升目・見開き本の Esc は各キャンバスが閉じる)
                 if ((modal.Current.id == "status_jp" || modal.Current.id == "deck_jp") && !Game2DTutorial.Blocking && Input.GetKeyDown(KeyCode.Escape))
                 {
                     _invTab = 0; _invPage = 0;
@@ -782,7 +836,11 @@ namespace UI.Game2D
         private ScreenDef Inventory(GameManager gm)
         {
             if (_invTab == 1) return DeckView(gm);
-            if (_invTab == 2) return Status(gm);
+            if (_invTab == 2)
+            {
+                if (_statusBook == null) _statusBook = new StatusBookView { onClose = CloseInventory };
+                return StatusBookScreen();
+            }
             var run = gm.Run;
             var cards = ItemCards.Collect(run);
             if (_invBattle)      // 戦闘中: 使えない理由は戦闘の口が決める。 〈シュヴァリエのレイピア〉(秘宝) も [使う] で切り替える
@@ -810,7 +868,7 @@ namespace UI.Game2D
             {
                 case "close": CloseInventory(); return;
                 case "deck": _invTab = 1; _invPage = 0; break;
-                case "tab": _invTab = 2; _invPage = 0; break;
+                case "tab": OpenStatus(gm, _invBattle, _invReadOnly, _invOnClose); return;
                 case "use":
                 {
                     var c = _grid.Focused;
@@ -871,14 +929,12 @@ namespace UI.Game2D
             }
             if (names.Count == 0) d.body = "山札は空。";
             d.buttons.Add(new ModalBtn { label = "持ち物へ", action = "bag", primary = true });
-            d.buttons.Add(new ModalBtn { label = "ステータス", action = "status" });
             if (pages > 1) d.buttons.Add(new ModalBtn { label = "次の頁 " + (_invPage + 1) + "/" + pages, action = "page" });
             d.buttons.Add(new ModalBtn { label = "閉じる", action = "close" });
             d.onAction = (a, _) =>
             {
                 if (a == "close") { CloseInventory(); return; }
                 if (a == "bag") { _invTab = 0; _invPage = 0; }
-                else if (a == "status") { _invTab = 2; _invPage = 0; }
                 else if (a == "page") _invPage = (_invPage + 1) % pages;
                 modal.Replace(Inventory(gm));
             };
@@ -956,12 +1012,20 @@ namespace UI.Game2D
             p.AnyIcon("bag", x + 3, y + 3, 16, Game2DKit.Ink);
         }
 
-        /// <summary>持ち物のボタン (左上): 航行アイテムの枠と同じ箱に、 バッグの絵 (案4 カラー ui_bag 優先・mono/bag フォールバック)。 押すと持ち物の画面。</summary>
+        /// <summary>共通の左上ステータスアイコン (22×22・I-3 冒険者)。鞄の直下 (〈門〉のみ右横) に同一描画する。</summary>
+        public static void DrawStatusButton(KitPix p, int x, int y, bool hover)
+        {
+            p.PlateB(new RectInt(x, y, 22, 22), false, hover);
+            p.AnyIcon("status", x + 3, y + 3, 16, Game2DKit.Ink);
+        }
+
+        /// <summary>左上のボタン列: 上 = 持ち物 (鞄) / 下 = ステータス (冒険者・見開き本)。</summary>
         private void RedrawLeft()
         {
             Ensure(ref _tl, _left, LeftR);
             var p = new KitPix(LeftR.width, LeftR.height);
             DrawBagButton(p, 0, 0, _hoverBag);
+            DrawStatusButton(p, 0, 26, _hoverStatus);
             p.Apply(_tl);
         }
     }

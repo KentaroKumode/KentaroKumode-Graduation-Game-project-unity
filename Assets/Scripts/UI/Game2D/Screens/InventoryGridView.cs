@@ -764,18 +764,16 @@ namespace UI.Game2D
             bool showUse = !_readOnly && Focused != null && Focused.usable;
             if (showUse)
             {
-                // 4 ボタン構成: [使う(36)] [山札 N(52)] [ステータス(54)] [閉じる(37)] (隙間3px・計188px)
-                AddBtn(bx, by, 36, BtnH, "use", "使う", true);
-                AddBtn(bx + 39, by, 52, BtnH, "deck", "山札 " + _deckCount, false);
-                AddBtn(bx + 94, by, 54, BtnH, "tab", "ステータス", false);
-                AddBtn(bx + 151, by, 37, BtnH, "close", "閉じる", false);
+                // 3 ボタン構成: [使う(48)] [山札 N枚(76)] [閉じる(56)] (隙間4px・計188px ※ステータスは独立入口へ分離)
+                AddBtn(bx, by, 48, BtnH, "use", "使う", true);
+                AddBtn(bx + 52, by, 76, BtnH, "deck", "山札 " + _deckCount + "枚", false);
+                AddBtn(bx + 132, by, 56, BtnH, "close", "閉じる", false);
             }
             else
             {
-                // 3 ボタン構成: [山札 N枚(60)] [ステータス(66)] [閉じる(54)] (隙間4px・計188px)
-                AddBtn(bx, by, 60, BtnH, "deck", "山札 " + _deckCount + "枚", false);
-                AddBtn(bx + 64, by, 66, BtnH, "tab", "ステータス", false);
-                AddBtn(bx + 134, by, 54, BtnH, "close", "閉じる", false);
+                // 2 ボタン構成: [山札 N枚(98)] [閉じる(84)] (隙間6px・計188px)
+                AddBtn(bx, by, 98, BtnH, "deck", "山札 " + _deckCount + "枚", false);
+                AddBtn(bx + 104, by, 84, BtnH, "close", "閉じる", false);
             }
 
             for (int i = 0; i < _hitBtns.Count; i++)
