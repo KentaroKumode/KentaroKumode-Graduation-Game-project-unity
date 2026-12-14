@@ -593,9 +593,9 @@ namespace UI.Game2D
 
             // 先にヒット一覧へ 6 能力を登録 (idx 0..5)
             int[] colX = { LeftX, LeftX + 86 };
-            int[] colW = { 81, 110 };
+            int[] colW = { 79, 110 };
             const int rowH = 24;
-            p.Rect(LeftX + 83, sy0 + 18, 1, rowH * 3 - 6, CRuleLt);
+            p.Rect(LeftX + 81, sy0 + 18, 1, rowH * 3 - 6, CRuleLt);
 
             var statSpecs = new (int col, int row, KitSrc icon, string label, string val, string delta, Color32 dCol, string detTitle, List<(string, Color32)> detLines)[]
             {
@@ -639,8 +639,7 @@ namespace UI.Game2D
                 {
                     FillChamfer(p, cx - 3, cy, cw + 4, rowH - 3, CWashSel);
                     p.Rect(cx - 3, cy + rowH - 4, cw + 4, 1, CWaxRed);
-                    p.Rect(cx - 2, cy + 7, 2, 5, CWaxRed);
-                    p.Rect(cx, cy + 8, 1, 3, CWaxRed);
+                    p.Rect(cx - 3, cy + 5, 2, 9, CWaxRed);
                 }
                 else
                 {
@@ -689,11 +688,49 @@ namespace UI.Game2D
             string lockLbl = AxisPool.LockSlots + "枠中" + Mathf.Min(lockCount, AxisPool.LockSlots) + "枠固定";
             Game2DJpFont.Draw(p, lockLbl, RightX + PageW - Game2DJpFont.Width(lockLbl), RightY, CInkSub);
 
-            const int tagW = 47;
-            for (int i = 0; i < AxisPool.LockSlots; i++)
+            int slots = AxisPool.LockSlots;
+            const int tagGap = 2;
+            int usableW = PageW - tagGap * (slots - 1);
+            int[] tagWs = new int[slots];
+            int sumW = 0;
+            for (int i = 0; i < slots; i++)
             {
-                int ax = RightX + i * (tagW + 2), ay = RightY + 15;
-                var tr = new RectInt(ax, ay, tagW, 16);
+                string axis0 = i < lockCount ? run.lockedAxes[i] : null;
+                if (!string.IsNullOrEmpty(axis0))
+                {
+                    int cnt0 = CountOwnedAxis(run, axis0);
+                    tagWs[i] = 10 + Game2DJpFont.Width(axis0) + 3 + Game2DJpFont.Width(cnt0.ToString()) + 4;
+                }
+                else
+                {
+                    tagWs[i] = 42;
+                }
+                sumW += tagWs[i];
+            }
+            if (sumW < usableW)
+            {
+                int rem = usableW - sumW;
+                for (int i = 0; i < slots; i++)
+                    tagWs[i] += rem / slots + (i < rem % slots ? 1 : 0);
+            }
+            else if (sumW > usableW)
+            {
+                int over = sumW - usableW;
+                for (int i = 0; i < slots && over > 0; i++)
+                {
+                    int cut = Mathf.Min(over, Mathf.Max(0, tagWs[i] - 38));
+                    tagWs[i] -= cut;
+                    over -= cut;
+                }
+            }
+
+            int axCursor = RightX;
+            for (int i = 0; i < slots; i++)
+            {
+                int twSlot = tagWs[i];
+                int ax = axCursor, ay = RightY + 15;
+                axCursor += twSlot + tagGap;
+                var tr = new RectInt(ax, ay, twSlot, 16);
                 string axis = i < lockCount ? run.lockedAxes[i] : null;
                 if (!string.IsNullOrEmpty(axis))
                 {
@@ -712,19 +749,20 @@ namespace UI.Game2D
                         },
                     });
                     bool sel = _statusFocus == myIdx;
-                    FillChamfer(p, ax, ay, tagW, 16, bgCol, sel ? CWaxHi : new Color32(34, 22, 16, 255));
+                    FillChamfer(p, ax, ay, twSlot, 16, bgCol, sel ? CWaxHi : new Color32(34, 22, 16, 255));
                     p.Rect(ax + 4, ay + 7, 3, 3, pipCol);
                     p.Rect(ax + 5, ay + 6, 1, 5, pipCol);
-                    string shortAx = Game2DJpFont.Clip(axis, 24);
-                    Game2DJpFont.Draw(p, shortAx, ax + 10, ay + 2, new Color32(234, 226, 212, 255));
                     string cntS = cnt.ToString();
-                    Game2DJpFont.Draw(p, cntS, ax + tagW - 4 - Game2DJpFont.Width(cntS), ay + 2, new Color32(242, 212, 138, 255));
+                    int cntW = Game2DJpFont.Width(cntS);
+                    string shortAx = Game2DJpFont.Clip(axis, Mathf.Max(14, twSlot - 16 - cntW));
+                    Game2DJpFont.Draw(p, shortAx, ax + 10, ay + 2, new Color32(234, 226, 212, 255));
+                    Game2DJpFont.Draw(p, cntS, ax + twSlot - 4 - cntW, ay + 2, new Color32(242, 212, 138, 255));
                 }
                 else
                 {
-                    DrawDashedRect(p, ax, ay, tagW, 16, CRule);
+                    DrawDashedRect(p, ax, ay, twSlot, 16, CRule);
                     string emp = "空き";
-                    Game2DJpFont.Draw(p, emp, ax + (tagW - Game2DJpFont.Width(emp)) / 2, ay + 2, CInkDim);
+                    Game2DJpFont.Draw(p, emp, ax + (twSlot - Game2DJpFont.Width(emp)) / 2, ay + 2, CInkDim);
                 }
             }
 
@@ -1072,10 +1110,12 @@ namespace UI.Game2D
 
             if (deb != null)
             {
-                p.Rect(r.x + 7, r.y + 25, 3, 3, CDebHdr);
-                int tx = Game2DJpFont.Draw(p, "試練 ", r.x + 13, r.y + 21, CDebHdr);
-                Game2DJpFont.Draw(p, Game2DJpFont.Clip(ChallengeCards.Name(deb), r.width - 18 - tx), r.x + 13 + tx, r.y + 21, CInk);
-                Game2DJpFont.Draw(p, Game2DJpFont.Clip(ChallengeCards.Effect(deb), r.width - 18), r.x + 13, r.y + 34, CInkSub);
+                int dyName = isSin ? r.y + 19 : r.y + 21;
+                int dyEff = isSin ? r.y + 31 : r.y + 34;
+                p.Rect(r.x + 7, dyName + 4, 3, 3, CDebHdr);
+                int tx = Game2DJpFont.Draw(p, "試練 ", r.x + 13, dyName, CDebHdr);
+                Game2DJpFont.Draw(p, Game2DJpFont.Clip(ChallengeCards.Name(deb), r.width - 18 - tx), r.x + 13 + tx, dyName, CInk);
+                Game2DJpFont.Draw(p, Game2DJpFont.Clip(ChallengeCards.Effect(deb), r.width - 18), r.x + 13, dyEff, CInkSub);
             }
             if (buf != null)
             {
@@ -1088,7 +1128,7 @@ namespace UI.Game2D
             {
                 string flav = ChallengeCards.Flavor(deb);
                 if (!string.IsNullOrEmpty(flav))
-                    Game2DJpFont.Wrap(p, flav, r.x + 13, r.y + 50, r.width - 20, CInkDim, 2);
+                    Game2DJpFont.Wrap(p, flav, r.x + 13, r.y + 45, r.width - 20, CInkDim, 2);
             }
         }
 
