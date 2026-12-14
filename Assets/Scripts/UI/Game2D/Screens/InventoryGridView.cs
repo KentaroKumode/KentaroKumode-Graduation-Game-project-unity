@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using GameLoop;
+using UI.Game2D.Battle;
 using UnityEngine;
 
 namespace UI.Game2D
@@ -80,11 +83,43 @@ namespace UI.Game2D
         private readonly List<HitBtn> _hitBtns = new List<HitBtn>(4);
         private RectInt _toggleR, _toggleSimR, _toggleDetR, _folioBodyR, _relicAreaR, _consAreaR, _pouchAreaR;
 
+        /// <summary>〈門〉② 秘宝奉納ハイブリッドモード（10 構成 ＋ B4 無枠ヘアライン儀式帯）の設定。</summary>
+        public sealed class GateOfferConfig
+        {
+            public string title = "〈門〉 捧げる秘宝を選ぶ";
+            public string backdrop = "bg_floor7";
+            /// <summary>初期フォーカスしたい品キー（再選択時は現在の仮選択秘宝・未指定時は先頭の奉納可能秘宝）。</summary>
+            public string initialFocusKey;
+            /// <summary>Ultra 推奨秘宝キー（あれば左旅装袋上で控えめ枠案内を出す）。</summary>
+            public string advisedKey;
+            /// <summary>奉納可能なら ownedPassiveItems インデックス (&gt;= 0)、不可なら -1 を返す。</summary>
+            public Func<ItemCardInfo, int> resolveOfferIndex;
+            /// <summary>奉納可能な秘宝に対する決戦中の加護文言（GateBoons.DescribeRelicBoon 等）。</summary>
+            public Func<ItemCardInfo, string> describeBoon;
+            /// <summary>確定時（ownedPassiveItems インデックスを渡す）。</summary>
+            public Action<int> onOffer;
+            /// <summary>戻る時（仮選択を変えず工程 ② へ戻る）。</summary>
+            public Action onCancel;
+        }
+
         // ── 外部コールバック ──
         public System.Action onClose;
         public System.Action onFocusChanged;
         public System.Action<string> onButtonAction;
         public string emptyText = "何も持っていない。";
+
+        /// <summary>テスト差し替え可能なキー入力取得（既定 Input.GetKeyDown）。</summary>
+        public static Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
+        /// <summary>テスト差し替え可能なホイール取得（既定 Input.mouseScrollDelta.y）。</summary>
+        public static Func<float> WheelDelta = () => Input.mouseScrollDelta.y;
+
+        private GateOfferConfig _gateOffer;
+        private RectInt _gateOfferBtnR;
+        private RectInt _gateCancelBtnR;
+
+        public bool IsGateOfferMode => _gateOffer != null;
+        public RectInt GateOfferButtonRect => _gateOfferBtnR;
+        public RectInt GateCancelButtonRect => _gateCancelBtnR;
 
         public ItemCardInfo Focused => _focus >= 0 && _focus < _entries.Count ? _entries[_focus].card : null;
         public int Count => _entries.Count;
@@ -126,6 +161,34 @@ namespace UI.Game2D
         private static readonly Color32 CRibbonOut = new Color32(115, 42, 45, 255);
         private static readonly Color32 CRibbonIn  = new Color32(150, 61, 61, 255);
 
+        // ── #59 / #66 黒銀・白銀パレット（〈門〉秘宝奉納ハイブリッド 10 + B4 専用） ──
+        private static readonly Color32 VInk       = new Color32(224, 228, 244, 255);
+        private static readonly Color32 VDim       = new Color32(142, 148, 178, 255);
+        private static readonly Color32 VFaint     = new Color32(104, 110, 140, 255);
+        private static readonly Color32 VSel       = new Color32( 42,  44,  68, 255);
+        private static readonly Color32 VSelBar    = new Color32(244, 246, 255, 255);
+        private static readonly Color32 VGoldDim   = new Color32( 64,  68,  98, 255);
+        private static readonly Color32 VGoldMid   = new Color32(124, 130, 166, 255);
+        private static readonly Color32 VGoldHi    = new Color32(186, 194, 228, 255);
+        private static readonly Color32 VAmberHi   = new Color32(236, 240, 255, 255);
+        private static readonly Color32 VRim       = new Color32(  6,   6,  11, 255);
+        private static readonly Color32 VBoonAcc   = new Color32(154, 226, 204, 255);
+        private static readonly Color32 VHintCol   = new Color32(124, 130, 158, 255);
+        private static readonly Color32 VAdviceCol = new Color32(118, 232, 255, 255);
+
+        private static string _cachedGateBgKey;
+        private static Color32[] _cachedGateBgPx;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _spritesLoaded = false;
+            _cachedGateBgKey = null;
+            _cachedGateBgPx = null;
+            KeyDown = Input.GetKeyDown;
+            WheelDelta = () => Input.mouseScrollDelta.y;
+        }
+
         // ── スプライトキャッシュ ──
         private static KitSrc _sBody, _sFlap, _sPouch, _sFolio, _sMiniFlap, _sEar, _sRecess;
         private static KitSrc _sSlotEmp, _sSlotOcc, _sSlotDie, _sTag, _sBtn, _sBtnPri, _sEmblem;
@@ -158,6 +221,56 @@ namespace UI.Game2D
         }
 
         // ── データ設定 ──
+
+        /// <summary>〈門〉② 秘宝奉納ハイブリッドモードを設定する（null で通常モードへ戻す）。</summary>
+        public void ConfigureGateOffer(GateOfferConfig cfg)
+        {
+            _gateOffer = cfg;
+            if (cfg != null) onClose = cfg.onCancel;
+        }
+
+        public void ClearGateOffer() => _gateOffer = null;
+
+        /// <summary>指定キーの品へフォーカスを移す（存在すれば true）。</summary>
+        public bool FocusKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (_entries[i].card != null && _entries[i].card.key == key)
+                {
+                    SetFocus(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>現在フォーカス中の品が〈門〉へ奉納可能か判定し、可能なら ownedPassiveItems インデックスを返す。</summary>
+        public bool CanOfferFocused(out int ownedIndex)
+        {
+            ownedIndex = -1;
+            if (_gateOffer == null || _gateOffer.resolveOfferIndex == null) return false;
+            var card = Focused;
+            if (card == null) return false;
+            int idx = _gateOffer.resolveOfferIndex(card);
+            if (idx < 0) return false;
+            ownedIndex = idx;
+            return true;
+        }
+
+        /// <summary>〈門〉奉納モードの確定を実行する。奉納可能秘宝なら onOffer を発火して true、不可ならエラー音のみで false。</summary>
+        public bool TryConfirmGateOffer()
+        {
+            if (!CanOfferFocused(out int idx))
+            {
+                Game2DSfx.Error();
+                return false;
+            }
+            Game2DSfx.Play("ui_confirm");
+            _gateOffer.onOffer?.Invoke(idx);
+            return true;
+        }
 
         public void SetHudStatus(int hp, int maxHp, int prov, int provCap, int coins, int mats, int deckCount, bool readOnly)
         {
@@ -234,8 +347,21 @@ namespace UI.Game2D
             }
             else if (wantFirst && _entries.Count > 0)
             {
+                if (_gateOffer != null)
+                {
+                    if (!string.IsNullOrEmpty(_gateOffer.initialFocusKey))
+                    {
+                        for (int i = 0; i < _entries.Count; i++)
+                            if (_entries[i].card != null && _entries[i].card.key == _gateOffer.initialFocusKey) { _focus = i; break; }
+                    }
+                    if (_focus < 0 && _gateOffer.resolveOfferIndex != null)
+                    {
+                        for (int i = 0; i < _entries.Count; i++)
+                            if (_entries[i].zone == Zone.Relic && _entries[i].card != null && _gateOffer.resolveOfferIndex(_entries[i].card) >= 0) { _focus = i; break; }
+                    }
+                }
                 // 初回オープン時は先頭の秘宝を自動選択 (無ければ武器→先頭)
-                _focus = FindFlat(Zone.Relic, 0);
+                if (_focus < 0) _focus = FindFlat(Zone.Relic, 0);
                 if (_focus < 0) _focus = 0;
             }
             if (_hover >= _entries.Count) _hover = -1;
@@ -337,6 +463,10 @@ namespace UI.Game2D
             _hitBtns.Clear();
             _terms.Clear();
             _toggleR = _toggleSimR = _toggleDetR = _folioBodyR = default;
+            _gateOfferBtnR = _gateCancelBtnR = default;
+
+            if (_gateOffer != null)
+                return DrawGateOfferHybrid(p, glintTick);
 
             bool glint = false;
             float t = _animating ? EaseOutCubic(_openT) : 1f;
@@ -513,7 +643,8 @@ namespace UI.Game2D
                     int flat = card != null ? FindFlat(Zone.Relic, idx) : -1;
                     bool isFoc = flat >= 0 && flat == _focus;
                     bool isHov = flat >= 0 && flat == _hover && !isFoc;
-                    glint |= DrawSlot(p, sx, sy, 22, 22, card, isFoc, isHov, false, false, glintTick);
+                    bool isAdv = _gateOffer != null && !string.IsNullOrEmpty(_gateOffer.advisedKey) && card != null && card.key == _gateOffer.advisedKey;
+                    glint |= DrawSlot(p, sx, sy, 22, 22, card, isFoc, isHov, false, false, glintTick, isAdv);
                     if (interactive && flat >= 0) _hitSlots.Add(new HitSlot { flatIndex = flat, rect = new RectInt(sx, sy, 22, 22) });
                 }
             }
@@ -824,7 +955,13 @@ namespace UI.Game2D
             }
 
             if (hv != _hover) { if (hv >= 0) Game2DSfx.Play("ui_hover", 0.7f); _hover = hv; dirty = true; }
-            if (hb != _hoverBtn) { if (hb >= 0) Game2DSfx.Play("ui_hover", 0.7f); _hoverBtn = hb; dirty = true; }
+            if (hb != _hoverBtn)
+            {
+                bool playBtnHover = hb >= 0 && (_gateOffer == null || _hitBtns[hb].action != "gate_offer" || CanOfferFocused(out _));
+                if (playBtnHover) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverBtn = hb;
+                dirty = true;
+            }
             if (ht != _hoverToggle) { if (ht) Game2DSfx.Play("ui_hover", 0.6f); _hoverToggle = ht; dirty = true; }
 
             RectInt ta = default;
@@ -834,7 +971,7 @@ namespace UI.Game2D
             if (!inside) return dirty;
 
             // ホイール: 秘宝エリア / 消耗品ポケット / 小袋ポケット / 右詳細頁
-            float wheel = Input.mouseScrollDelta.y;
+            float wheel = WheelDelta != null ? WheelDelta() : 0f;
             if (wheel != 0f)
             {
                 int dir = -(int)Mathf.Sign(wheel);
@@ -864,6 +1001,17 @@ namespace UI.Game2D
             if (hb >= 0)
             {
                 string act = _hitBtns[hb].action;
+                if (act == "gate_offer")
+                {
+                    TryConfirmGateOffer();
+                    return true;
+                }
+                if (act == "gate_cancel")
+                {
+                    Game2DSfx.Play("ui_click");
+                    _gateOffer?.onCancel?.Invoke();
+                    return true;
+                }
                 Game2DSfx.Play("ui_click");
                 if (act == "close") onClose?.Invoke();
                 else onButtonAction?.Invoke(act);
@@ -894,6 +1042,7 @@ namespace UI.Game2D
 
         public bool Keys()
         {
+            var kd = KeyDown ?? Input.GetKeyDown;
             // 開閉アニメ進行 (任意キー押下で即スキップして入力をそのまま通す)
             bool animTick = false;
             if (_animating)
@@ -912,9 +1061,19 @@ namespace UI.Game2D
                 }
             }
 
-            if (Input.GetKeyDown(KeyCode.Escape)) { onClose?.Invoke(); return false; }
+            if (kd(KeyCode.Escape))
+            {
+                if (_gateOffer != null)
+                {
+                    Game2DSfx.Play("ui_click");
+                    _gateOffer.onCancel?.Invoke();
+                    return true;
+                }
+                onClose?.Invoke();
+                return false;
+            }
 
-            if (Input.GetKeyDown(KeyCode.Tab))
+            if (kd(KeyCode.Tab))
             {
                 ItemCardInfo.ToggleSimpleDescMode();
                 SyncDetailCard();
@@ -922,8 +1081,8 @@ namespace UI.Game2D
                 return true;
             }
 
-            int dx = Input.GetKeyDown(KeyCode.LeftArrow) ? -1 : Input.GetKeyDown(KeyCode.RightArrow) ? 1 : 0;
-            int dy = Input.GetKeyDown(KeyCode.UpArrow) ? -1 : Input.GetKeyDown(KeyCode.DownArrow) ? 1 : 0;
+            int dx = kd(KeyCode.LeftArrow) ? -1 : kd(KeyCode.RightArrow) ? 1 : 0;
+            int dy = kd(KeyCode.UpArrow) ? -1 : kd(KeyCode.DownArrow) ? 1 : 0;
             if (dx != 0 || dy != 0)
             {
                 int next = MoveFocus(dx, dy);
@@ -936,8 +1095,13 @@ namespace UI.Game2D
                 return animTick;
             }
 
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            if (kd(KeyCode.Return) || kd(KeyCode.KeypadEnter))
             {
+                if (_gateOffer != null)
+                {
+                    TryConfirmGateOffer();
+                    return true;
+                }
                 if (!_readOnly && Focused != null && Focused.usable)
                 {
                     onButtonAction?.Invoke("use");
@@ -946,8 +1110,9 @@ namespace UI.Game2D
                 if (NextDetailPage()) { Game2DSfx.Play("ui_click"); return true; }
             }
 
-            if (Input.GetKeyDown(KeyCode.Space))
+            if (kd(KeyCode.Space))
             {
+                GameManager.ScreenUsedSpaceFrame = Time.frameCount;
                 if (NextDetailPage()) { Game2DSfx.Play("ui_click"); return true; }
             }
 
@@ -1089,7 +1254,7 @@ namespace UI.Game2D
         // ============================================================
 
         private bool DrawSlot(KitPix p, int x, int y, int w, int h, ItemCardInfo card,
-                              bool focused, bool hovered, bool isWeapon, bool velvet, int glintTick)
+                              bool focused, bool hovered, bool isWeapon, bool velvet, int glintTick, bool advised = false)
         {
             bool glint = false;
             var bg = velvet ? _sSlotDie : card != null ? _sSlotOcc : _sSlotEmp;
@@ -1139,6 +1304,12 @@ namespace UI.Game2D
                         else p.Rect(x + w - 5, y + h - 5, 3, 3, CAmber);
                     }
                 }
+            }
+
+            if (advised)
+            {
+                if (!focused) p.Ticks(x - 1, y - 1, w + 2, h + 2, VAdviceCol, 4);
+                else p.Rect(x + w - 3, y + 1, 2, 2, VAdviceCol);
             }
 
             if (focused)
@@ -1356,6 +1527,485 @@ namespace UI.Game2D
         {
             float u = 1f - Mathf.Clamp01(t);
             return 1f - u * u * u;
+        }
+
+        // ============================================================
+        //  〈門〉② 秘宝奉納ハイブリッド描画（10 構成 ＋ B4 無枠ヘアライン儀式帯）
+        //  左旅装袋は DrawBackpack をそのまま共有し、上部ヘッダと右カラムのみ黒銀・白銀無枠で描く。
+        // ============================================================
+
+        private bool DrawGateOfferHybrid(KitPix p, int glintTick)
+        {
+            bool glint = false;
+
+            // 1) 暗転した bg_floor7 全面 ＋ 右半分の黒鉛スクリム
+            DrawGateOfferBackdrop(p, _gateOffer.backdrop);
+
+            // 2) 上部黒銀・白銀ヘッダ (y=0..19・旅装袋ショルダーベルト上端 y=22 と 2px 分離)
+            DrawGateOfferTopHeader(p);
+
+            // 3) 左側旅装袋 (既存 InventoryGridView.DrawBackpack と 100% 共有)
+            glint |= DrawBackpack(p, 1f, glintTick);
+
+            // 4) 右側白銀無枠カラム (x=286..468, w=182) ＋ B4 無枠ヘアライン儀式帯ボタン
+            glint |= DrawGateOfferRightPane(p, glintTick);
+
+            // 5) 下部操作案内 (y=256・旅装袋下端 y=246 の下に余裕をもって配置)
+            string hint = _detailPages > 1
+                ? "矢印 選ぶ   Enter 捧げる   Tab 簡易・詳細   Space 頁   Esc 戻る"
+                : "矢印 選ぶ   Enter 捧げる   Tab 簡易・詳細   Esc 戻る";
+            DrawTextOutlineVoid(p, hint, 12, 256, VHintCol);
+            return glint;
+        }
+
+        private static void DrawGateOfferBackdrop(KitPix p, string backdropName)
+        {
+            string key = string.IsNullOrEmpty(backdropName) ? "bg_floor7" : backdropName;
+            int w = p.w, h = p.h;
+            if (_cachedGateBgPx == null || _cachedGateBgKey != key || _cachedGateBgPx.Length != w * h)
+            {
+                _cachedGateBgKey = key;
+                _cachedGateBgPx = new Color32[w * h];
+                var src = BattleBackdrops.Load(key);
+                bool hasSrc = src != null && w == BattleBackdrops.W && h == BattleBackdrops.H;
+                for (int y = 0; y < h; y++)
+                {
+                    float dy = (y - h * 0.50f) / (h * 0.54f);
+                    float topDim = y < 19 ? 0.20f : 0f;
+                    float botDim = y >= 250 ? 0.16f : 0f;
+                    int dstRow = (h - 1 - y) * w;
+                    int srcRow = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        byte sr = 18, sg = 24, sb = 32;
+                        if (hasSrc)
+                        {
+                            uint v = src[srcRow + x];
+                            sr = (byte)v;
+                            sg = (byte)(v >> 8);
+                            sb = (byte)(v >> 16);
+                        }
+                        float dx = (x - w * 0.40f) / (w * 0.60f);
+                        float dist = Mathf.Min(1f, Mathf.Sqrt(dx * dx * 0.7f + dy * dy));
+                        float rightVeil = Mathf.Clamp01((x - 266f) / 28f) * 0.24f;
+                        float dim = Mathf.Min(0.93f, 0.68f + 0.14f * dist + rightVeil + topDim + botDim);
+                        float inv = 1f - dim;
+                        _cachedGateBgPx[dstRow + x] = new Color32(
+                            (byte)(sr * inv + 7f * dim),
+                            (byte)(sg * inv + 7f * dim),
+                            (byte)(sb * inv + 13f * dim),
+                            255);
+                    }
+                }
+            }
+            Array.Copy(_cachedGateBgPx, p.px, _cachedGateBgPx.Length);
+        }
+
+        private void DrawGateOfferTopHeader(KitPix p)
+        {
+            DrawCompassStarVoid(p, 16, 9);
+            string title = string.IsNullOrEmpty(_gateOffer.title) ? "〈門〉 捧げる秘宝を選ぶ" : _gateOffer.title;
+            DrawTextOutlineVoid(p, title, 27, 4, VAmberHi);
+
+            const int ebw = 56, ebh = 15;
+            const int ebx = 468 - ebw, eby = 2;
+            _gateCancelBtnR = new RectInt(ebx, eby, ebw, ebh);
+            int btnIdx = _hitBtns.Count;
+            AddBtn(ebx, eby, ebw, ebh, "gate_cancel", "ESC 戻る", false);
+            bool hov = _hoverBtn == btnIdx;
+
+            BlendRect(p, ebx + 1, eby + 1, ebw - 2, ebh - 2, hov ? new Color32(34, 36, 58, 220) : new Color32(14, 14, 23, 185));
+            StrokeRect(p, ebx, eby, ebw, ebh, hov ? VGoldHi : new Color32(74, 78, 108, 255));
+            const string escLbl = "ESC 戻る";
+            DrawTextOutlineVoid(p, escLbl, ebx + (ebw - Game2DJpFont.Width(escLbl)) / 2, eby + 2, hov ? VSelBar : VDim);
+
+            DrawFadingHRule(p, 10, 470, 19, VGoldDim, 20);
+        }
+
+        private bool DrawGateOfferRightPane(KitPix p, int glintTick)
+        {
+            const int rx = 286, rw = 182;
+            const int hy = 32;
+            bool glint = false;
+
+            var card = Focused;
+            if (card == null)
+            {
+                DrawTextOutlineVoid(p, "秘宝を選ぶとここに詳しく出る。", rx, hy + 16, VDim);
+                _detailPages = 1;
+                _detailPage = 0;
+                DrawGateOfferButtonB4(p, rx, 223, rw, 22, false);
+                return false;
+            }
+
+            // 4.1 見出し部 (y=32..68): 36×36 (16×16 厳密整数 2 倍 32×32 / 32×32 武器等倍 + 1px レア枠) + 2 段組み + [簡易|詳細]
+            glint |= Draw2xRaritySlot(p, rx, hy, card, glintTick);
+
+            int tx = rx + 36 + 8;   // x = 330, 幅 138px
+            string nameClip = Game2DJpFont.Clip(card.name ?? "", rx + rw - tx);
+            DrawTextOutlineVoid(p, nameClip, tx, hy + 3, VSelBar);
+
+            // [簡易 | 詳細] トグル (下段右・x=415..468, y=51..66)
+            const int togHalf = 26, togH = 15;
+            const int togW = togHalf * 2 + 1;   // 53px
+            int togX = rx + rw - togW;          // 415
+            int togY = hy + 19;                 // 51
+            bool simple = ItemCardInfo.SimpleDescMode;
+            _toggleR = new RectInt(togX, togY, togW, togH);
+            _toggleSimR = new RectInt(togX, togY, togHalf, togH);
+            _toggleDetR = new RectInt(togX + togHalf + 1, togY, togHalf, togH);
+
+            BlendRect(p, togX, togY, togW, togH, new Color32(13, 14, 22, 200));
+            StrokeRect(p, togX, togY, togW, togH, _hoverToggle ? VGoldHi : VGoldDim);
+            if (simple) p.Rect(togX + 1, togY + 1, togHalf - 1, togH - 2, VSel);
+            else p.Rect(togX + togHalf + 1, togY + 1, togHalf - 1, togH - 2, VSel);
+            p.Rect(togX + togHalf, togY + 1, 1, togH - 2, VGoldDim);
+            Game2DJpFont.Draw(p, "簡易", togX + (togHalf - Game2DJpFont.Width("簡易")) / 2, togY + 2, simple ? VSelBar : VDim);
+            Game2DJpFont.Draw(p, "詳細", togX + togHalf + 1 + (togHalf - Game2DJpFont.Width("詳細")) / 2, togY + 2, !simple ? VSelBar : VDim);
+
+            // 下段左: 種別/軸・レア度
+            string subMeta = BuildGateSubMeta(card, out Color32 subCol);
+            int subMaxW = Mathf.Max(20, togX - 4 - tx);
+            DrawTextOutlineVoid(p, Game2DJpFont.Clip(subMeta, subMaxW), tx, hy + 20, subCol);
+
+            // 4.2 効果本文 (y=78..134・実 ActiveDescription・TermText 用語下線＋ホバー対応・長文時は 4 行/頁で頁送り)
+            const int bodyY = 78;
+            const int bodyH = 56;
+            _folioBodyR = new RectInt(rx, bodyY - 3, rw, bodyH + 7);
+            string desc = card.ActiveDescription;
+            if (string.IsNullOrEmpty(desc)) desc = !string.IsNullOrEmpty(card.flavor) ? card.flavor : (!string.IsNullOrEmpty(card.mark) ? card.mark : "特別な効果は記されていない。");
+            var descLines = JpTextLayout.Lines(desc, rw, Game2DJpFont.Advance);
+            bool paged = descLines.Count > 4;
+            int lineStep = paged ? 13 : Game2DJpFont.LineH;
+            int startY = paged ? 75 : bodyY;
+            const int perPage = 4;
+            _detailPages = Mathf.Max(1, (descLines.Count + perPage - 1) / perPage);
+            _detailPage = Mathf.Clamp(_detailPage, 0, _detailPages - 1);
+
+            int startIdx = _detailPage * perPage;
+            bool inParen = false;
+            for (int i = 0; i < startIdx && i < descLines.Count; i++)
+                UpdateParenState(descLines[i], ref inParen);
+
+            for (int row = 0; row < perPage && startIdx + row < descLines.Count; row++)
+            {
+                string ln = descLines[startIdx + row];
+                int yy = startY + row * lineStep;
+                DrawTermLineVoid(p, ln, rx, yy, VInk, VDim, ref inParen, _terms);
+            }
+            if (_detailPages > 1)
+            {
+                string pm = (_detailPage + 1) + "/" + _detailPages;
+                DrawTextOutlineVoid(p, pm, rx + rw - Game2DJpFont.Width(pm), 129, VDim);
+            }
+
+            // 4.3 区切り線 (y=144): 1px 白銀フェードヘアライン ＋ 中央コンパス星ダイヤ
+            const int divY = 144;
+            int midX = rx + rw / 2;
+            DrawFadingHRule(p, rx, midX - 8, divY, VGoldDim, 14);
+            DrawFadingHRule(p, midX + 9, rx + rw, divY, VGoldDim, 14);
+            DrawDiamondDot(p, midX, divY, VGoldDim, VGoldHi);
+
+            // 4.4 加護欄 (y=156..212)
+            bool canOffer = CanOfferFocused(out _);
+            if (canOffer)
+            {
+                int bxEnd = rx + DrawTextOutlineVoid(p, "完全な起動", rx, 156, VBoonAcc);
+                DrawTextOutlineVoid(p, "決戦中の加護", bxEnd + 8, 156, VDim);
+
+                string boonText = _gateOffer.describeBoon != null ? _gateOffer.describeBoon(card) : "";
+                var boonLines = WrapBoonLines(boonText, rw);
+                int bStep = boonLines.Count <= 2 ? 15 : 13;
+                int bStartY = boonLines.Count <= 2 ? 175 : 172;
+                int maxBoonLines = Mathf.Min(3, boonLines.Count);
+                for (int k = 0; k < maxBoonLines; k++)
+                    DrawTextOutlineVoid(p, Game2DJpFont.Clip(boonLines[k], rw), rx, bStartY + k * bStep, VSelBar);
+            }
+            else
+            {
+                string noMsg = card.kind == ItemCardInfo.Kind.Relic
+                    ? "この品は〈門〉へ捧げられない"
+                    : "秘宝のみ〈門〉へ捧げられる";
+                var msgLines = JpTextLayout.Lines(noMsg, rw, Game2DJpFont.Advance);
+                for (int k = 0; k < msgLines.Count && k < 2; k++)
+                    DrawTextOutlineVoid(p, msgLines[k], rx, 174 + k * 15, VDim);
+            }
+
+            // 4.5 下部確定ボタン B4（無枠ヘアライン儀式帯・単体配置・x=286..468, y=223..245）
+            DrawGateOfferButtonB4(p, rx, 223, rw, 22, canOffer);
+            return glint;
+        }
+
+        private void DrawGateOfferButtonB4(KitPix p, int x, int y, int w, int h, bool enabled)
+        {
+            _gateOfferBtnR = new RectInt(x, y, w, h);
+            int btnIdx = _hitBtns.Count;
+            AddBtn(x, y, w, h, "gate_offer", "この秘宝を捧げる", enabled);
+            bool lit = enabled && _hoverBtn == btnIdx;
+
+            float midX = x + w * 0.5f;
+            float halfW = Mathf.Max(1f, w * 0.5f);
+
+            // 中央淡光帯 (y+1 .. y+h-2, 左右端へ向かってフェード)
+            Color32 bandCol = !enabled
+                ? new Color32(22, 24, 38, 255)
+                : (lit ? new Color32(76, 86, 140, 255) : new Color32(46, 54, 90, 255));
+            int bandMaxA = !enabled ? 44 : (lit ? 162 : 112);
+            for (int px = x; px < x + w; px++)
+            {
+                float u = Mathf.Clamp01(1f - Mathf.Abs((px + 0.5f - midX) / halfW));
+                int a = Mathf.RoundToInt(bandMaxA * u);
+                if (a <= 0) continue;
+                var c = new Color32(bandCol.r, bandCol.g, bandCol.b, (byte)a);
+                for (int py = y + 1; py < y + h - 1; py++)
+                    BlendPx(p, px, py, c);
+            }
+
+            // 上下フェード白銀 1px ヘアライン (y と y+h-1)
+            Color32 lineCol = !enabled
+                ? new Color32(86, 92, 126, 255)
+                : (lit ? new Color32(250, 252, 255, 255) : new Color32(218, 224, 250, 255));
+            int lineMaxA = !enabled ? 96 : (lit ? 255 : 232);
+            for (int px = x; px < x + w; px++)
+            {
+                float u = Mathf.Clamp01(1f - Mathf.Abs((px + 0.5f - midX) / halfW));
+                int a = Mathf.RoundToInt(lineMaxA * u);
+                if (a <= 0) continue;
+                var c = new Color32(lineCol.r, lineCol.g, lineCol.b, (byte)a);
+                BlendPx(p, px, y, c);
+                BlendPx(p, px, y + h - 1, c);
+            }
+
+            // 中央テキスト「この秘宝を捧げる」
+            const string label = "この秘宝を捧げる";
+            int lw = Game2DJpFont.Width(label);
+            int tx = x + (w - lw) / 2;
+            int ty = y + (h - Game2DJpFont.Cell) / 2;
+            Color32 inkCol = !enabled ? VFaint : (lit ? new Color32(255, 255, 255, 255) : new Color32(246, 248, 255, 255));
+            DrawTextOutlineVoid(p, label, tx, ty, inkCol);
+
+            // 左右コンパスダイヤ (3×3 十字)
+            int cy = y + h / 2;
+            int dLeft = Mathf.Max(x + 14, tx - 20);
+            int dRight = Mathf.Min(x + w - 15, tx + lw + 20);
+            Color32 dCore = !enabled ? new Color32(94, 100, 132, 255) : VSelBar;
+            Color32 dArm = !enabled ? new Color32(58, 62, 86, 255) : (lit ? VGoldHi : new Color32(146, 154, 192, 255));
+            DrawSmallCrossDiamond(p, dLeft, cy, dArm, dCore);
+            DrawSmallCrossDiamond(p, dRight, cy, dArm, dCore);
+        }
+
+        private static string BuildGateSubMeta(ItemCardInfo card, out Color32 col)
+        {
+            col = RarityColVoid(card.rarity);
+            if (card.kind == ItemCardInfo.Kind.Relic)
+            {
+                GateBoons.ResolveItem(card.key, out int rk, out int rt);
+                if (card.rarity >= 0) return GateBoons.KindLabel(rk) + "・" + GateBoons.TierLabel(rt);
+                col = VDim;
+                return "秘宝";
+            }
+            if (card.kind == ItemCardInfo.Kind.Weapon)
+            {
+                if (!string.IsNullOrEmpty(card.family) && card.tier > 0) return card.family + "・段" + card.tier;
+                return card.kindLabel ?? "武器";
+            }
+            if (card.kind == ItemCardInfo.Kind.Dice)
+            {
+                return card.rarity >= 0 ? "賽・" + GateBoons.TierLabel(card.rarity) : "賽";
+            }
+            string head = card.kindLabel ?? ItemCardInfo.KindNames[(int)card.kind];
+            if (card.rarity >= 0) return head + "・" + GateBoons.TierLabel(card.rarity);
+            col = VDim;
+            return head;
+        }
+
+        private static Color32 RarityColVoid(int rarity)
+        {
+            switch (rarity)
+            {
+                case 3: return new Color32(222, 184, 248, 255);
+                case 2: return new Color32(236, 198, 116, 255);
+                case 1: return new Color32(196, 204, 224, 255);
+                case 0: return new Color32(198, 154, 120, 255);
+                default: return VDim;
+            }
+        }
+
+        private static bool Draw2xRaritySlot(KitPix p, int sx, int sy, ItemCardInfo card, int glintTick)
+        {
+            BlendRect(p, sx + 1, sy + 1, 34, 34, new Color32(14, 15, 24, 212));
+            Color32 hi, lo, corner;
+            switch (card.rarity)
+            {
+                case 3:
+                    hi = new Color32(222, 178, 255, 255); lo = new Color32(168, 126, 224, 255); corner = new Color32(255, 232, 186, 255);
+                    break;
+                case 2:
+                    hi = new Color32(236, 196, 102, 255); lo = new Color32(170, 134, 58, 255); corner = new Color32(252, 228, 152, 255);
+                    break;
+                case 1:
+                    hi = new Color32(188, 198, 222, 255); lo = new Color32(122, 130, 156, 255); corner = new Color32(220, 228, 246, 255);
+                    break;
+                case 0:
+                    hi = new Color32(190, 136, 96, 255); lo = new Color32(126, 84, 56, 255); corner = new Color32(216, 164, 122, 255);
+                    break;
+                default:
+                    hi = VGoldMid; lo = VGoldDim; corner = VGoldHi;
+                    break;
+            }
+            p.Rect(sx, sy, 36, 1, hi);
+            p.Rect(sx, sy, 1, 36, hi);
+            p.Rect(sx, sy + 35, 36, 1, lo);
+            p.Rect(sx + 35, sy, 1, 36, lo);
+            p.Set(sx, sy, corner); p.Set(sx + 35, sy, corner);
+            p.Set(sx, sy + 35, corner); p.Set(sx + 35, sy + 35, corner);
+
+            var ic = card.iconId != null ? Game2DKit.ItemIcon(card.iconId) : null;
+            if (ic != null)
+            {
+                // 16×16 素材は厳密整数 2 倍 (32×32)、32×32 武器は等倍 (32×32)
+                p.Sprite(ic, sx + 2, sy + 2, 32, 32);
+            }
+            else if (!string.IsNullOrEmpty(card.glyph))
+            {
+                int gw = Game2DJpFont.WidthLarge(card.glyph, 2, 0);
+                int gh = Game2DJpFont.Cell * 2;
+                int gx = sx + (36 - gw) / 2;
+                int gy = sy + (36 - gh) / 2;
+                Game2DJpFont.DrawLarge(p, card.glyph, gx, gy, 2, 0, VInk);
+            }
+
+            if (card.rarity == (int)ItemSystem.ItemRarity.LEGENDARY)
+            {
+                int step = glintTick & 15;
+                int gx = sx + 2 + ((step * 4) % 30);
+                p.Rect(gx, sy, 3, 1, VSelBar);
+                return true;
+            }
+            return false;
+        }
+
+        private static void UpdateParenState(string s, ref bool inParen)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '（' || s[i] == '(') inParen = true;
+                else if (s[i] == '）' || s[i] == ')') inParen = false;
+            }
+        }
+
+        private static void DrawTermLineVoid(KitPix p, string ln, int x, int y, Color32 baseCol, Color32 dimCol, ref bool inParen, List<TermText.Hit> hits)
+        {
+            if (string.IsNullOrEmpty(ln)) return;
+            int cx = x;
+            foreach (var (text, term) in KeywordGlossary.Spans(ln))
+            {
+                if (term != null && !inParen)
+                {
+                    int w = DrawTextOutlineVoid(p, text, cx, y, TermText.Col);
+                    if (hits != null)
+                    {
+                        TermText.DrawUnderline(p, cx, y, w);
+                        hits.Add(new TermText.Hit { r = new RectInt(cx, y, w, Game2DJpFont.LineH), term = term });
+                    }
+                    cx += w;
+                }
+                else
+                {
+                    for (int i = 0; i < text.Length; i++)
+                    {
+                        char ch = text[i];
+                        if (ch == '（' || ch == '(') inParen = true;
+                        Color32 col = inParen ? dimCol : baseCol;
+                        cx += DrawTextOutlineVoid(p, ch.ToString(), cx, y, col);
+                        if (ch == '）' || ch == ')') inParen = false;
+                    }
+                }
+            }
+        }
+
+        /// <summary>加護文言を「・」区切り優先で maxW 幅へ自然に折り返す（単節超過時は JpTextLayout へフォールバック）。</summary>
+        public static List<string> WrapBoonLines(string boonText, int maxW)
+        {
+            var result = new List<string>(3);
+            if (string.IsNullOrEmpty(boonText)) return result;
+            var clauses = boonText.Split('・');
+            string cur = "";
+            for (int i = 0; i < clauses.Length; i++)
+            {
+                string cl = clauses[i];
+                if (string.IsNullOrEmpty(cl)) continue;
+                string cand = cur.Length == 0 ? cl : cur + "・" + cl;
+                if (cur.Length > 0 && Game2DJpFont.Width(cand) > maxW)
+                {
+                    AppendBoonChunk(result, cur, maxW);
+                    cur = cl;
+                }
+                else
+                {
+                    cur = cand;
+                }
+            }
+            if (cur.Length > 0) AppendBoonChunk(result, cur, maxW);
+            return result;
+        }
+
+        private static void AppendBoonChunk(List<string> dst, string chunk, int maxW)
+        {
+            if (Game2DJpFont.Width(chunk) <= maxW) { dst.Add(chunk); return; }
+            var wrapped = JpTextLayout.Lines(chunk, maxW, Game2DJpFont.Advance);
+            for (int i = 0; i < wrapped.Count; i++) dst.Add(wrapped[i]);
+        }
+
+        private static void DrawCompassStarVoid(KitPix p, int cx, int cy)
+        {
+            for (int d = -4; d <= 4; d++)
+            {
+                int ad = Mathf.Abs(d);
+                Color32 c = ad <= 1 ? VGoldHi : (ad <= 2 ? VGoldMid : VGoldDim);
+                p.Set(cx + d, cy, c);
+                p.Set(cx, cy + d, c);
+            }
+            p.Set(cx - 1, cy - 1, VGoldMid); p.Set(cx + 1, cy - 1, VGoldMid);
+            p.Set(cx - 1, cy + 1, VGoldMid); p.Set(cx + 1, cy + 1, VGoldMid);
+            p.Set(cx, cy, VAmberHi);
+        }
+
+        private static void DrawFadingHRule(KitPix p, int x0, int x1, int y, Color32 col, int fade)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                int d = Mathf.Min(x - x0, x1 - 1 - x);
+                int a = d >= fade ? 215 : 215 * (d + 1) / (fade + 1);
+                BlendPx(p, x, y, new Color32(col.r, col.g, col.b, (byte)a));
+            }
+        }
+
+        private static void DrawDiamondDot(KitPix p, int cx, int cy, Color32 colMid, Color32 colHi)
+        {
+            p.Set(cx, cy - 2, VGoldDim); p.Set(cx - 2, cy, VGoldDim); p.Set(cx + 2, cy, VGoldDim); p.Set(cx, cy + 2, VGoldDim);
+            p.Set(cx, cy - 1, colMid); p.Set(cx - 1, cy, colMid); p.Set(cx + 1, cy, colMid); p.Set(cx, cy + 1, colMid);
+            p.Set(cx, cy, colHi);
+        }
+
+        private static void DrawSmallCrossDiamond(KitPix p, int cx, int cy, Color32 arm, Color32 core)
+        {
+            p.Set(cx, cy - 1, arm);
+            p.Set(cx, cy + 1, arm);
+            p.Set(cx - 1, cy, arm);
+            p.Set(cx + 1, cy, arm);
+            p.Set(cx, cy, core);
+        }
+
+        private static int DrawTextOutlineVoid(KitPix p, string s, int x, int y, Color32 col)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            for (int oy = -1; oy <= 1; oy++)
+                for (int ox = -1; ox <= 1; ox++)
+                    if (ox != 0 || oy != 0)
+                        Game2DJpFont.Draw(p, s, x + ox, y + oy, VRim);
+            return Game2DJpFont.Draw(p, s, x, y, col);
         }
     }
 }

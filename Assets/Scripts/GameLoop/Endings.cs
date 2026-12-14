@@ -141,13 +141,10 @@ namespace GameLoop
                 "あなたが戦っていたものより、ずっと。\n" +
                 "ただ、ひとりの人間の大きさだった。";
 
-        /// <summary>層のクリアの窓に出す、 そのボスを倒した直後の場面。 無ければ null。
-        /// (旧 §19-9 の段 1「〈クェシナの怠惰〉を背負っていれば階級章の 1 行を足す」は 2026-11-12 に廃止・GAME.md §24)</summary>
-        public static string AftermathOf(RunState run)
-        {
-            if (run == null || run.lastBossId != BossIds.Layer6Ash) return null;
-            return AshThroneMoment;
-        }
+        /// <summary>層のクリアの窓に出す、 そのボスを倒した直後の場面。
+        /// Issue #70 案 A により全層で FloorClear 確認窓をスキップする方針のため常に null を返す。
+        /// <see cref="AshThroneMoment"/> 本体は <see cref="End3"/>（灰の玉座）の冒頭としてそのまま保持する。</summary>
+        public static string AftermathOf(RunState run) => null;
 
         public static readonly Ending End3 = new Ending
         {

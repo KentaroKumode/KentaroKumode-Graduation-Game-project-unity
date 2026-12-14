@@ -143,9 +143,13 @@ namespace UI.Game2D
             public bool dangerNote;
             /// <summary>選んでいる時に箱の下に出す説明 (改行で行を分ける・null = 板を出さない)。</summary>
             public string note;
+            /// <summary>注釈行ごとの任意色 (null または範囲外は既定の注釈色・代償赤/加護緑の2色分離用)。</summary>
+            public List<Color32> noteColors;
             /// <summary>2 個振りダイスチェック選択肢の仕様 (null = 通常選択肢)。</summary>
             public EventDieCheckSpec? dieCheck;
         }
+
+        public struct BarPip { public string text; public Color32 color; }
 
         public sealed class Btn { public string label, action; public bool primary; }
 
@@ -170,6 +174,8 @@ namespace UI.Game2D
         public List<Color32> lineColors;
         /// <summary>上の帯の値 (航行の数値・左から HP・物資・ゴールド・素材・ターン・捕捉中)。 null か空なら帯を出さない。</summary>
         public List<EventLayout.BarItem> bar;
+        /// <summary>上の帯の右端に並べる進捗ランプ等 (〈門〉の ①血・②秘宝・③金貨 用・null または空なら出さない)。</summary>
+        public List<BarPip> barRightPips;
         /// <summary>選択肢 (null か空 = 右の列を出さず背景を見せる)。</summary>
         public List<Choice> choices;
         public readonly List<Btn> buttons = new List<Btn>();
@@ -363,9 +369,28 @@ namespace UI.Game2D
         private void TopBar(KitPix p, int cell)
         {
             var activeBar = dieOverlay.IsRolling && rollingBar != null && rollingBar.Count > 0 ? rollingBar : bar;
-            if (activeBar == null || activeBar.Count == 0) return;
+            bool hasLeft = activeBar != null && activeBar.Count > 0;
+            bool hasRight = !dieOverlay.IsRolling && barRightPips != null && barRightPips.Count > 0;
+            if (!hasLeft && !hasRight) return;
             Shade(p, EventLayout.BarX, EventLayout.BarY, EventLayout.BarW, EventLayout.BarH, PPlateFill, PGoldDim, alpha: 175, shadow: false);
-            int x = EventLayout.BarX + EventLayout.BarPadX, ty = EventLayout.BarY + EventLayout.TextDy(EventLayout.BarH, cell), right = EventLayout.BarX + EventLayout.BarW - EventLayout.BarPadX;
+            int ty = EventLayout.BarY + EventLayout.TextDy(EventLayout.BarH, cell);
+            int right = EventLayout.BarX + EventLayout.BarW - EventLayout.BarPadX;
+            if (hasRight)
+            {
+                int rx = right;
+                for (int i = barRightPips.Count - 1; i >= 0; i--)
+                {
+                    var pip = barRightPips[i];
+                    if (string.IsNullOrEmpty(pip.text)) continue;
+                    int pw = Game2DJpFont.Width(pip.text);
+                    rx -= pw;
+                    Text(p, pip.text, rx, ty, pip.color);
+                    rx -= 8;
+                }
+                right = Mathf.Max(EventLayout.BarX + EventLayout.BarPadX, rx);
+            }
+            if (!hasLeft) return;
+            int x = EventLayout.BarX + EventLayout.BarPadX;
             foreach (var it in activeBar)
             {
                 int w = EventLayout.BarItemW(it, Game2DJpFont.Advance);
@@ -472,7 +497,11 @@ namespace UI.Game2D
                         int nh = EventLayout.NoteH(nl.Count, LH);
                         bool badNote = c.disabled || c.dangerNote;
                         ShadeSubPane(p, x + 2, y, w - 4, nh, PPlateFill, 214, badNote ? Bad : PGoldDim);
-                        for (int k = 0; k < nl.Count; k++) Text(p, nl[k], x + 2 + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, badNote ? Bad : PNoteTxt);
+                        for (int k = 0; k < nl.Count; k++)
+                        {
+                            var nc = (!badNote && c.noteColors != null && k < c.noteColors.Count) ? c.noteColors[k] : (badNote ? Bad : PNoteTxt);
+                            Text(p, nl[k], x + 2 + EventLayout.NotePadX, y + EventLayout.NotePadY + k * LH, nc);
+                        }
                         y += nh + EventLayout.BoxGap;
                         continue;
                     }
@@ -505,7 +534,10 @@ namespace UI.Game2D
             var txtCol = badNote ? Bad : c.dieCheck.HasValue ? EventDieCheckOverlay.ChkBar : PNoteTxt;
             ShadeSubPane(p, nx, ny, nw, nh, PPlateFill, 226, edgeCol);
             for (int k = 0; k < nl.Count; k++)
-                Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, txtCol);
+            {
+                var nc = (!badNote && !c.dieCheck.HasValue && c.noteColors != null && k < c.noteColors.Count) ? c.noteColors[k] : txtCol;
+                Text(p, Game2DJpFont.Clip(nl[k], nw - EventLayout.NotePadX * 2), nx + EventLayout.NotePadX, ny + EventLayout.NotePadY + k * LH, nc);
+            }
         }
 
         /// <summary>字を打つ: 先に周り 1 dot (8 方向) を暗い縁取り (<see cref="Rim"/>)、 その上に字 (結末の画面の本文と同じ対処)。 戻り値 = 幅。</summary>

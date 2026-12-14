@@ -69,12 +69,14 @@ namespace UI.Game2D.Battle
             if (!t.LoadImage(a.bytes) || t.width != W || t.height != H)
             {
                 Debug.LogWarning($"[BattleBackdrops] {name} を読めない、 か大きさが {W}×{H} でない ({t.width}×{t.height})");
-                Object.Destroy(t); Resources.UnloadAsset(a); return _cache[name] = null;
+                if (Application.isPlaying) Object.Destroy(t); else Object.DestroyImmediate(t);
+                Resources.UnloadAsset(a); return _cache[name] = null;
             }
             var src = t.GetPixels32(); px = new uint[W * H];
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) { var c = src[(H - 1 - y) * W + x]; px[y * W + x] = BattleCanvas.Pack(c.r, c.g, c.b); }      // Texture2D は下の行から
-            Object.Destroy(t); Resources.UnloadAsset(a);
+            if (Application.isPlaying) Object.Destroy(t); else Object.DestroyImmediate(t);
+            Resources.UnloadAsset(a);
             return _cache[name] = px;
         }
     }

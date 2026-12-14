@@ -47,11 +47,11 @@ namespace UI.Game2D
 
         private void Awake() { _inst = this; }
 
-        /// <summary>液晶の中身のカメラを、 イベント・裂け目の前の間も生かす (結末の画面と同じ・シーンの設定で既に入っていれば何もしない)。</summary>
+        /// <summary>液晶の中身のカメラを、 イベント・〈門〉・裂け目の前の間も生かす (結末の画面と同じ・シーンの設定で既に入っていれば何もしない)。</summary>
         private void Start()
         {
             _mv = FindObjectOfType<Game2DMapView>();
-            if (_mv != null && _mv.plotQuad != null) PhaseDirector.AlsoShowFor(_mv.plotQuad.transform, GameManager.GamePhase.EventEncounter, GameManager.GamePhase.RiftChoice);
+            if (_mv != null && _mv.plotQuad != null) PhaseDirector.AlsoShowFor(_mv.plotQuad.transform, GameManager.GamePhase.EventEncounter, GameManager.GamePhase.GateRitual, GameManager.GamePhase.RiftChoice);
         }
 
         private void OnDisable() { if (_inst == this && _shown) HideNow(); else Game2DModal.UnlockScreenInput(this); }

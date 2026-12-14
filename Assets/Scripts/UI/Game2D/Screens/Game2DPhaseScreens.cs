@@ -29,9 +29,10 @@ namespace UI.Game2D
         private bool _rewardSessionOpen;
         private RewardSub _rewardSub;
         private Game2DRewardBoardView.Row _activeRewardRow;
-        private readonly bool[] _gateOffer = new bool[3];
-        private bool _gateRelicPick;
-        private int _gateRelicIdx = -1, _gateRelicPage, _exchangePage;
+        private readonly GateRitualState _gateState = new GateRitualState();
+        private readonly InventoryGridView _gateRelicView = new InventoryGridView();
+        private bool _gateRelicPick, _gateRelicInit;
+        private int _exchangePage;
         private bool _subscribed;
 
         /// <summary>シーンに無ければ付ける (シーンは git 管理外なので、 builder を回していない環境でも動くように)。</summary>
@@ -171,13 +172,15 @@ namespace UI.Game2D
                 else { GameManager.EventKeysByScreen = false; return; }
             }
             var ph = gm.CurrentPhase;
-            // イベント・裂け目の前が出ている間は、 キーも画面が受ける (スクロール・選択肢移動・確定)
+            // イベント・〈門〉・裂け目の前が出ている間は、 キーも画面が受ける (スクロール・選択肢移動・確定)
             bool evKeys = ph == GameManager.GamePhase.EventEncounter && _evLines != null && Game2DEventScreen.Showing && !modal.IsOpen;
             bool riftKeys = ph == GameManager.GamePhase.RiftChoice && Game2DEventScreen.Showing && !modal.IsOpen;
-            GameManager.EventKeysByScreen = evKeys || riftKeys;
+            bool gateKeys = ph == GameManager.GamePhase.GateRitual && !_gateRelicPick && Game2DEventScreen.Showing && !modal.IsOpen;
+            GameManager.EventKeysByScreen = evKeys || riftKeys || gateKeys;
             if (evKeys && !Game2DLoadingScreen.Blocking) EventKeys(gm);
             else if (riftKeys && !Game2DLoadingScreen.Blocking) RiftKeys(gm);
-            if (ph != _shown) { _shown = ph; _dirty = true; _shopTab = Game2DShopView.TabShelf; _robArmed = false; _weaponArmed = -1; _sellPage = 0; _exchangePage = 0; _shopAxis = false; _termDeckView = false; _termPick = TermPick.None; _termDeckPage = 0; modal.ResetDoubleClick(); if (ph != GameManager.GamePhase.Reward) { _rewardSessionOpen = false; _rewardSub = RewardSub.None; _activeRewardRow = null; } if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopInitVisit = true; _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) { _eventResult = null; _eventLogText = null; _eventPostText = null; _eventHasLog = false; _evView.dieOverlay.Clear(); _evView.rollingLines = null; _evView.rollingBar = null; } if (ph == GameManager.GamePhase.GateRitual) { System.Array.Clear(_gateOffer, 0, 3); _gateRelicPick = false; _gateRelicIdx = -1; _gateRelicPage = 0; } }
+            else if (gateKeys && !Game2DLoadingScreen.Blocking) GateKeys(gm);
+            if (ph != _shown) { _shown = ph; _dirty = true; _shopTab = Game2DShopView.TabShelf; _robArmed = false; _weaponArmed = -1; _sellPage = 0; _exchangePage = 0; _shopAxis = false; _termDeckView = false; _termPick = TermPick.None; _termDeckCanvas.ResetView(); modal.ResetDoubleClick(); if (ph != GameManager.GamePhase.Reward) { _rewardSessionOpen = false; _rewardSub = RewardSub.None; _activeRewardRow = null; } if (ph == GameManager.GamePhase.RestStop) _restInitSel = true; if (ph == GameManager.GamePhase.ShopVisit) { _shopInitVisit = true; _shopBuyCount = 0; _shopLine = MerchantWelcome(gm.Run); } if (ph != GameManager.GamePhase.EventEncounter) { _eventResult = null; _eventLogText = null; _eventPostText = null; _eventHasLog = false; _evView.dieOverlay.Clear(); _evView.rollingLines = null; _evView.rollingBar = null; } if (ph == GameManager.GamePhase.GateRitual) { _gateState.Reset(); _gateRelicPick = false; _gateRelicInit = false; _evSelFor = null; } }
             // 画面の外で所持金・HP が変わった時も描き直す (買える品の明暗・副題の数字)
             int coins = gm.Run != null ? gm.Run.coins : 0, hp = gm.Run != null ? gm.Run.playerHP : 0;
             if (coins != _lastCoins || hp != _lastHp) { _lastCoins = coins; _lastHp = hp; if (_open || Game2DEventScreen.Showing) _dirty = true; }
@@ -328,7 +331,7 @@ namespace UI.Game2D
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventPassiveOffers.Count > 0) return EventPassivePick(gm);
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventDiceOffers.Count > 0) return EventDicePick(gm);
             // イベントの「山札から端子を抜く」(2026-11-21): 休憩で抜く時と同じ山札の一覧
-            if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventTerminalRemovals > 0) { _termPick = TermPick.EventRemove; return TerminalDeckList(gm); }
+            if (ph == GameManager.GamePhase.MapNavigation && gm.PendingEventTerminalRemovals > 0) { if (_termPick != TermPick.EventRemove) _termDeckCanvas.ResetView(); _termPick = TermPick.EventRemove; return TerminalDeckList(gm); }
             if (ph == GameManager.GamePhase.MapNavigation && gm.PendingChallengeTiers.Count > 0) return ChallengePick(gm);
             switch (ph)
             {
@@ -413,14 +416,13 @@ namespace UI.Game2D
                 }
                 case GameManager.GamePhase.FloorClear:
                 {
-                    // ボスを倒した直後の場面があれば、 それを先に読ませる (6 層・灰燼の王 → 椅子)。
-                    // 通常層 (AftermathOf == null) は FloorClear 確認窓を挟まず即座に次層ロードへ進める。
-                    string after = Endings.AftermathOf(run);
-                    if (after == null && GameManager.ShouldAutoSkipFloorClear(run, GameHooks.BotDriving, Application.isBatchMode, Application.isPlaying))
+                    // Issue #70 案 A: 4 層灰燼の王撃破後を含め全層で FloorClear 確認窓を挟まず即座に次層ロードへ進める。
+                    if (GameManager.ShouldAutoSkipFloorClear(run, GameHooks.BotDriving, Application.isBatchMode, Application.isPlaying))
                     {
                         gm.ConfirmFloorClear();
                         return null;
                     }
+                    string after = Endings.AftermathOf(run);
                     int relicCnt = CountRelics(run);
                     string stats = "HP " + run.playerHP + "/" + run.playerMaxHP + "  物資 " + run.provision + "/" + run.provisionCap + "  所持金 " + run.coins + "G\n"
                                  + "勝利 " + run.totalWins + " 勝 / 戦闘 " + run.totalBattles + " 戦  秘宝 " + relicCnt + " 個  経過 " + run.totalTurns + " ターン";
@@ -713,8 +715,8 @@ namespace UI.Game2D
                 {
                     case 1: gm.RestHealMore(); break;
                     case 2: if (canForge) gm.RestUpgrade(); break;
-                    case 3: _termPick = TermPick.Rest; _termDeckPage = 0; break;
-                    case 4: _termPick = TermPick.RestUpgrade; _termDeckPage = 0; break;
+                    case 3: _termPick = TermPick.Rest; _termDeckCanvas.ResetView(); break;
+                    case 4: _termPick = TermPick.RestUpgrade; _termDeckCanvas.ResetView(); break;
                     default: gm.RestHeal(); break;
                 }
                 Refresh();
@@ -1430,13 +1432,13 @@ namespace UI.Game2D
                         break;
                     case "deck":
                         _termPick = TermPick.View;
-                        _termDeckPage = 0;
+                        _termDeckCanvas.ResetView();
                         break;
                     case "remove":
                     {
                         int rmPrice = gm.TerminalRemovePrice;
                         bool canRemove = gm.CanRemoveTerminal;
-                        if (canRemove && rmPrice <= run.coins) { _termPick = TermPick.Shop; _termDeckPage = 0; }
+                        if (canRemove && rmPrice <= run.coins) { _termPick = TermPick.Shop; _termDeckCanvas.ResetView(); }
                         else { modal.ShowError(canRemove ? "所持金が足りない" : "これ以上は抜けない"); SetShopDialogue(canRemove ? "「……金が足りないな」" : "「それはもう無い」"); }
                         break;
                     }
@@ -1500,8 +1502,7 @@ namespace UI.Game2D
         //   「山札を見る」で今の山札 (名前ごとの枚数) を頁で送って読める。
 
         private bool _termDeckView;
-        private int _termDeckPage;
-        private const int TermDeckPerPage = 10;      // 升目 5 列 × 2 段
+        private readonly TerminalDeckView _termDeckCanvas = new TerminalDeckView();
 
         private static (string label, Color32 col)[] BuildTerminalCardTags(CombatSystem.TerminalDef t)
         {
@@ -1578,7 +1579,7 @@ namespace UI.Game2D
                 {
                     case "pick": gm.ResolveTerminalReward(Mathf.Clamp(sel, 0, offer.Count - 1)); CompleteRewardSub(); break;
                     case "skip": gm.ResolveTerminalReward(-1); CompleteRewardSub(); break;
-                    case "deck": _termDeckView = true; _termDeckPage = 0; break;
+                    case "deck": _termDeckView = true; _termDeckCanvas.ResetView(); break;
                 }
                 Refresh();
             };
@@ -1594,71 +1595,73 @@ namespace UI.Game2D
 
         private ScreenDef TerminalDeckList(GameManager gm)
         {
-            var run = gm.Run; var deck = run.terminalDeck ?? new List<string>();
-            var counts = new Dictionary<string, int>();
-            foreach (var id in deck) { counts.TryGetValue(id, out int c); counts[id] = c + 1; }
-            var names = new List<string>();
-            bool upPick = _termPick == TermPick.RestUpgrade;
-            foreach (var t in CombatSystem.TerminalCards.All) if (counts.ContainsKey(t.id)) names.Add(t.id);
-            foreach (var id in counts.Keys) if (!names.Contains(id)) names.Add(id);      // 定義に無い名前 (古いセーブなど) も落とさない
-            if (upPick) names.RemoveAll(id => !CombatSystem.TerminalCards.CanUpgrade(id));      // 強化: 強化できる端子だけ
-            int pages = SlicePage(names.Count, TermDeckPerPage, ref _termDeckPage, out int first, out int cnt);
-            var d = New("山札", deck.Count + " 枚 / " + names.Count + " 種", 460);
-            d.tiles = true; d.plate = true; d.cols = 5;      // 店のカードの頁と同じ、 絵の升目 (常設詳細に説明が出る)
-            for (int i = 0; i < cnt; i++)
-            {
-                string id = names[first + i]; var t = CombatSystem.TerminalCards.Get(id);
-                var tu = upPick ? CombatSystem.TerminalCards.Get(CombatSystem.TerminalIds.Upgraded(id)) : null;
-                d.Items.Add(new ModalItem
-                {
-                    name = CombatSystem.TerminalCards.DisplayNameOf(id), value = CombatSystem.TerminalCards.DisplayNameOf(id) + (counts[id] > 1 ? " ×" + counts[id] : ""), tone = t != null ? Game2DTerminalLook.KindColor(t.kind) : (Color32?)null,
-                    desc = tu != null ? "強化すると: " + Game2DTerminalLook.Describe(tu, run) : t != null ? Game2DTerminalLook.Describe(t, run) : null,
-                    art18 = TerminalArt(id, Game2DKit.Dim, false),
-                });
-            }
-            if (names.Count == 0) d.body = "山札は空。";
+            var run = gm.Run;
             bool evRemove = _termPick == TermPick.EventRemove;
-            bool pick = _termPick == TermPick.Shop || _termPick == TermPick.Rest || evRemove || upPick;
-            if (upPick)
+            bool upPick = _termPick == TermPick.RestUpgrade;
+            bool isShopRemove = _termPick == TermPick.Shop;
+
+            TerminalDeckView.Mode mode = upPick ? TerminalDeckView.Mode.RestUpgrade
+                : isShopRemove ? TerminalDeckView.Mode.ShopRemove
+                : evRemove ? TerminalDeckView.Mode.EventRemove
+                : _termPick == TermPick.Rest ? TerminalDeckView.Mode.RestRemove
+                : TerminalDeckView.Mode.View;
+
+            int cost = upPick ? GameManager.TerminalUpgradeCost(run)
+                     : isShopRemove ? gm.TerminalRemovePrice
+                     : 0;
+            string bg = (isShopRemove || _termPick == TermPick.View) ? "shop_bg_counter"
+                      : (_termPick == TermPick.Rest || upPick) ? "rest_bg"
+                      : null;
+
+            _termDeckCanvas.Configure(run, mode, cost, bg);
+            _termDeckCanvas.onBack = () =>
             {
-                d.title = "強化するカードを選ぶ ― 素材 " + GameManager.TerminalUpgradeCost(run);
-                d.buttons.Add(B("強化する", "upgrade", true));
-            }
-            else if (pick)
-            {
-                d.title = _termPick == TermPick.Shop ? "抜くカードを選ぶ ― " + gm.TerminalRemovePrice + "G" : evRemove ? "抜くカードを選ぶ" : "抜くカードを選ぶ ― 休憩";
-                d.buttons.Add(B("抜く", "remove", true));
-            }
-            AddNextPageButton(d, _termDeckPage, pages);
-            d.buttons.Add(B(evRemove ? "抜かない" : "戻る", "back", !pick));
-            // 升目の窓は足元の文の場所を 2 段目が使うので、 注意は決めるボタンの吹き出しで言う
-            if (pick) d.buttons[0].tip = upPick ? "強化したカードは名前に「＋」が付く。 同じ名前が 2 枚あれば 1 枚だけ強化する" : "抜いたカードは、 このランの山札から消える";
-            d.onAction = (a, sel) =>
-            {
-                if (a == "page") _termDeckPage = (_termDeckPage + 1) % pages;
-                else if (a == "back") { if (evRemove) gm.ResolveEventTerminalRemoval(-1); _termDeckView = false; _termPick = TermPick.None; }
-                else if (a == "upgrade" && upPick && sel >= 0 && sel < cnt)
-                {
-                    int at = deck.IndexOf(names[first + sel]);
-                    if (gm.RestUpgradeTerminal(at)) _termPick = TermPick.None;
-                    else modal.ShowError("強化できない (素材が足りない・強化できないカード)");
-                }
-                else if (a == "remove" && pick && sel >= 0 && sel < cnt)
-                {
-                    int at = deck.IndexOf(names[first + sel]);
-                    bool isShopRemove = _termPick == TermPick.Shop;
-                    bool ok = isShopRemove ? gm.ShopRemoveTerminal(at) : evRemove ? gm.ResolveEventTerminalRemoval(at) : gm.RestRemoveTerminal(at);
-                    if (ok)
-                    {
-                        Game2DSfx.Play("gui_out", 0.8f, 0.9f);      // 山札からカード抜き (#221)
-                        _termPick = TermPick.None;
-                        if (isShopRemove) SetShopDialogue("「……1 枚、引き取った」");
-                    }
-                    else modal.ShowError("抜けない (所持金が足りない・山札が手札の枚数を下回る・最後の攻撃のカード)");
-                }
+                if (evRemove) gm.ResolveEventTerminalRemoval(-1);
+                _termDeckView = false;
+                _termPick = TermPick.None;
                 Refresh();
             };
-            return d;
+            _termDeckCanvas.onRemove = (at, _) =>
+            {
+                bool ok = isShopRemove ? gm.ShopRemoveTerminal(at)
+                        : evRemove ? gm.ResolveEventTerminalRemoval(at)
+                        : gm.RestRemoveTerminal(at);
+                if (ok)
+                {
+                    Game2DSfx.Play("gui_out", 0.8f, 0.9f);      // 山札からカード抜き (#221)
+                    _termPick = TermPick.None;
+                    if (isShopRemove) SetShopDialogue("「……1 枚、引き取った」");
+                    Refresh();
+                }
+                else
+                {
+                    modal.ShowError("抜けない (所持金が足りない・山札が手札の枚数を下回る・最後の攻撃のカード)");
+                }
+            };
+            _termDeckCanvas.onUpgrade = (at, _) =>
+            {
+                if (gm.RestUpgradeTerminal(at))
+                {
+                    Game2DSfx.Play("ui_confirm", 0.9f, 1.05f);
+                    _termPick = TermPick.None;
+                    Refresh();
+                }
+                else
+                {
+                    modal.ShowError("強化できない (素材が足りない・強化できないカード)");
+                }
+            };
+
+            return new ScreenDef
+            {
+                id = "terminal_deck",
+                jp = true,
+                bare = true,
+                w = TerminalDeckView.W,
+                h = TerminalDeckView.H,
+                canvas = _termDeckCanvas,
+                onAction = (_, __) => { },      // Esc は TerminalDeckView 自身が受ける
+            };
         }
 
         /// <summary>武器の入れ替え (武器は 1 本だけ・2026-11-11)。 現在武器と新武器を横並び比較表で同時表示する (P-20)。</summary>
@@ -2007,7 +2010,7 @@ namespace UI.Game2D
             v.choiceColWidth = 0;
             v.backdrop = EventScreenView.BackdropName(ev);
             v.title = ev != null ? ev.name : "イベント";
-            v.bar = EventBar(gm); v.pageMark = null; v.lines = allLines;
+            v.bar = EventBar(gm); v.barRightPips = null; v.pageMark = null; v.lines = allLines;
             v.lineColors = resolved && logLineCount > 0 ? BuildEventResultLineColors(allLines, logLineCount) : null;
             v.buttons.Clear(); v.choices = null;
             bool canScroll = allLines.Count > EventPaging.LinesPerPage(Game2DJpFont.LineH);
@@ -2189,6 +2192,7 @@ namespace UI.Game2D
             v.choiceColWidth = 144;
             v.title = "裂け目の前";
             v.bar = null;
+            v.barRightPips = null;
             v.pageMark = null;
             v.lineColors = null;
             v.rollingLines = null;
@@ -2433,217 +2437,665 @@ namespace UI.Game2D
 
         private ScreenDef Reward(GameManager gm) => RewardHub(gm);
 
-        // ── 〈門〉 ──
+        // ── 〈門〉 (Issue #70: 4 段階黒銀 EventScreenView バッファ確定フロー ＋ 10+B4 秘宝奉納ハイブリッド UI) ──
 
-        private const int GateRelicPerPage = 10;
-        private readonly Game2DGateView _gateView = new Game2DGateView();
+        public enum GateStep { Blood = 0, Relic = 1, Transfer = 2, Confirm = 3 }
+
+        /// <summary>〈門〉の 4 段階バッファ確定状態（①〜③は仮選択の保持のみで消費せず、④「門をくぐる」で一括確定）。</summary>
+        public sealed class GateRitualState
+        {
+            public GateStep Step = GateStep.Blood;
+            public bool BloodAccepted;
+            public bool BloodDecided;
+            public int SelectedRelicIndex = -1;
+            public bool RelicDecided;
+            public bool TransferAccepted;
+            public bool TransferDecided;
+
+            public void Reset()
+            {
+                Step = GateStep.Blood;
+                BloodAccepted = false;
+                BloodDecided = false;
+                SelectedRelicIndex = -1;
+                RelicDecided = false;
+                TransferAccepted = false;
+                TransferDecided = false;
+            }
+
+            public void Sanitize(RunState run, List<int> relicCands)
+            {
+                bool ls = run != null && run.lastStandActive;
+                if (ls)
+                {
+                    BloodAccepted = false;
+                    SelectedRelicIndex = -1;
+                    TransferAccepted = false;
+                    return;
+                }
+                int demand = GateBoons.CalcBloodDemand(run != null ? run.playerMaxHP : 0);
+                if (run == null || run.playerMaxHP - demand < 1) BloodAccepted = false;
+                if (SelectedRelicIndex >= 0)
+                {
+                    var owned = run?.ownedPassiveItems;
+                    if (owned == null || SelectedRelicIndex >= owned.Count || relicCands == null || !relicCands.Contains(SelectedRelicIndex))
+                        SelectedRelicIndex = -1;
+                }
+                if (run == null || run.coins < GateBoons.TransferMinGold) TransferAccepted = false;
+            }
+
+            public void ChooseBlood(bool accept) { BloodAccepted = accept; BloodDecided = true; Step = GateStep.Relic; }
+            public void ChooseRelic(int ownedIndex) { SelectedRelicIndex = ownedIndex; RelicDecided = true; Step = GateStep.Transfer; }
+            public void SkipRelic() { SelectedRelicIndex = -1; RelicDecided = true; Step = GateStep.Transfer; }
+            public void ChooseTransfer(bool accept) { TransferAccepted = accept; TransferDecided = true; Step = GateStep.Confirm; }
+            public void RestartFromBlood() { Step = GateStep.Blood; }
+
+            public bool StepBack()
+            {
+                if (Step == GateStep.Confirm) { Step = GateStep.Transfer; return true; }
+                if (Step == GateStep.Transfer) { Step = GateStep.Relic; return true; }
+                if (Step == GateStep.Relic) { Step = GateStep.Blood; return true; }
+                return false;
+            }
+
+            public void CommitTo(GameManager gm)
+            {
+                if (gm == null) return;
+                gm.OfferGateBlood(BloodAccepted);
+                gm.OfferGateRelicAt(SelectedRelicIndex);
+                gm.OfferGateTransfer(TransferAccepted);
+                gm.CompleteGateRitual();
+            }
+        }
+
+        private static readonly Color32 GateCostNoteCol = new Color32(246, 158, 146, 255);
+        private static readonly Color32 GateBoonNoteCol = new Color32(138, 214, 146, 255);
+        private static readonly Color32 GateInfoNoteCol = new Color32(180, 194, 226, 255);
+        private static readonly Color32 GateSkipLineCol = new Color32(162, 168, 196, 255);
+        private static readonly Color32 GateBodyLineCol = new Color32(224, 228, 244, 255);
+        private static readonly Color32 GatePipCurCol   = new Color32(140, 214, 248, 255);
+        private static readonly Color32 GatePipLitCol   = new Color32(236, 240, 255, 255);
+        private static readonly Color32 GatePipDimCol   = new Color32(142, 148, 178, 255);
+
+        private static EventScreenView.BarPip GateStepPip(string label, bool isCurrent, bool decided, bool offered)
+        {
+            if (isCurrent) return new EventScreenView.BarPip { text = "◎" + label, color = GatePipCurCol };
+            if (!decided)  return new EventScreenView.BarPip { text = "○" + label, color = GatePipDimCol };
+            return offered
+                ? new EventScreenView.BarPip { text = "◆" + label, color = GatePipLitCol }
+                : new EventScreenView.BarPip { text = "×" + label, color = GatePipDimCol };
+        }
+
+        private static void AppendColoredParagraph(List<string> lines, List<Color32> colors, string text, Color32 col)
+        {
+            var seg = EventPaging.BuildScrollLines(text, Game2DJpFont.Advance);
+            for (int i = 0; i < seg.Count; i++)
+            {
+                lines.Add(seg[i]);
+                colors.Add(col);
+            }
+        }
+
+        /// <summary>〈門〉4 段階黒銀 <see cref="EventScreenView"/> を構築し、既定の初期選択インデックスを返す（単体テスト・実描画検証共用）。</summary>
+        public static int PopulateGateStepView(
+            EventScreenView v,
+            RunState run,
+            List<int> relicCands,
+            GateRitualState state,
+            int adviceBlood,
+            int adviceRelic,
+            int adviceTransfer,
+            System.Action onOpenRelicPicker,
+            System.Action onCommit,
+            System.Action onStepChanged,
+            System.Action onBag = null,
+            System.Action onStatus = null)
+        {
+            if (v == null || run == null || state == null) return 0;
+            if (relicCands == null) relicCands = new List<int>();
+            state.Sanitize(run, relicCands);
+
+            bool ls = run.lastStandActive;
+            int demand = GateBoons.CalcBloodDemand(run.playerMaxHP);
+            int atkAdd = GateBoons.CalcBloodAtkBonus(demand);
+            bool canBlood = !ls && run.playerMaxHP - demand >= 1;
+            bool canRelic = !ls && relicCands.Count > 0;
+            bool canGold = !ls && run.coins >= GateBoons.TransferMinGold;
+            int sh = GateBoons.CalcTransferShield(run.coins);
+            int ch = GateBoons.CalcTransferCharge(run.coins);
+
+            v.voidPalette = true;
+            v.backdrop = "bg_floor7";
+            v.backdropOffset = default;
+            v.pageMark = null;
+            v.lineColors = null;
+            v.rollingLines = null;
+            v.rollingBar = null;
+            v.dieOverlay.Clear();
+            v.onBag = onBag;
+            v.onStatus = onStatus;
+            v.buttons.Clear();
+
+            var bar = new List<EventLayout.BarItem>(3)
+            {
+                new EventLayout.BarItem { icon = "heart", value = run.playerHP + "/" + run.playerMaxHP },
+                new EventLayout.BarItem { icon = "coin", value = run.coins + "G" },
+            };
+            if (ls || state.Step == GateStep.Confirm)
+                bar.Add(new EventLayout.BarItem { value = "最終確認" });
+            else
+                bar.Add(new EventLayout.BarItem { label = "工程", value = ((int)state.Step + 1) + "/3" });
+            v.bar = bar;
+
+            if (!ls)
+            {
+                v.barRightPips = new List<EventScreenView.BarPip>(3)
+                {
+                    GateStepPip("①血", state.Step == GateStep.Blood, state.BloodDecided, state.BloodAccepted && canBlood),
+                    GateStepPip("②秘宝", state.Step == GateStep.Relic, state.RelicDecided, state.SelectedRelicIndex >= 0 && canRelic),
+                    GateStepPip("③金貨", state.Step == GateStep.Transfer, state.TransferDecided, state.TransferAccepted && canGold),
+                };
+            }
+            else
+            {
+                v.barRightPips = null;
+            }
+
+            if (ls)
+            {
+                v.title = "〈門〉 起動の確認";
+                v.choiceColWidth = 176;
+                v.lines = EventPaging.BuildScrollLines(
+                    "地獄の果てに、大きな円盤が壁へ立てかけられている。\nラストスタンド中は門へ代償を捧げられない。\n追い風なしで門をくぐり、決戦へ踏み込む。",
+                    Game2DJpFont.Advance);
+                v.choices = new List<EventScreenView.Choice>
+                {
+                    new EventScreenView.Choice { name = "門をくぐる", note = "追い風なしで決戦へ進む" },
+                };
+                v.buttons.Add(new EventScreenView.Btn { label = "確定", action = "pick", primary = true });
+                v.hint = "Enter 確定";
+                v.onAction = (a, _) => { if (a == "pick") onCommit?.Invoke(); };
+                return 0;
+            }
+
+            int initSel = 0;
+            switch (state.Step)
+            {
+                case GateStep.Blood:
+                {
+                    v.title = "〈門〉 ① 外縁の再構成";
+                    v.choiceColWidth = 216;
+                    v.lines = EventPaging.BuildScrollLines(
+                        "地獄の果てに、大きな円盤が壁へ立てかけられている。\n横の文が、不思議と読める ── 外縁を再構成するには、生物の血が必要らしい。\n捧げずとも門は動く。",
+                        Game2DJpFont.Advance);
+                    var cOffer = new EventScreenView.Choice
+                    {
+                        name = "血を捧げる",
+                        disabled = !canBlood,
+                        chips = new List<EventChoice.CostChip> { new EventChoice.CostChip { text = "最大HP-" + demand, storm = true, lethal = true } },
+                        note = canBlood
+                            ? "最大HP " + run.playerMaxHP + "→" + Mathf.Max(1, run.playerMaxHP - demand) + " (永久減少)\n決戦中 基礎攻撃 +" + atkAdd
+                            : "最大HPが不足しており、これ以上削れない",
+                        noteColors = canBlood ? new List<Color32> { GateCostNoteCol, GateBoonNoteCol } : null,
+                    };
+                    var cSkip = new EventScreenView.Choice
+                    {
+                        name = "血は捧げず次へ",
+                        note = "追い風なしで次へ（ペナルティなし）",
+                    };
+                    if (adviceBlood != GameHooks.NoAdvice)
+                    {
+                        if (adviceBlood == 1 && canBlood) cOffer.name = "[ULTRA] " + cOffer.name;
+                        else if (adviceBlood == 0) cSkip.name = "[ULTRA] " + cSkip.name;
+                    }
+                    v.choices = new List<EventScreenView.Choice> { cOffer, cSkip };
+                    v.buttons.Add(new EventScreenView.Btn { label = "決める", action = "pick", primary = true });
+                    v.hint = "1〜2 選択 / Enter 決定";
+                    v.onAction = (a, sel) =>
+                    {
+                        if (a != "pick") return;
+                        if (sel == 0)
+                        {
+                            if (!canBlood) return;
+                            state.ChooseBlood(true);
+                        }
+                        else
+                        {
+                            state.ChooseBlood(false);
+                        }
+                        onStepChanged?.Invoke();
+                    };
+                    initSel = state.BloodDecided ? (state.BloodAccepted && canBlood ? 0 : 1) : (canBlood ? 0 : 1);
+                    break;
+                }
+
+                case GateStep.Relic:
+                {
+                    v.title = "〈門〉 ② 起動";
+                    v.choiceColWidth = 216;
+                    bool hasPick = canRelic && state.SelectedRelicIndex >= 0;
+                    string pickDisp = null, pickMeta = null, pickBoon = null;
+                    if (hasPick)
+                    {
+                        string rid = run.ownedPassiveItems[state.SelectedRelicIndex];
+                        var rdata = ItemDatabase.Instance?.GetItem(rid);
+                        GateBoons.ResolveItem(rid, out int rk, out int rt);
+                        pickDisp = ItemDatabase.DisplayNameOf(rdata, rid);
+                        pickMeta = GateBoons.KindLabel(rk) + "・" + GateBoons.TierLabel(rt);
+                        pickBoon = GateBoons.DescribeRelicBoon(rk, rt);
+                    }
+                    string step1Summary = state.BloodAccepted && canBlood
+                        ? "① 血を捧げる印を刻んだ。"
+                        : "① 血は捧げず、先へ進めることにした。";
+                    v.lines = EventPaging.BuildScrollLines(
+                        step1Summary + "\n次の文が浮かぶ ── 門を起動するには、核となる秘宝を 1 つ焚く必要があるらしい。\n焚いた秘宝は失われ、そのタグとレア度に応じた決戦中の加護へ変わる。",
+                        Game2DJpFont.Advance);
+                    var cOffer = new EventScreenView.Choice
+                    {
+                        name = "秘宝を選んで焚く",
+                        disabled = !canRelic,
+                        chips = new List<EventChoice.CostChip>
+                        {
+                            new EventChoice.CostChip { text = hasPick ? "選択中" : (canRelic ? "候補 " + relicCands.Count + "品" : "候補なし") }
+                        },
+                        note = hasPick
+                            ? "選択中: 〈" + pickDisp + "〉(" + pickMeta + ") / 選び直し可\n" + pickBoon
+                            : (canRelic
+                                ? "旅装袋から秘宝を 1 品選び、加護を確認する\n(確定時に選んだ秘宝は失われる)"
+                                : "門へ捧げられる秘宝を持っていない"),
+                        noteColors = hasPick
+                            ? new List<Color32> { GateInfoNoteCol, GateBoonNoteCol }
+                            : (canRelic ? new List<Color32> { GateInfoNoteCol, GateCostNoteCol } : null),
+                    };
+                    var cSkip = new EventScreenView.Choice
+                    {
+                        name = "秘宝は捧げず次へ",
+                        note = hasPick ? "仮選択を外し、秘宝を残したまま次へ（ペナルティなし）" : "秘宝を残したまま次へ（ペナルティなし）",
+                    };
+                    if (adviceRelic != GameHooks.NoAdvice)
+                    {
+                        if (adviceRelic >= 0 && run.ownedPassiveItems != null && adviceRelic < run.ownedPassiveItems.Count && canRelic)
+                            cOffer.name = "[ULTRA] " + cOffer.name;
+                        else if (adviceRelic < 0)
+                            cSkip.name = "[ULTRA] " + cSkip.name;
+                    }
+                    v.choices = new List<EventScreenView.Choice> { cOffer, cSkip };
+                    v.buttons.Add(new EventScreenView.Btn { label = "決める", action = "pick", primary = true });
+                    v.hint = "1〜2 選択 / Enter 決定";
+                    v.onAction = (a, sel) =>
+                    {
+                        if (a != "pick") return;
+                        if (sel == 0)
+                        {
+                            if (!canRelic) return;
+                            onOpenRelicPicker?.Invoke();
+                        }
+                        else
+                        {
+                            state.SkipRelic();
+                            onStepChanged?.Invoke();
+                        }
+                    };
+                    initSel = state.RelicDecided ? (hasPick ? 0 : 1) : (canRelic ? 0 : 1);
+                    break;
+                }
+
+                case GateStep.Transfer:
+                {
+                    v.title = "〈門〉 ③ 転移";
+                    v.choiceColWidth = 216;
+                    string step2Summary;
+                    if (canRelic && state.SelectedRelicIndex >= 0)
+                    {
+                        string rid = run.ownedPassiveItems[state.SelectedRelicIndex];
+                        var rdata = ItemDatabase.Instance?.GetItem(rid);
+                        step2Summary = "② 炉心へ焚く秘宝に〈" + ItemDatabase.DisplayNameOf(rdata, rid) + "〉を選んだ。";
+                    }
+                    else
+                    {
+                        step2Summary = "② 秘宝は捧げず、残したまま先へ進めることにした。";
+                    }
+                    v.lines = EventPaging.BuildScrollLines(
+                        step2Summary + "\n最後の文 ── 転移の瞬間、残りの金貨をすべて注ぎ込めば位相を安定させられる。\n最低 " + GateBoons.TransferMinGold + "G 以上で有効。捧げずとも門は開く。",
+                        Game2DJpFont.Advance);
+                    string transferBoon = ch > 0
+                        ? "各段開始 シールド +" + sh + "・充電 +" + ch
+                        : "各段開始 シールド +" + sh;
+                    var cOffer = new EventScreenView.Choice
+                    {
+                        name = "金貨を捧げる",
+                        disabled = !canGold,
+                        chips = new List<EventChoice.CostChip>
+                        {
+                            new EventChoice.CostChip
+                            {
+                                text = canGold ? run.coins + "G" : run.coins + "/" + GateBoons.TransferMinGold + "G",
+                                storm = !canGold,
+                                lethal = !canGold,
+                            }
+                        },
+                        note = canGold
+                            ? "所持金 " + run.coins + "G → 0G (全額消費)\n" + transferBoon
+                            : "最低 " + GateBoons.TransferMinGold + "G 必要 (現在 " + run.coins + "G)",
+                        noteColors = canGold ? new List<Color32> { GateCostNoteCol, GateBoonNoteCol } : null,
+                    };
+                    var cSkip = new EventScreenView.Choice
+                    {
+                        name = "金貨は捧げず次へ",
+                        note = "金貨を残したまま最終確認へ（ペナルティなし）",
+                    };
+                    if (adviceTransfer != GameHooks.NoAdvice)
+                    {
+                        if (adviceTransfer == 1 && canGold) cOffer.name = "[ULTRA] " + cOffer.name;
+                        else if (adviceTransfer == 0) cSkip.name = "[ULTRA] " + cSkip.name;
+                    }
+                    v.choices = new List<EventScreenView.Choice> { cOffer, cSkip };
+                    v.buttons.Add(new EventScreenView.Btn { label = "決める", action = "pick", primary = true });
+                    v.hint = "1〜2 選択 / Enter 決定";
+                    v.onAction = (a, sel) =>
+                    {
+                        if (a != "pick") return;
+                        if (sel == 0)
+                        {
+                            if (!canGold) return;
+                            state.ChooseTransfer(true);
+                        }
+                        else
+                        {
+                            state.ChooseTransfer(false);
+                        }
+                        onStepChanged?.Invoke();
+                    };
+                    initSel = state.TransferDecided ? (state.TransferAccepted && canGold ? 0 : 1) : (canGold ? 0 : 1);
+                    break;
+                }
+
+                default: // GateStep.Confirm
+                {
+                    v.title = "〈門〉 起動の確認";
+                    v.choiceColWidth = 176;
+                    var lines = new List<string>(6);
+                    var cols = new List<Color32>(6);
+
+                    if (state.BloodAccepted && canBlood)
+                    {
+                        AppendColoredParagraph(lines, cols,
+                            "・① 血を捧げる: 最大HP " + run.playerMaxHP + "→" + Mathf.Max(1, run.playerMaxHP - demand) + " / 決戦中 基礎攻撃 +" + atkAdd,
+                            GateBoonNoteCol);
+                    }
+                    else
+                    {
+                        AppendColoredParagraph(lines, cols,
+                            "・① 血を捧げない: 外縁の追い風なし（最大HP " + run.playerMaxHP + " 保持）",
+                            GateSkipLineCol);
+                    }
+
+                    if (canRelic && state.SelectedRelicIndex >= 0)
+                    {
+                        string rid = run.ownedPassiveItems[state.SelectedRelicIndex];
+                        var rdata = ItemDatabase.Instance?.GetItem(rid);
+                        GateBoons.ResolveItem(rid, out int rk, out int rt);
+                        AppendColoredParagraph(lines, cols,
+                            "・② 〈" + ItemDatabase.DisplayNameOf(rdata, rid) + "〉: " + GateBoons.DescribeRelicBoon(rk, rt),
+                            GateBoonNoteCol);
+                    }
+                    else
+                    {
+                        AppendColoredParagraph(lines, cols,
+                            "・② 秘宝を捧げない: 起動の追い風なし",
+                            GateSkipLineCol);
+                    }
+
+                    if (state.TransferAccepted && canGold)
+                    {
+                        string transferBoon = ch > 0
+                            ? "各段開始 シールド +" + sh + "・充電 +" + ch
+                            : "各段開始 シールド +" + sh;
+                        AppendColoredParagraph(lines, cols,
+                            "・③ 全金貨 " + run.coins + "G: " + transferBoon,
+                            GateBoonNoteCol);
+                    }
+                    else
+                    {
+                        AppendColoredParagraph(lines, cols,
+                            "・③ 金貨を残す: 転移の追い風なし（" + run.coins + "G 保持）",
+                            GateSkipLineCol);
+                    }
+
+                    AppendColoredParagraph(lines, cols,
+                        "門の輪郭が定まった。確定すると代償が支払われ、決戦へ進む。",
+                        GateBodyLineCol);
+
+                    v.lines = lines;
+                    v.lineColors = cols;
+                    v.choices = new List<EventScreenView.Choice>
+                    {
+                        new EventScreenView.Choice { name = "門をくぐる", note = "この内容で代償を確定して進む" },
+                        new EventScreenView.Choice { name = "① からやり直す", note = "仮選択を保持したまま工程 ① から見直す" },
+                    };
+                    v.buttons.Add(new EventScreenView.Btn { label = "確定", action = "pick", primary = true });
+                    bool canScroll = lines.Count > EventPaging.LinesPerPage(Game2DJpFont.LineH);
+                    v.hint = canScroll ? "1〜2 選択 / Enter 確定 / ホイール送り" : "1〜2 選択 / Enter 確定";
+                    v.onAction = (a, sel) =>
+                    {
+                        if (a != "pick") return;
+                        if (sel == 0)
+                        {
+                            onCommit?.Invoke();
+                        }
+                        else
+                        {
+                            state.RestartFromBlood();
+                            onStepChanged?.Invoke();
+                        }
+                    };
+                    initSel = 0;
+                    break;
+                }
+            }
+            return initSel;
+        }
+
+        /// <summary>〈門〉② 秘宝奉納ハイブリッド UI（10 構成 ＋ B4 ボタン）を <see cref="InventoryGridView"/> へ構築する（テスト・実描画検証共用）。</summary>
+        public static void PopulateGateRelicOfferView(
+            InventoryGridView view,
+            RunState run,
+            List<int> relicCands,
+            int currentSelectedIdx,
+            int advisedIdx,
+            System.Action<int> onOffer,
+            System.Action onCancel)
+        {
+            if (view == null || run == null) return;
+            var owned = run.ownedPassiveItems;
+            var offerMap = new Dictionary<string, int>();
+            if (owned != null && relicCands != null)
+            {
+                for (int i = 0; i < relicCands.Count; i++)
+                {
+                    int oi = relicCands[i];
+                    if (oi >= 0 && oi < owned.Count)
+                    {
+                        string id = owned[oi];
+                        if (!string.IsNullOrEmpty(id) && !offerMap.ContainsKey(id))
+                            offerMap[id] = oi;
+                    }
+                }
+            }
+
+            string initialKey = null;
+            if (owned != null && currentSelectedIdx >= 0 && currentSelectedIdx < owned.Count && relicCands != null && relicCands.Contains(currentSelectedIdx))
+                initialKey = owned[currentSelectedIdx];
+            else if (owned != null && relicCands != null && relicCands.Count > 0 && relicCands[0] >= 0 && relicCands[0] < owned.Count)
+                initialKey = owned[relicCands[0]];
+
+            string advisedKey = (owned != null && advisedIdx >= 0 && advisedIdx < owned.Count && relicCands != null && relicCands.Contains(advisedIdx))
+                ? owned[advisedIdx]
+                : null;
+
+            view.ConfigureGateOffer(new InventoryGridView.GateOfferConfig
+            {
+                title = "〈門〉 捧げる秘宝を選ぶ",
+                backdrop = "bg_floor7",
+                initialFocusKey = initialKey,
+                advisedKey = advisedKey,
+                resolveOfferIndex = card =>
+                {
+                    if (card == null || card.kind != ItemCardInfo.Kind.Relic || string.IsNullOrEmpty(card.key)) return -1;
+                    return offerMap.TryGetValue(card.key, out int idx) ? idx : -1;
+                },
+                describeBoon = card =>
+                {
+                    if (card == null || string.IsNullOrEmpty(card.key)) return "";
+                    GateBoons.ResolveItem(card.key, out int rk, out int rt);
+                    return GateBoons.DescribeRelicBoon(rk, rt);
+                },
+                onOffer = onOffer,
+                onCancel = onCancel,
+            });
+            view.ResetView(playAnim: false);
+            view.SetItems(ItemCards.Collect(run));
+            int deckN = run.terminalDeck != null ? run.terminalDeck.Count : 0;
+            view.SetHudStatus(run.playerHP, run.playerMaxHP, run.provision, run.provisionCap, run.coins, run.weaponMaterials, deckN, readOnly: true);
+        }
 
         private ScreenDef Gate(GameManager gm)
         {
             if (_gateRelicPick) return GateRelicPicker(gm);
+
             var run = gm.Run;
-            bool ls = run.lastStandActive;
-            int demand = GameLoop.GateBoons.CalcBloodDemand(run.playerMaxHP);
-            int atkAdd = GameLoop.GateBoons.CalcBloodAtkBonus(demand);
-            bool canBlood = !ls && run.playerMaxHP - demand >= 1;
             var relicCands = gm.GetGateRelicCandidates();
-            bool canRelic = !ls && relicCands.Count > 0;
-            if (!canRelic || _gateRelicIdx >= run.ownedPassiveItems.Count || (_gateRelicIdx >= 0 && !relicCands.Contains(_gateRelicIdx)))
-                _gateRelicIdx = -1;
-            bool canGold = !ls && run.coins >= GameLoop.GateBoons.TransferMinGold;
-            if (!canBlood) _gateOffer[0] = false;
-            if (!canGold) _gateOffer[2] = false;
+            int advBlood = !run.lastStandActive ? Ask(GameHooks.AdviceGateBlood) : GameHooks.NoAdvice;
+            int advRelic = !run.lastStandActive ? Ask(GameHooks.AdviceGateRelic) : GameHooks.NoAdvice;
+            int advTransfer = !run.lastStandActive ? Ask(GameHooks.AdviceGateTransfer) : GameHooks.NoAdvice;
 
-            var v = _gateView;
-            v.playerHp = run.playerHP;
-            v.playerMaxHp = run.playerMaxHP;
-            v.coins = run.coins;
-            v.lastStandActive = ls;
-
-            // ① 外縁の再構成 (血 → 完全な再構成)
-            var a0 = v.altars[0];
-            a0.num = "①";
-            a0.title = "外縁の再構成";
-            a0.subTitle = "血の祭壇";
-            a0.boonHeader = "+ 完全な再構成";
-            a0.canOffer = canBlood;
-            a0.offered = canBlood && _gateOffer[0];
-            a0.statusLabel = !canBlood ? "不可" : (a0.offered ? "捧げる" : "未選択");
-            a0.costText = canBlood
-                ? "最大HP " + run.playerMaxHP + "→" + Mathf.Max(1, run.playerMaxHP - demand) + "\n(-" + demand + " 永久減少)"
-                : (ls ? "ラストスタンド中\n血を捧げられない" : "最大HPが不足\nこれ以上削れない");
-            a0.boonText = "決戦中\n基礎攻撃 +" + atkAdd;
-            a0.actionHint = !canBlood ? "捧げられない" : (a0.offered ? "クリックで切替" : "クリックで捧げる");
-            a0.adviceLabel = null;
-            a0.relicIconId = null;
-            a0.relicRarity = null;
-
-            // ② 起動 (秘宝 1 個 → 完全な起動)
-            var a1 = v.altars[1];
-            a1.num = "②";
-            a1.title = "起動";
-            a1.subTitle = "秘宝の祭壇";
-            a1.boonHeader = "+ 完全な起動";
-            a1.canOffer = canRelic;
-            a1.offered = canRelic && _gateRelicIdx >= 0;
-            a1.statusLabel = !canRelic ? "不可" : (a1.offered ? "捧げる" : "未選択");
-            if (a1.offered)
-            {
-                string rid = run.ownedPassiveItems[_gateRelicIdx];
-                var rdata = ItemDatabase.Instance?.GetItem(rid);
-                GameLoop.GateBoons.ResolveItem(rid, out int rk, out int rt);
-                a1.relicIconId = rdata != null ? rdata.id : rid;
-                a1.relicRarity = rdata != null ? rdata.rarity : (ItemRarity?)null;
-                a1.costText = "〈" + ItemDatabase.DisplayNameOf(rdata, rid) + "〉\n" + GameLoop.GateBoons.KindLabel(rk) + "・" + GameLoop.GateBoons.TierLabel(rt) + " を失う";
-                a1.boonText = GameLoop.GateBoons.DescribeRelicBoon(rk, rt);
-                a1.actionHint = "クリックで秘宝変更";
-            }
-            else
-            {
-                a1.relicIconId = null;
-                a1.relicRarity = null;
-                a1.costText = canRelic
-                    ? "所持秘宝 1 個を捧げる\n(候補 " + relicCands.Count + " 品)"
-                    : (ls ? "ラストスタンド中\n秘宝を捧げられない" : "捧げられる秘宝なし");
-                if (canRelic && relicCands.Count > 0)
+            _evBuilt = true;
+            string selKey = "gate:" + (run.lastStandActive ? "ls" : ((int)_gateState.Step).ToString());
+            int initSel = PopulateGateStepView(
+                _evView,
+                run,
+                relicCands,
+                _gateState,
+                advBlood,
+                advRelic,
+                advTransfer,
+                onOpenRelicPicker: () =>
                 {
-                    int bestIdx = relicCands[0], bestTier = -1, bestKind = 0;
-                    for (int ci = 0; ci < relicCands.Count; ci++)
-                    {
-                        GameLoop.GateBoons.ResolveItem(run.ownedPassiveItems[relicCands[ci]], out int ck, out int ct);
-                        if (ct > bestTier) { bestTier = ct; bestKind = ck; bestIdx = relicCands[ci]; }
-                    }
-                    a1.boonText = "例:" + GameLoop.GateBoons.DescribeRelicBoon(bestKind, bestTier);
-                }
-                else
+                    _gateRelicPick = true;
+                    _gateRelicInit = true;
+                    Game2DSfx.Play("ui_open");
+                    Refresh();
+                },
+                onCommit: () =>
                 {
-                    a1.boonText = "タグ×レア度に応じた\n決戦の加護を得る";
-                }
-                a1.actionHint = canRelic ? "クリックで秘宝選択" : "捧げられない";
-            }
-            a1.adviceLabel = null;
+                    _gateState.CommitTo(gm);
+                    Refresh();
+                },
+                onStepChanged: () =>
+                {
+                    _evView.scrollLine = 0;
+                    Refresh();
+                },
+                onBag: () => OpenBag(gm),
+                onStatus: () => OpenStatus(gm));
 
-            // ③ 転移 (金貨全額 → 完全な転移)
-            int sh = GameLoop.GateBoons.CalcTransferShield(run.coins);
-            int ch = GameLoop.GateBoons.CalcTransferCharge(run.coins);
-            var a2 = v.altars[2];
-            a2.num = "③";
-            a2.title = "転移";
-            a2.subTitle = "金貨の祭壇";
-            a2.boonHeader = "+ 完全な転移";
-            a2.canOffer = canGold;
-            a2.offered = canGold && _gateOffer[2];
-            a2.statusLabel = !canGold ? (ls ? "不可" : "不足") : (a2.offered ? "捧げる" : "未選択");
-            a2.costText = canGold
-                ? "全金貨 " + run.coins + "G 消費\n(最低 " + GameLoop.GateBoons.TransferMinGold + "G〜)"
-                : (ls ? "ラストスタンド中\n金貨を捧げられない" : "最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要\n(現在 " + run.coins + "G)");
-            a2.boonText = canGold
-                ? (ch > 0 ? "各段開始 シールド+" + sh + "\n・充電 +" + ch : "各段開始 シールド+" + sh)
-                : "最低 " + GameLoop.GateBoons.TransferMinGold + "G 以上で\n各段シールド＆充電";
-            a2.actionHint = !canGold ? "捧げられない" : (a2.offered ? "クリックで切替" : "クリックで捧げる");
-            a2.adviceLabel = null;
-            a2.relicIconId = null;
-            a2.relicRarity = null;
-
-            if (!ls && AdviceAllowed)
+            if (_evSelFor != selKey)
             {
-                int g1 = Ask(GameHooks.AdviceGateBlood), g2 = Ask(GameHooks.AdviceGateRelic), g3 = Ask(GameHooks.AdviceGateTransfer);
-                if (g1 != GameHooks.NoAdvice && canBlood) a0.adviceLabel = g1 == 1 ? "ULTRA:捧" : "ULTRA:拒";
-                if (g2 != GameHooks.NoAdvice && canRelic) a1.adviceLabel = g2 >= 0 && g2 < run.ownedPassiveItems.Count ? "ULTRA:捧" : "ULTRA:拒";
-                if (g3 != GameHooks.NoAdvice && canGold) a2.adviceLabel = g3 == 1 ? "ULTRA:捧" : "ULTRA:拒";
+                _evSelFor = selKey;
+                _evView.scrollLine = 0;
+                _evView.ResetSelection(initSel);
+            }
+            return null;
+        }
+
+        private void GateKeys(GameManager gm)
+        {
+            if (Game2DTutorial.Blocking || _evView.choices == null || _evView.choices.Count == 0) return;
+            var v = _evView;
+            int vis = EventPaging.LinesPerPage(Game2DJpFont.LineH);
+            bool space = Input.GetKeyDown(KeyCode.Space);
+            if (space) GameManager.ScreenUsedSpaceFrame = Time.frameCount;
+            bool confirm = space || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+
+            if (Input.GetKeyDown(KeyCode.I)) { Game2DSfx.Play("ui_click"); OpenBag(gm); return; }
+            if (Input.GetKeyDown(KeyCode.C)) { Game2DSfx.Play("ui_click"); OpenStatus(gm); return; }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (gm.Run != null && !gm.Run.lastStandActive && _gateState.StepBack())
+                {
+                    Game2DSfx.Play("ui_click");
+                    Refresh();
+                }
+                return;
             }
 
-            v.onAltarClick = idx =>
-            {
-                if (idx == 0)
-                {
-                    if (canBlood) { _gateOffer[0] = !_gateOffer[0]; Game2DSfx.Play("ui_click"); }
-                    else modal.ShowError("これ以上血を捧げられない");
-                }
-                else if (idx == 1)
-                {
-                    if (canRelic) { _gateRelicPick = true; _gateRelicPage = 0; Game2DSfx.Play("ui_open"); }
-                    else modal.ShowError("捧げられる秘宝が無い");
-                }
-                else if (idx == 2)
-                {
-                    if (canGold) { _gateOffer[2] = !_gateOffer[2]; Game2DSfx.Play("ui_click"); }
-                    else modal.ShowError("最低 " + GameLoop.GateBoons.TransferMinGold + "G 必要");
-                }
-                Refresh();
-            };
-            v.onConfirm = () =>
-            {
-                gm.OfferGateBlood(_gateOffer[0]);
-                gm.OfferGateRelicAt(_gateRelicIdx);
-                gm.OfferGateTransfer(_gateOffer[2]);
-                gm.CompleteGateRitual();
-                Refresh();
-            };
+            bool pu = Input.GetKeyDown(KeyCode.PageUp), pd = Input.GetKeyDown(KeyCode.PageDown);
+            bool lf = Input.GetKeyDown(KeyCode.LeftArrow), rt = Input.GetKeyDown(KeyCode.RightArrow);
+            if (pu || pd) { if (v.ScrollBy(pu ? -vis : vis)) { Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); } return; }
+            if (lf || rt) { if (v.ScrollBy(lf ? -1 : 1)) { Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); } return; }
 
-            return AttachBag(new ScreenDef
+            bool up = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W);
+            bool dn = Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S);
+            if (up || dn)
             {
-                id = "phase",
-                jp = true,
-                title = "〈門〉",
-                w = Game2DLayout.Width,
-                h = Game2DLayout.Height,
-                plate = true,
-                bare = true,
-                canvas = v,
-            }, gm, 11, statusBesideBag: true);
+                int next = Mathf.Clamp(v.sel + (up ? -1 : 1), 0, v.choices.Count - 1);
+                if (next != v.sel) { v.sel = next; Game2DSfx.Play("ui_hover", 0.7f); Game2DEventScreen.MarkDirty(); }
+                return;
+            }
+            for (int i = 0; i < Mathf.Min(v.choices.Count, 9); i++)
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i) || Input.GetKeyDown(KeyCode.Keypad1 + i))
+                {
+                    if (v.sel != i) { v.sel = i; Game2DSfx.Play("ui_click"); Game2DEventScreen.MarkDirty(); }
+                    return;
+                }
+            }
+            if (confirm && v.sel >= 0 && v.sel < v.choices.Count)
+            {
+                if (v.choices[v.sel].disabled) { Game2DSfx.Error(); return; }
+                Game2DSfx.Play("ui_confirm");
+                v.onAction?.Invoke("pick", v.sel);
+            }
         }
 
         private ScreenDef GateRelicPicker(GameManager gm)
         {
             var run = gm.Run;
-            var cands = gm.GetGateRelicCandidates();
-            int pages = SlicePage(cands.Count, GateRelicPerPage, ref _gateRelicPage, out int first, out int cnt);
-            var d = New("〈門〉② 捧げる秘宝を選ぶ", "所持秘宝 " + cands.Count + " 品", 460);
-            d.cols = 2;
-            d.body = "1 個選んで捧げると、 タグ×レア度に応じた〈完全な起動〉を得る (捧げた秘宝は失われる)。";
-            d.bodyLines = 1;
-
-            for (int i = 0; i < cnt; i++)
+            var relicCands = gm.GetGateRelicCandidates();
+            if (_gateRelicInit)
             {
-                int ownedIdx = cands[first + i];
-                string id = run.ownedPassiveItems[ownedIdx];
-                var data = ItemDatabase.Instance?.GetItem(id);
-                GameLoop.GateBoons.ResolveItem(id, out int rk, out int rt);
-                d.Items.Add(new ModalItem
-                {
-                    name = ItemDatabase.DisplayNameOf(data, id),
-                    checkState = ownedIdx == _gateRelicIdx,
-                    icon = data != null ? data.id : id,
-                    rarity = data != null ? data.rarity : (ItemRarity?)null,
-                    value = GameLoop.GateBoons.KindLabel(rk) + "・" + GameLoop.GateBoons.TierLabel(rt),
-                    desc = "【完全な起動】" + GameLoop.GateBoons.DescribeRelicBoon(rk, rt)
-                         + "\n【失う効果】" + (data?.description ?? ""),
-                });
+                _gateRelicInit = false;
+                int advRelic = !run.lastStandActive ? Ask(GameHooks.AdviceGateRelic) : GameHooks.NoAdvice;
+                PopulateGateRelicOfferView(
+                    _gateRelicView,
+                    run,
+                    relicCands,
+                    _gateState.SelectedRelicIndex,
+                    advRelic,
+                    onOffer: ownedIdx =>
+                    {
+                        _gateState.ChooseRelic(ownedIdx);
+                        _gateRelicPick = false;
+                        _evSelFor = null;
+                        Refresh();
+                    },
+                    onCancel: () =>
+                    {
+                        _gateRelicPick = false;
+                        Refresh();
+                    });
             }
-
-            d.buttons.Add(B("この秘宝を捧げる", "pick", true));
-            d.buttons.Add(B("捧げない (拒む)", "none"));
-            AddNextPageButton(d, _gateRelicPage, pages);
-            d.buttons.Add(B("戻る", "back"));
-            d.footer = "捧げない場合は秘宝を残したまま進む";
-            d.onAction = (a, sel) =>
+            return new ScreenDef
             {
-                if (a == "pick" && sel >= 0 && sel < cnt)
-                {
-                    _gateRelicIdx = cands[first + sel];
-                    _gateRelicPick = false;
-                }
-                else if (a == "none")
-                {
-                    _gateRelicIdx = -1;
-                    _gateRelicPick = false;
-                }
-                else if (a == "page") _gateRelicPage = (_gateRelicPage + 1) % pages;
-                else if (a == "back") _gateRelicPick = false;
-                Refresh();
+                id = "gate_relic_offer",
+                jp = true,
+                bare = true,
+                openPitch = 0.85f,
+                w = Game2DLayout.Width,
+                h = Game2DLayout.Height,
+                canvas = _gateRelicView,
             };
-            return d;
         }
     }
 }

@@ -277,27 +277,30 @@ namespace AutoTest.EditorTests
             Assert.That(Game2DBgm.ShouldForceRestartFloorClear(Game2DBgm.FloorClear, loadingShowing: true,  loadingIsDescent: true,  descentSerial: 5, lastPlayedDescentSerial: 4), Is.True);
         }
 
-        // ── 7. FloorClear 自動スキップ＆4層灰燼の王真実ルート (AshThroneMoment) 維持 ──
+        // ── 7. FloorClear 自動スキップ（案 A: 4 層灰燼の王含む全層スキップ＆End3 の AshThroneMoment 維持） ──
 
         [Test]
-        public void FloorClearAutoSkip_SkipsNormalFloors_PreservesAshThroneMoment_AndGuardsBotBatchEditMode()
+        public void FloorClearAutoSkip_SkipsAllFloorsIncludingAshKing_PreservesEnd3AshThroneMoment_AndGuardsBotBatchEditMode()
         {
             var normalRun = new RunState { currentFloor = 1, lastBossId = BossIds.Layer1Goblin };
             Assert.That(Endings.AftermathOf(normalRun), Is.Null);
             Assert.That(GameManager.ShouldAutoSkipFloorClear(normalRun, botDriving: false, isBatchMode: false, isPlaying: true), Is.True);
 
-            // 3 層審判官・裏ボス・序層・2 層ボスも AftermathOf == null のためスキップ対象
-            foreach (var bossId in new[] { "", BossIds.FarmBoss, BossIds.Layer3Goblin, BossIds.Layer3Marsh, BossIds.Layer3Mirror, BossIds.Layer5Judgment, BossIds.Layer5Hidden })
+            // 序層〜第 3 層・第 4 層灰燼の王を含む全層が自動スキップ対象
+            foreach (var bossId in new[] { "", BossIds.FarmBoss, BossIds.Layer3Goblin, BossIds.Layer3Marsh, BossIds.Layer3Mirror, BossIds.Layer5Judgment, BossIds.Layer5Hidden, BossIds.Layer6Ash })
             {
                 var r = new RunState { lastBossId = bossId };
-                Assert.That(GameManager.ShouldAutoSkipFloorClear(r, false, false, true), Is.True, $"通常層スキップ失敗: {bossId}");
+                Assert.That(Endings.AftermathOf(r), Is.Null, $"AftermathOf が null であること: {bossId}");
+                Assert.That(GameManager.ShouldAutoSkipFloorClear(r, false, false, true), Is.True, $"全層スキップ失敗: {bossId}");
             }
 
-            // 4 層灰燼の王の真実ルート (AshThroneMoment) は絶対にスキップしない
+            // 4 層灰燼の王の真実ルートも案 A により FloorClear 確認窓をスキップする一方、End3（灰の玉座）冒頭の AshThroneMoment は維持される
             var ashRun = new RunState { currentFloor = 4, lastBossId = BossIds.Layer6Ash };
-            Assert.That(Endings.AftermathOf(ashRun), Is.EqualTo(Endings.AshThroneMoment));
-            Assert.That(GameManager.ShouldAutoSkipFloorClear(ashRun, botDriving: false, isBatchMode: false, isPlaying: true), Is.False,
-                "4 層灰燼の王の真実ルート (AshThroneMoment) が誤ってスキップされている");
+            Assert.That(Endings.AftermathOf(ashRun), Is.Null);
+            Assert.That(GameManager.ShouldAutoSkipFloorClear(ashRun, botDriving: false, isBatchMode: false, isPlaying: true), Is.True,
+                "案 A: 4 層灰燼の王撃破後も FloorClear は全層スキップする");
+            Assert.That(Endings.End3.body, Does.StartWith(Endings.AshThroneMoment),
+                "End3（灰の玉座）の冒頭 AshThroneMoment は改変せず保持されていること");
 
             // BOT / バッチ / EditMode (非再生) / null ではスキップしない (既存遷移互換)
             Assert.That(GameManager.ShouldAutoSkipFloorClear(normalRun, botDriving: true,  isBatchMode: false, isPlaying: true),  Is.False);

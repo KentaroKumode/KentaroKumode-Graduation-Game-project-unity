@@ -16,14 +16,13 @@ namespace GameLoop
     {
         /// <summary>
         /// FloorClear 画面（層のクリア確認窓）をスキップして即座に次層へ進むべきか。
-        /// 4 層・灰燼の王の真実ルート（<see cref="Endings.AftermathOf"/> 非 null）は必ず表示を維持しスキップしない。
+        /// 案 A（Issue #70）により、4 層・灰燼の王撃破後の真実ルートを含め全層で FloorClear 確認窓を挟まず即座に次層降下へ進める。
         /// BOT 駆動・バッチモード・非再生時（EditMode テスト等）は既存のステート遷移互換を保つためスキップしない。
         /// </summary>
         public static bool ShouldAutoSkipFloorClear(RunState run, bool botDriving, bool isBatchMode, bool isPlaying)
         {
             if (botDriving || isBatchMode || !isPlaying) return false;
-            if (run == null) return false;
-            return Endings.AftermathOf(run) == null;
+            return run != null;
         }
 
         /// <summary>フロアクリア確認→次フロアへ</summary>

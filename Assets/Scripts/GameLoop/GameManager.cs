@@ -672,9 +672,10 @@ namespace GameLoop
                 return;
             }
 
-            // 〈門〉の 3 工程 (1=血 / 2=遺物 / 3=転移、 Space=残りを拒んで確定)
+            // 〈門〉の 3 工程 (1=血 / 2=遺物 / 3=転移、 Space=残りを拒んで確定。画面側が受けている間は読まない)
             if (CurrentPhase == GamePhase.GateRitual)
             {
+                if (EventKeysByScreen) return;
                 if (Input.GetKeyDown(KeyCode.Alpha1) && !gateBloodResolved)
                 {
                     OfferGateBlood(true);
