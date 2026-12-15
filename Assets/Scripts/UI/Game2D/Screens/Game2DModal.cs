@@ -296,6 +296,13 @@ namespace UI.Game2D
         /// ギャラリーの画面 (<see cref="Game2DGalleryScreen"/>・2026-11-17) を出している間と閉じたフレームも true (Esc で入口 → タイトルへ戻った同じ Esc で設定の窓を開かない)。</remarks>
         public static bool Active { get => _active || Game2DTutorial.Blocking || Game2DEventScreen.Showing || Game2DGalleryScreen.Blocking || Game2DTicketSelectScreen.Blocking || Game2DResumeScreen.Blocking; private set => _active = value; }
         private static bool _active;
+        private static Game2DModal _inst;
+        /// <summary>現在表示中のモーダルインスタンス (無ければ null)。</summary>
+        public static Game2DModal ActiveInstance => _inst != null && _inst._open ? _inst : null;
+        /// <summary>現在モーダル内に表示中の IModalCanvas (無ければ null)。</summary>
+        public static IModalCanvas ActiveCanvas => _inst != null && _inst._open && _inst._def != null ? _inst._def.canvas : null;
+        /// <summary>現在モーダルの左上座標 (480×270 格子 dot)。</summary>
+        public static Vector2Int ActiveWindowOrigin => _inst != null && _inst._open ? new Vector2Int(_inst._px, _inst._py) : Vector2Int.zero;
         private static readonly HashSet<object> _screenBlockOwners = new HashSet<object>();
         private int _closeFrame = -1;
 
@@ -303,6 +310,7 @@ namespace UI.Game2D
         private static void ResetStatics()
         {
             _active = false;
+            _inst = null;
             _screenBlockOwners.Clear();
             _haloCache.Clear();
             _portraitCache.Clear();
@@ -322,7 +330,7 @@ namespace UI.Game2D
             {
                 var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                 if (t.LoadImage(ta.bytes) && t.width > 0 && t.height > 0) s = KitSrc.From(t);
-                Destroy(t);
+                if (Application.isPlaying) Destroy(t); else DestroyImmediate(t);
                 Resources.UnloadAsset(ta);
             }
             _portraitCache[name] = s;
@@ -409,8 +417,10 @@ namespace UI.Game2D
             var ri = go.AddComponent<RawImage>(); ri.raycastTarget = false; ri.enabled = false;
         }
 
+        private void Awake() { _inst = this; }
+        private void OnEnable() { _inst = this; }
         private void OnDisable() { _open = false; Active = false; _confirm = null; ResetDoubleClick(); UnlockScreenInput(this); }
-        private void OnDestroy() { if (_tex != null) Destroy(_tex); _open = false; Active = false; _confirm = null; ResetDoubleClick(); UnlockScreenInput(this); }
+        private void OnDestroy() { if (_inst == this) _inst = null; if (_tex != null) Destroy(_tex); _open = false; Active = false; _confirm = null; ResetDoubleClick(); UnlockScreenInput(this); }
 
         private void ClearHitRects(bool keepSliderDrag)
         {
@@ -696,6 +706,12 @@ namespace UI.Game2D
             if (hh != _hoverHead) { _hoverHead = hh; _dirty = true; }
             string tm = TermText.At(_termR, Mathf.FloorToInt(d.x - _px), Mathf.FloorToInt(d.y - _py), out var ta);
             if (tm != _termHover) { _termHover = tm; _termHoverAt = ta; _dirty = true; }
+            if (_termHover != null)
+            {
+                bool allowLeftTerm = _def != null && !_def.cards && hr < 0 && hb < 0 && ht < 0;
+                if (TermText.TryOpenTopicOnInput(_termHover, allowLeftTerm))
+                    return;
+            }
             if (_def.canvas != null)
             {
                 var cv = _def.canvas;
@@ -1282,7 +1298,7 @@ namespace UI.Game2D
                     if (hasFoot) DrawTileFootBanner(ov, foot, _toast.Length > 0, _def);
                     if (btip) ItemTip(ov, bTip, bAt);
                     if (htip) ItemTip(ov, hTip, hAt);
-                    if (_termHover != null) TermText.Tip(ov, _termHover, _termHoverAt);
+                    if (_termHover != null) TermText.Tip(ov, _termHover, _termHoverAt, allowLeftClick: true);
                     for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = ov.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
                 }
             }
@@ -2191,7 +2207,7 @@ namespace UI.Game2D
             }
             if (d.cards) { FinishCards(p, d); return; }
             if (_confirm != null) { DimPixels(p, 0.45f); DrawConfirmOverlay(p, d.w, d.h); }
-            else if (_termHover != null) TermText.Tip(p, _termHover, _termHoverAt);
+            else if (_termHover != null) TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: _hoverRow < 0 && _hoverBtn < 0 && _hoverTab < 0);
             p.Apply(_tex);
         }
     }

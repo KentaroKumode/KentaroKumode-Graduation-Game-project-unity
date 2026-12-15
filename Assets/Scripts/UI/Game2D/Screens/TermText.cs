@@ -15,6 +15,13 @@ namespace UI.Game2D
         public static readonly Color32 Col = new Color32(0x96, 0xc8, 0xa4, 255);
         /// <summary>ホバー可能用語の点線下線色 (A-11: CRT・暗いカード上でも視認できる明度へ底上げ)。</summary>
         public static readonly Color32 UnderlineCol = new Color32(0x8c, 0xc2, 0x9c, 255);
+        /// <summary>ホバー中の用語ハイライト色 (薄い緑青反転＋明下線)。</summary>
+        public static readonly Color32 HoverTintCol = new Color32(0x96, 0xc8, 0xa4, 255);
+        public static readonly Color32 HoverUnderlineCol = new Color32(0xd4, 0xf8, 0xdc, 255);
+        private static readonly Color32 FooterCol = new Color32(0xb8, 0xa8, 0x86, 255);
+        private static readonly Color32 FooterRuleCol = new Color32(0x4c, 0x42, 0x32, 255);
+        private const string FooterClickOrRight = "クリック / 右クリックで仕組みを見る";
+        private const string FooterRightOnly = "右クリックで仕組みを見る";
         private const int TipW = 200, TipAvoidW = 152, Pad = 4;
 
         /// <summary>1× dot 用語の直下に 1px 点線下線を引く (行間 1px 空けて次行へ干渉しない位置)。</summary>
@@ -74,20 +81,74 @@ namespace UI.Game2D
             return null;
         }
 
+        /// <summary>ホバー中の用語領域に薄い背景反転＋明下線を描いて「触れる語」であることを視認化する。</summary>
+        public static void DrawHoverHighlight(KitPix p, RectInt anchor)
+        {
+            if (p == null || anchor.width <= 0 || anchor.height <= 0) return;
+            int x0 = Mathf.Max(0, anchor.x - 1), y0 = Mathf.Max(0, anchor.y);
+            int x1 = Mathf.Min(p.w, anchor.xMax + 1), y1 = Mathf.Min(p.h, anchor.yMax);
+            if (x1 <= x0 || y1 <= y0) return;
+            int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+            bool opaqueCanvas = p.px[(p.h - 1 - cy) * p.w + cx].a >= 240;
+            if (opaqueCanvas)
+            {
+                for (int py = y0; py < y1; py++)
+                {
+                    int row = (p.h - 1 - py) * p.w;
+                    for (int px = x0; px < x1; px++)
+                    {
+                        var d = p.px[row + px];
+                        p.px[row + px] = new Color32(
+                            (byte)(d.r + (HoverTintCol.r - d.r) * 24 / 100),
+                            (byte)(d.g + (HoverTintCol.g - d.g) * 24 / 100),
+                            (byte)(d.b + (HoverTintCol.b - d.b) * 24 / 100), 255);
+                    }
+                }
+            }
+            int uy = Mathf.Clamp(anchor.y + Game2DJpFont.Cell, 0, p.h - 1);
+            p.Rect(anchor.x, uy, anchor.width, 1, HoverUnderlineCol);
+        }
+
+        /// <summary>
+        /// ホバー中の用語に対して右クリック（<paramref name="allowLeftClick"/> 時は左クリックも可）を検知し、
+        /// 対応する手引き節をスポットライト付きで開く。消費したら true（背後UIへの貫通を防ぐ）。
+        /// </summary>
+        public static bool TryOpenTopicOnInput(string hoveredTerm, bool allowLeftClick)
+        {
+            if (string.IsNullOrEmpty(hoveredTerm) || Application.isBatchMode || GameLoop.GameHooks.BotDriving || Game2DTutorial.Blocking)
+                return false;
+            bool triggered = Input.GetMouseButtonDown(1) || (allowLeftClick && Input.GetMouseButtonDown(0));
+            if (!triggered) return false;
+            string topic = KeywordGlossary.TopicOf(hoveredTerm);
+            if (string.IsNullOrEmpty(topic)) return false;
+            return Game2DTutorial.OpenTopic(topic, withFocus: true);
+        }
+
         /// <summary>用語の説明の吹き出し。 anchor (用語の位置) の下に、 作図面の中へ収まるように置く。</summary>
-        public static void Tip(KitPix p, string term, RectInt anchor) => Tip(p, term, anchor, default);
+        public static void Tip(KitPix p, string term, RectInt anchor, bool allowLeftClick = false)
+            => Tip(p, term, anchor, default, allowLeftClick);
 
         /// <summary>用語の説明の吹き出し。<paramref name="avoid"/> が指定されている場合はそのカード本体を避けて横側または上下余白へ配置する (B-3)。</summary>
-        public static void Tip(KitPix p, string term, RectInt anchor, RectInt avoid)
+        public static void Tip(KitPix p, string term, RectInt anchor, RectInt avoid, bool allowLeftClick = false)
         {
             string desc = KeywordGlossary.Explain(term);
             if (string.IsNullOrEmpty(desc)) return;
+            DrawHoverHighlight(p, anchor);
             int LH = Game2DJpFont.LineH;
             bool hasAvoid = avoid.width > 0 && avoid.height > 0;
             int wrapW = hasAvoid ? TipAvoidW : TipW;
             var lines = Game2DJpFont.Lines(desc, wrapW);
-            int w = 0; foreach (var l in lines) w = Mathf.Max(w, Game2DJpFont.Width(l));
-            w += 2 * Pad; int h = lines.Count * LH + 2 * Pad;
+            bool hasTopic = !string.IsNullOrEmpty(KeywordGlossary.TopicOf(term));
+            List<string> footLines = null;
+            if (hasTopic)
+                footLines = Game2DJpFont.Lines(allowLeftClick ? FooterClickOrRight : FooterRightOnly, wrapW);
+            int w = 0;
+            foreach (var l in lines) w = Mathf.Max(w, Game2DJpFont.Width(l));
+            if (footLines != null)
+                foreach (var fl in footLines) w = Mathf.Max(w, Game2DJpFont.Width(fl));
+            w += 2 * Pad;
+            int footH = footLines != null && footLines.Count > 0 ? 4 + footLines.Count * LH : 0;
+            int h = lines.Count * LH + footH + 2 * Pad;
             int x, y;
             if (hasAvoid)
             {
@@ -117,6 +178,13 @@ namespace UI.Game2D
             }
             p.TipBox(x, y, w, h, Game2DKit.Dark, Game2DKit.K5bGoldMid);
             for (int i = 0; i < lines.Count; i++) Game2DJpFont.Draw(p, lines[i], x + Pad, y + Pad + i * LH, Game2DKit.Ink);
+            if (footLines != null && footLines.Count > 0)
+            {
+                int fy = y + Pad + lines.Count * LH;
+                p.Rect(x + Pad, fy + 1, w - 2 * Pad, 1, FooterRuleCol);
+                for (int i = 0; i < footLines.Count; i++)
+                    Game2DJpFont.Draw(p, footLines[i], x + Pad, fy + 4 + i * LH, FooterCol);
+            }
         }
     }
 }

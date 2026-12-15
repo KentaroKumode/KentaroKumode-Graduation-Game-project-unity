@@ -55,6 +55,7 @@ namespace UI.Game2D
         private int _hover = -1;
         private int _hoverBtn = -1;
         private bool _hoverToggle;
+        private bool _hoverHelp;
         private bool _preferFirst = true;
 
         private int _relicRowTop;
@@ -81,7 +82,10 @@ namespace UI.Game2D
         // 当たり判定キャッシュ (Draw で更新)
         private readonly List<HitSlot> _hitSlots = new List<HitSlot>(48);
         private readonly List<HitBtn> _hitBtns = new List<HitBtn>(4);
-        private RectInt _toggleR, _toggleSimR, _toggleDetR, _folioBodyR, _relicAreaR, _consAreaR, _pouchAreaR;
+        private RectInt _toggleR, _toggleSimR, _toggleDetR, _folioBodyR, _relicAreaR, _consAreaR, _pouchAreaR, _helpR;
+
+        /// <summary>手引きスポットライト用: [簡易|詳細] トグルの矩形。</summary>
+        public RectInt? ToggleFocusRect => _toggleR.width > 0 ? (RectInt?)_toggleR : null;
 
         /// <summary>〈門〉② 秘宝奉納ハイブリッドモード（10 構成 ＋ B4 無枠ヘアライン儀式帯）の設定。</summary>
         public sealed class GateOfferConfig
@@ -462,7 +466,7 @@ namespace UI.Game2D
             _hitSlots.Clear();
             _hitBtns.Clear();
             _terms.Clear();
-            _toggleR = _toggleSimR = _toggleDetR = _folioBodyR = default;
+            _toggleR = _toggleSimR = _toggleDetR = _folioBodyR = _helpR = default;
             _gateOfferBtnR = _gateCancelBtnR = default;
 
             if (_gateOffer != null)
@@ -493,7 +497,7 @@ namespace UI.Game2D
         public void DrawOverlay(KitPix p)
         {
             if (_animating && _openT < 0.9f) return;
-            if (_termHover != null) { TermText.Tip(p, _termHover, _termHoverAt); return; }
+            if (_termHover != null) { TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: true); return; }
             if (_hover < 0 || _hover == _focus || _hover >= _entries.Count) return;
             for (int i = 0; i < _hitSlots.Count; i++)
             {
@@ -513,7 +517,9 @@ namespace UI.Game2D
             int tx = 8;
             var bag = Game2DKit.UiIcon("bag");
             if (bag != null) { p.Sprite(bag, tx, 0, 16, 16); tx += 18; }
-            DrawTextOutline(p, "持ち物", tx, 2, CAmber);
+            int titleW = DrawTextOutline(p, "持ち物", tx, 2, CAmber);
+            _helpR = new RectInt(tx + titleW + 5, 2, 11, 12);
+            p.HelpChip(_helpR, _hoverHelp);
 
             // 右寄せステータス (HP / 物資 / 所持金 / 素材)
             string hpStr = _hp + "/" + _maxHp;
@@ -527,7 +533,7 @@ namespace UI.Game2D
                      + Game2DJpFont.Width(provStr) + 10
                      + (coin != null ? 13 : 0) + Game2DJpFont.Width(coinStr) + 10
                      + Game2DJpFont.Width(matStr);
-            int rx = Mathf.Max(tx + 56, 472 - totW);
+            int rx = Mathf.Max(_helpR.xMax + 8, 472 - totW);
             if (heart != null) { p.Sprite(heart, rx, 3, heart.w, heart.h); rx += 14; }
             rx += DrawTextOutline(p, hpStr, rx, 2, CHp) + 10;
             rx += DrawTextOutline(p, provStr, rx, 2, CInk) + 10;
@@ -796,15 +802,13 @@ namespace UI.Game2D
             p.Rect(tx, ty, tw, 1, CRule);
             ty += 5;
 
-            // 本文領域 (頁送り対応・用語ホバー対応)
-            _folioBodyR = new RectInt(tx, ty, tw, Mathf.Max(14, maxY - ty));
-            var bodyLines = BuildFolioBodyLines(card, tw);
+            // 本文領域 (頁送り対応・用語ホバー対応・最下 1 行は用語凡例＋頁表示)
             int LH = Game2DJpFont.LineH;
-            int bodyH = Mathf.Max(LH, maxY - ty);
-            int perPage = Mathf.Max(1, bodyH / LH);
-            bool needPaging = bodyLines.Count > perPage;
-            int pageSlotH = needPaging ? Mathf.Max(LH, bodyH - LH) : bodyH;
-            int effPerPage = Mathf.Max(1, pageSlotH / LH);
+            int bodyMaxY = maxY - LH;
+            _folioBodyR = new RectInt(tx, ty, tw, Mathf.Max(14, bodyMaxY - ty));
+            var bodyLines = BuildFolioBodyLines(card, tw);
+            int bodyH = Mathf.Max(LH, bodyMaxY - ty);
+            int effPerPage = Mathf.Max(1, bodyH / LH);
             var pages = InventoryLayout.Pages(bodyLines, effPerPage, l => l.text.Length == 0);
             _detailPages = pages.Count;
             _detailPage = Mathf.Clamp(_detailPage, 0, _detailPages - 1);
@@ -820,7 +824,7 @@ namespace UI.Game2D
                     cy += (l.role == 9 ? 6 : 5);
                     continue;
                 }
-                if (cy + LH > maxY) break;
+                if (cy + LH > bodyMaxY) break;
                 Color32 col = l.role == 4 ? Game2DKit.Red
                             : l.role == 3 ? CFlav
                             : l.role == 1 ? CDim
@@ -832,11 +836,25 @@ namespace UI.Game2D
                 cy += LH;
             }
 
+            // 詳細欄最下段: 控えめな用語凡例 1 行 (頁がある時は左寄せ、右端に頁数)
+            int footY = maxY - LH + 2;
+            int pmW = 0;
             if (_detailPages > 1)
             {
                 string pm = (_detailPage + 1) + "/" + _detailPages;
-                DrawTextOutline(p, pm, jx + FolioW - 14 - Game2DJpFont.Width(pm), maxY - LH + 2, CDim);
+                pmW = Game2DJpFont.Width(pm) + 4;
+                DrawTextOutline(p, pm, jx + FolioW - 14 - Game2DJpFont.Width(pm), footY, CDim);
             }
+            const string legHead = "緑字";
+            int legAvail = tw - pmW;
+            string legFull = ": カーソルで説明 / クリックで詳しく";
+            string legShort = ": 説明 / クリックで詳しく";
+            int headW = Game2DJpFont.Width(legHead);
+            string legRest = headW + Game2DJpFont.Width(legFull) <= legAvail ? legFull
+                           : headW + Game2DJpFont.Width(legShort) <= legAvail ? legShort
+                           : Game2DJpFont.Clip(legShort, Mathf.Max(8, legAvail - headW));
+            Game2DJpFont.Draw(p, legHead, tx, footY, TermText.Col);
+            Game2DJpFont.Draw(p, legRest, tx + headW, footY, CDim);
             return glint;
         }
 
@@ -937,13 +955,16 @@ namespace UI.Game2D
             int hv = -1;
             int hb = -1;
             bool ht = false;
+            bool hh = false;
             if (inside)
             {
-                for (int i = 0; i < _hitBtns.Count; i++)
-                    if (Contains(_hitBtns[i].rect, lx, ly)) { hb = i; break; }
-                if (hb < 0)
+                hh = _helpR.width > 0 && Contains(_helpR, lx, ly);
+                if (!hh)
+                    for (int i = 0; i < _hitBtns.Count; i++)
+                        if (Contains(_hitBtns[i].rect, lx, ly)) { hb = i; break; }
+                if (!hh && hb < 0)
                     ht = Contains(_toggleR, lx, ly);
-                if (hb < 0 && !ht)
+                if (!hh && hb < 0 && !ht)
                 {
                     for (int i = 0; i < _hitSlots.Count; i++)
                     {
@@ -963,12 +984,16 @@ namespace UI.Game2D
                 dirty = true;
             }
             if (ht != _hoverToggle) { if (ht) Game2DSfx.Play("ui_hover", 0.6f); _hoverToggle = ht; dirty = true; }
+            if (hh != _hoverHelp) { if (hh) Game2DSfx.Play("ui_hover", 0.7f); _hoverHelp = hh; dirty = true; }
 
             RectInt ta = default;
-            string tm = (inside && hv < 0 && hb < 0 && !ht) ? TermText.At(_terms, lx, ly, out ta) : null;
+            string tm = (inside && !hh && hv < 0 && hb < 0 && !ht) ? TermText.At(_terms, lx, ly, out ta) : null;
             if (tm != _termHover) { _termHover = tm; _termHoverAt = ta; dirty = true; }
 
             if (!inside) return dirty;
+
+            if (TermText.TryOpenTopicOnInput(_termHover, allowLeftClick: true))
+                return true;
 
             // ホイール: 秘宝エリア / 消耗品ポケット / 小袋ポケット / 右詳細頁
             float wheel = WheelDelta != null ? WheelDelta() : 0f;
@@ -997,6 +1022,12 @@ namespace UI.Game2D
             }
 
             if (!click) return dirty;
+
+            if (hh)
+            {
+                Game2DTutorial.OpenTopic(TutorialTopics.Inventory, withFocus: true);
+                return true;
+            }
 
             if (hb >= 0)
             {

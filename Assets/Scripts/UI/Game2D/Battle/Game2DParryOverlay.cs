@@ -32,6 +32,7 @@ namespace UI.Game2D.Battle
         private Game2DBattleSim _sim;
         private bool _active;
         private bool _cueStarted;
+        private bool _parryGateChecked;
         private bool _resolved;
         private float _elapsed;
         private float _windowSec;
@@ -66,6 +67,7 @@ namespace UI.Game2D.Battle
         {
             _active = false;
             _cueStarted = false;
+            _parryGateChecked = false;
             _resolved = false;
             _elapsed = 0f;
             Game2DModal.UnlockScreenInput(this);
@@ -99,6 +101,7 @@ namespace UI.Game2D.Battle
                 {
                     _active = true;
                     _cueStarted = false;
+                    _parryGateChecked = false;
                     _resolved = false;
                     _elapsed = 0f;
                     _windowFrames = Mathf.Max(1, p.parryWindowFrames);
@@ -116,13 +119,32 @@ namespace UI.Game2D.Battle
                 if (fx != null && !fx.ParryImpactReached)
                     return;
 
+                // 初回致死パリィ瞬間ゲート: 着弾暗転直後・収束閃光カウント開始前に 1 頁手引きを差し込む
+                // 閉じ操作フレームまで Game2DTutorial.Blocking が入力を完全遮断し、次フレームから t=0 で開始する
                 if (!_cueStarted)
                 {
+                    if (!_parryGateChecked)
+                    {
+                        _parryGateChecked = true;
+                        if (Game2DTutorial.TryOpenParryGate())
+                        {
+                            fx?.SyncParryCueProgress(0f);
+                            return;
+                        }
+                    }
+                    if (Game2DTutorial.Blocking)
+                    {
+                        fx?.SyncParryCueProgress(0f);
+                        return;
+                    }
                     _cueStarted = true;
                     _elapsed = 0f;
                     fx?.SyncParryCueProgress(0f);
                     return;
                 }
+
+                if (Game2DTutorial.Blocking)
+                    return;
 
                 _elapsed += dt;
                 fx?.SyncParryCueProgress(_elapsed);

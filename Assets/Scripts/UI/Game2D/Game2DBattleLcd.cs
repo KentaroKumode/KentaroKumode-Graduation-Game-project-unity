@@ -40,7 +40,7 @@ namespace UI.Game2D
         public static bool Drawing => Instance != null && Game2DBattleSim.Active;
 
         /// <summary>手引きの強調 (issue #109) が範囲を読む部品。</summary>
-        public enum Part { Intent, Gauge, Ports, Stat, Ctl, Hand }
+        public enum Part { Intent, Gauge, Reroll, ChargeGauge, HeatGauge, SupportGauge, BossStagger, Ports, Stat, Ctl, Hand }
 
         private Game2DBattleSim _sim; private Game2DBattleFx _fx; private BattleWindows _win; private Game2DScreen _screen;
 
@@ -139,8 +139,10 @@ namespace UI.Game2D
             float ex = Mathf.Max(_spStow.Value(1f, 0f), _spExtra.Value(1f, 0f));
             _handOff = StepTo(_handOff, Mathf.RoundToInt(_spHand.Value(1f, 0f) * BattleLcdLayout.HandHide));
             // 手札は、 触っていない間は半顔出し位置へ下げる (前のコマのマウスの位置で決める)。 今の札の上の端より下にマウスがある・出目か札を押す/つかんでいる間は即展開する
+            bool overLeftHelp = live && ExtrasUp && _sim.CanOperate && _hasMouse
+                && ((ShowReroll && In(_mouse, RerollHelpRect())) || (ShowCharge && In(_mouse, ChargeHelpRect())));
             bool handTouch = _dragDie >= 0 || _pressDie >= 0 || _dragCard >= 0 || _pressCard >= 0
-                || (_hasMouse && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.HoverLift - 4);
+                || (_hasMouse && !overLeftHelp && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.HoverLift - 4);
             _peekOff = Mathf.RoundToInt(_peekF = Mathf.SmoothDamp(_peekF, handTouch ? 0 : BattleLcdLayout.HandPeek, ref _peekVel, PeekEase, Mathf.Infinity, dt));      // 出だしと止まり際をゆるめる
             _gather = live && _sim.phase == Game2DBattleSim.P.PRoll ? 1f : Mathf.Max(0f, _gather - dt / GatherBack);      // 振っている間は中央・止まったら床へ戻る
             _leftOff = StepTo(_leftOff, Mathf.RoundToInt(ex * LeftHide)); _rightOff = StepTo(_rightOff, Mathf.RoundToInt(ex * RightHide));
@@ -298,8 +300,11 @@ namespace UI.Game2D
             {
                 if (ExtrasUp && sim.CanOperate)
                 {
-                    if (sim.HasSupport && In(d, SupportHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.Support); return; }
-                    if (sim.HasHeat && In(d, HeatHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.Rinkai); return; }
+                    if (sim.HasSupport && In(d, SupportHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.Support, withFocus: true); return; }
+                    if (sim.HasHeat && In(d, HeatHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.Rinkai, withFocus: true); return; }
+                    if (ShowCharge && In(d, ChargeHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.Charge, withFocus: true); return; }
+                    if (ShowReroll && In(d, RerollHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.RollDice, withFocus: true); return; }
+                    if (sim.downGaugeMax > 0 && In(d, BossStaggerHelpRect())) { Game2DTutorial.OpenTopic(TutorialTopics.BossDown, withFocus: true); return; }
                 }
                 int die = HandUp ? DieAt(d) : -1;
                 if (die >= 0)
@@ -555,6 +560,9 @@ namespace UI.Game2D
         private RectInt HeatGaugeRect() => new RectInt(BattleLcdLayout.LeftX + LeftOff, _sim.HasSupport ? 106 : 86, LeftGaugeWidth(), 18);
         private RectInt SupportHelpRect() { var r = SupportGaugeRect(); return new RectInt(r.xMax - 12, r.y + 3, 10, 12); }
         private RectInt HeatHelpRect() { var r = HeatGaugeRect(); return new RectInt(r.xMax - 12, r.y + 3, 10, 12); }
+        private RectInt RerollHelpRect() { var r = RerollRect(); return new RectInt(r.xMax + 1, r.y + (r.height - 12) / 2, 10, 12); }
+        private RectInt ChargeHelpRect() { var r = ChargeRect(); return new RectInt(r.xMax + 1, r.y + (r.height - 12) / 2, 10, 12); }
+        private RectInt BossStaggerHelpRect() => new RectInt(BattleMotion.EX + BattleLcdLayout.EBarDx - 13, HeadFeetNow + BattleLcdLayout.EBarDy + 1, 10, 12);
         private bool GoVisible => _sim.phase == Game2DBattleSim.P.Wire;
         private RectInt GoRect() => new RectInt(BattleLcdLayout.GoX + _goOff, BattleLcdLayout.GoY, BattleLcdLayout.GoW, BattleLcdLayout.GoH);
 
@@ -566,13 +574,27 @@ namespace UI.Game2D
             {
                 case Part.Intent: return HeadRect();
                 case Part.Gauge: return escalation ? HeadRect() : new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.RerollY, BattleLcdLayout.LeftW, BattleLcdLayout.ChgY + BattleLcdLayout.ChgH - BattleLcdLayout.RerollY);
+                case Part.Reroll: return ShowReroll ? (RectInt?)RerollRect() : null;
+                case Part.ChargeGauge: return ShowCharge ? (RectInt?)ChargeRect() : null;
+                case Part.HeatGauge: return _sim.HasHeat ? (RectInt?)HeatGaugeRect() : null;
+                case Part.SupportGauge: return _sim.HasSupport ? (RectInt?)SupportGaugeRect() : null;
+                case Part.BossStagger: return _sim.downGaugeMax > 0 ? (RectInt?)HeadRect() : null;
                 case Part.Ports:
                 {
                     int n = Mathf.Max(1, _sim.DiceCount); int x0 = 999, y0 = 999, x1 = 0, y1 = 0;
                     for (int i = 0; i < n; i++) { var r = DieRect(i); x0 = Mathf.Min(x0, r.x); y0 = Mathf.Min(y0, r.y); x1 = Mathf.Max(x1, r.xMax); y1 = Mathf.Max(y1, r.yMax); }
                     return new RectInt(x0, y0, x1 - x0, y1 - y0);
                 }
-                case Part.Stat: return HpRect();
+                case Part.Stat:
+                {
+                    var hp = HpRect();
+                    if (Shield > 0)
+                    {
+                        int topY = (ShowCharge && ShowReroll ? BattleLcdLayout.RerollY : (ShowCharge || ShowReroll ? BattleLcdLayout.ChgY : BattleLcdLayout.HpPlateY)) - BattleLcdLayout.LeftRowStep - 2;
+                        return new RectInt(hp.x, topY, hp.width, hp.yMax - topY);
+                    }
+                    return hp;
+                }
                 case Part.Ctl: return new RectInt(BattleLcdLayout.SideX, BattleLcdLayout.SideY, BattleLcdLayout.SideW, BattleLcdLayout.GoY + BattleLcdLayout.GoH - BattleLcdLayout.SideY);
                 default: return new RectInt(BattleLcdLayout.HandX0, BattleLcdLayout.HandY - BattleLcdLayout.Lift, BattleLcdLayout.HandX1 - BattleLcdLayout.HandX0, BattleLcdLayout.SafeY1 + 2 - BattleLcdLayout.HandY + BattleLcdLayout.Lift);
             }
@@ -965,6 +987,7 @@ namespace UI.Game2D
             if (_sim.downGaugeMax > 0)
             {
                 Game2DLiquidHpBar.DrawNixieGauge1x(_c, x, y + h, w, _sim.downGauge / (float)_sim.downGaugeMax, _sim.down, _hpSlosh.time, _dark, _keep);
+                if (_sim.CanOperate && _keep >= 1f) DrawHelpChip(BossStaggerHelpRect());
             }
 
             // 右端 K5b 数値タグ (h = 16 で真鍮/青 K5b 角スタッド発火)
@@ -1087,6 +1110,7 @@ namespace UI.Game2D
                     if (s.rerollsLeft > 0) TxtR("×" + s.rerollsLeft, rr.x + w - 5, rr.y + 4, can ? Chg : DimC, false);
                     else if (s.gambleDie) TxtR("HP-" + DiePassives.GambleHpCost, rr.x + w - 5, rr.y + 4, can ? RedHi : DimC, false);
                 }
+                if (s.CanOperate) DrawHelpChip(RerollHelpRect());
             }
             if (!chg) { DrawLeftResourceGauges(); return; }
             // 充電: 数の窓 + 10 室区切り金プラズマ液体ガラス管 + 枠付き 3 周ドット (充電 > 0 または充電軸所持時のみ表示)
@@ -1097,6 +1121,7 @@ namespace UI.Game2D
             else Mask(BoltPx, cr.x + 4, cy + 8, Chg);
             Well(cr.x + 10, cy + 4, 14, 13, WellC); TxtC(c.ToString(), cr.x + 18, cy + 5, Gold2, false);
             Game2DLiquidHpBar.DrawChargeCells1x(_c, cr.x + 25, cy + 5, c, _hpSlosh.time, _dark);
+            if (s.CanOperate) DrawHelpChip(ChargeHelpRect());
             DrawLeftResourceGauges();
         }
 
@@ -1252,9 +1277,25 @@ namespace UI.Game2D
                 }
                 return;
             }
+            if (Game2DModal.Active || Game2DTutorial.Blocking) return;
             // 本編初回戦闘 1T 目の非ブロッキング 3 ステップ誘導 (「決める」押下または 1T 完了で TutorialTopics.Plug が立ち二度と出ない)
-            if (s.turn != 1 || TutorialSeen.Has(TutorialTopics.Plug) || Game2DModal.Active || Game2DTutorial.Blocking) return;
-            DrawFirstTurnGuide();
+            if (s.turn == 1 && !TutorialSeen.Has(TutorialTopics.Plug))
+            {
+                DrawFirstTurnGuide();
+                return;
+            }
+            // 本編初回 2T 目（未振り直し時・1 回のみ）の非ブロッキング振り直し帯 (振り直しボタン右横の空き領域へ配置)
+            if (s.turn == 2 && !TutorialSeen.Has(TutorialTopics.RollDice) && ShowReroll && s.CanRerollNow)
+            {
+                bool blink = (int)(Time.unscaledTime * 8f) % 8 < 5;
+                var rr = RerollRect();
+                if (blink) DrawHintFrame(rr);
+                string rrText = "出目が悪い時は " + KeyGlyph.E + " で振り直し（回数制）";
+                int bh = Game2DJpFont.Cell + 6;
+                int bx = RerollHelpRect().xMax + 6;
+                int by = rr.y + (rr.height - bh) / 2;
+                DrawHintBanner(rrText, bx, by);
+            }
         }
 
         private void DrawFirstTurnGuide()
@@ -1262,6 +1303,14 @@ namespace UI.Game2D
             var s = _sim;
             bool blink = (int)(Time.unscaledTime * 8f) % 8 < 5;
             int h = Game2DJpFont.Cell + 6;
+            // 敵の予告値が 1 以上の間、敵名の上の空き帯に極短の 1 行補助を添える（非ブロッキング）
+            if (!s.down && !s.charging && (s.eatk + s.burst) > 0)
+            {
+                const string intentNote = "敵の予告＝確定ダメ（先攻で倒せば無傷）";
+                int iw = Game2DJpFont.Width(intentNote) + 14;
+                int iy = Mathf.Clamp(HeadFeetNow + BattleLcdLayout.HeadNextDy - h - 4, 8, 68);
+                DrawHintBanner(intentNote, BattleMotion.EX - iw / 2, iy);
+            }
             if (!AnyPlugged())
             {
                 if (_dragDie < 0)

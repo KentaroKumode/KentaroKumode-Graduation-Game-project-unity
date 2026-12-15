@@ -837,7 +837,6 @@ namespace UI.Game2D.Battle
             _enemyAtDecision = cm.EnemyHP;
             _enemyMaxBefore = cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore;
             _supPlayedIdx = supBeforeTs + tsSupCount;
-            if (board.Count > 0) Game2DTutorial.Request(TutorialTopics.Deck);      // 手引き「端子の山札」: 最初の手札 (issue #86)
             SyncDecision(cm, true);
             if (vescaTsSwapped)
             {
@@ -998,7 +997,11 @@ namespace UI.Game2D.Battle
                     if (p.kind == TurnPauseKind.Wiring)
                     {
                         Game2DSfx.Play("decide");
-                        if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
+                        if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving)
+                        {
+                            TutorialSeen.Mark(TutorialTopics.Plug);
+                            if (turn >= 2) TutorialSeen.Mark(TutorialTopics.RollDice);
+                        }
                         int n = p.playerDice != null ? p.playerDice.Length : 0;
                         BeginTurnCapture();
                         cm.AnswerWiringSlots(BuildSlots(n), (int[])target.Clone(), (bool[])keepMark.Clone(), rebootSel, overclockOn, PlugRank(n));   // 残す印は本体が KeepFromMarks で直す (挿した端子には効かない)
@@ -1021,6 +1024,7 @@ namespace UI.Game2D.Battle
         {
             var cm = CombatManager.Instance;
             if (cm == null || !CanRerollNow) return;
+            if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.RollDice);
             Game2DSfx.Play("decide"); Game2DSfx.DiceRoll();
             BeginTurnCapture();
             cm.AnswerReroll(true, -1);
@@ -1982,7 +1986,11 @@ namespace UI.Game2D.Battle
             if (Ctx != null) _battleCtx = Ctx;
             _turnCaptureActive = false;
             _pendingTsSupCount = 0;
-            if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving) TutorialSeen.Mark(TutorialTopics.Plug);
+            if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving)
+            {
+                TutorialSeen.Mark(TutorialTopics.Plug);
+                if (turn >= 2) TutorialSeen.Mark(TutorialTopics.RollDice);
+            }
             _tr = cm.LastInteractiveResult ?? default;
             // 端子の山札: 解決した結果を残す (発動した端子を光らせる・見込みの数字を結果に置き換える)
             if (cm.LastTerminalOutcome != null) { lastOutcome = cm.LastTerminalOutcome; preview = lastOutcome; }

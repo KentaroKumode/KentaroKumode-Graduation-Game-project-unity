@@ -32,6 +32,7 @@ namespace UI.Game2D
         public const string Long = "戦闘の長期化";
         public const string Dice = "賽";
         public const string Role = "役";
+        public const string EventDice = "イベントと賽";
         public const string Crit = "会心";
         public const string ForceCrit = "確定会心";
         public const string Keyword = "タグ";
@@ -148,14 +149,14 @@ namespace UI.Game2D
     /// </summary>
     public class Game2DTutorial : MonoBehaviour
     {
-        /// <summary>節を出してよい場面。 Title = タイトル (窓が出ていない時) / Map = 地図 (窓・層の帯が出ていない時) /
-        /// Battle = 2D の戦闘の間 (窓の上にも出す) / Any = どこでも (場面の画面の上にも出す)。</summary>
-        public enum Scene { Title, Map, Battle, Any }
+        /// <summary>節を出してよい場面。 Title = タイトル / Map = 地図 / MapOrShop = 地図またはショップ /
+        /// Battle = 2D の戦闘 / Rest = 休憩画面 / MetaBoard = 整備盤画面 / Any = どこでも。</summary>
+        public enum Scene { Title, Map, MapOrShop, Battle, Rest, MetaBoard, Any }
 
         private struct Topic
         {
             public string title; public Scene scene;
-            /// <summary>null = 自動ポップアップを出す。 字が入っていれば自動表示は出さない (手引き辞書から常時閲覧可)。</summary>
+            /// <summary>null = 自動ポップアップを出す。 字が入っていれば自動表示は出さない (手引き辞書・[?]・用語から常時閲覧可)。</summary>
             public string held;
             /// <summary>自動表示時の 1 頁短縮文 (null なら全文をページ割り)。</summary>
             public string shortBody;
@@ -166,54 +167,64 @@ namespace UI.Game2D
 
         /// <summary>
         /// 契機の表 (並び = handbook の並び = 同時に頼まれた時に出す順)。
-        /// 初戦 1T 目の連打割込みを無くすため、 自動ポップアップは初遭遇の非自明ギミック 5 節 (嵐と不安定・役・充電・臨界・ボスのダウン) のみ 1 頁短縮版で出し、
-        /// それ以外の全節は記録庫・設定の「手引き」辞書からいつでも閲覧できる。
+        /// L2 自動発火は知らないと大損・即死に直結する 14 節のみ 1 頁短縮版で出し (既読で二度と出ない)、
+        /// うち 3 軸 (充電・臨界・援護と装填) は該当ビルドで遭遇した軸だけ発火する。
+        /// それ以外の全節は [?]・文中用語・設定「手引き」辞書からいつでも閲覧できる。
         /// </summary>
         private static readonly Topic[] Table =
         {
             new Topic(TutorialTopics.RunAndReturn, Scene.Title, ManualOnly),
-            new Topic(TutorialTopics.WalkLayer, Scene.Map, ManualOnly),
+            new Topic(TutorialTopics.WalkLayer, Scene.Map, null,
+                "点と道を **1 歩ずつ**進み、層の奥のボスを目指す。着いた点は強制起動し、1 歩ごとに**物資**を払う（0 でも **HP** 代払いで歩ける）。\n右の**測量**を使うと、1 ターンで少し先までの点と敵を地図に書き込める。"),
             new Topic(TutorialTopics.Storm, Scene.Map, null,
-                "宝・秘宝の取得や戦闘の勝利で**不安定**が溜まり、一定に達すると**嵐**が始まる。安全な輪の外へ歩くと **HP を失い**、輪はボスへ向かって縮む。\n右上の 4 箱は**出現の枠**。秘宝を取るとタグが登録され、4 枠埋まると以後その 4 タグと枠外だけが出る。"),
-            new Topic(TutorialTopics.AxisLock, Scene.Map, ManualOnly),
-            new Topic(TutorialTopics.Patrol, Scene.Map, ManualOnly),
+                "宝・秘宝の取得や戦闘の勝利で**不安定**が溜まり、一定に達すると**嵐**が始まる。\n安全な輪の外へ歩くたび **HP を失い**、輪は段階的に**ボスの点**へ向かって縮む（ボスの点だけは常に安全）。"),
+            new Topic(TutorialTopics.AxisLock, Scene.MapOrShop, null,
+                "画面上の 4 箱は**出現の枠**。タグ秘宝を取ると登録され、**4 枠埋まるとロック**が成立する。\n以後はその 4 タグと汎用だけが出る。一度登録されたタグは**秘宝を手放しても外れない**。"),
+            new Topic(TutorialTopics.Patrol, Scene.Map, null,
+                "地図の**赤い道**は巡回する強敵の縄張り。中で隣り合うと見つかって追ってくるが、**縄張りの外までは追ってこない**。\n縄張りの中には最初から見える**宝**が 1 つある。踏み込むかは自分で決める。"),
             new Topic(TutorialTopics.Outpost, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.CombatForm, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.RollDice, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Telegraph, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Plug, Scene.Battle, ManualOnly),
-            new Topic(TutorialTopics.Deck, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.Deck, Scene.Battle, null,
+                "出目を挿さなかったカードを押すと**残す印**が付き、次のターンも手札に残せる。\nただし、残した枚数だけ**次に新しく引く枚数が減る**。"),
             new Topic(TutorialTopics.Kinds, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.GrowDeck, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Order, Scene.Battle, ManualOnly),
-            new Topic(TutorialTopics.BlockAndShield, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.BlockAndShield, Scene.Battle, null,
+                "**ブロック**はそのターン限りで敵の主攻撃のみ防ぐ。\n**シールド**は軽減不可ダメージも肩代わりし、次ターンへ持ち越すが **2 ターン目から毎ターン半分に減る**。"),
             new Topic(TutorialTopics.JustGuard, Scene.Battle, ManualOnly),
-            new Topic(TutorialTopics.LethalParry, Scene.Battle, ManualOnly),
+            new Topic(TutorialTopics.LethalParry, Scene.Battle, null,
+                "致死攻撃の着弾で**致死パリィ**が発生。閃光が収束する瞬間に**クリック / Space** で完全無敵＋次ターン**決死**（与ダメ増）。\n失敗すると HP 0 となり救済か敗北になる。**閉じるとすぐ開始する**。"),
             new Topic(TutorialTopics.Long, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Dice, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Role, Scene.Battle, null,
                 "振った 3 つの目に同じ目が **2 つ** または **3 つ（ゾロ目）** そろうと**役**が成立する。\n役は**振り終えた出目だけで自動で効き**、カードの挿し方は関係しない。効果はそろった目ごとに異なる。"),
+            new Topic(TutorialTopics.EventDice, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Crit, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.ForceCrit, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Keyword, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Poison, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Bleed, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Charge, Scene.Battle, null,
-                "**充電**はこちら側に蓄積し、**ダイスの全振り直し**や充電を払うカード・秘宝に使える。\n振り直し費用は戦闘中に増え続ける。また、一定量以上を保っている間だけ効く品（**過充電**）もある。"),
+                "**充電**はこちら側に蓄積し、充電を払って働くカードや秘宝に使う。\n**10 以上**を保っている間は**過充電**となり、その間だけ効く秘宝やカードもある。"),
             new Topic(TutorialTopics.Rinkai, Scene.Battle, null,
                 "**臨界**メーターは臨界の秘宝を持つときだけ動き、攻撃カードに挿した**出目の合計（等倍）**で攻撃前に溜まる。\n上限に達するとその場で**爆発**して大ダメージを与え、メーターは戻る。"),
             new Topic(TutorialTopics.Support, Scene.Battle, null,
-                "**援護**は武器の攻撃とは別枠で敵を射撃し、敵の防御を割合で無視してダメージを与える。\n援護の秘宝を持つ戦闘ではカード発動ごとに**装填**が貯まり、上限を超えた分は自動で援護矢を発射する。装填を消費して連射や重砲撃を放つカード・秘宝もある。"),
+                "**援護**は武器の攻撃とは別枠の追加射撃。援護の秘宝を持つとカード通常発動ごとに**装填**が +1 される。\n上限を超えた分は自動で援護矢を発射し、消費して連射や重砲撃を放つ品もある。"),
             new Topic(TutorialTopics.Provision, Scene.Map, ManualOnly),
             new Topic(TutorialTopics.Flee, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Inventory, Scene.Any, ManualOnly),
-            new Topic(TutorialTopics.Equip, Scene.Any, ManualOnly),
+            new Topic(TutorialTopics.Equip, Scene.Rest, null,
+                "1 回の休憩で行動できるのは **1 つだけ**。回復のほかに**山札から抜く**こともできる。\n**強化素材**は**鍛える**（武器強化）と**カードを強化する**の両方に使う。"),
             new Topic(TutorialTopics.Shop, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Origin, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.LayerBoss, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.BossDown, Scene.Battle, null,
-                "攻撃カードに挿した**ダイスの面の数字**がボスの**混乱**に溜まる（増減効果は乗らない）。\n**大技のターン**に満ちると大技を止めて次ターン**ダウン（被ダメ 2 倍）**。通常ターンは**よろめき**（行動停止のみ）、チャージ中は無効になる。"),
-            new Topic(TutorialTopics.MetaPanel, Scene.Any, ManualOnly),
+                "攻撃カードに挿した**ダイスの面の数字**がボスの**混乱**に溜まる（増減効果は乗らない）。\n**大技のターン**に満ちると大技を止めて次ターン**ダウン（被ダメ 2 倍）**。通常ターンは**よろめき**、チャージ中は無効になる。"),
+            new Topic(TutorialTopics.MetaPanel, Scene.MetaBoard, null,
+                "**トークン**で中央→辺→角の順にマスを開放し、パネルを **90 度回転**して重ならないよう配置する。\n4 マスの核パネルは中央必須。ラン前の付け替えは**いつでも無料**。"),
             new Topic(TutorialTopics.Challenge, Scene.Title, ManualOnly),
         };
 
@@ -268,13 +279,15 @@ namespace UI.Game2D
         // 2 枚重ね (issue #109): この部品の RawImage = 画面全体を暗くする幕 (強調の範囲だけ穴と枠)、 子の「Window」 = 文面の板
         private RawImage _dimImg; private RectTransform _dimRt; private Texture2D _dimTex;
         private RawImage _img; private RectTransform _rt; private Texture2D _tex;
-        private RectInt? _focus; private int _stable; private string _probe; private RectInt? _probeRect; private float _probeT;
+        private RectInt? _focus, _focus2, _explicitFocus;
+        private bool _withFocus = true;
+        private int _stable; private string _probe; private RectInt? _probeRect; private float _probeT;
         private int _winW = W;
         private Game2DTutorialText.Entry _entry;
         private string _shortBody;
         private readonly List<Page> _pages = new List<Page>();
-        private int _page, _w, _h, _px, _py, _hoverBtn = -1, _lastOwned = -1;
-        private float _t; private bool _dirty, _manual;
+        private int _page, _w, _h, _px, _py, _hoverBtn = -1, _lastOwned = -1, _openFrame = -10;
+        private float _t; private bool _dirty, _manual, _parryGate;
         private readonly List<RectInt> _btnR = new List<RectInt>();
         private readonly List<string> _btnA = new List<string>();
         private bool _locked;
@@ -325,16 +338,24 @@ namespace UI.Game2D
             var gm = GameManager.Instance;
             if (gm == null) { if (_cur != null) Hide(); SyncInput(); return; }
             // ラン指定で手引きの文を止める間 (チュートリアルのラン・RunSpec.hide): BOT の時と同じく出さず、 見た印も付けない (本編でまた出る)
-            if (Application.isBatchMode || GameHooks.BotDriving || (!_manual && RunSpec.Hides(RunSpec.HideHandbook)))
+            if (Application.isBatchMode || GameHooks.BotDriving || (!_manual && !_parryGate && RunSpec.Hides(RunSpec.HideHandbook)))
             {
                 _queue.Clear();
                 if (_cur != null) Hide();          // 印は付けない (人が遊ぶ時にまた出る)
                 SyncInput(); return;
             }
+            if (_cur != null && _parryGate)
+            {
+                if (!Game2DParryOverlay.Active) { Hide(); SyncInput(); return; }
+                if (Time.frameCount > _openFrame) HandleInput();
+                if (_cur != null) Draw();
+                SyncInput();
+                return;
+            }
             Watch(gm);
             if (_cur != null && !_manual && !SceneOk(Table[IndexOf(_cur)].scene, gm, true)) Hide();      // 場面が消えた (ロード画面が始まった・戦闘が閉じた): 下げて頼み直しを待つ
             if (_cur == null) TryStart(gm);
-            if (_cur != null) { HandleInput(); }
+            if (_cur != null && Time.frameCount > _openFrame) { HandleInput(); }
             if (_cur != null) { Track(); Draw(); }
             SyncInput();
         }
@@ -371,6 +392,7 @@ namespace UI.Game2D
                 var ctx = ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context;
                 if (ctx != null)
                 {
+                    if (ctx.consShield > 0) Request(TutorialTopics.BlockAndShield);
                     if (ctx.EnemyPoison > 0) Request(TutorialTopics.Poison);
                     if (ctx.enemyBleedStacks > 0) Request(TutorialTopics.Bleed);
                     if (ctx.GetCharge() > 0) Request(TutorialTopics.Charge);
@@ -378,7 +400,28 @@ namespace UI.Game2D
                     if (ctx.supportState.ammo > 0 || ctx.supportState.battleShotsFired > 0) Request(TutorialTopics.Support);
                     if (ctx.firedRolesThisTurn.Count > 0) Request(TutorialTopics.Role);      // 「役」: 初めて役が成立した (CombatManager.ResolveRoles が積む・次のターンの頭で空になる)
                 }
+                // 「カードの山札」（残す）: 本編 2 戦目以降（または 2T 振り直し誘導完了後）、余剰の残せる手札がある初機会
+                if (!TutorialSeen.Has(TutorialTopics.Deck) && RunSpec.Current == null && Game2DBattleLcd.Instance != null)
+                {
+                    var sim = Game2DBattleLcd.Instance.GetComponent<Game2DBattleSim>();
+                    if (sim != null && sim.CanOperate && sim.rolled)
+                    {
+                        bool eligibleTurn = (run != null && run.totalBattles >= 1)
+                            || sim.turn >= 3
+                            || (sim.turn == 2 && (!sim.CanRerollNow || TutorialSeen.Has(TutorialTopics.RollDice)));
+                        if (eligibleTurn && HasUnpluggedKeepable(sim))
+                            Request(TutorialTopics.Deck);
+                    }
+                }
             }
+        }
+
+        private static bool HasUnpluggedKeepable(Game2DBattleSim sim)
+        {
+            if (sim == null || sim.board == null || sim.board.Count <= sim.DiceCount) return false;
+            for (int i = 0; i < sim.board.Count; i++)
+                if (sim.CanKeep(i)) return true;
+            return false;
         }
 
         // ラン中の増減を見る節 (物資・持ち物) の前の値。 ランが替わったら (新しいラン・続きから) 取り直す。
@@ -412,6 +455,9 @@ namespace UI.Game2D
             // 「賽」: 最初の賽から替えた (ADR-0015)
             if (!TutorialSeen.Has(TutorialTopics.Dice) && GameLoop.EquippedDie.IdOf(run) != GameLoop.ItemIds.StartingDie)
                 Request(TutorialTopics.Dice);
+            // 「出現の枠」: 最初のタグ秘宝が登録された時 (マップ復帰またはショップで発火)
+            if (!TutorialSeen.Has(TutorialTopics.AxisLock) && run.lockedAxes != null && run.lockedAxes.Count > 0)
+                Request(TutorialTopics.AxisLock);
         }
 
         /// <summary>第三層をクリアした記録がメタ進行にあるか: エンドの記録 (<see cref="Codex.VignetteUnlockState.OnRunClear"/>) か、 挑戦の踏破の記録。</summary>
@@ -429,7 +475,12 @@ namespace UI.Game2D
             {
                 case Scene.Title: return gm.CurrentPhase == GameManager.GamePhase.Title && (showing || !Game2DModal.WindowActive);
                 case Scene.Map: return gm.CurrentPhase == GameManager.GamePhase.MapNavigation && (showing || (!Game2DModal.WindowActive && !Game2DLayerBanner.Busy));
+                case Scene.MapOrShop:
+                    return (gm.CurrentPhase == GameManager.GamePhase.MapNavigation && (showing || (!Game2DModal.WindowActive && !Game2DLayerBanner.Busy)))
+                        || (gm.CurrentPhase == GameManager.GamePhase.ShopVisit && Game2DModal.ActiveCanvas is Game2DShopView);
                 case Scene.Battle: return Game2DBattleSim.Active;
+                case Scene.Rest: return gm.CurrentPhase == GameManager.GamePhase.RestStop && Game2DModal.ActiveCanvas is Game2DRestView;
+                case Scene.MetaBoard: return Game2DModal.ActiveCanvas is MetaBoardView;
                 default: return true;
             }
         }
@@ -451,8 +502,8 @@ namespace UI.Game2D
             Show(pick);
         }
 
-        /// <summary>用語・ゲージの [?] ボタン等から該当 1 節の手引き全文をその場で開く (既読問わず開く・クリック/Esc で即復帰)。</summary>
-        public static bool OpenTopic(string title)
+        /// <summary>用語・ゲージの [?] ボタン等から該当 1 節の手引き全文をその場で開く (既読問わず開く・表示中の対象部品があればスポットライト枠抜き)。</summary>
+        public static bool OpenTopic(string title, RectInt? explicitFocus = null, bool withFocus = true)
         {
             if (string.IsNullOrEmpty(title) || Application.isBatchMode || GameHooks.BotDriving) return false;
             if (_inst == null) Attach();
@@ -460,10 +511,40 @@ namespace UI.Game2D
             var entry = Game2DTutorialText.Find(title);
             if (entry == null) return false;
             _inst._manual = true;
+            _inst._parryGate = false;
+            _inst._explicitFocus = explicitFocus;
+            _inst._withFocus = withFocus;
             _inst._entry = entry;
             _inst._shortBody = null;      // 手動オープンは要約ではなく手引き全文をしっかり見せる
-            _cur = title; _inst._page = 0; _inst._t = 0f; _inst._hoverBtn = -1; _inst._dirty = true;
-            _inst._focus = null;
+            _cur = title; _inst._page = 0; _inst._t = 0f; _inst._hoverBtn = -1; _inst._dirty = true; _inst._openFrame = Time.frameCount;
+            _inst._focus = _inst.ResolveFocus(title, explicitFocus, withFocus, out _inst._focus2);
+            _inst.Layout();
+            _inst._dimImg.enabled = true;
+            _inst.transform.SetAsLastSibling();
+            _inst.SyncInput();
+            Game2DSfx.Play("ui_open", 0.8f);
+            return true;
+        }
+
+        /// <summary>初回致死パリィ暗転着弾の瞬間ゲート: 収束閃光カウント開始前に 1 頁手引きを割り込み表示し、閉じ次フレームから t=0 で開始させる。</summary>
+        public static bool TryOpenParryGate()
+        {
+            if (Application.isBatchMode || GameHooks.BotDriving || RunSpec.Hides(RunSpec.HideHandbook)) return false;
+            if (_cur != null || TutorialSeen.Has(TutorialTopics.LethalParry)) return false;
+            if (_inst == null) Attach();
+            if (_inst == null) return false;
+            var entry = Game2DTutorialText.Find(TutorialTopics.LethalParry);
+            if (entry == null) return false;
+            int idx = IndexOf(TutorialTopics.LethalParry);
+            _inst._manual = false;
+            _inst._parryGate = true;
+            _inst._explicitFocus = null;
+            _inst._withFocus = false;
+            _inst._entry = entry;
+            _inst._shortBody = idx >= 0 ? Table[idx].shortBody : null;
+            _cur = TutorialTopics.LethalParry;
+            _inst._page = 0; _inst._t = 0f; _inst._hoverBtn = -1; _inst._dirty = true; _inst._openFrame = Time.frameCount;
+            _inst._focus = null; _inst._focus2 = null;
             _inst.Layout();
             _inst._dimImg.enabled = true;
             _inst.transform.SetAsLastSibling();
@@ -476,10 +557,13 @@ namespace UI.Game2D
         {
             _entry = Game2DTutorialText.Find(title); if (_entry == null) return;
             _manual = false;
+            _parryGate = false;
+            _explicitFocus = null;
+            _withFocus = true;
             int idx = IndexOf(title);
             _shortBody = idx >= 0 ? Table[idx].shortBody : null;
-            _cur = title; _page = 0; _t = 0f; _hoverBtn = -1; _dirty = true;
-            _focus = FocusRect(title);
+            _cur = title; _page = 0; _t = 0f; _hoverBtn = -1; _dirty = true; _openFrame = Time.frameCount;
+            _focus = FocusRect(title, out _focus2);
             Layout();
             _dimImg.enabled = true;
             transform.SetAsLastSibling();
@@ -487,51 +571,105 @@ namespace UI.Game2D
         }
 
         /// <summary>下げる (印は付けない)。</summary>
-        private void Hide() { _manual = false; _cur = null; _entry = null; _shortBody = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
+        private void Hide() { _manual = false; _parryGate = false; _explicitFocus = null; _withFocus = true; _focus = null; _focus2 = null; _cur = null; _entry = null; _shortBody = null; _img.enabled = false; _dimImg.enabled = false; _closeFrame = Time.frameCount; }
 
-        // ── 強調 (issue #109) ──
-        //   節ごとに「見てほしい部品」を決め、 その RectTransform の四隅から 480×270 の格子での範囲を求める (座標は部品の側が持つ)。
-        //   画面全体を幕で暗くし、 範囲の内側だけ幕を抜いて枠で囲む。 文面の板は範囲に重ならない所へ置く。 部品が無い節は幕だけ (板は中央)。
+        // ── 強調 (issue #109 + 再編全画面スポットライト) ──
+        //   節ごとに「見てほしい部品」を決め、 現在表示中の画面から 480×270 格子での範囲を求める。
+        //   画面全体を幕で暗くし、 範囲の内側だけ幕を抜いて枠で囲む。 文面の板は範囲に重ならない所へ置く。 部品が無い・別画面なら中央モーダルへフォールバック。
 
         /// <summary>強調する部品の種類。</summary>
-        private enum Focus { None, NavTop, Intent, BattleGauge, Ports, Stat, Ctl, Hand }
+        internal enum Focus
+        {
+            None,
+            NavWeather, NavAxis, NavWalk, NavBottom,
+            Intent, Reroll, ChargeGauge, HeatGauge, SupportGauge, BossStagger, Ports, Stat, Ctl, Hand,
+            RestActions, ShopTabs, InvToggle, DeckHeader, MetaGrid, ChallengeGauge, EventDice,
+        }
 
-        /// <summary>節 → 強調する部品。 ここに無い節は強調しない (幕だけ)。</summary>
-        private static Focus FocusOf(string title)
+        /// <summary>節 → 強調する部品。 ここに無い節は強調しない (中央モーダル)。</summary>
+        internal static Focus FocusOf(string title)
         {
             switch (title)
             {
-                case TutorialTopics.WalkLayer:
-                case TutorialTopics.Storm: return Focus.NavTop;        // 天気・嵐・出現の枠の帯
-                case TutorialTopics.Telegraph: return Focus.Intent;        // 予告の枠
-                case TutorialTopics.Plug: return Focus.Ports;              // 出目と差し込み口
-                case TutorialTopics.Deck:
-                case TutorialTopics.Kinds: return Focus.Hand;              // 手札の端子
-                case TutorialTopics.Long:
-                case TutorialTopics.Charge: return Focus.BattleGauge;      // 充電・激化の板 (左下・2026-11-15 に上の帯から移した)
+                case TutorialTopics.WalkLayer: return Focus.NavWalk;               // 右列 (測量/待つ) + 下帯 (物資)
+                case TutorialTopics.Storm: return Focus.NavWeather;                // 上帯天気・嵐ピル
+                case TutorialTopics.AxisLock: return Focus.NavAxis;                // 地図: 上帯出現ピル / ショップ: 出現ピル
+                case TutorialTopics.Provision: return Focus.NavBottom;             // 下帯物資
+                case TutorialTopics.RollDice: return Focus.Reroll;                 // 左下振り直し枠
+                case TutorialTopics.Telegraph:
+                case TutorialTopics.Long: return Focus.Intent;                     // 予告・激化 (敵頭上)
+                case TutorialTopics.Plug:
+                case TutorialTopics.Role: return Focus.Ports;                      // ダイス・ロール帯
+                case TutorialTopics.Deck: return Focus.DeckHeader;                 // 山札画面: 一覧 / 戦闘: 手札帯
+                case TutorialTopics.Kinds: return Focus.Hand;                      // 手札帯
+                case TutorialTopics.BlockAndShield:
                 case TutorialTopics.Crit:
-                case TutorialTopics.ForceCrit: return Focus.Stat;          // 会心率
-                case TutorialTopics.Flee: return Focus.Ctl;                // 逃げる のボタン
+                case TutorialTopics.ForceCrit: return Focus.Stat;                  // 左下 HP・シールド帯
+                case TutorialTopics.Charge: return Focus.ChargeGauge;              // 左下充電ゲージ
+                case TutorialTopics.Rinkai: return Focus.HeatGauge;                // 左列臨界ゲージ
+                case TutorialTopics.Support: return Focus.SupportGauge;            // 左列装填ゲージ
+                case TutorialTopics.BossDown: return Focus.BossStagger;            // 敵頭上・混乱ゲージ
+                case TutorialTopics.Flee: return Focus.Ctl;                        // 右列操作
+                case TutorialTopics.Equip: return Focus.RestActions;               // 休憩: 下部 5 行動ボタン
+                case TutorialTopics.Shop: return Focus.ShopTabs;                   // ショップ: 棚タブ
+                case TutorialTopics.Inventory: return Focus.InvToggle;             // 持ち物: [簡易|詳細]
+                case TutorialTopics.MetaPanel: return Focus.MetaGrid;              // 整備盤: 3×3 盤面
+                case TutorialTopics.Challenge: return Focus.ChallengeGauge;        // 挑戦: 難易度ゲージ
+                case TutorialTopics.EventDice: return Focus.EventDice;             // イベント: 2D 賽ロール帯
                 default: return Focus.None;
             }
         }
 
         private static bool HasFocus(string title) => FocusOf(title) != Focus.None;
 
-        /// <summary>節の強調に使う部品の RectTransform。 強調しない節・部品がまだ無い時は null。</summary>
-        private RectTransform FocusSource(string title)
+#if UNITY_EDITOR
+        // ── テスト用ヘルパ (EditMode 検証) ──
+        public static int AutoPopupTopicCount()
         {
-            var f = FocusOf(title);
-            if (f == Focus.None) return null;
-            if (f == Focus.NavTop) return Game2DNavExtras.TopBar;
-            return null;      // 戦闘の部品は RectTransform を持たない (液晶の中・FocusRect が Game2DBattleLcd から範囲を取る)
+            int n = 0;
+            for (int i = 0; i < Table.Length; i++) if (Table[i].held == null) n++;
+            return n;
         }
+        public static string[] AllTableTopics()
+        {
+            var r = new string[Table.Length];
+            for (int i = 0; i < Table.Length; i++) r[i] = Table[i].title;
+            return r;
+        }
+        public static string[] AutoPopupTopics()
+        {
+            var r = new List<string>();
+            for (int i = 0; i < Table.Length; i++) if (Table[i].held == null) r.Add(Table[i].title);
+            return r.ToArray();
+        }
+        public static bool HasFocusForTest(string title) => FocusOf(title) != Focus.None;
+        public static RectInt? ResolveFocusForTest(string title, RectInt? explicitFocus = null, bool withFocus = true)
+        {
+            if (explicitFocus.HasValue) return PadScreenRect(explicitFocus.Value);
+            if (!withFocus) return null;
+            return FocusRectStatic(title, out _);
+        }
+#endif
 
         private const int FocusPad = 2;
 
-        /// <summary>液晶の絵の上の範囲 (戦闘の部品・液晶の dot) を、 画面に見えている範囲 (GUI の格子の dot) へ写す (2026-11-16)。 <b>旧い提示の板 (Game2DGuiRt.InLcd = false) の時だけ使う</b> ──
-        /// 既定 (GUI も液晶の中身として同じに曲がる) では、 部品の範囲をそのまま使えば合う (写すと二重になる)。 旧い形では幕と枠を湾曲しない層に描くので、
-        /// 液晶の湾曲の分だけずれていた。 角と辺の中点の 8 点を写した外接の矩形 (湾曲で辺が弓なりになる分も入れる)。 式は <see cref="Game2DPointer.ScreenDotOfLcd"/>。</summary>
+        private static RectInt PadScreenRect(RectInt q)
+        {
+            int lx0 = Mathf.Max(0, q.x - FocusPad), ly0 = Mathf.Max(0, q.y - FocusPad);
+            int lx1 = Mathf.Min(Game2DLayout.Width, q.xMax + FocusPad), ly1 = Mathf.Min(Game2DLayout.Height, q.yMax + FocusPad);
+            return new RectInt(lx0, ly0, Mathf.Max(4, lx1 - lx0), Mathf.Max(4, ly1 - ly0));
+        }
+
+        private static RectInt PadLcdRect(RectInt r)
+            => PadScreenRect(Game2DGuiRt.InLcd ? r : LcdRectOnScreen(r));
+
+        private static RectInt OffsetModalRect(RectInt r)
+        {
+            var o = Game2DModal.ActiveWindowOrigin;
+            return PadScreenRect(new RectInt(o.x + r.x, o.y + r.y, r.width, r.height));
+        }
+
+        /// <summary>液晶の絵の上の範囲 (戦闘の部品・液晶の dot) を、 画面に見えている範囲 (GUI の格子の dot) へ写す (2026-11-16)。</summary>
         private static RectInt LcdRectOnScreen(RectInt q)
         {
             var sc = FindObjectOfType<Game2DScreen>(); var lq = sc != null ? sc.lcdQuad : null;
@@ -547,53 +685,105 @@ namespace UI.Game2D
             return new RectInt(ix0, iy0, Mathf.CeilToInt(x1) - ix0, Mathf.CeilToInt(y1) - iy0);
         }
 
-        /// <summary>部品の範囲 (格子の dot・左上が原点・余白 <see cref="FocusPad"/> 込み・画面の内側に切る)。 部品が無い・隠れている・ほとんど画面の外なら null。</summary>
-        private RectInt? FocusRect(string title)
+        private RectInt? ResolveFocus(string title, RectInt? explicitFocus, bool withFocus, out RectInt? second)
         {
-            // 戦闘の画面 (液晶の中・Game2DBattleLcd・2026-11-16〜): 部品は RectTransform を持たないので、 画面が範囲を返す
+            second = null;
+            if (explicitFocus.HasValue) return PadScreenRect(explicitFocus.Value);
+            if (!withFocus) return null;
+            return FocusRect(title, out second);
+        }
+
+        /// <summary>部品の範囲 (格子の dot・左上が原点・余白 <see cref="FocusPad"/> 込み・画面の内側に切る)。 部品が無い・隠れているなら null。</summary>
+        private RectInt? FocusRect(string title, out RectInt? second) => FocusRectStatic(title, out second);
+
+        private static RectInt? FocusRectStatic(string title, out RectInt? second)
+        {
+            second = null;
+            var f = FocusOf(title);
+            if (f == Focus.None) return null;
+
+            var canvas = Game2DModal.ActiveCanvas;
+            // ── モーダルキャンバス上のライブ部品 ──
+            if (f == Focus.NavAxis && canvas is Game2DShopView shopKw && shopKw.KwFocusRect.HasValue)
+                return OffsetModalRect(shopKw.KwFocusRect.Value);
+            if (f == Focus.ShopTabs && canvas is Game2DShopView shopTabs && shopTabs.TabsFocusRect.HasValue)
+                return OffsetModalRect(shopTabs.TabsFocusRect.Value);
+            if (f == Focus.RestActions && canvas is Game2DRestView)
+                return OffsetModalRect(Game2DRestView.ActionsFocusRect);
+            if (f == Focus.InvToggle && canvas is InventoryGridView inv && inv.ToggleFocusRect.HasValue)
+                return OffsetModalRect(inv.ToggleFocusRect.Value);
+            if (f == Focus.DeckHeader && canvas is TerminalDeckView deck && deck.GridFocusRect.HasValue)
+                return OffsetModalRect(deck.GridFocusRect.Value);
+            if (f == Focus.MetaGrid && canvas is MetaBoardView)
+                return OffsetModalRect(MetaBoardView.GridFocusRect);
+            if (f == Focus.ChallengeGauge && canvas is ChallengeBoardView)
+                return OffsetModalRect(ChallengeBoardView.ChallengeFocusRect);
+            // モーダル / 図鑑が最前面に出ている間は背後の戦闘・地図・イベント要素へスポットライトを貫通させない (中央フォールバック)
+            if (Game2DModal.ActiveInstance != null || Game2DGalleryScreen.Blocking)
+                return null;
+
+            // ── イベント画面 (LCD) ──
+            if (f == Focus.EventDice)
+            {
+                var ev = Game2DEventScreen.ActiveView;
+                if (ev != null && ev.EventDiceFocusRect.HasValue)
+                    return PadLcdRect(ev.EventDiceFocusRect.Value);
+                return null;
+            }
+
+            // ── 戦闘画面 (LCD・Game2DBattleLcd) ──
             if (Game2DBattleLcd.Drawing && Game2DBattleLcd.Instance != null)
             {
-                var f = FocusOf(title); Game2DBattleLcd.Part? part = null;
+                Game2DBattleLcd.Part? part = null;
                 switch (f)
                 {
                     case Focus.Intent: part = Game2DBattleLcd.Part.Intent; break;
-                    case Focus.BattleGauge: part = Game2DBattleLcd.Part.Gauge; break;
+                    case Focus.Reroll: part = Game2DBattleLcd.Part.Reroll; break;
+                    case Focus.ChargeGauge: part = Game2DBattleLcd.Part.ChargeGauge; break;
+                    case Focus.HeatGauge: part = Game2DBattleLcd.Part.HeatGauge; break;
+                    case Focus.SupportGauge: part = Game2DBattleLcd.Part.SupportGauge; break;
+                    case Focus.BossStagger: part = Game2DBattleLcd.Part.BossStagger; break;
                     case Focus.Ports: part = Game2DBattleLcd.Part.Ports; break;
                     case Focus.Stat: part = Game2DBattleLcd.Part.Stat; break;
                     case Focus.Ctl: part = Game2DBattleLcd.Part.Ctl; break;
-                    case Focus.Hand: part = Game2DBattleLcd.Part.Hand; break;
+                    case Focus.Hand:
+                    case Focus.DeckHeader: part = Game2DBattleLcd.Part.Hand; break;
                 }
                 if (part.HasValue)
                 {
-                    var r = Game2DBattleLcd.Instance.FocusRect(part.Value, title == TutorialTopics.Long);      // 「戦闘の長期化」= 激化 (敵の頭上)
+                    var r = Game2DBattleLcd.Instance.FocusRect(part.Value, title == TutorialTopics.Long);
                     if (!r.HasValue) return null;
-                    var q = Game2DGuiRt.InLcd ? r.Value : LcdRectOnScreen(r.Value); int lx0 = Mathf.Max(0, q.x - FocusPad), ly0 = Mathf.Max(0, q.y - FocusPad);
-                    int lx1 = Mathf.Min(Game2DLayout.Width, q.xMax + FocusPad), ly1 = Mathf.Min(Game2DLayout.Height, q.yMax + FocusPad);
-                    return new RectInt(lx0, ly0, lx1 - lx0, ly1 - ly0);
+                    return PadLcdRect(r.Value);
                 }
             }
-            var src = FocusSource(title);
-            if (src == null || !src.gameObject.activeInHierarchy) return null;
-            var grid = transform.parent as RectTransform; if (grid == null) return null;
-            var c = new Vector3[4]; src.GetWorldCorners(c);
-            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-            foreach (var w in c)
+
+            // ── 地図 HUD (Game2DNavExtras) ──
+            if (f == Focus.NavWeather)
+                return Game2DNavExtras.WeatherFocusRect.HasValue ? (RectInt?)PadScreenRect(Game2DNavExtras.WeatherFocusRect.Value) : null;
+            if (f == Focus.NavAxis)
+                return Game2DNavExtras.AxisFocusRect.HasValue ? (RectInt?)PadScreenRect(Game2DNavExtras.AxisFocusRect.Value) : null;
+            if (f == Focus.NavBottom)
+                return Game2DNavExtras.BottomFocusRect.HasValue ? (RectInt?)PadScreenRect(Game2DNavExtras.BottomFocusRect.Value) : null;
+            if (f == Focus.NavWalk)
             {
-                var l = grid.InverseTransformPoint(w);                                // 格子の原点 = 左上 (pivot 0,1)・y は上向き
-                x0 = Mathf.Min(x0, l.x); x1 = Mathf.Max(x1, l.x); y0 = Mathf.Min(y0, -l.y); y1 = Mathf.Max(y1, -l.y);
+                var rRight = Game2DNavExtras.RightFocusRect;
+                var rBot = Game2DNavExtras.BottomFocusRect;
+                if (rRight.HasValue && rBot.HasValue)
+                {
+                    second = PadScreenRect(rBot.Value);
+                    return PadScreenRect(rRight.Value);
+                }
+                if (rRight.HasValue) return PadScreenRect(rRight.Value);
+                if (rBot.HasValue) return PadScreenRect(rBot.Value);
             }
-            int ix0 = Mathf.FloorToInt(x0) - FocusPad, iy0 = Mathf.FloorToInt(y0) - FocusPad, ix1 = Mathf.CeilToInt(x1) + FocusPad, iy1 = Mathf.CeilToInt(y1) + FocusPad;
-            float full = (ix1 - ix0) * (float)(iy1 - iy0);
-            ix0 = Mathf.Max(0, ix0); iy0 = Mathf.Max(0, iy0); ix1 = Mathf.Min(Game2DLayout.Width, ix1); iy1 = Mathf.Min(Game2DLayout.Height, iy1);
-            if (ix1 - ix0 < 4 || iy1 - iy0 < 4 || (ix1 - ix0) * (float)(iy1 - iy0) < full * 0.8f) return null;      // 8 割が画面の外 = まだ入ってきていない
-            return new RectInt(ix0, iy0, ix1 - ix0, iy1 - iy0);
+            return null;
         }
 
         /// <summary>強調する部品が 3 フレーム続けて同じ所にある (ばねが止まった) か。 1 秒待っても止まらなければ出す。 部品の無い節はすぐ true。</summary>
         private bool FocusReady(string title)
         {
             if (!HasFocus(title)) return true;
-            var r = FocusRect(title);
+            var r = FocusRect(title, out _);
             if (_probe != title) { _probe = title; _probeRect = r; _stable = 0; _probeT = 0f; return false; }
             _probeT += Time.unscaledDeltaTime;
             if (r.HasValue && _probeRect.HasValue && r.Value.Equals(_probeRect.Value)) _stable++; else { _stable = 0; _probeRect = r; }
@@ -604,9 +794,18 @@ namespace UI.Game2D
         /// <summary>出している間、 部品の範囲を読み直す (ばね・画面の出入りで動く)。 変わったら板を置き直し、 幕を描き直す。</summary>
         private void Track()
         {
-            var r = FocusRect(_cur);
-            if (r.HasValue == _focus.HasValue && (!r.HasValue || r.Value.Equals(_focus.Value))) return;
-            _focus = r; Layout(); _dirty = true;
+            var r = ResolveFocus(_cur, _explicitFocus, _withFocus, out var r2);
+            bool same1 = r.HasValue == _focus.HasValue && (!r.HasValue || r.Value.Equals(_focus.Value));
+            bool same2 = r2.HasValue == _focus2.HasValue && (!r2.HasValue || r2.Value.Equals(_focus2.Value));
+            if (same1 && same2) return;
+            _focus = r; _focus2 = r2; Layout(); _dirty = true;
+        }
+
+        private static bool OverlapsFocus(RectInt box, RectInt? f, int gap)
+        {
+            if (!f.HasValue) return false;
+            var v = f.Value;
+            return box.x < v.xMax + gap && box.xMax > v.x - gap && box.y < v.yMax + gap && box.yMax > v.y - gap;
         }
 
         /// <summary>板の大きさと位置を決める。 範囲の上か下に入ればそこ (空きの広い側から)・入らなければ左右の空き (幅を詰めて折り返し直す)・
@@ -626,7 +825,10 @@ namespace UI.Game2D
                 {
                     int room = down ? below : above;
                     if (room < _h) continue;
-                    _py = down ? f.yMax + Gap + (room - _h) / 2 : Edge + (room - _h) / 2;
+                    int cy = down ? f.yMax + Gap + (room - _h) / 2 : Edge + (room - _h) / 2;
+                    var cand = new RectInt(_px, cy, _w, _h);
+                    if (OverlapsFocus(cand, _focus2, Gap)) continue;
+                    _py = cy;
                     placed = true; break;
                 }
                 if (!placed)
@@ -636,8 +838,22 @@ namespace UI.Game2D
                     if (room >= MinSideW)
                     {
                         _winW = Mathf.Min(W, room); Paginate();
-                        _px = right >= left ? f.xMax + Gap + (room - _w) / 2 : Edge + (room - _w) / 2;
-                        _py = Mathf.Clamp(f.y + (f.height - _h) / 2, Edge, SH - Edge - _h);
+                        int cx = right >= left ? f.xMax + Gap + (room - _w) / 2 : Edge + (room - _w) / 2;
+                        int yMin = Edge, yMax = SH - Edge - _h;
+                        if (_focus2.HasValue)
+                        {
+                            var f2 = _focus2.Value;
+                            bool horizHit = cx < f2.xMax + Gap && cx + _w > f2.x - Gap;
+                            if (horizHit)
+                            {
+                                int topAvail = f2.y - Gap - Edge;
+                                int botAvail = SH - f2.yMax - Gap - Edge;
+                                if (topAvail >= _h && topAvail >= botAvail) yMax = f2.y - Gap - _h;
+                                else if (botAvail >= _h) yMin = f2.yMax + Gap;
+                            }
+                        }
+                        _px = cx;
+                        _py = Mathf.Clamp(f.y + (f.height - _h) / 2, yMin, Mathf.Max(yMin, yMax));
                     }
                     else _py = below >= above ? SH - Edge - _h : Edge;          // どこにも入らない: 空きの広い側の端へ (少し重なる)
                 }
@@ -656,6 +872,13 @@ namespace UI.Game2D
         /// <summary>幕の色 (暗さ) と枠の色。 枠は控えめな象牙色 (原色にしない)、 外側に 1 dot の暗い縁を付けて地図の上でも読めるように。</summary>
         private static readonly Color32 DimCol = new Color32(0x05, 0x04, 0x03, 168), FrameCol = Game2DKit.Ivory, FrameShadow = new Color32(0x05, 0x03, 0x02, 230);
 
+        private static void CutoutFocus(KitPix p, RectInt f)
+        {
+            p.Rect(f.x - 1, f.y - 1, f.width + 2, f.height + 2, FrameShadow);   // 外の暗い縁
+            p.Rect(f.x, f.y, f.width, f.height, FrameCol);                      // 枠
+            p.Rect(f.x + 1, f.y + 1, f.width - 2, f.height - 2, default);       // 内側は抜く (暗くしない)
+        }
+
         private void DrawDim()
         {
             int SW = Game2DLayout.Width, SH = Game2DLayout.Height;
@@ -666,23 +889,19 @@ namespace UI.Game2D
             }
             var p = new KitPix(SW, SH);
             p.Rect(0, 0, SW, SH, DimCol);
-            if (_focus.HasValue)
-            {
-                var f = _focus.Value;
-                p.Rect(f.x - 1, f.y - 1, f.width + 2, f.height + 2, FrameShadow);   // 外の暗い縁
-                p.Rect(f.x, f.y, f.width, f.height, FrameCol);                      // 枠
-                p.Rect(f.x + 1, f.y + 1, f.width - 2, f.height - 2, default);       // 内側は抜く (暗くしない)
-            }
+            if (_focus.HasValue) CutoutFocus(p, _focus.Value);
+            if (_focus2.HasValue) CutoutFocus(p, _focus2.Value);
             p.Apply(_dimTex);
         }
 
         /// <summary>読み終えた: 印を付けて閉じ、 続けて出せる節があれば出す。</summary>
         private void Finish()
         {
+            bool wasParry = _parryGate;
             TutorialSeen.Mark(_cur);
             Game2DSfx.Play("ui_close");
             Hide();
-            var gm = GameManager.Instance; if (gm != null) TryStart(gm);
+            if (!wasParry) { var gm = GameManager.Instance; if (gm != null) TryStart(gm); }
         }
 
         // ── 入力 ──

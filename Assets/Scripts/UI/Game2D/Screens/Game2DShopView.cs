@@ -81,7 +81,7 @@ namespace UI.Game2D
         private int _hoverTab = -1;
         private int _hoverItem = -1;
         private int _hoverBtn = -1;
-        private bool _hoverKw, _hoverDeck, _hoverDescToggle;
+        private bool _hoverKw, _hoverDeck, _hoverDescToggle, _hoverShopHelp, _hoverKwHelp;
         private string _termHover;
         private RectInt _termHoverAt;
 
@@ -94,7 +94,14 @@ namespace UI.Game2D
         private readonly List<RectInt> _itemFxR = new List<RectInt>(12);
         private readonly List<RectInt> _btnR = new List<RectInt>(6);
         private readonly List<TermText.Hit> _termHits = new List<TermText.Hit>(16);
-        private RectInt _kwR, _goldPillR, _deckPillR, _bottomBayR, _descToggleR;
+        private RectInt _kwR, _goldPillR, _deckPillR, _bottomBayR, _descToggleR, _shopHelpR, _kwHelpR;
+
+        /// <summary>手引きスポットライト用: 上帯「出現」ピルの矩形。</summary>
+        public RectInt? KwFocusRect => _kwR.width > 0 ? (RectInt?)_kwR : null;
+        /// <summary>手引きスポットライト用: 上帯タブ群 (棚/カード/売る) の矩形。</summary>
+        public RectInt? TabsFocusRect => _tabR.Count > 0
+            ? (RectInt?)new RectInt(_tabR[0].x, _tabR[0].y, _tabR[_tabR.Count - 1].xMax - _tabR[0].x, _tabR[0].height)
+            : null;
 
         // ── 売買演出 (BuyFx / SellFx) ──
         private const float FxTickSec = 0.033f;
@@ -173,7 +180,7 @@ namespace UI.Game2D
             tab = TabShelf;
             sel = -1;
             _hoverTab = _hoverItem = _hoverBtn = -1;
-            _hoverKw = _hoverDeck = false;
+            _hoverKw = _hoverDeck = _hoverShopHelp = _hoverKwHelp = false;
             _termHover = null;
             _buyT0 = _sellT0 = -1f;
             ResetDoubleClick();
@@ -299,7 +306,7 @@ namespace UI.Game2D
             _itemFxR.Clear();
             _btnR.Clear();
             _termHits.Clear();
-            _kwR = _goldPillR = _deckPillR = default;
+            _kwR = _goldPillR = _deckPillR = _shopHelpR = _kwHelpR = default;
 
             // 1. 7 色・厳密 2×2 背景 (棚タブのみ上段木棚あり、カード・売るはカウンターのみ)
             var bg = Game2DKit.Art(tab == TabShelf ? "shop_bg_shelf" : "shop_bg_counter");
@@ -335,7 +342,7 @@ namespace UI.Game2D
         {
             if (_termHover != null)
             {
-                TermText.Tip(p, _termHover, _termHoverAt);
+                TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: true);
                 return;
             }
             if (_hoverKw && !string.IsNullOrEmpty(kwTip) && _kwR.width > 0)
@@ -408,6 +415,9 @@ namespace UI.Game2D
                 tx += tw + 3;
             }
 
+            _shopHelpR = new RectInt(tx + 1, 11, 12, 12);
+            p.HelpChip(_shopHelpR, _hoverShopHelp);
+
             // 右端から所持金・物資・コンテキストピルを配置
             int xr = 464;
             int dispGold = coins;
@@ -442,7 +452,7 @@ namespace UI.Game2D
             Game2DJpFont.Draw(p, pStr, lx, 11, Game2DKit.Ink);
             xr -= 4;
 
-            int maxLeftW = Mathf.Max(40, xr - (tx + 6));
+            int maxLeftW = Mathf.Max(40, xr - (_shopHelpR.xMax + 5));
             if (!string.IsNullOrEmpty(adviceBanner))
             {
                 string adv = Game2DJpFont.Clip(adviceBanner, maxLeftW - 14 - Game2DJpFont.Width("ULTRA") - 4);
@@ -456,8 +466,9 @@ namespace UI.Game2D
             else if (tab == TabShelf && !string.IsNullOrEmpty(kwLabel))
             {
                 int lockW = kwLocked ? 10 : 0;
-                int prefixW = Game2DJpFont.Width("出現") + 3 + lockW + 14;
-                string kwText = Game2DJpFont.Clip(kwLabel, Mathf.Max(20, maxLeftW - prefixW));
+                const int HelpExtra = 13; // 隙間 2px + 11px [?] チップ
+                int prefixW = Game2DJpFont.Width("出現") + 3 + lockW + HelpExtra + 12;
+                string kwText = Game2DJpFont.Clip(kwLabel, Mathf.Max(16, maxLeftW - prefixW));
                 int kwW = prefixW + Game2DJpFont.Width(kwText);
                 xr -= kwW;
                 _kwR = new RectInt(xr, 8, kwW, 19);
@@ -470,6 +481,8 @@ namespace UI.Game2D
                     kx += 10;
                 }
                 Game2DJpFont.Draw(p, kwText, kx, 11, kwLocked ? Game2DKit.Amber : Game2DKit.Ink);
+                _kwHelpR = new RectInt(_kwR.xMax - 15, _kwR.y + 3, 11, 12);
+                p.HelpChip(_kwHelpR, _hoverKwHelp);
             }
             else if (tab == TabCards)
             {
@@ -1370,12 +1383,14 @@ namespace UI.Game2D
             if (inside) _lastPointerLocal = local;
 
             int ht = -1, hi = -1, hb = -1;
-            bool hkw = false, hdk = false, hdt = false;
+            bool hkw = false, hdk = false, hdt = false, hsh = false, hkh = false;
             string tm = null;
             RectInt ta = default;
 
             if (inside)
             {
+                hsh = Hit(local, _shopHelpR);
+                hkh = Hit(local, _kwHelpR);
                 for (int i = 0; i < _tabR.Count; i++) if (Hit(local, _tabR[i])) { ht = i; break; }
                 for (int i = 0; i < _itemR.Count; i++) if (Hit(local, _itemR[i])) { hi = i; break; }
                 for (int i = 0; i < _btnR.Count; i++) if (Hit(local, _btnR[i])) { hb = i; break; }
@@ -1391,13 +1406,13 @@ namespace UI.Game2D
                     _suppressHoverUntilMove = false;
             }
 
-            bool dirty = ht != _hoverTab || hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hdk != _hoverDeck || hdt != _hoverDescToggle || tm != _termHover;
+            bool dirty = ht != _hoverTab || hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hdk != _hoverDeck || hdt != _hoverDescToggle || hsh != _hoverShopHelp || hkh != _hoverKwHelp || tm != _termHover;
             if (hi >= 0 && hi != _hoverItem && !_suppressHoverUntilMove)
             {
                 Game2DSfx.Play("ui_hover", 0.65f);
                 if (_showDialogue) { _showDialogue = false; dirty = true; }
             }
-            else if ((ht >= 0 && ht != _hoverTab) || (hdk && !_hoverDeck) || (hdt && !_hoverDescToggle) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
+            else if ((ht >= 0 && ht != _hoverTab) || (hdk && !_hoverDeck) || (hdt && !_hoverDescToggle) || (hsh && !_hoverShopHelp) || (hkh && !_hoverKwHelp) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
             {
                 Game2DSfx.Play("ui_hover", 0.7f);
             }
@@ -1413,10 +1428,29 @@ namespace UI.Game2D
             _hoverKw = hkw;
             _hoverDeck = hdk;
             _hoverDescToggle = hdt;
+            _hoverShopHelp = hsh;
+            _hoverKwHelp = hkh;
             _termHover = tm;
             _termHoverAt = ta;
 
+            if (inside && TermText.TryOpenTopicOnInput(_termHover, allowLeftClick: true))
+                return true;
+
             if (!inside || !click) return dirty;
+
+            if (hkh)
+            {
+                ResetDoubleClick();
+                Game2DTutorial.OpenTopic(TutorialTopics.AxisLock, withFocus: true);
+                return true;
+            }
+
+            if (hsh)
+            {
+                ResetDoubleClick();
+                Game2DTutorial.OpenTopic(TutorialTopics.Shop, withFocus: true);
+                return true;
+            }
 
             if (hdt)
             {

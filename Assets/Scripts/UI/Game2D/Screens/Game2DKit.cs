@@ -525,6 +525,19 @@ namespace UI.Game2D
             SubPane(x, y, rw, rh, fill, rim);
         }
 
+        /// <summary>統一規格の小型 [?] 手引きチップ (11〜12px 角・ホバーで琥珀枠＋金 '?'・Game2DBattleLcd.DrawHelpChip と同一)。</summary>
+        public void HelpChip(RectInt r, bool hovered)
+        {
+            if (r.width < 6 || r.height < 6) return;
+            var fill = hovered ? new Color32(54, 46, 30, 255) : new Color32(0x14, 0x10, 0x0c, 255);
+            var rim = hovered ? Game2DKit.K5bAmberHi : Game2DKit.Dim;
+            var ink = hovered ? Game2DKit.Gold : Game2DKit.Ivory;
+            Box(r.x, r.y, r.width, r.height, fill, rim);
+            int qx = r.x + (r.width - Game2DJpFont.Width("?")) / 2;
+            int qy = r.y + (r.height - Game2DJpFont.Cell + 1) / 2;
+            Game2DJpFont.Draw(this, "?", qx, qy, ink);
+        }
+
         /// <summary>アンティーク真鍮縦スクロールバー (幅 3〜4px・凹み軌道 + ベベル摘み)。</summary>
         public void ScrollBar(int x, int y, int rw, int rh, int pos, int visible, int total, bool hot = false)
         {

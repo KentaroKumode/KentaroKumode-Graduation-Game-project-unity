@@ -195,8 +195,12 @@ namespace UI.Game2D
         private static readonly RectInt BagRect = new RectInt(16, 24, 22, 22);
         private static readonly RectInt StatusRect = new RectInt(16, 50, 22, 22);
         private readonly List<RectInt> _boxR = new List<RectInt>(), _btnR = new List<RectInt>();
+        private RectInt _dieCardR, _dieHelpR;
         private int _hoverBox = -1, _hoverBtn = -1, _lastVisible = EventPaging.TextLines;
-        private bool _hoverScroll, _dragScroll, _hoverBag, _hoverStatus;
+        private bool _hoverScroll, _dragScroll, _hoverBag, _hoverStatus, _hoverDieHelp;
+
+        /// <summary>手引きスポットライト用: イベント 2D 賽ロール内訳カードの矩形。</summary>
+        public RectInt? EventDiceFocusRect => !dieOverlay.IsActive && _dieCardR.width > 0 ? (RectInt?)_dieCardR : null;
 
         // ── 絵 ──
 
@@ -210,6 +214,7 @@ namespace UI.Game2D
             NarrativeBand(p, LH, cell);
             // 選択肢の列 (右上・本文帯より上・ダイス演出中は隠す)
             _boxR.Clear();
+            _dieCardR = _dieHelpR = default;
             if (!dieOverlay.IsActive && onBag != null) Game2DNavExtras.DrawBagButton(p, BagRect.x, BagRect.y, _hoverBag);
             if (!dieOverlay.IsActive && onStatus != null) Game2DNavExtras.DrawStatusButton(p, StatusRect.x, StatusRect.y, _hoverStatus);
             if (!dieOverlay.IsActive && choices != null && choices.Count > 0)
@@ -486,7 +491,10 @@ namespace UI.Game2D
                     if (isDie)
                     {
                         y += EventLayout.BoxH + EventLayout.NoteGap;
-                        EventDieCheckOverlay.DrawBreakdownCard(p, x + 2, y, w - 4, c.dieCheck.Value, c.note);
+                        _dieCardR = new RectInt(x + 2, y, w - 4, EventDieCheckOverlay.BreakdownCardH);
+                        EventDieCheckOverlay.DrawBreakdownCard(p, _dieCardR.x, _dieCardR.y, _dieCardR.width, c.dieCheck.Value, c.note);
+                        _dieHelpR = new RectInt(_dieCardR.xMax - 15, _dieCardR.y + 40, 11, 12);
+                        p.HelpChip(_dieHelpR, _hoverDieHelp);
                         y += EventDieCheckOverlay.BreakdownCardH + EventLayout.BoxGap;
                         continue;
                     }
@@ -718,20 +726,26 @@ namespace UI.Game2D
             }
 
             int hb = -1, hk = -1;
-            bool hBag = false, hSt = false;
+            bool hBag = false, hSt = false, hDieHelp = false;
             if (inside && !_dragScroll)
             {
                 hBag = onBag != null && Hit(local, BagRect);
                 hSt = onStatus != null && Hit(local, StatusRect);
+                hDieHelp = !dieOverlay.IsActive && _dieHelpR.width > 0 && Hit(local, _dieHelpR);
                 for (int i = 0; i < _boxR.Count; i++) if (Hit(local, _boxR[i])) { hb = i; break; }
                 for (int i = 0; i < _btnR.Count && i < buttons.Count; i++) if (Hit(local, _btnR[i])) { hk = i; break; }
             }
-            if (hb != _hoverBox || hk != _hoverBtn || hBag != _hoverBag || hSt != _hoverStatus)
+            if (hb != _hoverBox || hk != _hoverBtn || hBag != _hoverBag || hSt != _hoverStatus || hDieHelp != _hoverDieHelp)
             {
-                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn) || (hBag && !_hoverBag) || (hSt && !_hoverStatus)) Game2DSfx.Play("ui_hover", 0.7f);
-                _hoverBox = hb; _hoverBtn = hk; _hoverBag = hBag; _hoverStatus = hSt; redraw = true;
+                if ((hb >= 0 && hb != _hoverBox) || (hk >= 0 && hk != _hoverBtn) || (hBag && !_hoverBag) || (hSt && !_hoverStatus) || (hDieHelp && !_hoverDieHelp)) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverBox = hb; _hoverBtn = hk; _hoverBag = hBag; _hoverStatus = hSt; _hoverDieHelp = hDieHelp; redraw = true;
             }
             if (!click || _dragScroll) return redraw;
+            if (hDieHelp)
+            {
+                Game2DTutorial.OpenTopic(TutorialTopics.EventDice, withFocus: true);
+                return true;
+            }
             if (hBag && onBag != null)
             {
                 Game2DSfx.Play("ui_click");
@@ -767,6 +781,6 @@ namespace UI.Game2D
         private static bool Hit(Vector2 d, RectInt r) => d.x >= r.x && d.x < r.x + r.width && d.y >= r.y && d.y < r.y + r.height;
 
         /// <summary>替わり目 (別のイベント・導入 → 結果) で、 ホバーと選んでいる箱を戻す。 first = 最初に選んでおく箱。</summary>
-        public void ResetSelection(int first) { sel = first; _hoverBox = _hoverBtn = -1; _hoverScroll = _dragScroll = false; }
+        public void ResetSelection(int first) { sel = first; _hoverBox = _hoverBtn = -1; _hoverScroll = _dragScroll = _hoverDieHelp = false; }
     }
 }

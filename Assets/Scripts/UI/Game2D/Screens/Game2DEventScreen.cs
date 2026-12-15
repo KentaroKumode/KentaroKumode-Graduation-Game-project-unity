@@ -28,6 +28,8 @@ namespace UI.Game2D
         private static bool _shown;
         /// <summary>出している間 true。</summary>
         public static bool Showing => _shown && _inst != null;
+        /// <summary>現在表示中のイベント画面中身 (表示していなければ null)。</summary>
+        public static EventScreenView ActiveView => _shown && _inst != null ? _inst._view : null;
 
         private EventScreenView _view;
         private MeshRenderer _quad; private Texture2D _tex; private KitPix _pix; private MaterialPropertyBlock _mpb;

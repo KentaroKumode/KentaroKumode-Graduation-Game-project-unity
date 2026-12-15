@@ -204,7 +204,7 @@ namespace UI.Game2D
                 case Page.Achievements: DrawAch(p); break;
                 case Page.Handbook: DrawHandbook(p); break;
             }
-            if (_termHover != null) TermText.Tip(p, _termHover, _termAt);
+            if (_termHover != null) TermText.Tip(p, _termHover, _termAt, allowLeftClick: true);
             return _glintDrawn;
         }
 
@@ -914,6 +914,7 @@ namespace UI.Game2D
             bool redraw = false;
             RectInt ta = default; string tm = inside ? TermText.At(_terms, Mathf.FloorToInt(dot.x), Mathf.FloorToInt(dot.y), out ta) : null;
             if (tm != _termHover) { _termHover = tm; _termAt = ta; redraw = true; }
+            if (inside && TermText.TryOpenTopicOnInput(_termHover, allowLeftClick: true)) return true;
             if (!Same(h, _hover))
             {
                 bool clickable = h.HasValue && (h.Value.kind == HitKind.Tile || h.Value.kind == HitKind.Back || h.Value.kind == HitKind.ItemCell || h.Value.kind == HitKind.DescToggle || h.Value.kind == HitKind.BookRow || h.Value.kind == HitKind.AchRow || h.Value.kind == HitKind.HandbookRow);

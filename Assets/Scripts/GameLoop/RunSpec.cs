@@ -224,13 +224,10 @@ namespace GameLoop
         //  初回のチュートリアル
         // =====================================================================
 
-        /// <summary>初回の PLAY で遊ぶ指定。 チュートリアルを終えていない人の遊び (BOT・バッチでない) なら <see cref="TutorialName"/> の指定、 それ以外は null。</summary>
+        /// <summary>初回の PLAY で遊ぶ指定。 初回チュートリアルランは本戦 (チケット選択→第 1 層＋L1/L2 ガイド) へ統合し廃止したため常に null を返す。</summary>
         public static RunSpec FirstRunTutorial()
         {
-            if (Application.isBatchMode || GameHooks.BotDriving) return null;
-            var st = MetaProgression.MetaProgressManager.Instance?.State;
-            if (st == null || st.tutorialDone) return null;
-            return Load(TutorialName);
+            return null;
         }
 
         /// <summary>チュートリアルを終えた印を立てて保存する。</summary>

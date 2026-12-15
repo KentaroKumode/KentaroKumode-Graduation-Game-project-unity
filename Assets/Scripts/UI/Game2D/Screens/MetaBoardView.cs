@@ -288,6 +288,10 @@ namespace UI.Game2D
         private static readonly string[] TabNames = { "全部", "1", "2", "3", "T", "2×2", "S・Z" };
 
         private int _tab, _top, _sel = -1, _hoverRow = -1, _hoverBtn = -1, _hoverTab = -1;
+        private bool _hoverHelp;
+        private static readonly RectInt HelpBtnR = new RectInt(136, TopBtnY + 2, 12, 12);
+        /// <summary>手引きスポットライト用: 左 3×3 整備盤プレートの矩形。</summary>
+        public static RectInt GridFocusRect => new RectInt(PlateX, PlateY, PlateS, PlateS);
         private int _rot, _ar = 1, _ac = 1;          // 影の回転と、 影の左上 (盤の行・列)
         private bool _ghostOn;                        // 影を盤の上に出している (ポインタが盤の上か、 キーで動かした)
         private int _confirmCell = -1, _confirmHover = -1;
@@ -1198,6 +1202,7 @@ namespace UI.Game2D
                 p.Rect(cx, cy, 3, 3, cellCol);
             }
             DrawShadowText(p, MetaBoard.OpenCount(st.boardOpenMask) + "/9", gx0 + 15, TopBtnY + TextDy(TopBtnH), Game2DKit.Ivory);
+            p.HelpChip(HelpBtnR, _hoverHelp);
 
             string closeLbl = KeyGlyph.Esc + " 閉じる";
             int closeW = Mathf.Max(72, Game2DKit.TextWidth(closeLbl) + 12);
@@ -2518,9 +2523,14 @@ namespace UI.Game2D
                 return dirty;
             }
             int hb = -1; for (int i = 0; i < _btnR.Length; i++) if (inside && _btnR[i].Contains(new Vector2Int(x, y))) hb = i;
+            bool hHelp = inside && HelpBtnR.Contains(new Vector2Int(x, y));
             int hr = -1; for (int k = 0; k < ShelfRows; k++) if (inside && ShelfRow(k).Contains(new Vector2Int(x, y)) && _top + k < _list.Count) hr = _top + k;
             int ht = -1; for (int i = 0; i < TabNames.Length; i++) if (inside && TabRectAt(i).Contains(new Vector2Int(x, y))) { ht = i; break; }
-            if (hb != _hoverBtn || hr != _hoverRow || ht != _hoverTab) { _hoverBtn = hb; _hoverRow = hr; _hoverTab = ht; dirty = true; }
+            if (hb != _hoverBtn || hr != _hoverRow || ht != _hoverTab || hHelp != _hoverHelp)
+            {
+                if (hHelp && !_hoverHelp) Game2DSfx.Play("ui_hover", 0.7f);
+                _hoverBtn = hb; _hoverRow = hr; _hoverTab = ht; _hoverHelp = hHelp; dirty = true;
+            }
             int cell = inside ? CellAt(x, y) : -1;
             bool onPlate = inside && x >= PlateX && x < PlateX + PlateS && y >= PlateY && y < PlateY + PlateS;
             if (onPlate && Selected != null && !Unknown(Selected) && (St?.OwnsPanel(Selected.id) ?? false))
@@ -2537,6 +2547,7 @@ namespace UI.Game2D
             float wheel = Wheel();
             if (inside && wheel != 0f && x >= RightColX) { int t = Mathf.Clamp(_top - (int)Mathf.Sign(wheel), 0, Mathf.Max(0, _list.Count - ShelfRows)); if (t != _top) { _top = t; dirty = true; } }
             if (!click) return dirty;
+            if (hHelp) { Game2DTutorial.OpenTopic(TutorialTopics.MetaPanel, withFocus: true); return true; }
             if (hb >= 0) { Press(hb); return true; }
             if (ht >= 0) { _tab = ht; _top = 0; Rebuild(); Game2DSfx.Play("ui_click"); return true; }
             if (hr >= 0) { Select(hr); return true; }

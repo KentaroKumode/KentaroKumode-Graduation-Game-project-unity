@@ -22,7 +22,11 @@ namespace UI.Game2D
         public int sel, hp, maxHp, provision, coins, materials;
         /// <summary>決めた (選んでいるボタンの番号)。</summary>
         public System.Action<int> onPick;
-        private int _hover = -1; private bool _hoverGo;
+        private int _hover = -1; private bool _hoverGo, _hoverHelp;
+        private RectInt _helpR;
+
+        /// <summary>手引きスポットライト用: 下部 5 行動ボタン群の矩形。</summary>
+        public static RectInt ActionsFocusRect => new RectInt(BtnX[0], BtnY, BtnX[BtnX.Length - 1] + BtnW - BtnX[0], BtnH);
 
         /// <summary>休憩フェーズ進入時の初回表示で、 初期選択と前回休憩のホバー・演出状態を初期化する。</summary>
         public void ResetForVisit(int initialSel)
@@ -30,6 +34,7 @@ namespace UI.Game2D
             sel = initialSel;
             _hover = -1;
             _hoverGo = false;
+            _hoverHelp = false;
             _healT0 = -1f;
         }
 
@@ -48,8 +53,10 @@ namespace UI.Game2D
             int hp = HealHp(out int ht);      // 演出の間は、 伸びている途中の HP を出す
             bool lastStand = GameLoop.LastStand.IsActive(GameLoop.GameManager.Instance?.Run);
             p.Sprite(Game2DKit.Art("rest_bg"), 0, 0, p.w, p.h);
-            // 上: 題・手持ち (持ち物確認は左上バッグアイコンへ統一)
+            // 上: 題・手引き [?]・手持ち (持ち物確認は左上バッグアイコンへ統一)
             var tr = new RectInt(16, 9, Game2DJpFont.Width("休憩") + 18, 19); p.PlateB(tr); Game2DJpFont.Draw(p, "休憩", tr.x + 9, tr.y + Dy(19), Game2DKit.Ink);
+            _helpR = new RectInt(tr.xMax + 4, tr.y + 3, 12, 12);
+            p.HelpChip(_helpR, _hoverHelp);
             int xr = p.w - 16;
             xr = Stat(p, xr, "素材", materials.ToString(), false, false);
             xr = StatGold(p, xr, coins);
@@ -241,15 +248,17 @@ namespace UI.Game2D
         public bool Pointer(Vector2 local, bool inside, bool click)
         {
             if (Healing) return false;      // 演出の間は押せない
-            int hv = -1; bool go = false;
+            int hv = -1; bool go = false, hlp = false;
             if (inside)
             {
+                hlp = _helpR.width > 0 && local.x >= _helpR.x && local.x < _helpR.xMax && local.y >= _helpR.y && local.y < _helpR.yMax;
                 for (int i = 0; i < opts.Count && i < BtnX.Length; i++) if (local.x >= BtnX[i] && local.x < BtnX[i] + BtnW && local.y >= BtnY && local.y < BtnY + BtnH) hv = i;
                 var g = GoRect; go = local.x >= g.x && local.x < g.x + g.width && local.y >= g.y && local.y < g.y + g.height;
             }
-            bool dirty = hv != _hover || go != _hoverGo;
-            if (dirty && (hv >= 0 || go)) Game2DSfx.Play("ui_hover", 0.7f);
-            _hover = hv; _hoverGo = go;
+            bool dirty = hv != _hover || go != _hoverGo || hlp != _hoverHelp;
+            if (dirty && (hv >= 0 || go || hlp)) Game2DSfx.Play("ui_hover", 0.7f);
+            _hover = hv; _hoverGo = go; _hoverHelp = hlp;
+            if (click && hlp) { Game2DTutorial.OpenTopic(TutorialTopics.Equip, withFocus: true); return true; }
             if (click && hv >= 0) { if (hv != sel) { sel = hv; Game2DSfx.Play("ui_click"); } return true; }
             if (click && go) { Pick(); return true; }
             return dirty;

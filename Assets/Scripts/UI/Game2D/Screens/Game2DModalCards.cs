@@ -641,7 +641,7 @@ namespace UI.Game2D
                         for (int ri = 0; ri < _rowR.Count; ri++)
                             if (_rowR[ri].Contains(midPt)) { avoidCard = _rowR[ri]; break; }
                     }
-                    TermText.Tip(ov, _termHover, _termHoverAt, avoidCard);
+                    TermText.Tip(ov, _termHover, _termHoverAt, avoidCard, allowLeftClick: false);
                 }
                 for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) { var c = ov.px[(p.h - 1 - y) * p.w + x]; if (c.a >= 128) _hi.Rect(x * K, y * K, K, K, c); }
             }

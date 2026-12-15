@@ -38,7 +38,10 @@ namespace UI.Game2D
         private static readonly int[] ClampXs = { 173, 247, 321, 395 };
 
         private static readonly RectInt MetaTabRect = new RectInt(19, TopY, 56, TopH);
+        private static readonly RectInt HelpBtnRect = new RectInt(377, TopY + 2, 12, 12);
         private static readonly RectInt CloseBtnRect = new RectInt(391, TopY, 72, TopH);
+        /// <summary>手引きスポットライト用: 左列 危険度ゲージの矩形。</summary>
+        public static RectInt ChallengeFocusRect => new RectInt(12, 36, 80, 224);
         private static readonly RectInt UpBtnRect = new RectInt(16, 40, 70, 13);
         private static readonly RectInt DnBtnRect = new RectInt(16, 246, 70, 13);
         private static readonly RectInt BackBtnRect = new RectInt(104, 242, 74, 19);
@@ -1086,6 +1089,7 @@ namespace UI.Game2D
 
             DrawHardwareBtn(p, CloseBtnRect.x, CloseBtnRect.y, CloseBtnRect.width, CloseBtnRect.height, BtnStyle.Normal, true, d, isSin, pulse, hover: _hoverBtn == 1);
             DrawTextShadowC(p, KeyGlyph.Esc + " 閉じる", CloseBtnRect.x + CloseBtnRect.width / 2, TopY + 3, CIvory, i0);
+            p.HelpChip(HelpBtnRect, _hoverBtn == 6);
 
             // ── 2) 左列: 縦型ガラス＋真鍮 危険度計器 (0..10) ──
             bool upOn = d < maxSel;
@@ -1920,6 +1924,7 @@ namespace UI.Game2D
             if (inside)
             {
                 if (Hit(local, MetaTabRect)) hb = 0;
+                else if (Hit(local, HelpBtnRect)) hb = 6;
                 else if (Hit(local, CloseBtnRect)) hb = 1;
                 else if (Hit(local, UpBtnRect)) hb = 2;
                 else if (Hit(local, DnBtnRect)) hb = 3;
@@ -1990,6 +1995,9 @@ namespace UI.Game2D
                     return true;
                 case 5:
                     ConfirmAndBack();
+                    return true;
+                case 6:
+                    Game2DTutorial.OpenTopic(TutorialTopics.Challenge, withFocus: true);
                     return true;
             }
 

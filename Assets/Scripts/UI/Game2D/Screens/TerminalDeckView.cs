@@ -141,12 +141,14 @@ namespace UI.Game2D
         private bool _hoverPrimary;
         private bool _hoverPreviewBack;
         private bool _hoverScroll;
+        private bool _hoverHelp;
         private bool _draggingScroll;
         private int _lastClickIdx = -1;
         private float _lastClickTime = -10f;
 
         // ヒット矩形 & 用語ホバー
         private RectInt _escRect;
+        private RectInt _helpRect;
         private readonly RectInt[] _tabRects = new RectInt[4];
         private readonly List<(RectInt rect, int filtIdx)> _cardHitRects = new List<(RectInt, int)>(PageSize);
         private RectInt _primaryBtnRect;
@@ -169,6 +171,10 @@ namespace UI.Game2D
         public IReadOnlyList<CardGroup> FilteredGroups => _filtered;
         public CardGroup SelectedGroup => _sel >= 0 && _sel < _filtered.Count ? _filtered[_sel] : null;
         public int TabCardCount(int tab) => tab >= 0 && tab < 4 ? _tabCardCounts[tab] : 0;
+        /// <summary>手引きスポットライト用: 山札カード一覧の矩形。</summary>
+        public RectInt? GridFocusRect => !_previewingUpgrade
+            ? (RectInt?)new RectInt(GridX0 - 4, GridY0 - 4, Cols * BattleLcdLayout.CardW + (Cols - 1) * GapX + 8, VisibleRows * BattleLcdLayout.CardH + GapY + 8)
+            : null;
 
         /// <summary>新規表示時にタブ・スクロール・選択・プレビュー状態を初期化する。</summary>
         public void ResetView()
@@ -545,6 +551,7 @@ namespace UI.Game2D
             _termHits.Clear();
             _cardHitRects.Clear();
             _primaryBtnRect = default;
+            _helpRect = default;
 
             BlitBackdrop(p);
 
@@ -559,7 +566,7 @@ namespace UI.Game2D
         public void DrawOverlay(KitPix p)
         {
             if (!string.IsNullOrEmpty(_termHover))
-                TermText.Tip(p, _termHover, _termHoverAt);
+                TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: true);
         }
 
         private void BlitBackdrop(KitPix p)
@@ -631,9 +638,11 @@ namespace UI.Game2D
             RectAlpha(p, 0, TopBarH + 1, W, 2, ShadowCol, 0.55f);
 
             int headRight = DrawGridHeading(p);
+            _helpRect = new RectInt(headRight + 5, 9, 11, 12);
+            p.HelpChip(_helpRect, _hoverHelp);
             string escLabel = _mode == Mode.EventRemove ? KeyGlyph.Esc + " 抜かない" : KeyGlyph.Esc + " 戻る";
             _escRect = DrawEscButton(p, 468, 5, 19, escLabel, _hoverEsc);
-            DrawKindTabs(p, headRight + 8, _escRect.x - 8);
+            DrawKindTabs(p, _helpRect.xMax + 6, _escRect.x - 8);
 
             // 2) 中央 5×2 実戦闘手札グリッド (y = 39..188)
             if (_filtered.Count == 0)
@@ -924,6 +933,20 @@ namespace UI.Game2D
                     }
                     Game2DJpFont.Draw(p, Game2DJpFont.Clip(note, detailRight - dx), dx, BotY + BotH - 15, noteCol);
                 }
+                else if (Game2DJpFont.Lines(desc, descW).Count <= 2)
+                {
+                    // 用語凡例 1 行 (詳細欄右下に控えめに表示・3 行以上の長文カードとは重ならないようにする)
+                    const string legHead = "緑字";
+                    const string legRest = ": カーソルで説明 / クリックで詳しく";
+                    int legW = Game2DJpFont.Width(legHead) + Game2DJpFont.Width(legRest);
+                    int lx0 = detailRight - legW;
+                    if (lx0 >= dx)
+                    {
+                        int ly0 = BotY + BotH - 14;
+                        int hw = Game2DJpFont.Draw(p, legHead, lx0, ly0, TermText.Col);
+                        Game2DJpFont.Draw(p, legRest, lx0 + hw, ly0, Game2DKit.Dim);
+                    }
+                }
             }
             else
             {
@@ -1151,9 +1174,9 @@ namespace UI.Game2D
 
             if (!inside)
             {
-                if (_hoverEsc || _hoverTab >= 0 || _hoverCard >= 0 || _hoverPrimary || _hoverPreviewBack || _hoverScroll || _termHover != null)
+                if (_hoverEsc || _hoverHelp || _hoverTab >= 0 || _hoverCard >= 0 || _hoverPrimary || _hoverPreviewBack || _hoverScroll || _termHover != null)
                 {
-                    _hoverEsc = false; _hoverTab = -1; _hoverCard = -1;
+                    _hoverEsc = false; _hoverHelp = false; _hoverTab = -1; _hoverCard = -1;
                     _hoverPrimary = false; _hoverPreviewBack = false; _hoverScroll = false;
                     _termHover = null;
                     dirty = true;
@@ -1165,6 +1188,9 @@ namespace UI.Game2D
             string tm = TermText.At(_termHits, lx, ly, out var ta);
             if (tm != _termHover) { _termHover = tm; _termHoverAt = ta; dirty = true; }
 
+            if (TermText.TryOpenTopicOnInput(_termHover, allowLeftClick: true))
+                return true;
+
             if (_previewingUpgrade)
                 return PointerPreview(local, click, dirty);
 
@@ -1175,6 +1201,9 @@ namespace UI.Game2D
         {
             bool hEsc = In(local, _escRect);
             if (hEsc != _hoverEsc) { if (hEsc) Game2DSfx.Play("ui_hover", 0.7f); _hoverEsc = hEsc; dirty = true; }
+
+            bool hHelp = _helpRect.width > 0 && In(local, _helpRect);
+            if (hHelp != _hoverHelp) { if (hHelp) Game2DSfx.Play("ui_hover", 0.7f); _hoverHelp = hHelp; dirty = true; }
 
             int hTab = -1;
             for (int i = 0; i < 4; i++)
@@ -1194,6 +1223,7 @@ namespace UI.Game2D
 
             if (!click) return dirty;
 
+            if (hHelp) { Game2DTutorial.OpenTopic(TutorialTopics.Deck, withFocus: true); return true; }
             if (hEsc) { TriggerBack(); return true; }
             if (hTab >= 0)
             {

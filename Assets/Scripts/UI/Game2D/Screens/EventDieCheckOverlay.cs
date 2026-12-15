@@ -787,7 +787,7 @@ namespace UI.Game2D
                 for (int i = 0; i < cnt; i++)
                 {
                     int tx = tx0 + i * stride;
-                    if (tx + tileW > x + w - 4) break;
+                    if (tx + tileW > x + w - 18) break;
                     byte g = grades[i];
                     Color32 bg = g == 2 ? TileHiBg : g == 1 ? TileMidBg : TileLoBg;
                     Color32 bd = g == 2 ? Game2DKit.K5bAmberHi : g == 1 ? Game2DKit.K5bGoldMid : TileLoBd;

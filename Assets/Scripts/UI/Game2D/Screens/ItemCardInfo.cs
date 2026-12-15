@@ -116,7 +116,50 @@ namespace UI.Game2D
             { "援護", "援護: 武器の攻撃とは別枠で敵を射撃する独立ダメージ。矢や砲弾の基礎威力には武器の攻撃力が加算され、敵の防御を割合と武器の貫通で無視し、専用カードや秘宝で連続発射や重砲撃へ派生する。" },
             { "装填", "装填: 援護の弾薬（基本の上限 " + CombatSystem.SupportCore.DefaultCap + "）。援護を持つ戦闘では開始時に武器の防御値ぶん得て、援護の秘宝所持中はカード通常発動ごとに +1 され、上限を超えた分は 1 ターン最大 " + CombatSystem.SupportCore.OverflowMaxPerTurn + " 発まで自動で援護矢（基礎 武器攻撃力+" + CombatSystem.SupportCore.OverflowOffset + "）を発射する。" },
             { "[剣の舞]", "[剣の舞]: 4 枚の秘宝の組。持っている[剣の舞]の数で、それぞれの与ダメージの上乗せが 1 倍・1.5 倍・2 倍になる。4 枚揃うとすべて消え、〈無銘の剣舞譜〉になる。" },
+            // 基本語 (14 語 + 実表記)
+            { "強化素材", "強化素材: 休憩の「鍛える」（武器強化）と「カードを強化する」の両方に使う素材。ショップ・戦闘報酬・イベントで手に入る。" },
+            { "強化", "強化: 休憩で強化素材を払い、武器を上位段へ鍛えるか、山札のカードを 1 枚ずっと強化すること。" },
+            { "使い捨て", "使い捨て: 一度使うとその戦闘中だけ山札から外れるカード。次の戦闘では再び山札に戻る。" },
+            { "使い切り", "使い切り: 一度使うとその戦闘中だけ山札から外れるカード（使い捨て）。次の戦闘では再び山札に戻る。" },
+            { "常設", "常設: 一度引くと、その戦闘中ずっと場に残って毎ターン使えるカード。" },
+            { "残す", "残す: 戦闘で出目を挿さなかったカードを押して印を付けると、次のターンも手札に残る（残した分だけ次に引く枚数が減る）。" },
+            { "振り直し", "振り直し: 1 戦闘につき決まった回数だけ、全ダイスを振り直せる（基本 1 回）。ターンが変わっても回数は戻らない。" },
+            { "出現の枠", "出現の枠: 画面上の 4 つの枠。タグ秘宝を取ると登録され、4 枠埋まると以後その 4 タグと汎用だけが出る。手放しても外れない。" },
+            { "物資", "物資: 地図を 1 歩歩くたびに減る。0 でも HP で代払いして歩ける。層の入口やショップで補給できる。" },
+            { "測量", "測量: 地図で 1 ターン使い、少し先までの点の種類と敵を書き込む。物資は減らず、印はその層にいる間消えない。" },
+            { "不安定化", "不安定化: 宝・秘宝の取得や戦闘勝利などで溜まり、一定に達すると嵐が始まる。" },
+            { "不安定", "不安定: 宝・秘宝の取得や戦闘勝利などで溜まり、一定に達すると嵐が始まる。" },
+            { "嵐", "嵐: 不安定が一定に達すると発生。安全な輪の外を歩くたび HP を失い、輪はボスの点へ向かって縮む。" },
+            { "致死パリィ", "致死パリィ: 敵の致死攻撃が着弾する瞬間に発生。閃光収束時に受け止めると完全無敵＋次ターン〈決死〉を得る。" },
+            { "決死", "決死: 致死パリィ成功の次のターンに発動。主攻撃の最終与ダメージが +20%×ラン中成功回数 上がる。" },
+            { "ラストスタンド", "ラストスタンド: 整備盤の核効果。戦闘で HP が 0 になったとき 1 度だけ蘇生する（代償に最大 HP が半分になる）。" },
         };
+
+        /// <summary>
+        /// 「強化」が一般動詞（「大幅強化」「倍率を強化し」等）ではなく休憩の武器・カード強化を指しているかを判定する。
+        /// 既存説明文の誤爆を防ぎつつ、単独表記・強化対象（武器/カード/装備/休憩/山札/素材）近傍の「強化」のみを拾う。
+        /// </summary>
+        private static bool IsValidUpgradeTermAt(string s, int i)
+        {
+            if (i + 2 < s.Length && s[i + 2] == '値') return false;
+            if (i <= 0) return true;
+            char prev = s[i - 1];
+            // 複合語・修飾語の直後（「大幅強化」「防御強化」「倍率強化」「累積強化」「獲得強化」「最大強化」等）
+            if (prev == '幅' || prev == '御' || prev == '得' || prev == '積' || prev == '率' || prev == '力'
+                || prev == '撃' || prev == '効' || prev == '能' || prev == '耐' || prev == '毒' || prev == '血') return false;
+            if (prev == 'を' || prev == 'は' || prev == 'へ' || prev == 'で' || prev == 'て' || prev == 'く')
+            {
+                int lookStart = Math.Max(0, i - 10);
+                int lookLen = i - lookStart;
+                return s.IndexOf("武器", lookStart, lookLen, StringComparison.Ordinal) >= 0
+                    || s.IndexOf("カード", lookStart, lookLen, StringComparison.Ordinal) >= 0
+                    || s.IndexOf("装備", lookStart, lookLen, StringComparison.Ordinal) >= 0
+                    || s.IndexOf("休憩", lookStart, lookLen, StringComparison.Ordinal) >= 0
+                    || s.IndexOf("山札", lookStart, lookLen, StringComparison.Ordinal) >= 0
+                    || s.IndexOf("素材", lookStart, lookLen, StringComparison.Ordinal) >= 0;
+            }
+            return true;
+        }
 
         /// <summary>行を、 強調する用語とそれ以外に切る (表示の順のまま)。 term = 用語の鍵 (<see cref="Explain"/> で説明) か null。</summary>
         public static List<(string text, string term)> Spans(string s)
@@ -143,12 +186,75 @@ namespace UI.Game2D
                 }
                 string hit = null;
                 foreach (var k in Text.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
-                foreach (var k in Plain.Keys) if (string.CompareOrdinal(s, i, k, 0, k.Length) == 0 && (hit == null || k.Length > hit.Length)) hit = k;
+                foreach (var k in Plain.Keys)
+                {
+                    if (string.CompareOrdinal(s, i, k, 0, k.Length) != 0) continue;
+                    if (k == "強化" && !IsValidUpgradeTermAt(s, i)) continue;
+                    if (hit == null || k.Length > hit.Length) hit = k;
+                }
                 if (hit == null) { i++; continue; }
                 Flush(i); r.Add((hit, hit)); i += hit.Length; plainFrom = i;
             }
             Flush(s.Length);
             return r;
+        }
+
+        /// <summary>用語から対応する手引き節の見出し (<c>docs/handbook.md</c> / <c>TutorialTopics</c>) を返す (該当なしは null)。UnityEngine 非依存。</summary>
+        public static string TopicOf(string term)
+        {
+            if (string.IsNullOrEmpty(term)) return null;
+            switch (term)
+            {
+                // 【】キーワード
+                case "【劇症】": return "毒";
+                case "【練気】":
+                case "【集中】": return "会心";
+                case "【ジャスト防御】": return "ジャスト防御";
+                case "【過熱】": return "臨界";
+                case "【再起動】":
+                case "【オーバークロック】": return "充電";
+                case "【援護】":
+                case "【装填】": return "援護と装填";
+                // 既存 Plain
+                case "毒": return "毒";
+                case "出血":
+                case "大出血": return "出血";
+                case "充電":
+                case "過充電": return "充電";
+                case "臨界":
+                case "爆発":
+                case "超臨界爆発": return "臨界";
+                case "シールド":
+                case "ブロック":
+                case "軽減不可": return "ブロックとシールド";
+                case "超過会心率": return "会心";
+                case "貫通": return "装備と強化";
+                case "混乱":
+                case "大ダウン":
+                case "よろめき": return "ボスのダウン";
+                case "激化": return "戦闘の長期化";
+                case "重砲撃":
+                case "援護":
+                case "装填": return "援護と装填";
+                // 新規基本語 (14 語 + 実表記)
+                case "強化":
+                case "強化素材": return "装備と強化";
+                case "使い切り":
+                case "使い捨て":
+                case "常設": return "カードの種類";
+                case "残す": return "カードの山札";
+                case "振り直し": return "ダイスを振る";
+                case "出現の枠": return "出現の枠";
+                case "物資": return "物資";
+                case "測量": return "層の歩き方";
+                case "不安定":
+                case "不安定化":
+                case "嵐": return "嵐と不安定";
+                case "致死パリィ":
+                case "決死":
+                case "ラストスタンド": return "致死パリィ";
+                default: return null;
+            }
         }
 
         /// <summary>用語の説明 (無ければ null)。武器スキルは SimpleDescMode に応じて簡易/詳細を出し分ける。</summary>

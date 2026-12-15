@@ -337,7 +337,7 @@ namespace UI.Game2D.Battle
 
             public void DrawOverlay(KitPix p)
             {
-                if (_termHover != null) TermText.Tip(p, _termHover, _termAt);
+                if (_termHover != null) TermText.Tip(p, _termHover, _termAt, allowLeftClick: true);
             }
 
             public bool Pointer(Vector2 local, bool inside, bool click)
@@ -361,6 +361,7 @@ namespace UI.Game2D.Battle
                 RectInt ta = default;
                 string tm = inside && hv < 0 ? TermText.At(_terms, Mathf.FloorToInt(local.x), Mathf.FloorToInt(local.y), out ta) : null;
                 if (tm != _termHover) { _termHover = tm; _termAt = ta; dirty = true; }
+                if (inside && TermText.TryOpenTopicOnInput(_termHover, allowLeftClick: true)) return true;
 
                 if (inside && PageCount > 1)
                 {
