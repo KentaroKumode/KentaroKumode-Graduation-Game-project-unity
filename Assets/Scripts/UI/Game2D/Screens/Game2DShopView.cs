@@ -435,12 +435,12 @@ namespace UI.Game2D
             }
 
             string gStr = dispGold + "G";
-            int gw = 9 + 3 + Game2DJpFont.Width(gStr) + 14;
+            int gw = 12 + 4 + Game2DJpFont.Width(gStr) + 13;
             xr -= gw;
             _goldPillR = new RectInt(xr, 8, gw, 19);
             p.DrawK5bFrame(xr, 8, gw, 19, Game2DKit.Off, Game2DKit.K5bGoldMid, shadow: true);
-            p.CoinIcon(xr + 7, 14);
-            Game2DJpFont.Draw(p, gStr, xr + 17, 11, goldCol);
+            p.CoinIcon(xr + 6, 12);
+            Game2DJpFont.Draw(p, gStr, xr + 21, 11, goldCol);
             xr -= 4;
 
             string pStr = provision + "/" + provisionCap;

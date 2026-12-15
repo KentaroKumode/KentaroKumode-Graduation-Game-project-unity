@@ -23,10 +23,10 @@ namespace UI.Game2D
         public Game2DScreen screen;
         public Game2DModal modal;
         [SerializeField] private RectTransform _top, _left, _right, _bottom;
-        private RectTransform _btnTip;
-        private Texture2D _tt, _tl, _tr, _tb, _tTip;
+        private RectTransform _btnTip, _compass;
+        private Texture2D _tt, _tl, _tr, _tb, _tTip, _tComp;
         // 位置 (GUI の 480×270 の dot・左上が原点)。 全部 LcdSafeArea (x 16〜464・y 9〜259) の内側
-        private static readonly RectInt TopR = new RectInt(16, 9, 448, 39);
+        private static readonly RectInt TopR = new RectInt(16, 9, 448, 40);
         /// <summary>上の帯のうち、 板の並ぶ 1 段目 (地図のクリックを通さない所)。 2 段目は知らせの板が出る時だけ。</summary>
         private static readonly RectInt TopHit = new RectInt(16, 9, 448, TopH);
         private const int TopH = 19, MsgX = 24, MsgY = 21, MsgH = 17;
@@ -34,23 +34,25 @@ namespace UI.Game2D
         private static readonly RectInt LeftR = new RectInt(16, 42, 22, 48);
         private static readonly RectInt BagHitR = new RectInt(16, 42, 22, 22);
         private static readonly RectInt StatusHitR = new RectInt(16, 68, 22, 22);
-        /// <summary>右の列: 上端 [?] 手引きチップ + 操作 2 つ (測量 / 待つ) と所持している航行アイテム (最大 2 枠)。</summary>
-        private static readonly RectInt RightR = new RectInt(416, 29, 48, 131);
-        private const int RightBtnY0 = 13; // 測量/待つボタンの画面 Y = RightR.y + RightBtnY0 = 42 (既存位置厳守)
-        private static readonly RectInt RightHelpR = new RectInt(452, 30, 11, 12);
+        /// <summary>右上: 統合 `[◎ 測量][?]` バー (64×19・待つ廃止) と所持している航行アイテム (最大 2 枠)。</summary>
+        private static readonly RectInt RightR = new RectInt(400, 31, Game2DMapInstruments.SurveyBarW, 96);
+        private const int RightBtnY0 = 0;
+        private static readonly RectInt RightHelpR = new RectInt(400 + 51, 31 + 3, 11, 12);
         /// <summary>右列ボタン・枠ホバー時のヒント帯 (該当ボタンのすぐ左に右揃え表示・A-15)。</summary>
-        private static readonly RectInt TipR = new RectInt(16, 42, 396, 96);
-        /// <summary>下の帯: HP と物資。 HP の数と棒は戦闘の画面の左下 (<see cref="BattleLcdLayout.MBarX0"/>・<see cref="BattleLcdLayout.MBarY"/>・<see cref="BattleLcdLayout.MNumY"/>) と同じ所 (棒の黒い縁の分だけ左へ 1 dot)。</summary>
+        private static readonly RectInt TipR = new RectInt(16, 31, 380, 96);
+        /// <summary>下の帯: HP と物資 (各 87×28・真鍮ガラス管 HP + ステッチ革水筒物資)。</summary>
         private static readonly RectInt BottomR = new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, 2 * PlateW + 4, BattleLcdLayout.HpPlateH);
-        // 上の帯の中の区切り (帯の左上が原点)
-        // 右の列の中: 操作のボタン (幅いっぱい・高さ 19・送り 21) → 航行アイテムの枠 (20×20・送り 25・所持品のみ最大 2 枠)
-        private const int BtnH = 19, BtnStep = 21, Btns = 2, SlotTop = RightBtnY0 + 51;
+        /// <summary>右下: 独立円形真鍮ポケットコンパス (34×36・SafeX1=464, SafeY1=259 内へ配置)。</summary>
+        private static readonly RectInt CompassR = new RectInt(430, 224, Game2DMapInstruments.CompassW, Game2DMapInstruments.CompassH);
+        // 右の列の中: 統合 `[◎ 測量][?]` (幅 64・高さ 19) → 航行アイテムの枠 (20×20・送り 25・所持品のみ最大 2 枠)
+        private const int BtnH = Game2DMapInstruments.SurveyBarH, BtnStep = 21, Btns = 1, SlotTop = 24;
+        /// <summary>航行右列の操作ボタン数 (測量のみ 1 個・待つ廃止のテスト検証用)。</summary>
+        public const int ActionButtonCount = Btns;
         private const int SlotSize = 20, SlotPitch = 25, MaxSlots = 2;
-        /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので V / B を割り当て (F は測量・Space は待つ)。</summary>
+        /// <summary>枠のキー。 W は視点の移動 (WASD) と重なるので V / B を割り当て (F は測量)。</summary>
         private static readonly KeyCode[] SlotKeys = { KeyCode.V, KeyCode.B };
         private static readonly string[] SlotKeyNames = { KeyGlyph.V, KeyGlyph.B };
-        private static readonly string[] BtnNames = { "測量", "待つ" };
-        private int _hash = int.MinValue; private float _next; private float _e; private int _liquidTick = -1;
+        private int _hash = int.MinValue; private float _next; private float _e; private int _liquidTick = -1, _compassTick = -1;
         private static bool _shown;
         private static Game2DNavExtras _instance;
         private int _invPage;
@@ -58,25 +60,30 @@ namespace UI.Game2D
         private int _invTab;
         private Game2DMapView _view;
         private RectInt _weatherRect, _axisRect, _weatherHelpRect, _axisHelpRect;
-        private bool _hoverWeather, _hoverAxis, _hoverWeatherHelp, _hoverAxisHelp, _hoverRightHelp;
+        private int _axisSlotOriginScreenX = -1, _hoverAxisSlot = -1;
+        private bool _hoverWeather, _hoverAxis, _hoverWeatherHelp, _hoverAxisHelp, _hoverRightHelp, _hoverCompass;
         private int _slotCount;
+        private Game2DGaugeArt.AnalogDrumState _turnDrum, _goldDrum;
+        private Game2DGaugeArt.HingedFlapState _provFlap;
+        private Game2DMapInstruments.PocketCompassState _compassState;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { _shown = false; _instance = null; }
 
         private RectInt RightHitRect()
         {
-            int h = _slotCount > 0 ? SlotTop + (_slotCount - 1) * SlotPitch + SlotSize : RightBtnY0 + (Btns - 1) * BtnStep + BtnH;
+            int h = _slotCount > 0 ? SlotTop + (_slotCount - 1) * SlotPitch + SlotSize : BtnH;
             return new RectInt(RightR.x, RightR.y, RightR.width, h);
         }
 
         /// <summary>この dot (GUI の 480×270) がボタン・計器の上か (地図のクリック・ドラッグに渡さない)。</summary>
-        public static bool Consumes(Vector2 d) => _shown && (In(d, TopHit) || In(d, LeftR) || In(d, _instance != null ? _instance.RightHitRect() : RightR) || In(d, BottomR));
+        public static bool Consumes(Vector2 d) => _shown && (In(d, TopHit) || In(d, LeftR) || In(d, _instance != null ? _instance.RightHitRect() : RightR) || In(d, BottomR) || In(d, CompassR));
         private static bool In(Vector2 d, RectInt r) => d.x >= r.x && d.x < r.x + r.width && d.y >= r.y && d.y < r.y + r.height;
 
         public void Build()
         {
             _top = Make("top", TopR); _left = Make("left", LeftR); _right = Make("right", RightR); _bottom = Make("bottom", BottomR);
+            _compass = Make("compass", CompassR);
         }
 
         private void Awake() { _instance = this; }
@@ -96,6 +103,7 @@ namespace UI.Game2D
             if (_right == null) _right = Make("right", RightR);
             if (_btnTip == null) { _btnTip = Make("btn_tip", TipR); _btnTip.gameObject.SetActive(false); }
             if (_bottom == null) _bottom = Make("bottom", BottomR);
+            if (_compass == null) _compass = Make("compass", CompassR);
             var old = transform.Find("status"); if (old != null) Destroy(old.gameObject);
         }
 
@@ -116,7 +124,7 @@ namespace UI.Game2D
         private void OnDestroy()
         {
             if (_invLocked) { _invLocked = false; Game2DModal.UnlockScreenInput(this); }
-            foreach (var t in new[] { _tt, _tl, _tr, _tb, _tTip }) if (t != null) Destroy(t);
+            foreach (var t in new[] { _tt, _tl, _tr, _tb, _tTip, _tComp }) if (t != null) Destroy(t);
             if (_instance == this) _instance = null;
         }
 
@@ -130,8 +138,9 @@ namespace UI.Game2D
             _bottom.anchoredPosition = new Vector2(BottomR.x, -BottomR.y - Mathf.Round(e * 40f));
             _left.anchoredPosition = new Vector2(LeftR.x - Mathf.Round(e * 60f), -LeftR.y);
             _right.anchoredPosition = new Vector2(RightR.x + Mathf.Round(e * 60f), -RightR.y);
+            _compass.anchoredPosition = new Vector2(CompassR.x + Mathf.Round(e * 60f), -CompassR.y - Mathf.Round(e * 40f));
             bool show = e < 0.995f; _shown = e < 0.05f;
-            foreach (var rt in new[] { _top, _left, _right, _bottom }) rt.gameObject.SetActive(show);
+            foreach (var rt in new[] { _top, _left, _right, _bottom, _compass }) rt.gameObject.SetActive(show);
             if (_btnTip != null)
             {
                 _btnTip.anchoredPosition = new Vector2(TipR.x, -TipR.y);
@@ -155,6 +164,7 @@ namespace UI.Game2D
             {
                 _goldRun = run; _goldShown = run.coins;
                 _vGold = new Vit { from = run.coins, shown = run.coins, on = false };
+                _goldDrum.SyncImmediate(run.coins);
                 _goldFlashUntil = 0f; _motes.Clear();
                 return;
             }
@@ -168,6 +178,7 @@ namespace UI.Game2D
             else
             {
                 _vGold = new Vit { from = run.coins, shown = run.coins, on = false };
+                _goldDrum.SyncImmediate(run.coins);
                 _goldFlashUntil = 0f; _motes.Clear();
             }
             _goldShown = run.coins;
@@ -179,7 +190,7 @@ namespace UI.Game2D
                 _motes.Add(new Mote { x = right - 4 - ((i * 7) % 28), y = 12, vy = 14f + (i * 5) % 9, t0 = Time.unscaledTime + i * 0.04f });
         }
 
-        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vHp.on || _vSup.on || _vGold.on;
+        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vHp.on || _vSup.on || _vGold.on || _turnDrum.IsRolling || _goldDrum.IsRolling || _provFlap.IsAnimating;
 
         // ── 数字の増減 (金・HP・物資): 変わった数字は一度に変わらず数えて動き、 増減の量を横に出す。 1 コマ = VitTick・VitLen コマで終わる ──
         //   HUD が隠れている間 (戦闘など) に変わった分は、 黙って今の値に合わせる (戦闘の中の増減は戦闘の HUD が見せている)。
@@ -217,16 +228,28 @@ namespace UI.Game2D
         private void Update()
         {
             SyncInventoryInput();
-            TrackVitals(GameManager.Instance?.Run, _top == null || _e > 0.5f);
-            if (_top == null || _e > 0.5f) return;
+            bool hidden = _top == null || _e > 0.5f;
+            TrackVitals(GameManager.Instance?.Run, hidden);
+            if (hidden)
+            {
+                var r0 = GameManager.Instance?.Run;
+                var s0 = GameManager.Instance?.CurrentPhase == GameManager.GamePhase.MapNavigation ? GameManager.Instance?.FreeMap : null;
+                if (r0 != null) _goldDrum.SyncImmediate(r0.coins);
+                if (s0 != null) _turnDrum.SyncImmediate(Mathf.Min(9999, s0.Turn));
+                _provFlap.SyncImmediate(false, "", 0);
+                return;
+            }
             var gm = GameManager.Instance; if (gm == null) return;
             var sim = gm.CurrentPhase == GameManager.GamePhase.MapNavigation ? gm.FreeMap : null;
             var run = gm.Run;
+            float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+
             var slotItems = SlotItems(run);
             _slotCount = Mathf.Min(MaxSlots, slotItems.Count);
             bool free = sim != null && !Game2DModal.Active && !Game2DLoadingScreen.Blocking && !Battle.Game2DParryOverlay.Active;
             _hoverSlot = -1; _hoverBtn = -1; _hoverBag = false; _hoverStatus = false;
             _hoverWeather = false; _hoverAxis = false; _hoverWeatherHelp = false; _hoverAxisHelp = false; _hoverRightHelp = false;
+            _hoverCompass = false; _hoverAxisSlot = -1;
             if (free && screen != null && Game2DPointer.TryDot(screen, out var hd))
             {
                 _hoverBag = In(hd, BagHitR);
@@ -236,8 +259,16 @@ namespace UI.Game2D
                 _hoverRightHelp = In(hd, RightHelpR);
                 _hoverWeather = _weatherRect.width > 0 && In(hd, _weatherRect);
                 _hoverAxis = _axisRect.width > 0 && In(hd, _axisRect);
+                _hoverCompass = In(hd, CompassR);
+                if (_hoverAxis && _axisSlotOriginScreenX >= 0 && hd.y >= TopR.y + 2 && hd.y < TopR.y + 17)
+                {
+                    int relX = Mathf.FloorToInt(hd.x) - _axisSlotOriginScreenX;
+                    if (relX >= 0 && relX < 4 * 17 && (relX % 17) < 16)
+                        _hoverAxisSlot = relX / 17;
+                }
                 for (int i = 0; i < _slotCount; i++) if (In(hd, SlotRect(i))) _hoverSlot = i;
-                for (int i = 0; i < Btns; i++) if (In(hd, BtnRect(i))) _hoverBtn = i;
+                if (!_hoverRightHelp)
+                    for (int i = 0; i < Btns; i++) if (In(hd, BtnRect(i))) _hoverBtn = i;
             }
             if (free && Input.GetMouseButtonDown(0) && screen != null && Game2DPointer.TryDot(screen, out var dot))
             {
@@ -256,12 +287,23 @@ namespace UI.Game2D
             // まとめて進んだターン (イベント・多めに休む・雪の前線): 「+N」を 2.5 秒だけ出す (#21 の待ち時間の代わり)
             if (sim != null)
             {
-                if (_lastSim != sim) { _lastSim = sim; _lastTurn = sim.Turn; }
+                if (_lastSim != sim)
+                {
+                    _lastSim = sim; _lastTurn = sim.Turn;
+                    _turnDrum.SyncImmediate(Mathf.Min(9999, sim.Turn));
+                    _compassState.Reset();
+                }
                 if (sim.Turn - _lastTurn >= 2) { _jumpN = sim.Turn - _lastTurn; _jumpUntil = Time.unscaledTime + 2.5f; }
                 _lastTurn = sim.Turn;
             }
             if (_view == null) _view = FindObjectOfType<Game2DMapView>();
             float pre = sim != null && _view != null ? _view.SupplyPreview : 0f;
+            string preText = sim != null && _view != null ? _view.SupplyPreviewText : null;
+            bool turnAnim = sim != null && _turnDrum.Step(dt, Mathf.Min(9999, sim.Turn));
+            bool goldAnim = run != null && _goldDrum.Step(dt, run.coins);
+            bool provAnim = _provFlap.Step(dt, !string.IsNullOrEmpty(preText), preText ?? "", 1);
+            if (sim != null) _compassState.Step(dt, sim);
+
             bool jump = Time.unscaledTime < _jumpUntil;
             bool chase = sim != null && sim.FoeAlive && sim.FoeMode == FoeMode.Chase;
             int blink = chase ? Mathf.FloorToInt(Time.unscaledTime * 2.5f) & 1 : 0;      // 見つかっている時の警告は 2.5 回/秒で明滅
@@ -269,175 +311,177 @@ namespace UI.Game2D
             int h = floor * 7 + passives * 31 + cons * 131 + (run != null ? run.playerHP * 389 + run.playerMaxHP * 13 + run.provision * 977 + run.provisionCap * 53 + run.coins * 7333 : 0)
                     + weather * 17 + (foe + 2) * 1009 + (sim != null ? sim.Version * 7919 : 0) + blink * 104729 + (_hoverSlot + 2) * 15485863 + (_hoverBtn + 2) * 179424673
                     + (jump ? 31 : 0) + preBlink * 49979687 + (Time.unscaledTime < _pressUntil ? 3 + _pressBtn * 5 : 0) + (_hoverBag ? 86028121 : 0) + (_hoverStatus ? 1299709 : 0)
-                    + (_hoverWeather ? 19349663 : 0) + (_hoverAxis ? 83492791 : 0)
+                    + (_hoverWeather ? 19349663 : 0) + (_hoverAxis ? 83492791 : 0) + (_hoverAxisSlot + 2) * 6133 + (_hoverCompass ? 97531 : 0)
                     + (_hoverWeatherHelp ? 297121507 : 0) + (_hoverAxisHelp ? 433494437 : 0) + (_hoverRightHelp ? 591558727 : 0)
                     + _slotCount * 101 + Game2DJpFont.CharGap * 59;
             int lTick = Mathf.FloorToInt(Time.unscaledTime * 12f);
+            int cTick = Mathf.FloorToInt(Time.unscaledTime * 25f);
             if (h == _hash && Time.unscaledTime < _next && !Animating)
             {
-                if (lTick != _liquidTick) { _liquidTick = lTick; RedrawBottom(sim, run, pre, preBlink == 1); }
+                if (lTick != _liquidTick || provAnim) { _liquidTick = lTick; RedrawBottom(sim, run, pre, preBlink == 1); }
+                if (sim != null && cTick != _compassTick) { _compassTick = cTick; RedrawCompass(sim); }
                 return;
             }
+            bool fullRedraw = h != _hash || Time.unscaledTime >= _next;
             _hash = h; _next = Time.unscaledTime + 0.5f; _liquidTick = lTick;
-            RedrawTop(gm, sim, run, weather, blink == 0);
-            RedrawLeft();
-            RedrawRight(gm, sim, run);
-            RedrawBtnTip(gm, sim, run);
-            RedrawBottom(sim, run, pre, preBlink == 1);
+            if (fullRedraw || turnAnim || goldAnim || Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vGold.on)
+                RedrawTop(gm, sim, run, weather, blink == 0);
+            if (fullRedraw)
+            {
+                RedrawLeft();
+                RedrawRight(gm, sim, run);
+                RedrawBtnTip(gm, sim, run);
+            }
+            if (fullRedraw || provAnim || _vHp.on || _vSup.on)
+                RedrawBottom(sim, run, pre, preBlink == 1);
+            if (sim != null && (fullRedraw || cTick != _compassTick))
+            {
+                _compassTick = cTick;
+                RedrawCompass(sim);
+            }
         }
 
-        // ── 上の帯: 天気・経過ターン・見つかっている時の警告 (issue #69 / #72)・所持金 ──
-        //   状態の 1 行目 = 経過ターン (「ターン」とは書かない) と近道の残り (イベント「近道+N」・ただで動ける回数)。
-        //   2 行目 = 優先順に 「ボタン・枠の説明 (乗せている時)」→「見つかっている時の ETA」→「時限効果」。
-        //   まとめて進んだ分 (イベント・多めに休む) はターン数の横の「+N」(gui-needed.md #21)。
+        // ── 上の帯: 4 段階収縮気圧計・アナログターンドラム・整備盤連動 4 枠軸ラック・Kenney K2 アナログゴールドドラム・2 行目ディスパッチ帯 ──
 
         private void RedrawTop(GameManager gm, FreeMapSim sim, RunState run, int weather, bool blinkOn)
         {
             Ensure(ref _tt, _top, TopR);
             var p = new KitPix(TopR.width, TopR.height);      // 板の無い所は透明 (地図が見える)
-            int ty = (TopH - Game2DJpFont.Cell + 1) / 2;
-            // ── 左: 天気 (絵 + 名前・嵐の層は嵐の時計も) → 経過ターン ──
+            var dst = new Game2DGaugeArt.PixTarget(p);
+
+            // ── 左: 4 段階収縮気圧計 → アナログ機械式ターンドラムカウンタ ──
             string wn = weather >= 0 && weather < WeatherNames.Length ? WeatherNames[weather] : "W" + weather;
             bool storm = sim != null && sim.StormMode;
-            if (storm && weather == 0) wn = "嵐";                                                   // 嵐の層の種類なし (素の嵐・2026-11-13)
-            string sv = null; int sph = 0;
-            if (storm)      // 嵐の時計 (静かな間は「不安定の累計/崩れ始める境目」、 崩れ始めたら段と次の段までの不安定化ポイント)
-            { sph = sim.StormPhase; int n = sim.StormTurnsToNext; sv = sph == 0 ? (sim.InstabilityMode ? sim.Instability + "/" + FreeMapParams.InstabilityPhase1AtOf(sim.Floor) : "まで" + n) : sph >= 4 ? "段4" : "段" + sph + " " + n; }
-            int ww = 22 + Game2DJpFont.Width(wn) + (sv != null ? Game2DJpFont.Width(sv) + 4 : 0) + 17;
-            p.PlateB(new RectInt(0, 0, ww, TopH), false, _hoverWeather);
-            _weatherRect = new RectInt(TopR.x, TopR.y, ww, TopH);
-            var localWeatherHelp = new RectInt(ww - 14, 3, 11, 12);
-            _weatherHelpRect = new RectInt(TopR.x + localWeatherHelp.x, TopR.y + localWeatherHelp.y, localWeatherHelp.width, localWeatherHelp.height);
+            if (storm && weather == 0) wn = "嵐";
             string wIcon = storm && weather == 0 ? "sink" : (weather >= 0 && weather < WeatherIcons.Length ? WeatherIcons[weather] : "still");
-            p.AnyIcon(wIcon, 6, 3, 13, Game2DKit.Ink);
-            int wx = 22 + p_Text(p, wn, 22, ty, Game2DKit.Ink);
-            if (sv != null) p.Text(sv, wx + 4, ty, sph == 0 ? Game2DKit.Ink : Game2DKit.Amber);
-            p.HelpChip(localWeatherHelp, _hoverWeatherHelp);
-            int leftEnd = ww;
+            int ww = Game2DMapInstruments.DrawBarometer(
+                dst, 0, 0, wIcon, wn, storm,
+                sim != null && sim.InstabilityMode,
+                storm ? sim.StormPhase : 0,
+                storm ? sim.Instability : 0,
+                storm ? sim.StormTurnsToNext : 0,
+                _hoverWeather, _hoverWeatherHelp,
+                out var localWeatherHelp);
+            _weatherRect = new RectInt(TopR.x, TopR.y, ww, TopH);
+            _weatherHelpRect = new RectInt(TopR.x + localWeatherHelp.x, TopR.y + localWeatherHelp.y, localWeatherHelp.width, localWeatherHelp.height);
+
             if (sim != null)
             {
-                string tn = Mathf.Min(9999, sim.Turn).ToString(), plus = Time.unscaledTime < _jumpUntil ? "+" + _jumpN : null, free = sim.FreeMovesLeft > 0 ? "近道" + sim.FreeMovesLeft + "回" : null;
-                int x0 = ww + 2, tw0 = 5 + Game2DJpFont.Width("ターン") + 4 + Game2DJpFont.Width(tn) + (plus != null ? Game2DJpFont.Width(plus) + 2 : 0) + (free != null ? Game2DJpFont.Width(free) + 4 : 0) + 5;
-                p.PlateB(new RectInt(x0, 0, tw0, TopH));
-                int tx = x0 + 5 + p_Text(p, "ターン", x0 + 5, ty, Game2DKit.Dim) + 4;
-                tx += p_Text(p, tn, tx, ty, Game2DKit.Ink);
-                if (plus != null) tx += 2 + p_Text(p, plus, tx + 2, ty, Game2DKit.Amber);      // まとめて進んだ分
-                if (free != null) p.Text(free, tx + 4, ty, Game2DKit.Amber);                   // 時限バフ「近道」の残り
-                leftEnd = x0 + tw0;
-                // ── 2 段目: 知らせの板 (言うことがある時だけ)。 右列ボタン・枠の説明はボタンすぐ左 (_btnTip) に出すためここでは天気・出現・警告・時限効果のみ ──
-                string line = null; var col = Game2DKit.Dim; bool alarm = false;
-                if (_hoverWeather) { line = WeatherHint(sim, weather); col = Game2DKit.Ink; }
-                else if (_hoverAxis) { line = AxisHint(run); col = Game2DKit.Ink; }
+                if (!_turnDrum.initialized) _turnDrum.SyncImmediate(Mathf.Min(9999, sim.Turn));
+                string plus = Time.unscaledTime < _jumpUntil ? "+" + _jumpN : null;
+                string free = sim.FreeMovesLeft > 0 ? "近道" + sim.FreeMovesLeft + "回" : null;
+                Game2DGaugeArt.DrawAnalogTurnCounter(dst, ww + 2, 0, _turnDrum, plus, free);
+
+                // ── 2 段目ディスパッチ帯 (天気 / 出現軸スロット / コンパス / 追跡警報 / 時限効果) ──
+                string line = null; var col = Game2DGaugeArt.Bone; bool alarm = false;
+                if (_hoverWeather) { line = WeatherHint(sim, weather); col = Game2DGaugeArt.Bone; }
+                else if (_hoverAxis) { line = AxisHint(run, _hoverAxisSlot); col = Game2DGaugeArt.Bone; }
+                else if (_hoverCompass) { line = CompassHint(_compassState); col = Game2DGaugeArt.Bone; }
                 else if (sim.FoeAlive && sim.FoeMode == FoeMode.Chase)
                 {
-                    // 見つかっている: こちらが動かなかった場合に最短で何ターンで捕まるか (§5-9・FreeMapSim.Eta)。 誰が来るかは出さない (性質は明かさない)
                     var eta = sim.Eta();
                     line = KeyGlyph.Bang + (eta.Valid ? "見つかった あと" + eta.turns + "ターンで捕まる" : "見つかった");
-                    col = blinkOn ? Game2DKit.Red : Game2DKit.Dim; alarm = true;
+                    col = blinkOn ? new Color32(255, 166, 148, 255) : Game2DGaugeArt.DimC; alarm = true;
                 }
                 if (string.IsNullOrEmpty(line))
                 {
-                    // 時限バフ / デバフ (説明を持つもの・2026-11-13・〈徒労〉〈開眼〉): 名前・残り・説明。 ほかに出す行が無い時だけ (いちばん後ろの優先)
                     string tl = TimedEffectLine(run);
                     if (tl != null) { line = tl; col = Game2DKit.Amber; }
                 }
                 if (!string.IsNullOrEmpty(line))
                 {
-                    line = Game2DJpFont.Clip(line, 400 - MsgX - 14); int mw = Game2DJpFont.Width(line) + 14;
-                    p.PlateB(MsgX, MsgY, mw, MsgH, Game2DKit.Off, alarm && blinkOn ? Game2DKit.Red : Game2DKit.Dim, Game2DKit.PlateLo);
-                    p.Text(line, MsgX + 7, MsgY + (MsgH - Game2DJpFont.Cell + 1) / 2, col);
+                    line = Game2DJpFont.Clip(line, 396 - MsgX - 18);
+                    Game2DMapInstruments.DrawDispatchStrip(dst, MsgX, MsgY, line, col, alarm, blinkOn);
                 }
             }
-            // ── 右: 出現キーワードの枠 (動的 4 枠ロック・full-item-rework-spec §1-5) → 所持金 ──
+
+            // ── 右: Kenney K2 アナログゴールドドラム → 整備盤連動 4 枠軸チップソケットラック ──
             int rx = TopR.width;
             _axisRect = default;
             _axisHelpRect = default;
+            _axisSlotOriginScreenX = -1;
             if (run != null)
             {
+                if (!_goldDrum.initialized) _goldDrum.SyncImmediate(run.coins);
                 float now = Time.unscaledTime;
-                bool flash = now < _goldFlashUntil && (Mathf.FloorToInt((_goldFlashUntil - now) * 10f) & 1) == 0;      // 0.1 秒ごとに明滅
-                var gc = flash ? (_goldUp ? Game2DKit.Ivory : Game2DKit.Red) : Game2DKit.Gold;
-                string gs = (_vGold.on ? VitNow(_vGold) : run.coins) + "G"; int gw = 5 + 9 + Game2DJpFont.Width(run.coins + "G") + 5;      // 数えている間も板の幅は行き先の値で決める
+                bool flash = now < _goldFlashUntil && (Mathf.FloorToInt((_goldFlashUntil - now) * 10f) & 1) == 0;
+                Color32? flashCol = flash ? (_goldUp ? Game2DKit.Ivory : Game2DKit.Red) : (Color32?)null;
+                int gw = Game2DGaugeArt.DrawAnalogGoldCounter(dst, rx, 0, _goldDrum, flashCol, out _);
                 if (_vGold.on) VitDelta(p, _vGold, rx - 5, TopH + 5, Game2DKit.Gold, Game2DKit.Red);
-                p.PlateB(new RectInt(rx - gw, 0, gw, TopH)); p.CoinIcon(rx - gw + 5, 6);
-                p.Text(gs, rx - 5 - Game2DJpFont.Width(gs), ty, gc);
                 for (int i = _motes.Count - 1; i >= 0; i--)
                 {
                     var m = _motes[i]; float t = now - m.t0;
                     if (t > MoteLife) { _motes.RemoveAt(i); continue; }
                     if (t < 0f) continue;
                     int mx = Mathf.RoundToInt(m.x), my = Mathf.RoundToInt(m.y - m.vy * t);
-                    p.Rect(mx, my, 1, 1, t < MoteLife * 0.6f ? Game2DKit.Gold : Game2DKit.Dim);      // 粒は 1 dot (大きさは変えない・終わりは暗く)
+                    p.Rect(mx, my, 1, 1, t < MoteLife * 0.6f ? Game2DKit.Gold : Game2DKit.Dim);
                 }
                 rx -= gw + 2;
                 if (sim != null)
                 {
                     bool lk = ItemSystem.AxisPool.IsLocked(run);
-                    string axLabel = "出現";
-                    string sl = ItemSystem.AxisPool.SlotsLabel(run);
-                    int lockW = lk ? 2 + 7 : 0;      // 7×8 錠前アイコン + 隙間 2px
-                    const int HelpExtra = 13;        // 隙間 2px + 11px [?] チップ
-                    int fixedW = 5 + Game2DJpFont.Width(axLabel) + 4 + lockW + HelpExtra + 4;
-                    int sw = fixedW + Game2DJpFont.Width(sl);
-                    int maxSw = rx - leftEnd - 2;
-                    if (sw > maxSw && maxSw > fixedW + 8)
-                    {
-                        sl = Game2DJpFont.Clip(sl, Mathf.Max(8, maxSw - fixedW));
-                        sw = fixedW + Game2DJpFont.Width(sl);
-                    }
-                    int ax0 = rx - sw;
-                    p.PlateB(new RectInt(ax0, 0, sw, TopH), false, _hoverAxis);
-                    _axisRect = new RectInt(TopR.x + ax0, TopR.y, sw, TopH);
-                    int sx = ax0 + 5 + p_Text(p, axLabel, ax0 + 5, ty, Game2DKit.Dim) + 4;
-                    sx += p_Text(p, sl, sx, ty, lk ? Game2DKit.Amber : Game2DKit.Ink);
-                    if (lk) p.LockIcon(sx + 2, ty + 1, Game2DKit.Amber);
-                    var localAxisHelp = new RectInt(ax0 + sw - 14, 3, 11, 12);
+                    Game2DMapInstruments.DrawMetaBoardAxisRack(
+                        dst, rx, 0, run.lockedAxes, lk,
+                        _hoverAxis ? _hoverAxisSlot : -1,
+                        _hoverAxisHelp,
+                        out var localRack, out var localAxisHelp, out int localSlotX0);
+                    _axisRect = new RectInt(TopR.x + localRack.x, TopR.y + localRack.y, localRack.width, localRack.height);
                     _axisHelpRect = new RectInt(TopR.x + localAxisHelp.x, TopR.y + localAxisHelp.y, localAxisHelp.width, localAxisHelp.height);
-                    p.HelpChip(localAxisHelp, _hoverAxisHelp);
+                    _axisSlotOriginScreenX = TopR.x + localSlotX0;
                 }
             }
             p.Apply(_tt);
         }
 
-        /// <summary>天気札にカーソルを乗せた時の 1 行説明。</summary>
+        /// <summary>天気気圧計ホバー時の 2 行目ディスパッチ文 (収縮段階・残不安定を明記)。</summary>
         private static string WeatherHint(FreeMapSim sim, int weather)
         {
             bool storm = sim != null && sim.StormMode;
+            string name = weather >= 0 && weather < WeatherNames.Length ? WeatherNames[weather] : "W" + weather;
+            if (storm && weather == 0) name = "嵐";
+            string effect;
             if (storm)
             {
-                switch ((WeatherKind)weather)
+                effect = (WeatherKind)weather switch
                 {
-                    case WeatherKind.Fog: return "霧の嵐: 輪の外でHP減少・離れた点が「?」に戻る";
-                    case WeatherKind.Sand: return "砂の嵐: 輪の外でHP減少・物資の消費が増加";
-                    case WeatherKind.Snow: return "雪の嵐: 輪の外でHP減少・移動に2ターンかかる";
-                    case WeatherKind.Hail: return "雹の嵐: 輪の外でHP減少がさらに増える";
-                    default: return "嵐: 輪の外へ歩くとHP減少 (不安定が溜まると縮む)";
-                }
+                    WeatherKind.Fog  => "輪の外でHP減少・離れた点が「?」に戻る",
+                    WeatherKind.Sand => "輪の外でHP減少・物資の消費が増加",
+                    WeatherKind.Snow => "輪の外でHP減少・移動に2ターンかかる",
+                    WeatherKind.Hail => "輪の外でHP減少がさらに増える",
+                    _                => "輪の外でHP減少",
+                };
+                return Game2DGaugeArt.FormatBarometerHoverText(name, effect, true, sim.InstabilityMode, sim.StormPhase, sim.StormTurnsToNext);
             }
-            switch ((WeatherKind)weather)
+            effect = (WeatherKind)weather switch
             {
-                case WeatherKind.Fog: return "霧: 前線内は離れた点が「?」に戻る";
-                case WeatherKind.Sand: return "削る砂: 前線内は移動の物資消費が1.5倍";
-                case WeatherKind.Snow: return "朱の雪: 前線内は移動に2ターンかかる";
-                case WeatherKind.Hail: return "雹: 前線内は移動ごとにHP-1";
-                case WeatherKind.Crumble: return "崩れる地平: 進むたびに前線内の道が崩れる";
-                case WeatherKind.Sink: return "沈み続ける湖面: 進むたびに前線内の未使用の点が沈む";
-                default: return "凪: 天候の影響なし";
-            }
+                WeatherKind.Fog     => "前線内は離れた点が「?」に戻る",
+                WeatherKind.Sand    => "前線内は移動の物資消費が1.5倍",
+                WeatherKind.Snow    => "前線内は移動に2ターンかかる",
+                WeatherKind.Hail    => "前線内は移動ごとにHP-1",
+                WeatherKind.Crumble => "進むたびに前線内の道が崩れる",
+                WeatherKind.Sink    => "進むたびに前線内の未使用の点が沈む",
+                _                   => "天候の影響なし",
+            };
+            return name + ": " + effect;
         }
 
-        /// <summary>出現札にカーソルを乗せた時の 1 行説明。</summary>
-        private static string AxisHint(RunState run)
+        /// <summary>出現 4 枠ラックおよび各スロットホバー時の 2 行目ディスパッチ文。</summary>
+        private static string AxisHint(RunState run, int hoverSlot)
         {
-            if (ItemSystem.AxisPool.IsLocked(run))
-                return "出現(ロック): 登録の4タグと枠外(金・なし)の品だけが出現";
-            int cnt = run?.lockedAxes?.Count ?? 0;
-            return "出現(" + cnt + "/4): 秘宝で登録、4枠でその4タグと枠外のみ出現";
+            var axes = run?.lockedAxes;
+            int cnt = axes?.Count ?? 0;
+            bool locked = ItemSystem.AxisPool.IsLocked(run);
+            string slotNote = (hoverSlot >= 0 && axes != null && hoverSlot < axes.Count)
+                ? "（枠" + (hoverSlot + 1) + ": " + axes[hoverSlot] + "）"
+                : "";
+            if (cnt == 0) return "出現(0/4): 秘宝取得で4枠まで登録";
+            string joined = string.Join("・", axes);
+            if (locked) return "出現ロック: " + joined + slotNote;
+            return "出現(" + cnt + "/4): " + joined + slotNote;
         }
 
-        private static readonly string[] HeartPx = { "##.##", "#####", "#####", ".###.", "..#.." };
-        /// <summary>字を描いて幅を返す。</summary>
-        private static int p_Text(KitPix p, string s, int x, int y, Color32 c) { p.Text(s, x, y, c); return Game2DJpFont.Width(s); }
+        private static string CompassHint(Game2DMapInstruments.PocketCompassState st)
+            => st.lastHidden ? "出口の方角: 未発見（嵐による磁気干渉）" : "出口の方角: " + st.dirName;
 
         /// <summary>持っている時限デバフ → 時限バフの順で、 説明を持つ最初の 1 つを「〈名〉残りN 説明」の 1 行にする (無ければ null)。</summary>
         private static string TimedEffectLine(RunState run)
@@ -463,7 +507,7 @@ namespace UI.Game2D
 
         private int _hoverBtn = -1, _pressBtn = -1; private float _pressUntil;
 
-        private static RectInt BtnRect(int i) => new RectInt(RightR.x, RightR.y + RightBtnY0 + i * BtnStep, RightR.width, BtnH);
+        private static RectInt BtnRect(int i) => new RectInt(RightR.x, RightR.y + RightBtnY0 + i * BtnStep, 50, BtnH);
 
         private static bool CanAct(GameManager gm, FreeMapSim sim) => gm.CurrentPhase == GameManager.GamePhase.MapNavigation && sim != null && !sim.InFight && !sim.Dead && !Game2DLoadingScreen.Blocking;
 
@@ -471,23 +515,13 @@ namespace UI.Game2D
             => run != null && CanAct(gm, sim);
 
         private static string BtnHint(FreeMapSim sim, RunState run, int i)
-        {
-            switch (i)
-            {
-                case 0: return "測量 1ターンで" + FreeMapParams.SurveyRange + "歩先までを地図に書き込む " + KeyGlyph.F;
-                default: return "待つ その場で1ターン " + KeyGlyph.Space;
-            }
-        }
+            => "測量 1ターンで" + FreeMapParams.SurveyRange + "歩先までを地図に書き込む " + KeyGlyph.F;
 
         private void PressButton(GameManager gm, FreeMapSim sim, RunState run, int i)
         {
             _pressBtn = i; _pressUntil = Time.unscaledTime + 0.11f;
             if (!BtnEnabled(gm, sim, run, i)) { Game2DSfx.Error(); return; }
-            switch (i)
-            {
-                case 0: gm.Survey(); break;
-                default: gm.WaitTurn(); break;                         // 音は WaitTurn の合図 (GameManager.NavFx.Wait・キーの Space と同じ・#321)
-            }
+            gm.Survey();
             _hash = int.MinValue;
         }
 
@@ -541,32 +575,28 @@ namespace UI.Game2D
             if (_right == null) return;
             Ensure(ref _tr, _right, RightR);
             var p = new KitPix(RightR.width, RightR.height);
-            p.HelpChip(new RectInt(RightHelpR.x - RightR.x, RightHelpR.y - RightR.y, RightHelpR.width, RightHelpR.height), _hoverRightHelp);
-            for (int i = 0; i < Btns; i++)
-            {
-                var r = BtnRect(i); int y = r.y - RightR.y;
-                bool on = BtnEnabled(gm, sim, run, i), hv = i == _hoverBtn, pr = i == _pressBtn && Time.unscaledTime < _pressUntil;
-                if (pr) p.PlateB(0, y, RightR.width, BtnH, Game2DKit.Dark, Game2DKit.Amber, Game2DKit.PlateLo); else p.PlateB(new RectInt(0, y, RightR.width, BtnH), false, hv && on, !on);
-                int ty = y + (BtnH - Game2DJpFont.Cell + 1) / 2;
-                p.Text(BtnNames[i], 6, ty, on ? Game2DKit.Ink : Game2DKit.Faint);
-            }
+            var dst = new Game2DGaugeArt.PixTarget(p);
+            bool on = BtnEnabled(gm, sim, run, 0);
+            bool hv = _hoverBtn == 0;
+            bool pr = _pressBtn == 0 && Time.unscaledTime < _pressUntil;
+            Game2DMapInstruments.DrawUnifiedSurveyBar(dst, 0, 0, on, hv, _hoverRightHelp, pr);
+
             var items = SlotItems(run);
             int count = Mathf.Min(MaxSlots, items.Count);
             for (int i = 0; i < count; i++)
             {
                 var r = SlotRect(i); int x = r.x - RightR.x, y = r.y - RightR.y;
                 string id = items[i];
-                bool ready = SlotReady(gm, sim, id), hv = i == _hoverSlot;
+                bool ready = SlotReady(gm, sim, id), shv = i == _hoverSlot;
                 string tag = id == ItemIds.NavOutpostFlag ? SlotKeyNames[i] : "自動";
                 int tagY = y + (SlotSize - Game2DJpFont.Cell) / 2 + 1;
-                p.TextR(tag, x - 2, tagY, hv ? Game2DKit.Ink : Game2DKit.Dim);
-                p.PlateB(new RectInt(x, y, SlotSize, SlotSize), false, hv, !ready && !hv);
-                var icon = Game2DKit.ItemIcon(id);      // 品のアイコン (16×16・所持品の枠と同じ絵)
+                p.TextR(tag, x - 2, tagY, shv ? Game2DKit.Ink : Game2DKit.Dim);
+                p.PlateB(new RectInt(x, y, SlotSize, SlotSize), false, shv, !ready && !shv);
+                var icon = Game2DKit.ItemIcon(id);
                 if (icon != null && icon.px != null) p.Sprite(icon, x + (SlotSize - 16) / 2, y + (SlotSize - 16) / 2, 16, 16);
-                else p.TextC(id.Substring(id.Length - 1), new RectInt(x, y, SlotSize, SlotSize), ready ? Game2DKit.Ink : Game2DKit.Faint);      // 絵が無い時だけ名前の最後の 1 字
+                else p.TextC(id.Substring(id.Length - 1), new RectInt(x, y, SlotSize, SlotSize), ready ? Game2DKit.Ink : Game2DKit.Faint);
                 if (ready)
                 {
-                    // K5b 右下角スタッド ([16..19, 16..19]) を避けた内側 [13..14, 13..14] に 1px 黒縁付き 2×2 琥珀ドット
                     p.Rect(x + SlotSize - 8, y + SlotSize - 8, 4, 4, Game2DKit.PlateEdge);
                     p.Rect(x + SlotSize - 7, y + SlotSize - 7, 2, 2, Game2DKit.Amber);
                 }
@@ -599,21 +629,16 @@ namespace UI.Game2D
             _btnTip.gameObject.SetActive(true);
             Ensure(ref _tTip, _btnTip, TipR);
             var p = new KitPix(TipR.width, TipR.height);
-            line = Game2DJpFont.Clip(line, TipR.width - 16);
-            int mw = Game2DJpFont.Width(line) + 14;
+            line = Game2DJpFont.Clip(line, TipR.width - 20);
+            int mw = Game2DJpFont.Width(line) + 18;
             int mx = Mathf.Max(0, TipR.width - mw);
             y = Mathf.Clamp(y, 0, TipR.height - MsgH);
-            p.PlateB(mx, y, mw, MsgH, Game2DKit.Off, Game2DKit.K5bGoldMid, Game2DKit.PlateLo);
-            p.Text(line, mx + 7, y + (MsgH - Game2DJpFont.Cell + 1) / 2, Game2DKit.Ink);
+            Game2DMapInstruments.DrawDispatchStrip(new Game2DGaugeArt.PixTarget(p), mx, y, line, Game2DGaugeArt.Bone, alarm: false, alarmBright: false);
             p.Apply(_tTip);
         }
 
-        // ── 下の帯: HP と物資 ──
-        //   HP は戦闘の画面の左下と同じ規則 (数 = 骨色・棒 = 黒い縁 + 暗い地 + 緑・上の 1 行は明るい緑)。 物資は同じ形の棒を右に並べ、 行き先の見込みの分を点滅させて数の横に −N。
-
-        private static readonly Color32 BarEdge = new Color32(10, 8, 10, 255), BarEmpty = new Color32(38, 30, 30, 255), Bone = new Color32(242, 236, 216, 255),
-            HpC = new Color32(104, 170, 108, 255), HpHi = new Color32(160, 214, 160, 255), HeartC = new Color32(228, 88, 64, 255), SupC = new Color32(0xd8, 0xa8, 0x2c, 255), SupHi = new Color32(0xf0, 0xc9, 0x3c, 255);
-        /// <summary>下の帯の地 (neon の配置 §A-1 の暗い平たい帯 #15171C)。</summary>
+        // ── 下の帯: 真鍮ガラス管 HP 計器 (87×28) + ステッチ革水筒物資キット (87×28・3D 蝶番 `-N`) ──
+        private static readonly Color32 Bone = new Color32(242, 236, 216, 255), SupC = new Color32(0xd8, 0xa8, 0x2c, 255);
         private const int BarW = BattleLcdLayout.MBarX1 - BattleLcdLayout.MBarX0, PlateW = BarW + 11, SupX = PlateW + 4;
 
         private void RedrawBottom(FreeMapSim sim, RunState run, float preFrac, bool blinkOn)
@@ -622,59 +647,57 @@ namespace UI.Game2D
             Ensure(ref _tb, _bottom, BottomR);
             var p = new KitPix(BottomR.width, BottomR.height);
             if (run == null) { p.Apply(_tb); return; }
-            // 戦闘の左下と同じ板 2 枚 (K5b 28px 高さに合わせて ny=4, by=18・HP バーは戦闘と同じ v15 透明感液体 + ラストスタンド発光切り口)
-            const int ny = 4, by = 18, bh = 6;
+            var dst = new Game2DGaugeArt.PixTarget(p);
+            const int bh = 6;
+
+            // 1) 左: 真鍮ガラス管 HP 計器 (87×28・戦闘 HUD と同一意匠 + 背水の陣破断ガラス)
             bool lastStand = LastStand.IsActive(run);
-            p.PlateB(new RectInt(0, 0, PlateW, BottomR.height), lastStand); p.PlateB(new RectInt(SupX, 0, PlateW, BottomR.height));
             int max = Mathf.Max(1, run.playerMaxHP), hp = Mathf.Clamp(run.playerHP, 0, max);
-            var heart = Game2DKit.HeartIcon(lastStand);
-            int numX;
-            if (heart != null)
-            {
-                p.Sprite(heart, 4, ny + 1, heart.w, heart.h);
-                numX = 4 + heart.w + 1;
-            }
-            else
-            {
-                p.Bits(HeartPx, 5, ny + 3, lastStand ? Game2DKit.Gold : HeartC);
-                numX = 13;
-            }
             int hpT = VitT(_vHp), hpD = _vHp.shown - _vHp.from;
-            int hx = numX + p_Text(p, Mathf.Clamp(VitNow(_vHp), 0, max).ToString(), numX, ny, hpT < 16 ? (hpD < 0 ? Game2DKit.Red : Game2DKit.Green) : (lastStand ? Game2DKit.Gold : Bone)); p.Text("/" + max, hx, ny, Game2DKit.Dim);
-            int effW = lastStand ? (BarW + 1) / 2 : (BarW + 1);
-            p.Rect(4, by - 1, effW + 2, bh + 2, BarEdge);
-            Battle.Game2DLiquidHpBar.DrawSmall1x(p, 5, by, effW, bh, hp / (float)max, lastStand, Time.unscaledTime);
-            int he = 5 + Mathf.RoundToInt((effW - 1) * Mathf.Clamp01(hp / (float)max));
-            if (_vHp.on && hpD < 0)      // 減った分は白と赤で残り、 10 コマ目から縮む
+            int shownHp = Mathf.Clamp(VitNow(_vHp), 0, max);
+            Game2DGaugeArt.DrawHpHousing(dst, 0, 0, PlateW, shownHp, max, lastStand, out int hpBx, out int hpBy, out int hpEffW);
+            Battle.Game2DLiquidHpBar.DrawSmall1x(p, hpBx, hpBy, hpEffW, bh, hp / (float)max, lastStand, Time.unscaledTime);
+            int he = hpBx + Mathf.RoundToInt((hpEffW - 1) * Mathf.Clamp01(hp / (float)max));
+            if (_vHp.on && hpD < 0)
             {
-                int lagHp = Mathf.Max(hp, Mathf.Min(_vHp.from, max) - Mathf.Max(0, hpT - 10) * Mathf.Max(1, (-hpD + 5) / 6)), le = 5 + Mathf.RoundToInt((effW - 1) * lagHp / (float)max);
-                if (le > he) p.Rect(he + (hp > 0 ? 1 : 0), by, le - he, bh, hpT % 2 == 0 ? Game2DKit.Ivory : Game2DKit.Red);
+                int lagHp = Mathf.Max(hp, Mathf.Min(_vHp.from, max) - Mathf.Max(0, hpT - 10) * Mathf.Max(1, (-hpD + 5) / 6));
+                int le = hpBx + Mathf.RoundToInt((hpEffW - 1) * lagHp / (float)max);
+                if (le > he) p.Rect(he + (hp > 0 ? 1 : 0), hpBy, le - he, bh, hpT % 2 == 0 ? Game2DKit.Ivory : Game2DKit.Red);
             }
-            if (lastStand) Battle.Game2DLiquidHpBar.DrawLastStandSeam1x(p, 5 + effW, by, bh, Time.unscaledTime);
-            if (_vHp.on) VitDelta(p, _vHp, PlateW - 5, ny + 3, Game2DKit.Green, Game2DKit.Red);
+            if (lastStand) Battle.Game2DLiquidHpBar.DrawLastStandSeam1x(p, hpBx + hpEffW, hpBy, bh, Time.unscaledTime);
+            if (_vHp.on) VitDelta(p, _vHp, PlateW - 5, 6, Game2DKit.Green, Game2DKit.Red);
+
+            // 2) 右: ステッチ革＆真鍮の物資水筒キット (87×28・漢字「物資」なし・3D 蝶番 `-N` 予測フラップ)
             int cap = Mathf.Max(1, run.provisionCap), sup = Mathf.Clamp(run.provision, 0, cap);
-            int sx = SupX + 5 + p_Text(p, "物資", SupX + 5, ny, Game2DKit.Dim) + 4;
             int supT = VitT(_vSup);
-            string sn = Mathf.Clamp(VitNow(_vSup), 0, cap).ToString(); sx += p_Text(p, sn, sx, ny, supT < 10 ? SupC : Bone);
-            Battle.Game2DLiquidHpBar.DrawSupplyLiquidBar1x(p, SupX + 5, by, BarW + 1, bh, sup / (float)cap, cap, preFrac, blinkOn, Time.unscaledTime);
-            int e = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Clamp01(sup / (float)cap));
-            string preText = sim != null && _view != null ? _view.SupplyPreviewText : null;
-            if (!string.IsNullOrEmpty(preText)) p.Text(preText, sx + 3, ny, Game2DKit.Red);
-            else if (_vSup.on)
+            int shownSup = Mathf.Clamp(VitNow(_vSup), 0, cap);
+            Color32 supNumCol = supT < 10 ? SupC : Bone;
+            Game2DMapInstruments.DrawProvisionHousing(dst, SupX, 0, PlateW, shownSup, cap, supNumCol, out int spBx, out int spBy, out int spInnerW);
+            Battle.Game2DLiquidHpBar.DrawSupplyLiquidBar1x(p, spBx, spBy, spInnerW, bh, sup / (float)cap, cap, preFrac, blinkOn, Time.unscaledTime);
+            int e = spBx + Mathf.RoundToInt((spInnerW - 1) * Mathf.Clamp01(sup / (float)cap));
+            if (!_provFlap.ShouldDraw && _vSup.on)
             {
-                if (_vSup.shown < _vSup.from && supT < 6 && supT % 2 == 0) { int oe = SupX + 5 + Mathf.RoundToInt(BarW * Mathf.Min(_vSup.from, cap) / (float)cap); if (oe > e) p.Rect(e + (sup > 0 ? 1 : 0), by, oe - e, bh, Game2DKit.Ivory); }
-                VitDelta(p, _vSup, SupX + PlateW - 5, ny + 3, SupC, SupC);
+                if (_vSup.shown < _vSup.from && supT < 6 && supT % 2 == 0)
+                {
+                    int oe = spBx + Mathf.RoundToInt((spInnerW - 1) * Mathf.Min(_vSup.from, cap) / (float)cap);
+                    if (oe > e) p.Rect(e + (sup > 0 ? 1 : 0), spBy, oe - e, bh, Game2DKit.Ivory);
+                }
+                VitDelta(p, _vSup, SupX + PlateW - 5, 6, SupC, SupC);
             }
+            // 上開き 3D 蝶番 `-N` 物資消費予測フラップ (配給バー上真鍮レール y=18 軸)
+            Game2DGaugeArt.DrawUpDamageFlap(dst, SupX + PlateW - 2, 18, _provFlap.ShouldDraw ? _provFlap.shownLabel : null, isRed: true, _provFlap.thetaDeg, showHinges: true, axleFlash: _provFlap.AxleFlash);
             p.Apply(_tb);
         }
 
-        /// <summary>戦闘の画面の左下と同じ棒 (黒い縁・暗い地・中身・上の 1 行は明るい色)。 中身の右端の x を返す (空なら x)。</summary>
-        private static int Bar(KitPix p, int x, int y, float frac, Color32 fill, Color32 hi)
+        /// <summary>右下: 独立円形真鍮ポケットコンパス (34×36・Bresenham 針＋減衰ばね＋嵐の磁気干渉)。</summary>
+        private void RedrawCompass(FreeMapSim sim)
         {
-            p.Rect(x - 1, y - 1, BarW + 3, 7, BarEdge); p.Rect(x, y, BarW + 1, 5, BarEmpty);
-            int e = x + Mathf.RoundToInt(BarW * Mathf.Clamp01(frac));
-            if (e > x) { p.Rect(x, y, e - x + 1, 5, fill); p.Rect(x, y, e - x + 1, 1, hi); }
-            return e;
+            if (_compass == null) return;
+            Ensure(ref _tComp, _compass, CompassR);
+            var p = new KitPix(CompassR.width, CompassR.height);
+            if (sim != null)
+                Game2DMapInstruments.DrawStandalonePocketCompass(new Game2DGaugeArt.PixTarget(p), 0, 0, _compassState, _hoverCompass);
+            p.Apply(_tComp);
         }
 
         // ── 終点進入の確認 (issue #59・gui-needed.md #19) ──
@@ -1071,18 +1094,16 @@ namespace UI.Game2D
         private static readonly string[] WeatherIcons = { "still", "fog", "still", "sand", "snow", "hail", "crumble", "sink" };      // WeatherKind: None, Fog, (2 = 旧 沈む静寂・空き), Sand, Snow, Hail, Crumble, Sink
         private static readonly string[] WeatherNames = { "凪", "霧", "静寂", "砂", "雪", "雹", "崩れ", "沈み" };
 
-        /// <summary>共通の左上バッグアイコン (22×22)。マップ・判断モーダル・イベントで同一描画する。</summary>
+        /// <summary>共通の左上バッグアイコン (22×22・鋲打ち鋳鉄＆真鍮留め具ポケットボタン)。マップ・判断モーダル・イベントで同一描画する。</summary>
         public static void DrawBagButton(KitPix p, int x, int y, bool hover)
         {
-            p.PlateB(new RectInt(x, y, 22, 22), false, hover);
-            p.AnyIcon("bag", x + 3, y + 3, 16, Game2DKit.Ink);
+            Game2DGaugeArt.DrawPocketButton22(new Game2DGaugeArt.PixTarget(p), x, y, Game2DKit.UiIcon("bag"), hover);
         }
 
-        /// <summary>共通の左上ステータスアイコン (22×22・I-3 冒険者)。鞄の直下 (〈門〉のみ右横) に同一描画する。</summary>
+        /// <summary>共通の左上ステータスアイコン (22×22・鋲打ち鋳鉄＆真鍮留め具ポケットボタン)。鞄の直下 (〈門〉のみ右横) に同一描画する。</summary>
         public static void DrawStatusButton(KitPix p, int x, int y, bool hover)
         {
-            p.PlateB(new RectInt(x, y, 22, 22), false, hover);
-            p.AnyIcon("status", x + 3, y + 3, 16, Game2DKit.Ink);
+            Game2DGaugeArt.DrawPocketButton22(new Game2DGaugeArt.PixTarget(p), x, y, Game2DKit.UiIcon("status"), hover);
         }
 
         /// <summary>左上のボタン列: 上 = 持ち物 (鞄) / 下 = ステータス (冒険者・見開き本)。</summary>

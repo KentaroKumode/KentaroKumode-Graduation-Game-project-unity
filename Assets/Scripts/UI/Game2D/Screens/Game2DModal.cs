@@ -1646,7 +1646,7 @@ namespace UI.Game2D
                 int vw = Game2DJpFont.Width(val);
                 var valCol = sg.locked ? Game2DKit.Amber : (sg.tone ?? Game2DKit.Ink);
                 Game2DJpFont.Draw(p, val, right - vw, y, valCol); right -= vw; sg.px = right; sg.py = y;
-                if (sg.coin) { right -= 10; p.CoinIcon(right, y + 2); }
+                if (sg.coin) { right -= 14; p.CoinIcon(right, y + 1); }
                 if (!string.IsNullOrEmpty(sg.label)) { int lw = Game2DJpFont.Width(sg.label); right -= lw + 4; Game2DJpFont.Draw(p, sg.label, right, y, Game2DKit.Dim); }
                 if (!string.IsNullOrEmpty(sg.tip))
                 {

@@ -635,11 +635,10 @@ namespace GameLoop
         {
             if (InputBlockedByScreen || ScreenUsedSpaceFrame == Time.frameCount && Input.GetKeyDown(KeyCode.Space)) return;
 
-            // 航行マップの通常操作ショートカット (Game2DNavExtras のボタン表記と連動: Space 待つ / F 測量)
+            // 航行マップの通常操作ショートカット (Game2DNavExtras のボタン表記と連動: F 測量)
             // 保留選択（挑戦カード・開幕秘宝・イベント提示・武器入替・端子報酬等）がある間は FreeMapForAction() が null を返し遮断する
             if (CurrentPhase == GamePhase.MapNavigation && FreeMapForAction() != null)
             {
-                if (Input.GetKeyDown(KeyCode.Space)) { WaitTurn(); return; }
                 if (Input.GetKeyDown(KeyCode.F)) { Survey(); return; }
             }
 

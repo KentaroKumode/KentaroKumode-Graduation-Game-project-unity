@@ -396,8 +396,20 @@ namespace UI.Game2D
             };
         }
 
-        /// <summary>オーバーロード種火の統一カラー (深紅 #E45448)。</summary>
+        /// <summary>オーバーロード種火の統一外枠カラー (深紅 #E45448)。</summary>
         private static Color32 SparkColor(MetaModule? m) => m.HasValue ? new Color32(0xe4, 0x54, 0x48, 255) : Game2DKit.Ink;
+
+        /// <summary>内蔵 LCD ガラス＆グリフの発光色 (2×2 種火 O チップは外枠を深紅統一のまま、内窓のみ各軸の正規カラーへ同期)。</summary>
+        public static Color32 LcdTintOf(BoardPanelDef d, Color32 fallbackAccent)
+        {
+            if (d != null && d.shape == "O" && d.Module.HasValue)
+            {
+                string kw = MetaPanel.SparkKeyword(d.Module.Value);
+                if (!string.IsNullOrEmpty(kw))
+                    return Game2DGaugeArt.AxisColor(SparkStarterPicker.AxisOf(kw));
+            }
+            return fallbackAccent;
+        }
 
         /// <summary>回転アニメーション中のチップ描画 (形状別物理ピボット固定・EaseOutBack 回転＋浮き影＋液晶スタティック・完全不透明)。</summary>
         private static void DrawChipRotated(KitPix p, BoardPanelDef d, int targetRot, float pivWx, float pivWy, float relAngleDeg, float liftPx, Color32 accent, bool invalidGhost, int noiseFrame, uint noiseSeed)
@@ -407,7 +419,7 @@ namespace UI.Game2D
             if (src == null) return;
 
             Color32 rimCol = invalidGhost ? Game2DKit.Red : Brighten(accent, 1.18f);
-            Color32 lcdTint = invalidGhost ? Game2DKit.Red : accent;
+            Color32 lcdTint = invalidGhost ? Game2DKit.Red : LcdTintOf(d, accent);
             Color32 beamCol = Brighten(lcdTint, 1.45f);
             Color32 glassBase = new Color32(
                 (byte)Mathf.Min(255, 5 + lcdTint.r * (invalidGhost ? 24 : 6) / 255),
@@ -593,7 +605,7 @@ namespace UI.Game2D
             Color32 rimCol = invalidGhost ? Game2DKit.Red
                 : (insertRimBoost > 0.01f ? MixC(accent, new Color32(255, 252, 240, 255), Mathf.Clamp01(insertRimBoost))
                 : (noiseOn && noiseTick < 2 ? Brighten(accent, 1.28f) : accent));
-            Color32 lcdTint = invalidGhost ? Game2DKit.Red : accent;
+            Color32 lcdTint = invalidGhost ? Game2DKit.Red : LcdTintOf(d, accent);
             Color32 lcdBase = MixC(new Color32(10, 12, 13, 255), lcdTint, invalidGhost ? 0.28f : 0.20f);
             if (insertDimLcd) lcdBase = Darken(lcdBase, 0.55f);
             Color32 glareCol = new Color32(235, 244, 248, 255);
@@ -1392,7 +1404,10 @@ namespace UI.Game2D
                 var ink = unknown ? TxtFaint : (placed || sel ? Game2DKit.Ivory : (own ? Game2DKit.Ink : TxtDim));
                 if (i == _hoverRow && !sel && !unknown) ink = Game2DKit.Ivory;
                 int ty = r.y + TextDy(RowH);
-                if (!unknown) Icon(p, d, r.x + 29, r.y + (RowH - 16) / 2, ink, false);
+                var rowIconCol = d.shape == "O"
+                    ? ((placed || sel || own || i == _hoverRow) ? LcdTintOf(d, ink) : Darken(LcdTintOf(d, ink), 0.72f))
+                    : ink;
+                if (!unknown) Icon(p, d, r.x + 29, r.y + (RowH - 16) / 2, rowIconCol, false);
                 string rowName = unknown ? "？？？" : Game2DJpFont.Clip(d.name, ShelfW - 48 - 40);
                 p.Text(rowName, r.x + 48, ty, ink);
 
@@ -1428,7 +1443,7 @@ namespace UI.Game2D
             {
                 var acc2 = AccentOf(s2);
                 p.Rect(DetX + 1, DetY + 1, 2, DetH - 2, acc2);
-                Icon(p, s2, DetX + 7, DetY, acc2, false);
+                Icon(p, s2, DetX + 7, DetY, LcdTintOf(s2, acc2), false);
                 string shp = ShapeName(s2.shape);
                 int shpW = Game2DKit.TextWidth(shp);
                 p.Text(Game2DJpFont.Clip(s2.name, DetW - 36 - shpW), DetX + 26, DetY + 2, Game2DKit.Ivory);

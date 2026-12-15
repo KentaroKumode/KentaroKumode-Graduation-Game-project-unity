@@ -748,81 +748,11 @@ namespace UI.Game2D
             }
         }
 
-        // ── 読み出し (8 方位コンパスローズ + 出口・縮尺 + 宝の知らせ) ──
-        private static readonly string[] Compass = { "北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西" };
-
+        // ── 読み出し (宝の知らせのみ・出口の方角コンパスは Game2DNavExtras 右下ポケットコンパスへ独立移設) ──
         private const int TreasureNoteX = 64, TreasureNoteTop = 50;
-        private const int ReadoutX = 212;
-
-        private static readonly string[] NorthGlyph = { "1001", "1101", "1011", "1001" };
-
-        private void DrawCompassRose(int cx, int cy, float exitAngleRad, bool showExit)
-        {
-            // 外周リング
-            for (int k = 0; k < 56; k++)
-            {
-                float a = k / 56f * Mathf.PI * 2f;
-                PutA(Mathf.RoundToInt(cx + Mathf.Cos(a) * 12f), Mathf.RoundToInt(cy + Mathf.Sin(a) * 12f), _lc.landE, 0.78f);
-            }
-            // 斜め 4 方位の細針
-            for (int s = 1; s <= 7; s++)
-            {
-                PutA(cx + s, cy + s, _lc.inkMid, 0.75f);
-                PutA(cx - s, cy + s, _lc.inkMid, 0.75f);
-                PutA(cx + s, cy - s, _lc.inkMid, 0.75f);
-                PutA(cx - s, cy - s, _lc.inkMid, 0.75f);
-            }
-            // 東西南北の主軸
-            for (int s = -10; s <= 10; s++)
-            {
-                PutA(cx + s, cy, _lc.mid, 0.85f);
-                PutA(cx, cy + s, _lc.mid, 0.85f);
-            }
-            // 中央の菱形 (左上明・右下暗の古地図星飾り)
-            for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2 + Mathf.Abs(dy); dx <= 2 - Mathf.Abs(dy); dx++)
-                    Put(cx + dx, cy + dy, _lc.mid);
-            Put(cx, cy - 1, _lc.hi);
-            Put(cx - 1, cy, _lc.hi);
-            Put(cx, cy + 1, _lc.inkDark);
-            Put(cx + 1, cy, _lc.inkDark);
-
-            // 北の「N」4×4 極小グリフ (1px 暗影付き)
-            int nx0 = cx - 2, ny0 = cy - 17;
-            for (int r = 0; r < NorthGlyph.Length; r++)
-            {
-                string row = NorthGlyph[r];
-                for (int c = 0; c < row.Length; c++)
-                {
-                    if (row[c] != '1') continue;
-                    Put(nx0 + c + 1, ny0 + r + 1, _lc.inkDark);
-                    Put(nx0 + c, ny0 + r, _lc.hi);
-                }
-            }
-
-            // 出口の方角針 (嵐の層で未発見の間は描かない)
-            if (showExit)
-            {
-                float ca = Mathf.Cos(exitAngleRad), sa = Mathf.Sin(exitAngleRad);
-                for (int r = 3; r <= 11; r++)
-                    Put(Mathf.RoundToInt(cx + ca * r), Mathf.RoundToInt(cy + sa * r), ColBossHi);
-                Rect(Mathf.RoundToInt(cx + ca * 12f) - 1, Mathf.RoundToInt(cy + sa * 12f) - 1, 3, 3, ColLanternCore);
-            }
-        }
 
         private void Readout(FreeMapSim sim)
         {
-            var lay = sim.Layout; var me = lay.pos[sim.Me]; var ex = lay.pos[lay.goal];
-            bool exitHidden = lay.storm && !sim.Known[lay.goal];
-            float b = (Mathf.Atan2((float)(ex.x - me.x), -(float)(ex.y - me.y)) + Mathf.PI * 2f) % (Mathf.PI * 2f);
-            int sec = Mathf.RoundToInt(b / (Mathf.PI * 2f / 16f)) % 16;
-            float ang = sec * Mathf.PI * 2f / 16f - Mathf.PI / 2f;
-
-            DrawCompassRose(ReadoutX + 122, H - 23, ang, !exitHidden);
-
-            TextShadow("出口 " + (exitHidden ? "？" : Compass[sec]), ReadoutX, H - 32, _lc.hi, _lc.inkDark, Align.Left);
-            TextShadow("縮尺 " + _zoom + "倍", ReadoutX, H - 19, _lc.dim, _lc.inkDark, Align.Left);
-
             if (sim.TreasureTaken)
             {
                 string note = GameLoop.GameManager.Instance?.TerritoryTreasureNote;

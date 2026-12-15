@@ -525,17 +525,11 @@ namespace UI.Game2D
             SubPane(x, y, rw, rh, fill, rim);
         }
 
-        /// <summary>統一規格の小型 [?] 手引きチップ (11〜12px 角・ホバーで琥珀枠＋金 '?'・Game2DBattleLcd.DrawHelpChip と同一)。</summary>
+        /// <summary>統一規格の小型 Q3 面取りダークブロンズ `?` 手引きチップ (実インク 5px 中央揃え・Game2DBattleLcd と共通)。</summary>
         public void HelpChip(RectInt r, bool hovered)
         {
             if (r.width < 6 || r.height < 6) return;
-            var fill = hovered ? new Color32(54, 46, 30, 255) : new Color32(0x14, 0x10, 0x0c, 255);
-            var rim = hovered ? Game2DKit.K5bAmberHi : Game2DKit.Dim;
-            var ink = hovered ? Game2DKit.Gold : Game2DKit.Ivory;
-            Box(r.x, r.y, r.width, r.height, fill, rim);
-            int qx = r.x + (r.width - Game2DJpFont.Width("?")) / 2;
-            int qy = r.y + (r.height - Game2DJpFont.Cell + 1) / 2;
-            Game2DJpFont.Draw(this, "?", qx, qy, ink);
+            Game2DGaugeArt.DrawStandaloneQ3(new Game2DGaugeArt.PixTarget(this), r, hovered);
         }
 
         /// <summary>アンティーク真鍮縦スクロールバー (幅 3〜4px・凹み軌道 + ベベル摘み)。</summary>
@@ -623,12 +617,12 @@ namespace UI.Game2D
             if (isChecked) Rect(x + 3, y + 3, 5, 5, Game2DKit.Gold);
         }
 
-        /// <summary>7×7 相当の 2 色金貨アイコン (ui_coin 9×9・影余白 1px を吸収して (x, y) へ配置)。</summary>
+        /// <summary>12×10 相当の Kenney K2 3段積み金貨アイコン (ui_coin 14×12・影余白 1px を吸収して (x, y) へ配置)。</summary>
         public void CoinIcon(int x, int y)
         {
             var ic = Game2DKit.UiIcon("coin");
             if (ic != null) { Sprite(ic, x - 1, y - 1, ic.w, ic.h); return; }
-            Rect(x + 1, y + 1, 5, 5, Game2DKit.Gold);
+            Rect(x + 1, y + 1, 8, 8, Game2DKit.Gold);
         }
 
         /// <summary>出現キーワード 4 枠ロック用の 7x8 ピクセル錠前アイコンを描く。</summary>

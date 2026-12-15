@@ -94,6 +94,10 @@ namespace UI.Game2D
         private CombatManager.HudStats _hs; private bool _hsKnown;
         private Game2DLiquidHpBar.SloshState _hpSlosh;
         private int _trackedHp = -1, _trackedMaxHp = -1;
+        private readonly Game2DBattleGauges _gauges = new Game2DBattleGauges();
+        private Game2DGaugeArt.HingedFlapState _dmgFlap, _shieldFlap;
+        private bool _flapsSynced;
+        private float _jgOutlineGlow;
         private static int _releaseFrame = -10;
         private enum Zone { None, Head, Hp, Charge, Reroll, Deck, Support, Heat }
 
@@ -147,14 +151,16 @@ namespace UI.Game2D
             _handOff = StepTo(_handOff, Mathf.RoundToInt(_spHand.Value(1f, 0f) * BattleLcdLayout.HandHide));
             // 手札は、 触っていない間は半顔出し位置へ下げる (前のコマのマウスの位置で決める)。 今の札の上の端より下にマウスがある・出目か札を押す/つかんでいる間は即展開する
             bool overLeftHelp = live && ExtrasUp && _sim.CanOperate && _hasMouse
-                && (ShowCharge && In(_mouse, ChargeHelpRect()));
+                && ((_sim.HasSupport && In(_mouse, SupportHelpRect()))
+                 || (_sim.HasHeat && In(_mouse, HeatHelpRect()))
+                 || (ShowCharge && In(_mouse, ChargeHelpRect())));
             bool handTouch = _dragDie >= 0 || _pressDie >= 0 || _dragCard >= 0 || _pressCard >= 0
                 || (_hasMouse && !overLeftHelp && _mouse.x >= BattleLcdLayout.HandX0 - 4 && _mouse.x <= BattleLcdLayout.HandX1 + 4 && _mouse.y >= BattleLcdLayout.HandY + _peekOff - BattleLcdLayout.HoverLift - 4);
             _peekOff = Mathf.RoundToInt(_peekF = Mathf.SmoothDamp(_peekF, handTouch ? 0 : BattleLcdLayout.HandPeek, ref _peekVel, PeekEase, Mathf.Infinity, dt));      // 出だしと止まり際をゆるめる
             _gather = live && _sim.phase == Game2DBattleSim.P.PRoll ? 1f : Mathf.Max(0f, _gather - dt / GatherBack);      // 振っている間は中央・止まったら床へ戻る
             _leftOff = StepTo(_leftOff, Mathf.RoundToInt(ex * LeftHide)); _rightOff = StepTo(_rightOff, Mathf.RoundToInt(ex * RightHide));
             _topOff = StepTo(_topOff, Mathf.RoundToInt(ex * TopHide)); _goOff = StepTo(_goOff, Mathf.RoundToInt(_spStow.Value(1f, 0f) * RightHide));
-            if (!live) { CancelAll(); ResetBandState(); _trackedHp = -1; _trackedMaxHp = -1; _relicBooted = false; _visRelics.Clear(); _relicFlashAt.Clear(); return; }
+            if (!live) { CancelAll(); ResetBandState(); _trackedHp = -1; _trackedMaxHp = -1; _gauges.Reset(); _dmgFlap = default; _shieldFlap = default; _flapsSynced = false; _jgOutlineGlow = 0f; _relicBooted = false; _visRelics.Clear(); _relicFlashAt.Clear(); return; }
             StepBandState(dt);
             int curMax = Mathf.Max(1, _sim.playerMax), curHp = Mathf.Clamp(_sim.playerHp, 0, curMax);
             float curRatio = curHp / (float)curMax;
@@ -162,15 +168,17 @@ namespace UI.Game2D
             {
                 _hpSlosh.Reset(curRatio);
                 _trackedHp = curHp; _trackedMaxHp = curMax;
+                if (_fx.IsIntro) { _gauges.Reset(); _flapsSynced = false; }
             }
             else if (curHp != _trackedHp)
             {
                 int delta = _trackedHp - curHp;
-                if (delta > 0) _hpSlosh.TriggerDamage(delta, curMax, curRatio, BattleLcdLayout.HpBarW);
+                if (delta > 0) _hpSlosh.TriggerDamage(delta, curMax, curRatio, BattleLcdLayout.BattleHpTubeW);
                 else _hpSlosh.TriggerHeal(-delta, curMax, curRatio);
                 _trackedHp = curHp;
             }
-            _hpSlosh.Step(dt, curRatio, BattleLcdLayout.HpBarW);
+            _hpSlosh.Step(dt, curRatio, BattleLcdLayout.BattleHpTubeW);
+            StepBattleGaugesAndFlaps(dt);
             // 自分のステータスは配線を決める間だけ読み直す (その後は本判定に取り込まれて二重に数えるので、 最後の値を出し続ける・旧画面と同じ)
             if (_sim.CanOperate && CombatManager.Instance != null) { _hs = CombatManager.Instance.PreviewHudStats(); _hsKnown = true; }
             if (!_sim.CanFlee) _fleeArmed = false;
@@ -312,7 +320,8 @@ namespace UI.Game2D
             bool heatHit = ExtrasUp && sim.CanOperate && sim.HasHeat && In(d, HeatGaugeRect());
             bool chgHit = ExtrasUp && sim.CanOperate && ShowCharge && In(d, ChargeRect());
             bool rrHit = ExtrasUp && sim.CanOperate && ShowReroll && In(d, RerollRect());
-            _hoverZone = supHit ? Zone.Support : heatHit ? Zone.Heat : chgHit ? Zone.Charge : rrHit ? Zone.Reroll : In(d, HeadRect()) ? Zone.Head : In(d, HpRect()) ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
+            bool hpHit = In(d, HpRect()) || (Shield > 0 && In(d, ShieldFlapHitRect()));
+            _hoverZone = supHit ? Zone.Support : heatHit ? Zone.Heat : chgHit ? Zone.Charge : rrHit ? Zone.Reroll : In(d, HeadRect()) ? Zone.Head : hpHit ? Zone.Hp : In(d, DeckRect()) ? Zone.Deck : Zone.None;
             if (Input.GetMouseButtonDown(0))
             {
                 if (L1IntentStepActive)
@@ -522,7 +531,8 @@ namespace UI.Game2D
         }
 
         private RectInt RerollRect() => new RectInt(BattleLcdLayout.RerollX + RightOff, BattleLcdLayout.RerollY, BattleLcdLayout.RerollW, BattleLcdLayout.RerollH);
-        private static RectInt HpRect() => new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.HpPlateY, BattleLcdLayout.LeftW, BattleLcdLayout.HpPlateH);
+        private static RectInt HpRect() => new RectInt(BattleLcdLayout.LeftX, BattleLcdLayout.BattleHpPlateY, BattleLcdLayout.LeftW, BattleLcdLayout.HpPlateH);
+        private static RectInt ShieldFlapHitRect() => new RectInt(BattleLcdLayout.LeftX + 4, BattleLcdLayout.BattleHpPlateY + 26, 32, 12);
         private RectInt DeckRect() { int w = DeckLay(0, 0, false); return new RectInt(BattleLcdLayout.DeckRight - w + RightOff, BattleLcdLayout.DeckY + TopOff, w, BattleLcdLayout.DeckH); }
         private RectInt InvRect() => new RectInt(BattleLcdLayout.InvX + LeftOff, BattleLcdLayout.InvY + TopOff, BattleLcdLayout.InvSize, BattleLcdLayout.InvSize);
         private RectInt StatusRect() => new RectInt(BattleLcdLayout.StatusX + LeftOff, BattleLcdLayout.StatusY + TopOff, BattleLcdLayout.StatusSize, BattleLcdLayout.StatusSize);
@@ -578,48 +588,26 @@ namespace UI.Game2D
             var s = _sim;
             return k == -1 ? s.RebootLive : k == -2 && s.OverclockLive;
         }
-        private const int GaugeHelpW = 12;
         private int ActiveLeftGaugeCount()
         {
             if (_sim == null) return 0;
             return (_sim.HasSupport ? 1 : 0) + (_sim.HasHeat ? 1 : 0) + (ShowCharge ? 1 : 0);
         }
-        private int LeftGaugeWidth()
-        {
-            int rw = 94;
-            if (_sim == null) return rw;
-            if (_sim.HasSupport)
-            {
-                _sim.GetSupportAmmoGauge(out int ammo, out _, out int cap);
-                rw = Mathf.Max(rw, 34 + Game2DJpFont.Width("装填" + ammo + "/" + cap) + 6 + GaugeHelpW);
-            }
-            if (_sim.HasHeat)
-            {
-                _sim.GetHeatGauge(out int meter, out int thresh);
-                rw = Mathf.Max(rw, 34 + Game2DJpFont.Width("臨界" + meter + "/" + thresh) + 6 + GaugeHelpW);
-            }
-            if (ShowCharge)
-            {
-                int numW = Mathf.Max(15, Game2DJpFont.Width(_sim.charge.ToString()) + 4);
-                int cellsX = Mathf.Max(34, 13 + numW + 2);
-                rw = Mathf.Max(rw, cellsX + 48 + 4 + GaugeHelpW);
-            }
-            return rw;
-        }
-        /// <summary>中左の援護【装填】現在値ゲージの矩形 (1〜2 個時は射撃演出中の左側 (16, 86) と位置を統一、3 個同時は y=68 起点)。</summary>
+        private int LeftGaugeWidth() => BattleLcdLayout.BattleGaugeW;
+        /// <summary>中左の援護【装填】現在値ゲージの矩形 (統一 108×18・1〜2 個は y=86 起点、3 個同時は y=68 起点)。</summary>
         private RectInt SupportGaugeRect()
         {
             int cnt = ActiveLeftGaugeCount();
             return new RectInt(BattleLcdLayout.LeftX + LeftOff, BattleLcdLayout.AxisGaugeY(0, cnt), LeftGaugeWidth(), BattleLcdLayout.AxisGaugeH);
         }
-        /// <summary>中左の臨界現在値ゲージの矩形 (装填と枠幅を揃え、装填表示時は直下へ並べる)。</summary>
+        /// <summary>中左の臨界現在値ゲージの矩形 (統一 108×18・装填表示時は直下へ並べる)。</summary>
         private RectInt HeatGaugeRect()
         {
             int cnt = ActiveLeftGaugeCount();
             int idx = _sim != null && _sim.HasSupport ? 1 : 0;
             return new RectInt(BattleLcdLayout.LeftX + LeftOff, BattleLcdLayout.AxisGaugeY(idx, cnt), LeftGaugeWidth(), BattleLcdLayout.AxisGaugeH);
         }
-        /// <summary>中左の充電ゲージの矩形 (装填・臨界と同じ 18px 板＋右端 [?] の統一文法で中左スタックへ統合)。</summary>
+        /// <summary>中左の充電ゲージの矩形 (統一 108×18・装填・臨界と同じ右端 Q3 `?` で中左スタックへ統合)。</summary>
         private RectInt ChargeRect()
         {
             int cnt = ActiveLeftGaugeCount();
@@ -629,7 +617,7 @@ namespace UI.Game2D
         private RectInt SupportHelpRect() { var r = SupportGaugeRect(); return new RectInt(r.xMax - 12, r.y + 3, 10, 12); }
         private RectInt HeatHelpRect() { var r = HeatGaugeRect(); return new RectInt(r.xMax - 12, r.y + 3, 10, 12); }
         private RectInt ChargeHelpRect() { var r = ChargeRect(); return new RectInt(r.xMax - 12, r.y + 3, 10, 12); }
-        private RectInt BossStaggerHelpRect() => new RectInt(BattleMotion.EX + BattleLcdLayout.EBarDx - 13, HeadFeetNow + BattleLcdLayout.EBarDy + 1, 10, 12);
+        private RectInt BossStaggerHelpRect() => new RectInt(BattleMotion.EX + BattleLcdLayout.EBarDx - 15, HeadFeetNow + BattleLcdLayout.EBarDy + 1, 11, 12);
         private bool GoVisible => _sim.phase == Game2DBattleSim.P.Wire;
         private RectInt GoRect() => new RectInt(BattleLcdLayout.GoX + _goOff, BattleLcdLayout.GoY, BattleLcdLayout.GoW, BattleLcdLayout.GoH);
 
@@ -656,10 +644,7 @@ namespace UI.Game2D
                 {
                     var hp = HpRect();
                     if (Shield > 0)
-                    {
-                        int topY = BattleLcdLayout.HpPlateY - BattleLcdLayout.LeftRowStep - 2;
-                        return new RectInt(hp.x, topY, hp.width, hp.yMax - topY);
-                    }
+                        return new RectInt(hp.x, hp.y, hp.width, 38);
                     return hp;
                 }
                 case Part.Ctl: return new RectInt(BattleLcdLayout.SideX, BattleLcdLayout.SideY, BattleLcdLayout.SideW, BattleLcdLayout.GoY + BattleLcdLayout.GoH - BattleLcdLayout.SideY);
@@ -890,7 +875,6 @@ namespace UI.Game2D
                     }
                 }
         }
-        private static readonly string[] BoltPx = { " ##", "## ", "###", " ##", "## " };
 
         // 激化 5×5 ダイヤ灯火パレット (段階 1..5: 淡金→金橙→橙→炎→真紅白熱)
         private static readonly Color32 PipOffEdge = new Color32(42, 38, 44, 255), PipOffHi = new Color32(88, 82, 90, 255), PipOffMid = new Color32(66, 62, 68, 255);
@@ -1114,111 +1098,136 @@ namespace UI.Game2D
             if (_sim.ComboDock == null || !_sim.ComboDock.Active) DrawTip();
         }
 
-        /// <summary>左下: HP の板 (K5b + 透明感液体バー + 大ダメージ 3 割超スロッシュ揺れ + ラストスタンド発光切り口)。 解決の間・大技の格納の間も残す。</summary>
+        /// <summary>左下: 真鍮ガラス管 HP 計器 (y=220..246 常時固定) + 3D 蝶番回転 `-N` ダメージ予測フラップ + 下開きソリッド C3 シールドフラップ。</summary>
+        private void StepBattleGaugesAndFlaps(float dt)
+        {
+            if (_sim == null) return;
+            int bite = !_sim.CanOperate || _sim.down || _sim.charging ? 0 : Mathf.Max(0, _sim.eatk) + Mathf.Max(0, _sim.burst);
+            int cover = Guard();
+            bool wantDmg = bite > 0;
+            string dmgLbl = wantDmg ? "-" + Mathf.Max(0, bite - cover) : "";
+            int dmgTone = bite > cover ? 1 : 0;
+
+            int sh = Shield;
+            bool wantSh = sh > 0;
+            string shLbl = wantSh ? sh.ToString() : "";
+
+            if (!_flapsSynced)
+            {
+                _dmgFlap.SyncImmediate(wantDmg, dmgLbl, dmgTone);
+                _shieldFlap.SyncImmediate(wantSh, shLbl, 0);
+                _flapsSynced = true;
+            }
+            else
+            {
+                _dmgFlap.Step(dt, wantDmg, dmgLbl, dmgTone);
+                _shieldFlap.Step(dt, wantSh, shLbl, 0);
+            }
+
+            int supAmmo = 0, supCap = 12;
+            if (_sim.HasSupport) _sim.GetSupportAmmoGauge(out supAmmo, out _, out supCap);
+            int heatMeter = 0, heatThresh = 1;
+            if (_sim.HasHeat) _sim.GetHeatGauge(out heatMeter, out heatThresh);
+            _gauges.Step(dt, _sim.HasSupport, supAmmo, supCap, _sim.HasHeat, heatMeter, heatThresh, ShowCharge, _sim.charge);
+
+            // ジャスト防御の HP GUI アウトライン発光: 配線見込み成立中 (0.68..0.80 脈動) + 敵着弾実発動 (1.0 白金ピーク→減衰)
+            float previewGlow = (_sim.CanOperate && _sim.JustGuardLive) ? (0.70f + 0.10f * Mathf.Sin(_hpSlosh.time * 5.2f)) : 0f;
+            float impactGlow = _fx != null ? _fx.JustGuardGlowStrength : 0f;
+            float jgTarget = Mathf.Max(previewGlow, impactGlow);
+            if (impactGlow >= 0.85f && jgTarget > _jgOutlineGlow) _jgOutlineGlow = jgTarget;
+            else _jgOutlineGlow = Mathf.MoveTowards(_jgOutlineGlow, jgTarget, dt * (jgTarget > _jgOutlineGlow ? 6.5f : 3.8f));
+        }
+
         private void DrawPlayer()
         {
             var s = _sim; int max = Mathf.Max(1, s.playerMax), hp = Mathf.Clamp(s.playerHp, 0, max);
             bool lastStand = LastStand.IsActive(GameManager.Instance?.Run);
             int sx = _hpSlosh.ShakeOffsetX(), sy = _hpSlosh.ShakeOffsetY();
-            int px = BattleLcdLayout.LeftX + sx, pw = BattleLcdLayout.LeftW, ny = BattleLcdLayout.MNumY + sy;
-            Plate(px, BattleLcdLayout.HpPlateY + sy, pw, BattleLcdLayout.HpPlateH, PlateBody, lastStand ? Gold : PlateHi, PlateLo);
-            // 共通フラットハート (Kenney (39,10) 12×10・K5b 左上 4×4 角スタッド y=232..236 非干渉で y=237..246 配置)
-            var heartIc = Game2DBattleFx.GetIcon(lastStand ? "heart_gold" : "heart_red");
-            if (heartIc != null) StampSprite(heartIc, px + 3, ny + 1);
-            string hs = hp.ToString(); Txt(hs, px + 15, ny, lastStand ? Gold2 : Bone, false);
-            int bx = BattleLcdLayout.HpBarX + sx, by = BattleLcdLayout.MBarY + sy, bw = BattleLcdLayout.HpBarW; const int bh = 6;
-            int effW = lastStand ? bw / 2 : bw;
-            Well(bx - 1, by - 1, effW + 2, bh + 2, BarEmpty);
+            int px = BattleLcdLayout.LeftX + sx, py = BattleLcdLayout.BattleHpPlateY + sy, pw = BattleLcdLayout.LeftW;
+            var dst = new Game2DGaugeArt.PixTarget(_c, _dark);
+            float jgGlow = _jgOutlineGlow;
+            float jgTime = _hpSlosh.time;
+
+            Game2DGaugeArt.DrawHpHousing(dst, px, py, pw, hp, max, lastStand, out int bx, out int by, out int effW, jgGlow, jgTime);
+            const int bh = 6;
             Game2DLiquidHpBar.DrawSmall1x(_c, bx, by, effW, bh, hp / (float)max, lastStand, ref _hpSlosh, _dark);
             int e = Mathf.Clamp(Mathf.RoundToInt(effW * hp / (float)max), hp > 0 ? 1 : 0, effW);
-            // 食われる分 (bite) と 守り覆い (cover): Sheet 3 案A (v15 液体ガラス管透過維持の暗ワイン変調 + シアン結晶被膜)
+
             int bite = !s.CanOperate || s.down || s.charging ? 0 : Mathf.Max(0, s.eatk) + Mathf.Max(0, s.burst);
-            string net = null; Color32 netCol = RedC;
+            int cover = Guard();
             if (bite > 0)
             {
-                int cover = Guard();
                 int wd = Mathf.Clamp(Mathf.RoundToInt(effW * Mathf.Min(bite, hp) / (float)max), 1, Mathf.Max(1, e));
                 int cw = cover > 0 ? Mathf.Clamp(Mathf.RoundToInt(effW * Mathf.Min(cover, Mathf.Min(bite, hp)) / (float)max), 1, wd) : 0;
                 Game2DLiquidHpBar.DrawPlayerPreviewOverlay1x(_c, bx, by, effW, bh, e, wd, cw, lastStand, _dark);
-                net = "-" + Mathf.Max(0, bite - cover); netCol = bite > cover ? RedHi : ShieldTxt;
             }
             if (lastStand) Game2DLiquidHpBar.DrawLastStandSeam1x(_c, bx + effW, by, bh, _hpSlosh.time, _dark);
-            int right = px + pw - 3, mx = px + 15 + Game2DJpFont.Width(hs); string ms = "/" + max;
-            if (mx + Game2DJpFont.Width(ms) <= right - (net != null ? Game2DJpFont.Width(net) : 0)) Txt(ms, mx, ny, PlateHi, false);      // 入らない時は最大を省く
-            if (net != null) TxtR(net, right, ny, netCol, false);
+
+            // フレーム 0 やテスト直接描画で Update 未経由の場合は即時同期しておく
+            if (!_flapsSynced)
+            {
+                int sh0 = Shield;
+                _dmgFlap.SyncImmediate(bite > 0, bite > 0 ? "-" + Mathf.Max(0, bite - cover) : "", bite > cover ? 1 : 0);
+                _shieldFlap.SyncImmediate(sh0 > 0, sh0 > 0 ? sh0.ToString() : "", 0);
+                _flapsSynced = true;
+            }
+
+            // ダメージ予測 `-N` フラップ: 通常・背水の陣とも数値フード右端へ真鍮縦蝶番で接続し、右へ横開き (scaleX = cos θ)
+            {
+                int hoodRightX = Game2DGaugeArt.HpHoodRightX(px, pw, hp, max);
+                Game2DGaugeArt.DrawRightDamageFlap(dst, hoodRightX + 1, py + 2, _dmgFlap.ShouldDraw ? _dmgFlap.shownLabel : null, _dmgFlap.shownTone == 1, _dmgFlap.thetaDeg, showHinges: true, axleFlash: _dmgFlap.AxleFlash, jgGlow, jgTime);
+            }
+
+            // 下開きソリッド C3 シールドフラップ (HP バー下真鍮レール軸 y+26 -> y=246..257 SafeY1=259 内厳守)
+            Game2DGaugeArt.DrawDownShieldFlap(dst, px + 4, py + 26, _shieldFlap.ShouldDraw ? _shieldFlap.shownLabel : null, _shieldFlap.thetaDeg, showHinges: true, axleFlash: _shieldFlap.AxleFlash, jgGlow, jgTime);
         }
 
         private int Shield => ItemSystem.PassiveSkills.PassiveSkillManager.Instance?.Context?.consShield ?? 0;
         private int Guard() => _sim.GetWired().blk + Shield;
 
-        /// <summary>左列の残り: 左下 HP 板直上のシールド・与ダメ補正 (消耗品・〈徒労〉) の行と、中左の軸リソースゲージ群 (装填・臨界・充電)。 大技の格納の間は左へ。</summary>
+        /// <summary>左列の残り: 左下 HP 計器直上の任意補正行 (与ダメ+...% / 徒労・y=205) と、中左の 3 軸専用計器 (装填・臨界・充電)。</summary>
         private void DrawLeftCtl()
         {
             int x = BattleLcdLayout.LeftX + LeftOff;
-            int rowY = BattleLcdLayout.HpPlateY - BattleLcdLayout.LeftRowStep - 1;
-            int sh = Shield;
-            if (sh > 0) { Txt("シールド " + sh, x, rowY, BlueC); rowY -= BattleLcdLayout.LeftRowStep; }
             if (_hsKnown && (_hs.consOutgoingPct > 0 || _hs.toilCutPct > 0))
             {
                 string add = (_hs.consOutgoingPct > 0 ? "与ダメ+" + _hs.consOutgoingPct + "%" : "")
                            + (_hs.toilCutPct > 0 ? (_hs.consOutgoingPct > 0 ? " " : "") + EventSystem.TimedEffects.BattleBoonRule.ToilName + "−" + _hs.toilCutPct + "%" : "");
-                Txt(Game2DJpFont.Clip(add, 78), x, rowY, Gold2);
+                Txt(Game2DJpFont.Clip(add, 78), x, BattleLcdLayout.BattleModLineY, Gold2);
             }
             DrawLeftResourceGauges();
         }
 
-        /// <summary>中左の自側軸リソース現在値ゲージ群 (援護【装填】・臨界メーター・充電ゲージ。18px 統一板＋枠幅揃え＋右端 [?] で詳細手引きへ遷移)。</summary>
+        /// <summary>中左の自側 3 軸専用計器 (装填 12 連弾帯・臨界ボイラー・充電コンデンサ、統一 108×18・spark_* 統一軸アイコン＋実インク中央 Q3 `?`)。</summary>
         private void DrawLeftResourceGauges()
         {
             var s = _sim;
             if (!s.CanOperate) return;
+            var dst = new Game2DGaugeArt.PixTarget(_c, _dark);
             if (s.HasSupport)
             {
                 s.GetSupportAmmoGauge(out int ammo, out _, out int cap);
                 var r = SupportGaugeRect();
-                bool hv = _hoverZone == Zone.Support;
-                Plate(r.x, r.y, r.width, r.height, PlateBody, hv ? Bone : PlateHi, PlateLo, 1);
-                Game2DLiquidHpBar.DrawSupportAmmoLiquid1x(_c, r.x + 5, r.y + 6, 24, 6, ammo, ammo, cap, false, _hpSlosh.time, _dark);
-                Txt("装填" + ammo + "/" + cap, r.x + 34, r.y + 3, ammo >= cap ? Gold2 : Bone, false);
-                DrawHelpChip(SupportHelpRect());
+                _gauges.DrawSupport(dst, r.x, r.y, ammo, cap, IsHelpHovered(SupportHelpRect()));
             }
             if (s.HasHeat)
             {
                 s.GetHeatGauge(out int meter, out int thresh);
                 var r = HeatGaugeRect();
-                bool hv = _hoverZone == Zone.Heat;
-                Plate(r.x, r.y, r.width, r.height, PlateBody, hv ? Bone : PlateHi, PlateLo, 1);
-                Well(r.x + 5, r.y + 5, 24, 8, BarEmpty);
-                int fw = thresh > 0 ? Mathf.Clamp(Mathf.RoundToInt(22f * meter / thresh), meter > 0 ? 1 : 0, 22) : 0;
-                if (fw > 0) Rect(r.x + 6, r.y + 6, fw, 6, meter >= thresh ? Gold2 : Heavy);
-                Txt("臨界" + meter + "/" + thresh, r.x + 34, r.y + 3, meter >= thresh ? Gold2 : Bone, false);
-                DrawHelpChip(HeatHelpRect());
+                _gauges.DrawHeat(dst, r.x, r.y, meter, thresh, _hpSlosh.time, IsHelpHovered(HeatHelpRect()));
             }
             if (ShowCharge)
             {
                 var r = ChargeRect();
-                int c = s.charge;
-                bool over = c >= 10;
-                bool hv = _hoverZone == Zone.Charge;
-                Plate(r.x, r.y, r.width, r.height, PlateBody, hv ? Bone : (over ? Amber : PlateHi), PlateLo, 1);
-                var boltIc = Game2DBattleFx.GetIcon("ui_bolt");
-                if (boltIc != null) StampSprite(boltIc, r.x + 4, r.y + 3);
-                else Mask(BoltPx, r.x + 6, r.y + 6, over ? Gold2 : Chg);
-                string cStr = c.ToString();
-                int numW = Mathf.Max(15, Game2DJpFont.Width(cStr) + 4);
-                Well(r.x + 13, r.y + 3, numW, 12, WellC);
-                TxtC(cStr, r.x + 13 + numW / 2, r.y + 3, over ? Gold2 : (c > 0 ? Bone : DimC), false);
-                int cellsX = r.x + Mathf.Max(34, 13 + numW + 2);
-                Game2DLiquidHpBar.DrawChargeCells1x(_c, cellsX, r.y + 4, c, _hpSlosh.time, _dark);
-                DrawHelpChip(ChargeHelpRect());
+                _gauges.DrawCharge(dst, r.x, r.y, s.charge, _hpSlosh.time, IsHelpHovered(ChargeHelpRect()));
             }
         }
 
+        private bool IsHelpHovered(RectInt hr) => _hasMouse && ExtrasUp && _dragDie < 0 && _dragCard < 0 && In(_mouse, hr);
+
         private void DrawHelpChip(RectInt hr)
         {
-            bool h = _hasMouse && ExtrasUp && _dragDie < 0 && _dragCard < 0 && In(_mouse, hr);
-            Box(hr.x, hr.y, hr.width, hr.height, h ? new Color32(54, 46, 30, 255) : WellC, h ? Gold2 : DimC);
-            TxtC("?", hr.x + hr.width / 2, hr.y, h ? Gold2 : Bone, false);
+            Game2DGaugeArt.DrawStandaloneQ3(new Game2DGaugeArt.PixTarget(_c, _dark), hr, IsHelpHovered(hr));
         }
 
         /// <summary>右の列の 1 個。 k == 0 = おまかせ (K5b ボタン) / k == 1 = 逃げる (右上へ物理分離した控えめな暗紅ボタン) / k == -1,-2 = 押せるトグル (K5b)。</summary>
@@ -1563,41 +1572,12 @@ namespace UI.Game2D
             // コンボ演出中は BattleComboDock が同じ左上バッグ位置 (InvX, InvY) でパルス描画するため二重描画を防ぐ
             if (_sim != null && _sim.ComboDock != null && _sim.ComboDock.Active) return;
             var ir = InvRect(); bool can = !GameHooks.BotDriving;
-            Plate(ir, PlateBody, can && _hasMouse && In(_mouse, ir) ? Amber : PlateHi, PlateLo);
-            var bagIc = Game2DBattleFx.GetIcon("ui_bag");
-            if (bagIc != null)
-            {
-                StampSprite(bagIc, ir.x + (ir.width - bagIc.w) / 2, ir.y + (ir.height - bagIc.h) / 2, can ? 1f : 0.45f);
-            }
-            else
-            {
-                var m = Game2DKit.MonoIcon("bag"); var ic = can ? Bone : PlateFaint;
-                if (m == null) TxtC("袋", ir.x + ir.width / 2, ir.y + 4, ic, false);
-                else
-                {
-                    int ox = ir.x + (ir.width - m.w) / 2, oy = ir.y + (ir.height - m.h) / 2;
-                    for (int j = 0; j < m.h; j++) for (int i = 0; i < m.w; i++) if (m.px[j * m.w + i].a >= 128) Px(ox + i, oy + j, ic);
-                }
-            }
+            var btnDst = new Game2DGaugeArt.PixTarget(_c, can ? _dark : _dark * 0.55f);
+            Game2DGaugeArt.DrawPocketButton22(btnDst, ir.x, ir.y, Game2DKit.UiIcon("bag"), can && _hasMouse && In(_mouse, ir));
 
             // 持ち物直下の独立ステータスボタン (I-3 冒険者・22×22・見開き本ステータス)
             var sr = StatusRect();
-            Plate(sr, PlateBody, can && _hasMouse && In(_mouse, sr) ? Amber : PlateHi, PlateLo);
-            var stIc = Game2DBattleFx.GetIcon("ui_status");
-            if (stIc != null)
-            {
-                StampSprite(stIc, sr.x + (sr.width - stIc.w) / 2, sr.y + (sr.height - stIc.h) / 2, can ? 1f : 0.45f);
-            }
-            else
-            {
-                var ms = Game2DKit.MonoIcon("status"); var ic = can ? Bone : PlateFaint;
-                if (ms == null) TxtC("状", sr.x + sr.width / 2, sr.y + 4, ic, false);
-                else
-                {
-                    int ox = sr.x + (sr.width - ms.w) / 2, oy = sr.y + (sr.height - ms.h) / 2;
-                    for (int j = 0; j < ms.h; j++) for (int i = 0; i < ms.w; i++) if (ms.px[j * ms.w + i].a >= 128) Px(ox + i, oy + j, ic);
-                }
-            }
+            Game2DGaugeArt.DrawPocketButton22(btnDst, sr.x, sr.y, Game2DKit.UiIcon("status"), can && _hasMouse && In(_mouse, sr));
         }
 
         /// <summary>山の板の中身を左上 (x0, y) から並べ、 板の幅を返す (draw = false は幅だけ)。 山・捨て札 (・除外) のアイコン + 枚数。</summary>

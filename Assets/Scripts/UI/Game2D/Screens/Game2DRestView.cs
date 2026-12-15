@@ -236,10 +236,10 @@ namespace UI.Game2D
         private static int StatGold(KitPix p, int xr, int g)
         {
             string s = g + "G";
-            int w = 9 + 3 + Game2DJpFont.Width(s) + 12, x = xr - w;
+            int w = 12 + 4 + Game2DJpFont.Width(s) + 12, x = xr - w;
             p.PlateB(new RectInt(x, 9, w, 19));
-            p.CoinIcon(x + 6, 15);
-            Game2DJpFont.Draw(p, s, x + 16, 9 + Dy(19), Game2DKit.Gold);
+            p.CoinIcon(x + 6, 13);
+            Game2DJpFont.Draw(p, s, x + 21, 9 + Dy(19), Game2DKit.Gold);
             return x - 2;
         }
 

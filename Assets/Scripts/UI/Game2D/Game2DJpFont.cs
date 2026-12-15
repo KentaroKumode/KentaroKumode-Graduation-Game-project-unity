@@ -64,6 +64,13 @@ namespace UI.Game2D
 
         public static int Advance(char ch) => (Map.TryGetValue(ch, out var g) ? g.adv : _cell / 2) + CharGap;
 
+        /// <summary>1 字のグリフ生ビットマップ (12行×16bit MSB左) を取得する (アナログドラム数字の曲面シェーディング用)。</summary>
+        internal static bool TryGetGlyph(char ch, out byte adv, out ushort[] rows)
+        {
+            if (Map.TryGetValue(ch, out var g)) { adv = g.adv; rows = g.rows; return true; }
+            adv = (byte)(_cell / 2); rows = null; return false;
+        }
+
         public static int Width(string s)
         {
             if (string.IsNullOrEmpty(s)) return 0;

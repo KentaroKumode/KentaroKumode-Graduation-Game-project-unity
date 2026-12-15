@@ -71,6 +71,21 @@ namespace UI.Game2D.Battle
 
         private bool IsGuardCounterBusy => _guardCounterPending || (_guardCounterBurstT >= 0f && _guardCounterBurstT < 0.34f);
 
+        /// <summary>ジャスト防御発動演出中の HP GUI アウトライン発光強度 (0..1)。着弾直後は 1.0 の白金ピーク、その後 0.96s にかけて減衰。</summary>
+        public float JustGuardGlowStrength
+        {
+            get
+            {
+                if (!_guardActive || !_guardJust) return 0f;
+                if (!_guardImpacted) return 0.72f;
+                const float hold = 0.16f;
+                const float dur = 0.96f;
+                if (_guardHitAge <= hold) return 1f;
+                float u = Mathf.Clamp01((_guardHitAge - hold) / (dur - hold));
+                return (1f - u) * (1f - u);
+            }
+        }
+
         /// <summary>敵攻撃の 0 ダメ防御に先立ち、着弾直前 (0.06s 前) からヒーターシールドを立ち上げる。</summary>
         private void BeginGuardShieldPreRise(bool isJust)
         {

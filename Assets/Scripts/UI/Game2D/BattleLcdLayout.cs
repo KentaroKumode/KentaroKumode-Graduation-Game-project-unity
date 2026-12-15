@@ -76,10 +76,14 @@ namespace UI.Game2D
         public const int MNumY = 236;
         /// <summary>左列の板 (HP・軸リソースゲージ) の左端と HP 板の幅 (K5b 1×1 dot 枠)。</summary>
         public const int LeftX = 16, LeftW = 78;
-        /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> (航行の下の帯と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
+        /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> (航行の下の帯・報酬盤と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
         public const int HpPlateY = 232, HpPlateH = 28, HpBarX = 20, HpBarW = 70;
-        /// <summary>中左の軸リソースゲージ (装填・臨界・充電) の高さ・ピッチ・起点 y (1〜2 個は y=86 起点、3 個同時は y=68 起点で Status 下端 57〜待機帯上端 138 に収容)。</summary>
-        public const int AxisGaugeH = 18, AxisGaugeStep = 20, AxisGaugeY2 = 86, AxisGaugeY3 = 68;
+        /// <summary>戦闘 HUD 専用の HP 計器アンカー (y=220..246 常時固定・直下に 11px 下開きシールドフラップ y=246..257 を収容しシールド 0↔N で上下ブレ 0px)。</summary>
+        public const int BattleHpPlateY = 220, BattleMNumY = 223, BattleMBarY = 239, BattleHpTubeX = LeftX + 5, BattleHpTubeW = LeftW - 10;
+        /// <summary>戦闘 HUD 左下 HP 計器の直上に出す任意補正行 (与ダメ+...% / 徒労) の y (待機帯下端 188 と BattleHpPlateY=220 の間へ非干渉配置)。</summary>
+        public const int BattleModLineY = 205;
+        /// <summary>中左の軸リソースゲージ (装填・臨界・充電) の統一幅・高さ・ピッチ・起点 y (1〜2 個は y=86 起点、3 個同時は y=68 起点で Status 下端 57〜待機帯上端 138 に収容)。</summary>
+        public const int BattleGaugeW = 108, AxisGaugeH = 18, AxisGaugeStep = 20, AxisGaugeY2 = 86, AxisGaugeY3 = 68;
         /// <summary>充電ゲージの既定上端と高さ (中左の軸リソーススタックへ統合)。</summary>
         public const int ChgY = AxisGaugeY2, ChgH = AxisGaugeH;
         /// <summary>シールドの行・与ダメの補正の行の送り (左下 HP 板の直上へ積む・どちらも出す物がある時だけ)。</summary>

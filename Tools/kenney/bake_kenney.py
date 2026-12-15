@@ -258,16 +258,12 @@ def thin_two_tone(m, hi_col, lo_col):
 
 tier2_icons = {}
 
-# 1) ui_coin (9×9: 7×7 金貨・2色 + 暗影)
-tier2_icons['ui_coin'] = pattern_icon([
-    '..HHH..',
-    '.HHLHL.',
-    'HHLHLHL',
-    'HHLHLHL',
-    'HHLHLHL',
-    '.HLLLL.',
-    '..LLL..',
-], {'H': (252, 214, 84, 255), 'L': (184, 122, 34, 255)})
+# 1) ui_coin (14×12: Kenney K2 (41, 4) 12×10 3段積み金貨・2色 + 暗影)
+m_coin = bbox(mask(ONE, 41, 4))
+hc, wc = len(m_coin), len(m_coin[0])
+tier2_icons['ui_coin'] = shadow_icon(
+    two_tone_mask(m_coin, (252, 214, 84, 255), (184, 122, 34, 255)), wc, hc
+)
 
 # 2) ui_lock (9×10: 7×8 フラット金錠前記号・1〜2色 + 暗影、リアル多材質塗り廃止)
 tier2_icons['ui_lock'] = pattern_icon([
@@ -531,11 +527,10 @@ META_BOARD_ICONS = {
     'core_sale99':        (35, 16),  # #412 ＄記号
     'core_start_pick':    (8, 6),    # #967 宝箱（開幕秘宝）
     'core_immovable':     (43, 21),  # #545 要塞ルーク
-    # O sparks (8 axes — 深紅統一)
-    'spark_charge':       (13, 21),  # #804 充電コアユニット
+    # O sparks (8 axes — 外枠深紅統一・内窓 LCD は軸色; spark_charge は下のカスタム 16×16 雷で焼成)
     'spark_rinkai':       (28, 11),  # #280 臨界炎
     'spark_poison':       (35, 11),  # #287 毒泡飛沫
-    'spark_bleed':        (27, 11),  # #279 血飛沫
+    'spark_bleed':        (26, 11),  # #278 三連斬傷跡 (///)
     'spark_shield':       (37, 4),   # #114 ヒーター盾
     'spark_crit':         (31, 12),  # #308 会心スパーク
     'spark_deck':         (19, 16),  # #690 山札カード裏
@@ -544,15 +539,45 @@ META_BOARD_ICONS = {
     'core_parallel':      (46, 16),  # #423 4方向並列展開
     'core_balance':       (45, 16),  # #422 リブートギアチップ
 }
+# カスタム 16×16 1-bit 整備盤アイコン (白単色・透過背景)
+CUSTOM_META_BOARD_ICONS = {
+    'spark_charge': [
+        '................',
+        '..........##....',
+        '.........###....',
+        '........###.....',
+        '.......####.....',
+        '......####......',
+        '.....#####......',
+        '....#########...',
+        '...#########....',
+        '......#####.....',
+        '......####......',
+        '.....####.......',
+        '.....###........',
+        '....###.........',
+        '....##..........',
+        '................',
+    ],
+}
 mb_icons_dir = os.path.join(ROOT, 'Assets', 'Resources', 'Game2D', 'MetaBoard', 'icons')
 os.makedirs(mb_icons_dir, exist_ok=True)
 for mid, (mc, mr) in META_BOARD_ICONS.items():
     ONE.crop((mc * T, mr * T, mc * T + T, mr * T + T)).save(
         os.path.join(mb_icons_dir, mid + '.png.bytes'), format='PNG'
     )
+for mid, rows in CUSTOM_META_BOARD_ICONS.items():
+    assert len(rows) == T and all(len(r) == T for r in rows), mid
+    cim = Image.new('RGBA', (T, T), (0, 0, 0, 0))
+    cpx = cim.load()
+    for cy, row in enumerate(rows):
+        for cx, ch in enumerate(row):
+            if ch == '#':
+                cpx[cx, cy] = (255, 255, 255, 255)
+    cim.save(os.path.join(mb_icons_dir, mid + '.png.bytes'), format='PNG')
 
 print('字 %d・1 色の絵 %d・整備盤アイコン %d・戦闘アイコン %s・Tier2 UIアイコン %d種 (%s)' % (
-    len(glyphs), len(MONO), len(META_BOARD_ICONS),
+    len(glyphs), len(MONO), len(META_BOARD_ICONS) + len(CUSTOM_META_BOARD_ICONS),
     ', '.join(f'{n}:{im.width}x{im.height}' for n, im in [
         ('attack', img_atk), ('heavy', img_hvy), ('guard', img_grd), ('poison', img_psn),
         ('bleed', img_bld), ('reflect_100', img_ref100), ('reflect_200', img_ref200),
