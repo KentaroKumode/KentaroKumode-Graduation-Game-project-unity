@@ -63,24 +63,68 @@ namespace AutoTest.EditorTests
         public void BattleLcdLayout_K5bPlatesHaveNoOverlapAndFitCornerStuds()
         {
             Assert.That(BattleLcdLayout.HpPlateH, Is.GreaterThanOrEqualTo(28));
-            Assert.That(BattleLcdLayout.ChgH, Is.GreaterThanOrEqualTo(19));
+            Assert.That(BattleLcdLayout.AxisGaugeH, Is.GreaterThanOrEqualTo(18));
+            Assert.That(BattleLcdLayout.ChgH, Is.EqualTo(BattleLcdLayout.AxisGaugeH));
             Assert.That(BattleLcdLayout.RerollH, Is.GreaterThanOrEqualTo(18));
             Assert.That(BattleLcdLayout.SideH, Is.GreaterThanOrEqualTo(18));
-            Assert.That(BattleLcdLayout.ReadH, Is.GreaterThanOrEqualTo(18));
+            Assert.That(BattleLcdLayout.ReadH, Is.GreaterThanOrEqualTo(16));
             Assert.That(BattleLcdLayout.DeckH, Is.GreaterThanOrEqualTo(18));
             Assert.That(BattleLcdLayout.InvSize, Is.GreaterThanOrEqualTo(20));
 
-            // Left stack: Reroll -> Charge -> HP plate (non-overlapping top to bottom)
-            Assert.That(BattleLcdLayout.RerollY + BattleLcdLayout.RerollH, Is.LessThan(BattleLcdLayout.ChgY));
-            Assert.That(BattleLcdLayout.ChgY + BattleLcdLayout.ChgH, Is.LessThan(BattleLcdLayout.HpPlateY));
-            Assert.That(BattleLcdLayout.HpPlateY + BattleLcdLayout.HpPlateH, Is.LessThanOrEqualTo(BattleLcdLayout.SafeY1 + 1));
+            // Mid-left axis resource stack (装填・臨界・充電): all 1..3 gauges fit cleanly between Status bottom (57) and BandY0 (138) with zero overlap
+            int statusBot = BattleLcdLayout.StatusY + BattleLcdLayout.StatusSize;
+            for (int count = 1; count <= 3; count++)
+            {
+                int prevBot = statusBot;
+                for (int i = 0; i < count; i++)
+                {
+                    int y = BattleLcdLayout.AxisGaugeY(i, count);
+                    Assert.That(y, Is.GreaterThan(prevBot), $"count={count}, slot={i} が上の要素と重なっている");
+                    int bot = y + BattleLcdLayout.AxisGaugeH;
+                    Assert.That(bot, Is.LessThan(BattleLcdLayout.BandY0), $"count={count}, slot={i} が待機帯上端({BattleLcdLayout.BandY0})に干渉");
+                    prevBot = bot;
+                }
+            }
 
-            // Right stack: Read -> Side(0) -> Side(1) -> lifted hand card & Go button
+            // Bottom-left: HP plate only (Shield + DmgMod rows stack directly above HpPlateY and stay below BandY1=188)
+            Assert.That(BattleLcdLayout.HpPlateY + BattleLcdLayout.HpPlateH, Is.LessThanOrEqualTo(BattleLcdLayout.SafeY1 + 1));
+            int twoHpRowsTop = BattleLcdLayout.HpPlateY - BattleLcdLayout.LeftRowStep * 2 - 1;
+            Assert.That(twoHpRowsTop, Is.GreaterThan(BattleLcdLayout.BandY1), "左下 HP 直上 2 行 (シールド/与ダメ補正) が待機帯下端に干渉しない");
+
+            // Right-edge Reroll (BandWaiting only): flush right to SafeX1=464 (x=386..464, no [?] chip), centered inside Band 138..188
+            Assert.That(BattleLcdLayout.RerollX, Is.EqualTo(386));
+            Assert.That(BattleLcdLayout.RerollX + BattleLcdLayout.RerollW, Is.EqualTo(BattleLcdLayout.SafeX1), "Reroll が SafeX1=464 に右揃え");
+            Assert.That(BattleLcdLayout.RerollY, Is.GreaterThan(BattleLcdLayout.BandY0));
+            Assert.That(BattleLcdLayout.RerollY + BattleLcdLayout.RerollH, Is.LessThan(BattleLcdLayout.BandY1));
+
+            // Right action stack (!BandWaiting, Reroll hidden): Flee -> Read(k=-2,-1 at ReadY=153) -> Side(0 おまかせ at SideY=174) -> Go(決める)
+            int fleeBot = BattleLcdLayout.FleeY + BattleLcdLayout.FleeH;
+            int readRow1Top = BattleLcdLayout.ReadY - BattleLcdLayout.ReadStep;
+            Assert.That(BattleLcdLayout.ReadY, Is.EqualTo(153));
+            Assert.That(readRow1Top, Is.GreaterThan(fleeBot));
             Assert.That(BattleLcdLayout.ReadY + BattleLcdLayout.ReadH, Is.LessThan(BattleLcdLayout.SideY));
-            int side1Bot = BattleLcdLayout.SideY + BattleLcdLayout.SideStep + BattleLcdLayout.SideH;
-            Assert.That(side1Bot, Is.LessThanOrEqualTo(BattleLcdLayout.HandY - BattleLcdLayout.Lift));
-            Assert.That(side1Bot, Is.LessThan(BattleLcdLayout.GoY));
+            Assert.That(BattleLcdLayout.SideY + BattleLcdLayout.SideH, Is.LessThan(BattleLcdLayout.GoY));
             Assert.That(BattleLcdLayout.SideX + BattleLcdLayout.SideW, Is.LessThanOrEqualTo(BattleLcdLayout.SafeX1));
+            Assert.That(BattleLcdLayout.GoX + BattleLcdLayout.GoW, Is.LessThanOrEqualTo(BattleLcdLayout.SafeX1));
+            Assert.That(BattleLcdLayout.GoY + BattleLcdLayout.GoH, Is.LessThanOrEqualTo(BattleLcdLayout.SafeY1));
+
+            // Unified waiting band: settled dice (up to 6) left of BandDividerX, text right of BandTextX clears RerollX (+11px room without [?])
+            Assert.That(BattleLcdLayout.BandDividerX, Is.LessThan(BattleLcdLayout.BandTextX));
+            int bandTextAvail = BattleLcdLayout.RerollX - 7 - BattleLcdLayout.BandTextX;
+            Assert.That(bandTextAvail, Is.GreaterThanOrEqualTo(190), "待機帯中央の役説明テキスト幅が最長役文言(174px)を余裕で収容できる");
+            for (int n = 1; n <= 6; n++)
+            {
+                int step = n > 1 ? System.Math.Min(38, 120 / (n - 1)) : 0;
+                int leftEdge = BattleLcdLayout.BandDiceCx + (int)System.Math.Round(-(n - 1) * 0.5 * step) - 14;
+                int rightEdge = BattleLcdLayout.BandDiceCx + (int)System.Math.Round((n - 1) * 0.5 * step) + 14;
+                Assert.That(leftEdge, Is.GreaterThanOrEqualTo(BattleLcdLayout.SafeX0), $"待機帯ダイス n={n} 左端が安全領域外");
+                Assert.That(rightEdge, Is.LessThan(BattleLcdLayout.BandDividerX), $"待機帯ダイス n={n} 右端が区切り線に衝突");
+            }
+
+            // Reroll [?] chip must not exist in Game2DBattleLcd.cs, and Reroll must be gated to BandWaiting
+            string battleLcdCode = System.IO.File.ReadAllText("Assets/Scripts/UI/Game2D/Game2DBattleLcd.cs");
+            Assert.That(battleLcdCode, Does.Not.Contain("RerollHelpRect"), "振り直しボタンに [?] チップを持たせない");
+            Assert.That(battleLcdCode, Does.Contain("BandWaiting && (_sim.rerollsLeft > 0 || _sim.gambleDie)"), "振り直し表示は待機帯中のみ");
         }
 
         [Test]

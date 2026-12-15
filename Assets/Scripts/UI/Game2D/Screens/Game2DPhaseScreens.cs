@@ -1262,6 +1262,7 @@ namespace UI.Game2D
                     && HoldsOtherWeapon(run, inv.slots[slotIdx].itemId) && prevArmed != slotIdx)
                 {
                     _weaponArmed = slotIdx;
+                    Game2DSfx.Play("ui_click");
                     SetShopDialogue("「武器は 1 本だけだ。乗り換えるならもう一度『買う』を押せ」\n装備中「" + WeaponLabel(run.equippedWeaponId) + "」を下取りに出す", true);
                     v.ResetDoubleClick();
                     return false;
@@ -1346,7 +1347,6 @@ namespace UI.Game2D
                     int armed = _weaponArmed;
                     if (!irreversible && run.shopDoubleClickSkipConfirm)
                     {
-                        Game2DSfx.Play("ui_confirm");
                         ExecBuyShelf(idx, armed);
                         Refresh();
                         return;
@@ -1380,7 +1380,6 @@ namespace UI.Game2D
                     if (slot.sold || slot.price > ProvisionPayment.Affordable(run)) return;
                     if (run.shopDoubleClickSkipConfirm)
                     {
-                        Game2DSfx.Play("ui_confirm");
                         ExecBuyCard(idx);
                         Refresh();
                         return;
@@ -1426,7 +1425,7 @@ namespace UI.Game2D
                         else
                         {
                             _robArmed = false;
-                            Game2DSfx.Play("alert", 0.85f, 0.9f);      // 強盗発覚・決行音 (#237)
+                            Game2DSfx.Play("battle_start");      // 強盗発覚・戦闘突入音 (#237)
                             gm.ShopRobbery();
                         }
                         break;

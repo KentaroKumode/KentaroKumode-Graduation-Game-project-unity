@@ -512,7 +512,7 @@ namespace UI.Game2D
             _verdictFrame = _needsTame ? 60 : 42;
             FillSideFaces(_faces1, res.d1, res.spec.faces, 17);
             FillSideFaces(_faces2, res.d2, res.spec.faces, 31);
-            Game2DSfx.Play("dice_roll");
+            Game2DSfx.DiceRoll();
         }
 
         public void Clear()
@@ -557,7 +557,8 @@ namespace UI.Game2D
         {
             if (_sfxVerdict) return;
             _sfxVerdict = true;
-            if (_res.success) Game2DSfx.Play("ui_confirm");
+            if (_res.success) Game2DSfx.PlayOrFallback("event_die_success", "ui_confirm");
+            else if (Game2DSfx.HasClip("event_die_fail")) Game2DSfx.Play("event_die_fail");
             else Game2DSfx.Error();
         }
 

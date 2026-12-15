@@ -69,28 +69,38 @@ namespace UI.Game2D
         /// <summary>右端 K5b 数値タグ (高さ 16px) の左端 (棒の右端から・真鍮留め具 4px + 余白) と上端 (棒の上端から)。</summary>
         public const int ENumGap = 7, ENumDy = -3, ENumH = 16;
 
-        // ── 左下: 自分 (K5b 1×1 dot 方針 B-1) ──
+        // ── 左下: 自分 (K5b 1×1 dot 方針 B-1・HP 板専用) / 中左: 軸リソースゲージ (装填・臨界・充電) ──
         /// <summary>自分の HP の棒 (左端・右端・中身の上端)。</summary>
         public const int MBarX0 = 16, MBarX1 = 92, MBarY = 250;
         /// <summary>HP の数字の行の上端。</summary>
         public const int MNumY = 236;
-        /// <summary>左下の板 (振り直す・充電・HP) の左端と幅 (K5b 1×1 dot 枠)。</summary>
+        /// <summary>左列の板 (HP・軸リソースゲージ) の左端と HP 板の幅 (K5b 1×1 dot 枠)。</summary>
         public const int LeftX = 16, LeftW = 78;
         /// <summary>HP の板の上端と高さ。 数字と棒の行は <see cref="MNumY"/>・<see cref="MBarY"/> (航行の下の帯と同じ高さ) で、 棒は板の中 (<see cref="HpBarX"/> から幅 <see cref="HpBarW"/>)。</summary>
         public const int HpPlateY = 232, HpPlateH = 28, HpBarX = 20, HpBarW = 70;
-        /// <summary>充電の板 (数の窓 + ランプ 10 個 + 巡った回数の点 3 つ) と、 その上の「振り直す」の板の上端と高さ。</summary>
-        public const int ChgY = 208, ChgH = 21, RerollY = 186, RerollH = 19;
-        /// <summary>シールドの行・与ダメの補正の行の送り (左下の板の上に積む・どちらも出す物がある時だけ)。</summary>
+        /// <summary>中左の軸リソースゲージ (装填・臨界・充電) の高さ・ピッチ・起点 y (1〜2 個は y=86 起点、3 個同時は y=68 起点で Status 下端 57〜待機帯上端 138 に収容)。</summary>
+        public const int AxisGaugeH = 18, AxisGaugeStep = 20, AxisGaugeY2 = 86, AxisGaugeY3 = 68;
+        /// <summary>充電ゲージの既定上端と高さ (中左の軸リソーススタックへ統合)。</summary>
+        public const int ChgY = AxisGaugeY2, ChgH = AxisGaugeH;
+        /// <summary>シールドの行・与ダメの補正の行の送り (左下 HP 板の直上へ積む・どちらも出す物がある時だけ)。</summary>
         public const int LeftRowStep = 16;
+
+        /// <summary>中左の軸リソースゲージ (装填 / 臨界 / 充電) のスロット <paramref name="slotIndex"/> の上端 y。</summary>
+        public static int AxisGaugeY(int slotIndex, int activeCount)
+            => (activeCount >= 3 ? AxisGaugeY3 : AxisGaugeY2) + slotIndex * AxisGaugeStep;
 
         // ── 右 (K5b 1×1 dot 方針 B-1) ──
         /// <summary>「決める」の板 (主のボタン・押せる時は琥珀の面)。 手札の右 (<see cref="HandX1"/>) から安全な範囲の右端まで。</summary>
         public const int GoX = 428, GoY = 211, GoW = 36, GoH = 48;
         /// <summary>右の列の主補助操作 (おまかせ) の板: 左端・幅・上端・送り・高さ (展開右端カード y=196 より上に収め完全非干渉)。</summary>
         public const int SideX = 402, SideW = 62, SideY = 174, SideStep = 21, SideH = 19;
+        /// <summary>「振り直す」の板 (待機帯 y=138..188 内の右端 SafeX1=464 揃え・待機帯解除後は非表示)。</summary>
+        public const int RerollX = 386, RerollY = 153, RerollW = 78, RerollH = 19;
+        /// <summary>統一待機帯 (ロール着地後の出目・役説明帯) の上下端・ダイス中心 x・区切り線 x・説明文左端 x。</summary>
+        public const int BandY0 = 138, BandY1 = 188, BandDiceCx = 100, BandDividerX = 178, BandTextX = 188;
         /// <summary>右上の「逃げる」ボタン (「決める」「おまかせ」から物理分離し誤爆を防止)。</summary>
         public const int FleeX = 414, FleeY = 34, FleeW = 50, FleeH = 17;
-        /// <summary>操作の上に積む見込みの行 (再起動・ジャスト防御・出血など・出ている物だけを下から詰める): 右端・1 行目の上端・送り・高さ。</summary>
+        /// <summary>操作の上に積むトグルの行 (再起動・オーバークロック・出ている物だけを下から詰める): 右端・1 行目の上端 (おまかせ y=174 の直上)・送り・高さ。</summary>
         public const int SideRight = 464, ReadY = 153, ReadStep = 18, ReadH = 16;
         /// <summary>山と捨て札の枚数の板 (右上・右端と上端と高さ)。</summary>
         public const int DeckRight = 464, DeckY = 9, DeckH = 19;

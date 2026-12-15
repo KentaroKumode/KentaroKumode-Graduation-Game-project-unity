@@ -130,7 +130,7 @@ namespace UI.Game2D.Battle
                     col = (i % 3 == 0) ? CWhiteHot : CGoldMid,
                 });
             }
-            Game2DSfx.Play("decide", 1.0f, 1.25f);
+            Game2DSfx.PlayOrFallback("parry_success", "decide", 1.0f, 1.0f, -1f, 1.25f);
         }
 
         /// <summary>暗転拡大 K5b 液体 HP バーでの蘇生 / ラストスタンド / 痛覚遮断剤演出を開始する。</summary>
@@ -197,7 +197,7 @@ namespace UI.Game2D.Battle
                         _lethalMode = LethalMode.ParryCue;
                         _lethalT = 0f;
                         _parryCueElapsed = 0f;
-                        Game2DSfx.Play("ui_tab", 0.7f, 0.75f);
+                        Game2DSfx.PlayOrFallback("parry_cue", "ui_tab", 0.7f, 1.0f, -1f, 0.75f);
                     }
                     break;
 
@@ -244,19 +244,22 @@ namespace UI.Game2D.Battle
             {
                 _lethalShatterSpawned = true;
                 SpawnLastStandRightHalfDust();
-                Game2DSfx.Play("hit_enemy", 0.95f, 0.80f);
+                Game2DSfx.PlayOrFallback("last_stand_shatter", "hit_enemy", 0.95f, 1.0f, -1f, 0.80f);
             }
             else if (_revItemId != null && !_lethalShatterSpawned && _lethalT >= 0.72f)
             {
                 _lethalShatterSpawned = true;
                 SpawnItemIconShards();
-                Game2DSfx.Play("ui_cancel", 0.95f, 1.15f);
+                Game2DSfx.PlayOrFallback("revive_relic_break", "ui_cancel", 0.95f, 1.0f, -1f, 1.15f);
             }
 
             if (!_lethalCutSfxDone && _lethalT >= 1.00f)
             {
                 _lethalCutSfxDone = true;
-                Game2DSfx.Play("ui_confirm", 0.9f, 1.15f);
+                if (_reviveKind == LastStand.RevivalKind.LastStand)
+                    Game2DSfx.PlayOrFallback("last_stand_recover", "ui_confirm", 0.9f, 1.0f, -1f, 1.15f);
+                else
+                    Game2DSfx.PlayOrFallback("revive_recover", "ui_confirm", 0.9f, 1.0f, -1f, 1.15f);
             }
 
             for (int i = _lethalShards.Count - 1; i >= 0; i--)

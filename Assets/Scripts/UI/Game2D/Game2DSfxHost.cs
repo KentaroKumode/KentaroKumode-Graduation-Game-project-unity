@@ -148,7 +148,7 @@ namespace UI.Game2D
             if (GameHooks.BotDriving) return;
             switch (cue)
             {
-                case CombatManager.CombatCue.EscalationUp: Game2DSfx.Play("alert", 0.6f, 0.8f); break;
+                case CombatManager.CombatCue.EscalationUp: Game2DSfx.PlayOrFallback("escalation_up", "alert", 0.6f, 1.0f, -1f, 0.8f); break;
             }
         }
 

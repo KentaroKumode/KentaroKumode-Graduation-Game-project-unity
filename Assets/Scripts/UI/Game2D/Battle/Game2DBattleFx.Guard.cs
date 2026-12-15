@@ -124,7 +124,8 @@ namespace UI.Game2D.Battle
                 _guardCounterDmg = counterDmg;
                 _guardCounterTargetHp = Mathf.Max(0, enemyHpAfterCounter);
             }
-            Game2DSfx.Play("block", isJust ? 1.0f : 0.85f, isJust ? 1.25f : 1.0f);
+            if (isJust) Game2DSfx.PlayOrFallback("just_guard", "block", 1.0f, 1.0f, -1f, 1.25f);
+            else Game2DSfx.Play("block", 0.85f, 1.0f);
         }
 
         private void StepGuardFx(float dt)
@@ -228,7 +229,7 @@ namespace UI.Game2D.Battle
             _ehp = Mathf.Min(_ehp, _guardCounterTargetHp);
             var dmgCol = isGold ? new Col(255, 232, 160) : new Col(150, 232, 255);
             _dmgs.Add(new Dmg { x = EX + 20, y = FLOOR - 108, v = dmg, c = dmgCol, crit = isGold, life = 1.0f });
-            Game2DSfx.Play("hit_enemy", 0.9f, isGold ? 1.18f : 1.08f);
+            Game2DSfx.PlayOrFallback("guard_counter", "hit_enemy", 0.9f, isGold ? 1.08f : 1.0f, -1f, isGold ? 1.18f : 1.08f);
         }
 
         /// <summary>ジャスト防御ヒットストップ中の微暗転 (舞台のみ 24%・HUD より奥に掛ける)。</summary>

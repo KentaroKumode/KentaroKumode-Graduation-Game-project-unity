@@ -522,7 +522,7 @@ namespace UI.Game2D
             _wy = 1.4f;
             _wz = 0.25f;
 
-            Game2DSfx.Play("decide");
+            Game2DSfx.PlayOrFallback("ticket_tear", "decide");
             RenderPlungeFrame(0f);
             UploadTexture();
         }

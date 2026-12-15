@@ -483,7 +483,7 @@ namespace UI.Game2D
             _wz = 0.25f;
 
             // スタンプ落下オブジェクトを挟まず、決定と同時に割印が直接ドンッと押される手触り
-            Game2DSfx.Play("decide");
+            Game2DSfx.PlayOrFallback("stamp_seal", "decide");
             RenderPlungeFrame(0f);
             UploadTexture();
         }

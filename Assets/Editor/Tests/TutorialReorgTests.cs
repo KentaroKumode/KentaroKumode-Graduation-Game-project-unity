@@ -62,6 +62,13 @@ namespace AutoTest.EditorTests
             }
             Assert.That(rollEntry.body, Does.Contain("回数"));
 
+            // 充電・援護と装填: 「こちら側」の不自然な表現を「このゲージに」へ統一済み
+            var supportEntry = Game2DTutorialText.Find(TutorialTopics.Support);
+            Assert.That(chargeEntry.body, Does.Contain("充電はこのゲージに蓄積する"));
+            Assert.That(chargeEntry.body, Does.Not.Contain("こちら側"));
+            Assert.That(supportEntry.body, Does.Contain("はこのゲージに貯まる弾薬で"));
+            Assert.That(supportEntry.body, Does.Not.Contain("こちら側"));
+
             // 装備と強化: 5行動と強化素材の共用が記載されていること
             var equipEntry = Game2DTutorialText.Find(TutorialTopics.Equip);
             foreach (var act in new[] { "休む", "多めに休む", "鍛える", "山札から抜く", "カードを強化する", "強化素材" })

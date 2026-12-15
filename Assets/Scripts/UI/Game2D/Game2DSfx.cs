@@ -18,18 +18,35 @@ namespace UI.Game2D
         /// Tools/sfx_real_apply.py はコードに "名前" が無い wav を消すが、 この表の頭で始まる音は残す (表はこの 1 か所・道具がこの行を読む・#326)。</summary>
         public static readonly string[] ComposedPrefixes = { "dice_", "wx_", "coin_few_" };
         private static readonly Dictionary<string, AudioClip> Clips = new Dictionary<string, AudioClip>();
+        private static readonly HashSet<string> MissingClips = new HashSet<string>();
         private static readonly Dictionary<string, float> Last = new Dictionary<string, float>();
         private static Game2DSfxHost _host;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Clips.Clear();
+            MissingClips.Clear();
+            Last.Clear();
+            _host = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot() { Ensure(); }
 
         private static AudioClip Get(string name)
         {
+            if (string.IsNullOrEmpty(name)) return null;
             if (Clips.TryGetValue(name, out var c) && c != null) return c;
-            c = Resources.Load<AudioClip>("Game2D/Sfx/" + name); Clips[name] = c;
+            if (MissingClips.Contains(name)) return null;
+            c = Resources.Load<AudioClip>("Game2D/Sfx/" + name);
+            if (c != null) Clips[name] = c;
+            else MissingClips.Add(name);
             return c;
         }
+
+        /// <summary>Resources/Game2D/Sfx/ に <paramref name="name"/> の WAV が配置されているか。</summary>
+        public static bool HasClip(string name) => !string.IsNullOrEmpty(name) && Get(name) != null;
 
         private static bool Ensure()
         {
@@ -52,6 +69,53 @@ namespace UI.Game2D
             Last[name] = now;
             var c = Get(name); if (c == null) return;
             _host.Shot(c, vol * Volume, pitch);
+        }
+
+        /// <summary><paramref name="primary"/> の有無に応じて実際に鳴らすクリップ・音量・ピッチを解決する（純関数・EditMode テスト検証用）。</summary>
+        public static bool ResolveFallback(
+            string primary, string fallback, bool primaryAvailable,
+            float vol, float pitch, float fallbackVol, float fallbackPitch,
+            out string chosen, out float outVol, out float outPitch)
+        {
+            if (primaryAvailable && !string.IsNullOrEmpty(primary))
+            {
+                chosen = primary;
+                outVol = vol;
+                outPitch = pitch;
+                return true;
+            }
+            if (!string.IsNullOrEmpty(fallback))
+            {
+                chosen = fallback;
+                outVol = fallbackVol >= 0f ? fallbackVol : vol;
+                outPitch = fallbackPitch > 0f ? fallbackPitch : pitch;
+                return true;
+            }
+            chosen = null;
+            outVol = 0f;
+            outPitch = 1f;
+            return false;
+        }
+
+        /// <summary>専用クリップ <paramref name="primary"/> が存在すればそれを、無ければ <paramref name="fallback"/> を鳴らす。
+        /// 30ms 重複抑止は実際に再生されるクリップ名単位で適用する。</summary>
+        public static void PlayOrFallback(string primary, string fallback, float vol = 1f, float pitch = 1f, float fallbackVol = -1f, float fallbackPitch = -1f)
+        {
+            if (!Ensure()) return;
+            bool hasPrimary = !string.IsNullOrEmpty(primary) && Get(primary) != null;
+            if (!ResolveFallback(primary, fallback, hasPrimary, vol, pitch, fallbackVol, fallbackPitch, out string clip, out float v, out float p))
+                return;
+            Play(clip, v, p);
+        }
+
+        /// <summary><paramref name="sec"/> 秒あとに <paramref name="primary"/>（無ければ <paramref name="fallback"/>）を鳴らす。</summary>
+        public static void PlayDelayedOrFallback(string primary, string fallback, float sec, float vol = 1f, float pitch = 1f, float fallbackVol = -1f, float fallbackPitch = -1f)
+        {
+            if (!Ensure()) return;
+            bool hasPrimary = !string.IsNullOrEmpty(primary) && Get(primary) != null;
+            if (!ResolveFallback(primary, fallback, hasPrimary, vol, pitch, fallbackVol, fallbackPitch, out string clip, out float v, out float p))
+                return;
+            PlayDelayed(clip, sec, v, p);
         }
 
         /// <summary>できない操作の音 (#324・2026-11-15)。 押せない・足りない・使えない、 の時に 1 つの音で知らせる (選ぶ音 ui_click と分ける)。
@@ -136,30 +200,38 @@ namespace UI.Game2D
         /// <summary>所持金が増えた音 (<see cref="Reward"/> と同じ段階・鳴らすのは航行の計器の所持金 <see cref="Game2DNavExtras.NoteGold"/> だけ)。</summary>
         public static void DiceCoin(int delta) { Reward(delta); }
 
-        /// <summary>消耗品・〈シュヴァリエのレイピア〉使用時の効果音を品目系統から解決する（#199・純関数）。</summary>
-        public static void ResolveConsumableSfx(string itemId, out string clip, out float vol, out float pitch)
+        /// <summary>消耗品・〈シュヴァリエのレイピア〉使用時の専用クリップ＋フォールバックを品目系統から解決する（Phase 2 SFX 分離・純関数）。</summary>
+        public static void ResolveConsumableSfx(string itemId, out string primary, out string fallback, out float vol, out float pitch, out float fallbackPitch)
         {
             if (itemId == GameLoop.ItemIds.ChevalierRapier)
             {
-                clip = "hit_shield"; vol = 0.65f; pitch = 1.15f; return;
+                primary = "hit_shield"; fallback = null; vol = 0.65f; pitch = 1.15f; fallbackPitch = 1.15f; return;
             }
             string fam = GameLoop.ItemIds.ConsFamilyOf(itemId);
             if (fam == GameLoop.ItemIds.ConsHealFamily)
             {
-                clip = "ui_confirm"; vol = 0.9f; pitch = 1.14f; return;
+                primary = "consumable_heal"; fallback = "ui_confirm"; vol = 0.9f; pitch = 1.0f; fallbackPitch = 1.14f; return;
             }
             if (fam == GameLoop.ItemIds.ConsShieldFamily)
             {
-                clip = "block"; vol = 0.75f; pitch = 1.08f; return;
+                primary = "shield_gain"; fallback = "block"; vol = 0.75f; pitch = 1.0f; fallbackPitch = 1.08f; return;
             }
-            clip = "ui_confirm"; vol = 0.85f; pitch = 0.94f;
+            primary = "consumable_use"; fallback = "ui_confirm"; vol = 0.85f; pitch = 1.0f; fallbackPitch = 0.94f;
         }
 
-        /// <summary>消耗品・レイピア使用音を鳴らす（#199）。</summary>
+        /// <summary>消耗品・〈シュヴァリエのレイピア〉使用時の実効効果音を品目系統から解決する（#199・純関数）。専用 WAV 未配置時はフォールバックを返す。</summary>
+        public static void ResolveConsumableSfx(string itemId, out string clip, out float vol, out float pitch)
+        {
+            ResolveConsumableSfx(itemId, out string primary, out string fallback, out float v, out float p, out float fbPitch);
+            bool hasPrimary = !string.IsNullOrEmpty(primary) && Get(primary) != null;
+            ResolveFallback(primary, fallback, hasPrimary, v, p, -1f, fbPitch, out clip, out vol, out pitch);
+        }
+
+        /// <summary>消耗品・レイピア使用音を鳴らす（#199・Phase 2 専用クリップ＋フォールバック対応）。</summary>
         public static void PlayConsumable(string itemId)
         {
-            ResolveConsumableSfx(itemId, out string clip, out float vol, out float pitch);
-            Play(clip, vol, pitch);
+            ResolveConsumableSfx(itemId, out string primary, out string fallback, out float vol, out float pitch, out float fbPitch);
+            PlayOrFallback(primary, fallback, vol, pitch, -1f, fbPitch);
         }
 
         /// <summary>ダイスが転がる音 (3 つの音をランダムに、 間をあけて数回)。</summary>

@@ -105,6 +105,10 @@ namespace CombatSystem
             BurnOut,
             /// <summary>ヴェスカの段が移った (arg = 新しい段 2〜4)。</summary>
             VescaStage,
+            /// <summary>臨界の通常爆発が起きた (読み取り専用通知・戦闘計算/乱数に一切影響しない)。</summary>
+            RinkaiBurst,
+            /// <summary>臨界の超臨界爆発 (閾値 1.5 倍以上) が起きた (読み取り専用通知・戦闘計算/乱数に一切影響しない)。</summary>
+            RinkaiSuperBurst,
         }
 
         /// <summary>戦闘の出来事の合図 (#319)。 戦闘の結果・乱数には何も効かない (知らせるだけ)。 BOT の周回でも鳴るので、 受ける側が BotDriving を見る。</summary>

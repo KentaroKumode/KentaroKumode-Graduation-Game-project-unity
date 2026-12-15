@@ -208,7 +208,7 @@ namespace UI.Game2D
             new Topic(TutorialTopics.Poison, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Bleed, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Charge, Scene.Battle, null,
-                "**充電**はこちら側に蓄積し、充電を払って働くカードや秘宝に使う。\n**10 以上**を保っている間は**過充電**となり、その間だけ効く秘宝やカードもある。"),
+                "**充電**はこのゲージに蓄積し、充電を払って働くカードや秘宝に使う。\n**10 以上**を保っている間は**過充電**となり、その間だけ効く秘宝やカードもある。"),
             new Topic(TutorialTopics.Rinkai, Scene.Battle, null,
                 "**臨界**メーターは臨界の秘宝を持つときだけ動き、攻撃カードに挿した**出目の合計（等倍）**で攻撃前に溜まる。\n上限に達するとその場で**爆発**して大ダメージを与え、メーターは戻る。"),
             new Topic(TutorialTopics.Support, Scene.Battle, null,

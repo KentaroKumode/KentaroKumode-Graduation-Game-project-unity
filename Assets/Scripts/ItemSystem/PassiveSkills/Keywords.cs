@@ -176,6 +176,7 @@ namespace ItemSystem.PassiveSkills.Keywords
                 if (cm != null)
                 {
                     cm.LandBurst(ctx, b.landed);
+                    CombatSystem.CombatManager.RaiseCue(b.super ? CombatSystem.CombatManager.CombatCue.RinkaiSuperBurst : CombatSystem.CombatManager.CombatCue.RinkaiBurst);
                     // 爆発は混乱を入れない (2026-11-27 GAME.md §23-38: 撃の中で起きるかが決まり、 配線の時点で読めないため)
                     // 〈柱折りの発破筒〉: 超臨界の爆発で、 次のダウンを 1 ターン延ばす (1 戦闘 2 回まで)
                     if (b.super && CombatSystem.HeatCore.Has(s.items, CombatSystem.HeatItems.Pillar)) cm.ExtendNextBossDown(GameLoop.ItemIds.HeatPillar);

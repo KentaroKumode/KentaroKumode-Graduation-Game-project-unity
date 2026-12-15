@@ -1883,7 +1883,7 @@ namespace UI.Game2D
             _animActive = true;
             _sinFlashActive = goal >= ChallengeCards.MaxDifficulty && cur < ChallengeCards.MaxDifficulty;
 
-            if (goal >= ChallengeCards.MaxDifficulty) Game2DSfx.Play("ui_confirm", 1f, 0.85f);
+            if (goal >= ChallengeCards.MaxDifficulty) Game2DSfx.PlayOrFallback("challenge_lv10", "ui_confirm", 1f, 1f, -1f, 0.85f);
             else Game2DSfx.Play("ui_click", 1f, 0.90f + goal * 0.025f);
             return true;
         }
@@ -1907,7 +1907,7 @@ namespace UI.Game2D
                 st.challengeDifficulty = ClampedDifficulty(st);
                 SaveState();
             }
-            Game2DSfx.Play("ui_confirm");
+            Game2DSfx.PlayOrFallback("challenge_confirm", "ui_confirm");
             onBack?.Invoke();
         }
 

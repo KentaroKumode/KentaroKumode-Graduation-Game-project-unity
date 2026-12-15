@@ -1733,7 +1733,9 @@ namespace UI.Game2D.Battle
                     }
                     else if ((p.shotCount > 0 || p.dodged) && _clockU - _supLastLaunchSfxU >= 0.115f)
                     {
-                        Game2DSfx.Play("slash_swing", 0.36f, Mathf.Clamp(1.42f + _supLandedCount * 0.002f, 1.42f, 1.68f));
+                        Game2DSfx.PlayOrFallback("sup_arrow_launch", "slash_swing", 0.36f,
+                            Mathf.Clamp(1.0f + _supLandedCount * 0.002f, 1.0f, 1.22f), -1f,
+                            Mathf.Clamp(1.42f + _supLandedCount * 0.002f, 1.42f, 1.68f));
                         _supLastLaunchSfxU = _clockU;
                     }
                 }
@@ -1802,7 +1804,8 @@ namespace UI.Game2D.Battle
                             {
                                 float pitch = Mathf.Clamp(1.22f + _supLandedCount * 0.0022f, 1.22f, 1.52f);
                                 float vol = p.isFinisher ? 0.68f : (_supLandedCount > 24 ? 0.46f : 0.60f);
-                                Game2DSfx.Play("hit_slash", vol, pitch);
+                                Game2DSfx.PlayOrFallback("sup_arrow_hit", "hit_slash", vol,
+                                    Mathf.Clamp(1.0f + _supLandedCount * 0.002f, 1.0f, 1.25f), -1f, pitch);
                                 _supLastHitSfxU = _clockU;
                             }
                             _flashE = Mathf.Max(_flashE, p.isFinisher ? 0.65f : 0.34f);
@@ -1824,7 +1827,7 @@ namespace UI.Game2D.Battle
                         _supLastMissT = _t;
                         if (_clockU - _supLastMissSfxU >= 0.11f)
                         {
-                            Game2DSfx.Play("slash_swing", 0.24f, 1.72f);
+                            Game2DSfx.PlayOrFallback("sup_arrow_miss", "slash_swing", 0.24f, 1.0f, -1f, 1.72f);
                             _supLastMissSfxU = _clockU;
                         }
                     }

@@ -244,12 +244,16 @@ namespace UI.Game2D.Battle
             }
         }
 
+        private bool _rinkaiBurstCaptured, _rinkaiSuperCaptured;
+
         private void BeginTurnCapture()
         {
             if (Ctx != null) _battleCtx = Ctx;
             if (_turnCaptureActive) return;
             _turnCaptureActive = true;
             _skipEnemyAnimAfterParry = false;
+            _rinkaiBurstCaptured = false;
+            _rinkaiSuperCaptured = false;
             LastStand.ClearLastTriggered();
             _atkHitSupFired = false;
             _powderPouchSupFired = false;
@@ -260,9 +264,48 @@ namespace UI.Game2D.Battle
 
         private void OnCombatCue(CombatManager.CombatCue cue, string _)
         {
+            if (cue == CombatManager.CombatCue.RinkaiBurst || cue == CombatManager.CombatCue.RinkaiSuperBurst)
+            {
+                if (Application.isBatchMode || GameHooks.BotDriving) return;
+                bool isSuper = cue == CombatManager.CombatCue.RinkaiSuperBurst;
+                if (_turnCaptureActive)
+                {
+                    _rinkaiBurstCaptured = true;
+                    if (isSuper) _rinkaiSuperCaptured = true;
+                }
+                else
+                {
+                    PlayRinkaiBurstSfx(isSuper, 0f);
+                }
+                return;
+            }
             if (!_turnCaptureActive || cue != CombatManager.CombatCue.TerminalFired) return;
             var shots = LiveCtx?.supportShots;
             if (shots != null) _preTurnEndSupEnd = shots.Count;
+        }
+
+        private static void PlayRinkaiBurstSfx(bool isSuper, float delaySec)
+        {
+            if (Application.isBatchMode || GameHooks.BotDriving) return;
+            if (isSuper)
+            {
+                if (delaySec > 0f) Game2DSfx.PlayDelayedOrFallback("rinkai_super_burst", "sup_cannon_boom", delaySec, 0.95f, 1.0f, -1f, 0.82f);
+                else Game2DSfx.PlayOrFallback("rinkai_super_burst", "sup_cannon_boom", 0.95f, 1.0f, -1f, 0.82f);
+            }
+            else
+            {
+                if (delaySec > 0f) Game2DSfx.PlayDelayedOrFallback("rinkai_burst", "sup_cannon_boom", delaySec, 0.82f, 1.0f, -1f, 1.08f);
+                else Game2DSfx.PlayOrFallback("rinkai_burst", "sup_cannon_boom", 0.82f, 1.0f, -1f, 1.08f);
+            }
+        }
+
+        private void FlushCapturedRinkaiSfx(float delaySec)
+        {
+            if (!_rinkaiBurstCaptured) return;
+            bool isSuper = _rinkaiSuperCaptured;
+            _rinkaiBurstCaptured = false;
+            _rinkaiSuperCaptured = false;
+            PlayRinkaiBurstSfx(isSuper, delaySec);
         }
 
         private void OnRelicFired(string id)
@@ -304,6 +347,7 @@ namespace UI.Game2D.Battle
             _pendingVescaPostTurnStartFx = false;
             _hasEnemyAtDecision = false; _enemyAtDecision = 0;
             _turnCaptureActive = _atkHitSupFired = _powderPouchSupFired = false;
+            _rinkaiBurstCaptured = _rinkaiSuperCaptured = false;
             _wiredRelicSupEnd = _atkHitSupEnd = 0; _preTurnEndSupEnd = -1;
             _postWeaponSupStart = _postWeaponSupCount = 0;
             _turnEndSupStart = _turnEndSupCount = _turnEndSupHp = 0;
@@ -788,6 +832,7 @@ namespace UI.Game2D.Battle
                 if (tsSupCount > 0 && tsShots != null)
                 {
                     _turnCaptureActive = false;
+                    FlushCapturedRinkaiSfx(0f);
                     _countDots = false;
                     _supPlayedIdx = supBeforeTs + tsSupCount;
                     lastOutcome = null; preview = null;
@@ -833,6 +878,7 @@ namespace UI.Game2D.Battle
                 return;
             }
             _turnCaptureActive = false;
+            FlushCapturedRinkaiSfx(0f);
             _hasEnemyAtDecision = true;
             _enemyAtDecision = cm.EnemyHP;
             _enemyMaxBefore = cm.EnemyMaxHP > 0 ? cm.EnemyMaxHP : _enemyMaxBefore;
@@ -939,8 +985,8 @@ namespace UI.Game2D.Battle
                 if (AutoWireOnTurnStart) AutoWire(false);
                 if (!GameHooks.BotDriving && !down)
                 {
-                    if (heavyIn == 0) Game2DSfx.PlayDelayed("alert", 0.18f, 0.55f, 0.72f);      // 大技のターン予告 (#185)
-                    if (guardIn == 0) Game2DSfx.PlayDelayed("block", 0.22f, 0.6f, 0.85f);       // 敵の構え予告 (#186)
+                    if (heavyIn == 0) Game2DSfx.PlayDelayedOrFallback("boss_heavy_warn", "alert", 0.18f, 0.55f, 1.0f, -1f, 0.72f);      // 大技のターン予告 (#185)
+                    if (guardIn == 0) Game2DSfx.PlayDelayedOrFallback("enemy_guard_warn", "block", 0.22f, 0.6f, 1.0f, -1f, 0.85f);       // 敵の構え予告 (#186)
                 }
             }
             else ValidateSlots();
@@ -960,7 +1006,17 @@ namespace UI.Game2D.Battle
         }
 
         public bool CanOperate => phase == P.Wire && !IsLethalParryBlocking;
-        public bool CanRerollNow => CanOperate && canReroll && (rerollsLeft > 0 || (gambleDie && playerHp > DiePassives.GambleHpCost));
+        private bool AnySlotPlugged() { for (int i = 0; i < slot.Length; i++) if (slot[i] >= 0) return true; return false; }
+        public bool CanRerollNow
+        {
+            get
+            {
+                if (!CanOperate || !canReroll || AnySlotPlugged()) return false;
+                var lcd = Game2DBattleLcd.Instance;
+                if (lcd != null && !lcd.IsBandWaiting) return false;
+                return rerollsLeft > 0 || (gambleDie && playerHp > DiePassives.GambleHpCost);
+            }
+        }
         public bool ButtonEnabled => (phase == P.Wire && !IsLethalParryBlocking) || phase == P.Won || phase == P.Lost;
         public string ButtonLabel => phase == P.Wire ? "決める" : phase == P.Won ? "次へ" : phase == P.Lost ? "終わる" : "…";
 
@@ -986,13 +1042,13 @@ namespace UI.Game2D.Battle
                         BeginTurnCapture();
                         cm.AnswerReroll(false);
                         if (!cm.IsAwaitingDecision) { Resolve(cm); break; }
-                        if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
-                        if (!SameDice(cm.PendingDecision.playerDice)) { SyncDecision(cm, false); Game2DSfx.Play("ui_tab"); Touch(); break; }
+                        if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) { _turnCaptureActive = false; FlushCapturedRinkaiSfx(0f); }
+                        if (!SameDice(cm.PendingDecision.playerDice)) { SyncDecision(cm, false); Game2DSfx.PlayOrFallback("battle_state_shift", "ui_tab", 0.8f, 1.0f, -1f, 1.0f); Touch(); break; }
                         // 振り直しから配線へ進む時は必ず予告を写し直す (振り直しの判断の予告は仮組みで、 配線の予告と数字が違うことがある)。
                         //   攻撃の数字かダウンが変わったら、 人が見ないまま決めないよう、 写し直した所で止まる (もう一度押すと決まる)。
                         p = cm.PendingDecision;
                         SyncDecision(cm, false); Touch();
-                        if (eatk != atkShown || down != downShown) { Game2DSfx.Play("ui_tab"); break; }
+                        if (eatk != atkShown || down != downShown) { Game2DSfx.PlayOrFallback("battle_state_shift", "ui_tab", 0.8f, 1.0f, -1f, 1.0f); break; }
                     }
                     if (p.kind == TurnPauseKind.Wiring)
                     {
@@ -1006,7 +1062,7 @@ namespace UI.Game2D.Battle
                         BeginTurnCapture();
                         cm.AnswerWiringSlots(BuildSlots(n), (int[])target.Clone(), (bool[])keepMark.Clone(), rebootSel, overclockOn, PlugRank(n));   // 残す印は本体が KeepFromMarks で直す (挿した端子には効かない)
                         if (!cm.IsAwaitingDecision) Resolve(cm);
-                        else if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
+                        else if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) { _turnCaptureActive = false; FlushCapturedRinkaiSfx(0f); }
                     }
                     break;
                 }
@@ -1029,7 +1085,7 @@ namespace UI.Game2D.Battle
             BeginTurnCapture();
             cm.AnswerReroll(true, -1);
             if (!cm.IsAwaitingDecision) { Resolve(cm); return; }
-            if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) _turnCaptureActive = false;
+            if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) { _turnCaptureActive = false; FlushCapturedRinkaiSfx(0f); }
             StartPlayerRoll(cm); SyncDecision(cm, false); Touch();
         }
 
@@ -1309,7 +1365,7 @@ namespace UI.Game2D.Battle
                 }
             int i = cands.IndexOf(rebootSel);
             rebootSel = i + 1 < cands.Count ? cands[i + 1] : ChargeCore.RebootNone;
-            Game2DSfx.Play("ui_tab");
+            Game2DSfx.PlayOrFallback("battle_state_shift", "ui_tab", 0.8f, 1.0f, -1f, 1.0f);
             RecomputePreview(); Touch();
         }
 
@@ -1317,7 +1373,7 @@ namespace UI.Game2D.Battle
         {
             if (!CanOperate || !HasOverclock) return;
             overclockOn = !overclockOn;
-            Game2DSfx.Play("ui_tab");
+            Game2DSfx.PlayOrFallback("battle_state_shift", "ui_tab", 0.8f, 1.0f, -1f, 1.0f);
             RecomputePreview(); Touch();
         }
 
@@ -1985,6 +2041,7 @@ namespace UI.Game2D.Battle
             ClearDragHover();
             if (Ctx != null) _battleCtx = Ctx;
             _turnCaptureActive = false;
+            FlushCapturedRinkaiSfx(0.10f);
             _pendingTsSupCount = 0;
             if (RunSpec.Current == null && !Application.isBatchMode && !GameHooks.BotDriving)
             {

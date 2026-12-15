@@ -1486,7 +1486,7 @@ namespace UI.Game2D
                 ResetDoubleClick();
                 var b = buttons[hb];
                 if (IsButtonDisabled(b)) { Game2DSfx.Error(); return true; }
-                Game2DSfx.Play(b.primary ? "ui_confirm" : "ui_click");
+                if (!IsTradeAction(b.action)) Game2DSfx.Play(b.primary ? "ui_confirm" : "ui_click");
                 onAction?.Invoke(b.action, sel);
                 return true;
             }
@@ -1528,6 +1528,9 @@ namespace UI.Game2D
             ResetDoubleClick();
             return dirty;
         }
+
+        public static bool IsTradeAction(string action)
+            => action == "buy" || action == "buy_card" || action == "sell";
 
         private bool IsEntryDoubleClickable(int idx)
         {
@@ -1595,7 +1598,7 @@ namespace UI.Game2D
                     if (buttons[i].action == primaryAct)
                     {
                         if (IsButtonDisabled(buttons[i])) { Game2DSfx.Error(); return true; }
-                        Game2DSfx.Play("ui_confirm");
+                        if (!IsTradeAction(primaryAct)) Game2DSfx.Play("ui_confirm");
                         onAction?.Invoke(primaryAct, sel);
                         return true;
                     }

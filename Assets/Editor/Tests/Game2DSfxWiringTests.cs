@@ -34,22 +34,119 @@ namespace AutoTest.EditorTests
         [Test]
         public void ResolveConsumableSfx_DistinguishesRapierHealShieldAndBuff()
         {
-            Game2DSfx.ResolveConsumableSfx(ItemIds.ChevalierRapier, out string cRap, out float vRap, out float pRap);
-            Assert.That(cRap, Is.EqualTo("hit_shield"));
+            Game2DSfx.ResolveConsumableSfx(ItemIds.ChevalierRapier, out string pRap, out string fbRap, out float vRap, out float pitRap, out float fbPitRap);
+            Assert.That(pRap, Is.EqualTo("hit_shield"));
+            Assert.That(fbRap, Is.Null);
             Assert.That(vRap, Is.GreaterThan(0f));
-            Assert.That(pRap, Is.GreaterThan(1f));
+            Assert.That(pitRap, Is.GreaterThan(1f));
+            Assert.That(fbPitRap, Is.GreaterThan(1f));
 
-            Game2DSfx.ResolveConsumableSfx(ItemIds.HealPotion1, out string cHeal, out float vHeal, out float pHeal);
-            Assert.That(cHeal, Is.EqualTo("ui_confirm"));
-            Assert.That(pHeal, Is.GreaterThan(1f));
+            Game2DSfx.ResolveConsumableSfx(ItemIds.HealPotion1, out string pHeal, out string fbHeal, out float vHeal, out float pitHeal, out float fbPitHeal);
+            Assert.That(pHeal, Is.EqualTo("consumable_heal"));
+            Assert.That(fbHeal, Is.EqualTo("ui_confirm"));
+            Assert.That(vHeal, Is.GreaterThan(0f));
+            Assert.That(pitHeal, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(fbPitHeal, Is.GreaterThan(1f));
 
-            Game2DSfx.ResolveConsumableSfx(ItemIds.Talisman1, out string cSh, out float vSh, out float pSh);
-            Assert.That(cSh, Is.EqualTo("block"));
+            Game2DSfx.ResolveConsumableSfx(ItemIds.Talisman1, out string pSh, out string fbSh, out float vSh, out float pitSh, out float fbPitSh);
+            Assert.That(pSh, Is.EqualTo("shield_gain"));
+            Assert.That(fbSh, Is.EqualTo("block"));
             Assert.That(vSh, Is.GreaterThan(0f));
+            Assert.That(fbPitSh, Is.GreaterThan(1f));
 
-            Game2DSfx.ResolveConsumableSfx(ItemIds.PowerOil1, out string cBuf, out float vBuf, out float pBuf);
-            Assert.That(cBuf, Is.EqualTo("ui_confirm"));
-            Assert.That(pBuf, Is.LessThan(pHeal), "回復系とバフ系で音程が分かれていること");
+            Game2DSfx.ResolveConsumableSfx(ItemIds.PowerOil1, out string pBuf, out string fbBuf, out float vBuf, out float pitBuf, out float fbPitBuf);
+            Assert.That(pBuf, Is.EqualTo("consumable_use"));
+            Assert.That(fbBuf, Is.EqualTo("ui_confirm"));
+            Assert.That(fbPitBuf, Is.LessThan(fbPitHeal), "フォールバック時も回復系とバフ系で音程が分かれていること");
+
+            // 4 引数互換 API が専用 WAV 有無に応じて有効クリップを返す
+            Game2DSfx.ResolveConsumableSfx(ItemIds.HealPotion1, out string effHeal, out float effVHeal, out _);
+            Assert.That(effHeal, Is.EqualTo("consumable_heal").Or.EqualTo("ui_confirm"));
+            Assert.That(effVHeal, Is.GreaterThan(0f));
+        }
+
+        [Test]
+        public void PlayOrFallback_ResolveFallback_SelectsPrimaryOrFallbackCorrectly()
+        {
+            // primary が存在する場合は primary + 指定 vol/pitch
+            bool okPrimary = Game2DSfx.ResolveFallback("parry_success", "decide", true, 1.0f, 1.05f, 0.8f, 1.25f, out string c1, out float v1, out float p1);
+            Assert.That(okPrimary, Is.True);
+            Assert.That(c1, Is.EqualTo("parry_success"));
+            Assert.That(v1, Is.EqualTo(1.0f).Within(0.001f));
+            Assert.That(p1, Is.EqualTo(1.05f).Within(0.001f));
+
+            // primary が未配置の場合は fallback + fallbackVol/fallbackPitch 優先
+            bool okFallbackOverride = Game2DSfx.ResolveFallback("parry_success", "decide", false, 1.0f, 1.0f, 0.8f, 1.25f, out string c2, out float v2, out float p2);
+            Assert.That(okFallbackOverride, Is.True);
+            Assert.That(c2, Is.EqualTo("decide"));
+            Assert.That(v2, Is.EqualTo(0.8f).Within(0.001f));
+            Assert.That(p2, Is.EqualTo(1.25f).Within(0.001f));
+
+            // fallbackVol < 0 / fallbackPitch <= 0 のときは vol / pitch を引き継ぐ
+            bool okFallbackInherit = Game2DSfx.ResolveFallback("combo_lock", "decide", false, 0.56f, 1.24f, -1f, -1f, out string c3, out float v3, out float p3);
+            Assert.That(okFallbackInherit, Is.True);
+            Assert.That(c3, Is.EqualTo("decide"));
+            Assert.That(v3, Is.EqualTo(0.56f).Within(0.001f));
+            Assert.That(p3, Is.EqualTo(1.24f).Within(0.001f));
+
+            // primary 無し・fallback 空の場合は false (無音)
+            bool okNone = Game2DSfx.ResolveFallback("missing_clip", null, false, 1f, 1f, -1f, -1f, out string c4, out _, out _);
+            Assert.That(okNone, Is.False);
+            Assert.That(c4, Is.Null);
+        }
+
+        [Test]
+        public void Phase2DecoupledClips_All35LiteralsPresent_AndDirectFixesApplied()
+        {
+            string scriptsRoot = "Assets/Scripts";
+            var allCode = new System.Text.StringBuilder();
+            foreach (var f in Directory.GetFiles(scriptsRoot, "*.cs", SearchOption.AllDirectories))
+                allCode.AppendLine(File.ReadAllText(f));
+            string merged = allCode.ToString();
+
+            string[] phase2Clips =
+            {
+                // Lethal Parry / Revive / Last Stand (6)
+                "parry_cue", "parry_success", "last_stand_shatter", "revive_relic_break", "revive_recover", "last_stand_recover",
+                // Combo Dock (6)
+                "combo_open", "combo_close", "combo_step_add", "combo_step_mult", "combo_step_crit", "combo_lock",
+                // Guard / Counter (3)
+                "just_guard", "guard_counter", "enemy_guard_warn",
+                // Support Arrows (3)
+                "sup_arrow_launch", "sup_arrow_hit", "sup_arrow_miss",
+                // Battle Warnings & System State (4)
+                "boss_heavy_warn", "escalation_up", "battle_relic_trig", "battle_state_shift",
+                // Chest / Card Open (3)
+                "chest_land", "chest_open", "chest_legendary",
+                // Consumables (2 + #198 shield_gain)
+                "consumable_heal", "consumable_use", "shield_gain",
+                // Rinkai Burst & Super Burst (2)
+                "rinkai_burst", "rinkai_super_burst",
+                // Stamp / Ticket / Challenge / Event Die (6)
+                "stamp_seal", "ticket_tear", "challenge_lv10", "challenge_confirm", "event_die_success", "event_die_fail",
+            };
+            Assert.That(phase2Clips.Length, Is.EqualTo(36), "新規 35 種 + 既存 #198 shield_gain = 36 件");
+            foreach (var clip in phase2Clips)
+                Assert.That(merged, Does.Contain("\"" + clip + "\""), $"Phase 2 クリップ文字列リテラル \"{clip}\" が C# に見当たらない (sfx_real_apply.py 保護対象)");
+
+            // Direct Fix 1: EventDieCheckOverlay は欠損 WAV "dice_roll" を参照しない
+            string dieOverlay = File.ReadAllText("Assets/Scripts/UI/Game2D/Screens/EventDieCheckOverlay.cs");
+            Assert.That(dieOverlay, Does.Not.Contain("\"dice_roll\""), "EventDieCheckOverlay に欠損クリップ \"dice_roll\" が残存");
+            Assert.That(dieOverlay, Does.Contain("Game2DSfx.DiceRoll("));
+
+            // Direct Fix 2: ショップ強盗発覚は battle_start を使う
+            string phaseScreens = File.ReadAllText("Assets/Scripts/UI/Game2D/Screens/Game2DPhaseScreens.cs");
+            Assert.That(phaseScreens, Does.Contain("Game2DSfx.Play(\"battle_start\");"));
+
+            // Direct Fix 3: ショップ売買 (buy / buy_card / sell) では ui_confirm を重ね鳴らししない
+            string shopView = File.ReadAllText("Assets/Scripts/UI/Game2D/Screens/Game2DShopView.cs");
+            Assert.That(shopView, Does.Contain("if (!IsTradeAction(b.action)) Game2DSfx.Play(b.primary ? \"ui_confirm\" : \"ui_click\");"));
+            Assert.That(shopView, Does.Contain("if (!IsTradeAction(primaryAct)) Game2DSfx.Play(\"ui_confirm\");"));
+            Assert.That(Game2DShopView.IsTradeAction("buy"), Is.True);
+            Assert.That(Game2DShopView.IsTradeAction("buy_card"), Is.True);
+            Assert.That(Game2DShopView.IsTradeAction("sell"), Is.True);
+            Assert.That(Game2DShopView.IsTradeAction("leave"), Is.False);
+            Assert.That(Game2DShopView.IsTradeAction("reroll"), Is.False);
         }
 
         [Test]

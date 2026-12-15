@@ -579,11 +579,11 @@ namespace UI.Game2D
                 int tier = LookOf(_def.Items[0]).tier;
                 if (press)
                 {
-                    if (!_chestSfxOpen) { _chestSfxOpen = true; Game2DSfx.Play("pot_open", 0.9f, 1f); }
+                    if (!_chestSfxOpen) { _chestSfxOpen = true; Game2DSfx.PlayOrFallback("chest_open", "pot_open", 0.9f, 1f); }
                 }
                 else
                 {
-                    if (!_chestSfxLand && tk >= 3) { _chestSfxLand = true; Game2DSfx.Play("pot_close", 0.9f, 0.9f); }
+                    if (!_chestSfxLand && tk >= 3) { _chestSfxLand = true; Game2DSfx.PlayOrFallback("chest_land", "pot_close", 0.9f, 1.0f, -1f, 0.9f); }
                     if (!_chestSfxUp && ((_chestHold == 2 && tk >= ChestUp) || (_chestHold < tier && tk >= _cardLead - 2)))
                     {
                         _chestSfxUp = true;
@@ -592,8 +592,8 @@ namespace UI.Game2D
                     if (!_chestSfxOpen && tk >= _cardLead)
                     {
                         _chestSfxOpen = true;
-                        Game2DSfx.Play("pot_open", 1f, tier == 2 ? 1.12f : tier == 1 ? 1.05f : 1f);
-                        if (tier == 2) Game2DSfx.PlayDelayed("floor_up", 0.08f, 0.8f, 1.1f);
+                        Game2DSfx.PlayOrFallback("chest_open", "pot_open", 1f, tier == 2 ? 1.12f : tier == 1 ? 1.05f : 1f);
+                        if (tier == 2) Game2DSfx.PlayDelayedOrFallback("chest_legendary", "floor_up", 0.08f, 0.8f, 1.0f, -1f, 1.1f);
                     }
                 }
             }

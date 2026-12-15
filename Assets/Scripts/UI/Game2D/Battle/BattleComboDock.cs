@@ -718,7 +718,7 @@ namespace UI.Game2D.Battle
             if (_deployDur > 0f)
             {
                 _state = DockState.Deploy;
-                PlaySfx("gui_in", 0.50f, 1.15f);
+                PlaySfxOrFallback("combo_open", "gui_in", 0.50f, 1.0f, -1f, 1.15f);
             }
             else if (_readyHold > 0f)
             {
@@ -769,7 +769,7 @@ namespace UI.Game2D.Battle
             if (!_lockFired && _t >= _tLock - 1e-5f)
             {
                 _lockFired = true;
-                PlaySfx("decide", 0.56f, _isCrit ? 1.24f : 1.12f);
+                PlaySfxOrFallback("combo_lock", "decide", 0.56f, _isCrit ? 1.24f : 1.12f);
             }
 
             // 4. 着弾同期（_tImpact 到達で武器 FX 決めコマ・白フラッシュ・敵反動・HP 減算・ダメージポップを同一フレーム発火）
@@ -812,7 +812,7 @@ namespace UI.Game2D.Battle
                     if (!_returnSfxPlayed)
                     {
                         _returnSfxPlayed = true;
-                        PlaySfx("gui_out", 0.48f, 1.10f);
+                        PlaySfxOrFallback("combo_close", "gui_out", 0.48f, 1.0f, -1f, 1.10f);
                     }
                     _state = DockState.Return;
                 }
@@ -835,7 +835,7 @@ namespace UI.Game2D.Battle
                 if (!_returnSfxPlayed)
                 {
                     _returnSfxPlayed = true;
-                    PlaySfx("gui_out", 0.48f, 1.10f);
+                    PlaySfxOrFallback("combo_close", "gui_out", 0.48f, 1.0f, -1f, 1.10f);
                 }
                 _state = DockState.Return;
             }
@@ -923,19 +923,19 @@ namespace UI.Game2D.Battle
             switch (op)
             {
                 case ComboOp.AddBase:
-                    PlaySfx("count_tick", 0.48f, Mathf.Lerp(0.94f, 1.48f, prog));
+                    PlaySfxOrFallback("combo_step_add", "count_tick", 0.48f, Mathf.Lerp(0.94f, 1.48f, prog));
                     break;
                 case ComboOp.AddMult:
-                    PlaySfx("coin_few_1", 0.50f, Mathf.Lerp(0.98f, 1.52f, prog));
+                    PlaySfxOrFallback("combo_step_mult", "coin_few_1", 0.50f, Mathf.Lerp(0.98f, 1.52f, prog));
                     break;
                 case ComboOp.CritMult:
-                    PlaySfx("ui_confirm", 0.62f, Mathf.Lerp(1.04f, 1.58f, prog) + 0.10f);
+                    PlaySfxOrFallback("combo_step_crit", "ui_confirm", 0.62f, Mathf.Lerp(1.04f, 1.58f, prog) + 0.10f);
                     break;
                 case ComboOp.DownMult:
-                    PlaySfx("ui_confirm", 0.60f, Mathf.Lerp(1.04f, 1.58f, prog));
+                    PlaySfxOrFallback("combo_step_crit", "ui_confirm", 0.60f, Mathf.Lerp(1.04f, 1.58f, prog));
                     break;
                 default: // MulMult
-                    PlaySfx("ui_confirm", 0.56f, Mathf.Lerp(1.04f, 1.58f, prog));
+                    PlaySfxOrFallback("combo_step_crit", "ui_confirm", 0.56f, Mathf.Lerp(1.04f, 1.58f, prog));
                     break;
             }
         }
@@ -2374,10 +2374,10 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private static void PlaySfx(string key, float vol, float pitch)
+        private static void PlaySfxOrFallback(string primary, string fallback, float vol, float pitch = 1f, float fbVol = -1f, float fbPitch = -1f)
         {
             if (GameHooks.BotDriving || Application.isBatchMode) return;
-            Game2DSfx.Play(key, vol, pitch);
+            Game2DSfx.PlayOrFallback(primary, fallback, vol, pitch, fbVol, fbPitch);
         }
 
         private static int SafeTextWidth(string s)
