@@ -55,8 +55,18 @@ namespace UI.Game2D
         public int coins, provision, provisionCap, deckCount;
         public string kwLabel, kwTip;
         public bool kwLocked;
+        public IReadOnlyList<string> lockedAxes;
         public string adviceBanner;
         public int sellPage, sellPages, sellTotalCount;
+
+        // Plan B 物資まとめ買いステッパー用状態
+        public int provisionUnitPrice = 2;
+        public int provisionPacksLeft = 60;
+        public int provisionQty = 1;
+
+        // QA・演出制御用オーバーライド (通常プレイ時は null)
+        public float? lanternBreathOverride;
+        public float? animTimeOverride;
 
         public string merchantSpeaker = "行商人";
         public string merchantLine = "";
@@ -71,6 +81,15 @@ namespace UI.Game2D
         public System.Action<string, int> onAction;
         public System.Action<int> onDoubleClick;
 
+        /// <summary>現在選択中の有効な物資まとめ買い数量 (購入不可時は 0)。</summary>
+        public int ProvisionQty => EffectiveProvisionQty();
+
+        /// <summary>現在購入可能な物資の最大包数。</summary>
+        public int ProvisionMaxBuy => Game2DShopRefillFx.ComputeMaxProvisionBuy(provision, provisionCap, provisionUnitPrice, coins, provisionPacksLeft);
+
+        /// <summary>物資補給演出の進行状態 (QA・テスト参照用)。</summary>
+        public Game2DShopRefillFx.RefillFxState RefillFx => _refillFx;
+
         // ── 内部 UI / 演出状態 ──
         private bool _showDialogue = true;
         private bool _suppressHoverUntilMove;
@@ -78,10 +97,13 @@ namespace UI.Game2D
         private Vector2 _lastPointerLocal;
         private bool _lastPointerInside;
 
-        private int _hoverTab = -1;
         private int _hoverItem = -1;
         private int _hoverBtn = -1;
-        private bool _hoverKw, _hoverDeck, _hoverDescToggle, _hoverShopHelp, _hoverKwHelp;
+        private int _hoverKwSlot = -1;
+        private int _kwSlotOriginX = -1;
+        private bool _hoverKw, _hoverDeck, _hoverDescToggle, _hoverShopHelp, _hoverKwHelp, _hoverArrow;
+        private string _hoverStepper, _pressStepper;
+        private float _pressStepperUntil;
         private string _termHover;
         private RectInt _termHoverAt;
 
@@ -89,19 +111,29 @@ namespace UI.Game2D
         private int _lastClickIdx = -1;
         private float _lastClickTime = -10f;
 
-        private readonly List<RectInt> _tabR = new List<RectInt>(3);
         private readonly List<RectInt> _itemR = new List<RectInt>(12);
         private readonly List<RectInt> _itemFxR = new List<RectInt>(12);
         private readonly List<RectInt> _btnR = new List<RectInt>(6);
         private readonly List<TermText.Hit> _termHits = new List<TermText.Hit>(16);
-        private RectInt _kwR, _goldPillR, _deckPillR, _bottomBayR, _descToggleR, _shopHelpR, _kwHelpR;
+        private RectInt _titlePlateR, _arrowR, _kwR, _goldPillR, _deckPillR, _bottomBayR, _descToggleR, _shopHelpR, _kwHelpR;
+        private RectInt _stepDecR, _stepIncR, _stepMaxR;
 
-        /// <summary>手引きスポットライト用: 上帯「出現」ピルの矩形。</summary>
+        // ── アナログゴールドドラム・25fps ランタン/矢印アニメ・水平棚パン・高速補給演出 ──
+        private Game2DGaugeArt.AnalogDrumState _goldDrum;
+        private readonly Game2DShopRefillFx.RefillFxState _refillFx = new Game2DShopRefillFx.RefillFxState();
+        private int _animTickSeen = -1;
+        private bool _panActive;
+        private float _panT;
+        private int _panDir;
+        private const float PanDur = 0.20f;
+        private KitPix _panFromPix, _panToPix;
+
+        /// <summary>手引きスポットライト用: 上帯「出現」4 枠ラックの矩形。</summary>
         public RectInt? KwFocusRect => _kwR.width > 0 ? (RectInt?)_kwR : null;
-        /// <summary>手引きスポットライト用: 上帯タブ群 (棚/カード/売る) の矩形。</summary>
-        public RectInt? TabsFocusRect => _tabR.Count > 0
-            ? (RectInt?)new RectInt(_tabR[0].x, _tabR[0].y, _tabR[_tabR.Count - 1].xMax - _tabR[0].x, _tabR[0].height)
-            : null;
+        /// <summary>手引きスポットライト用: 棚切替の浮遊ゴールド矢印 (売却画面時は上帯プレート) の矩形。</summary>
+        public RectInt? TabsFocusRect => _arrowR.width > 0
+            ? (RectInt?)_arrowR
+            : (_titlePlateR.width > 0 ? (RectInt?)_titlePlateR : null);
 
         // ── 売買演出 (BuyFx / SellFx) ──
         private const float FxTickSec = 0.033f;
@@ -118,9 +150,8 @@ namespace UI.Game2D
         private const int BuyFxLen = 12, FlyFrom = 3, FlyLen = 9, FlyGlow = 8;
         private const int SellGap = 2, SellFly = 10, SellMaxCoins = 8;
 
-        // ── 承認済み v9b カラーパレット & 2×2 レアリティ宝石定義 ──
+        // ── 承認済み v9/v10 カラーパレット & 2×2 レアリティ宝石定義 ──
         private static readonly RectInt MerchantFaceCrop = new RectInt(23, 0, 22, 22);
-        private static readonly string[] TabLabels = { "棚", "カード", "売る" };
         private static readonly string[] CoinGlyph = { "..###..", ".#####.", "##.#.##", "##.#.##", "##.#.##", ".#####.", "..###.." };
         private static readonly Color32 CoinLo = new Color32(0x6b, 0x5a, 0x1e, 255);
         private static readonly Color32 FlashCol = new Color32(0xff, 0xf8, 0xd8, 255);
@@ -132,12 +163,12 @@ namespace UI.Game2D
         private static readonly Color32 DialogueBody = new Color32(24, 19, 16, 255);
         private static readonly Color32 PortraitBack = new Color32(14, 11, 13, 255);
         private static readonly Color32 DangerBody = new Color32(0x48, 0x1c, 0x16, 255);
+        private static readonly Color32 GreenHi = new Color32(160, 214, 160, 255);
 
         private static readonly Color32 NameBronze = new Color32(216, 156, 104, 255);
         private static readonly Color32 NameSilver = new Color32(212, 224, 232, 255);
         private static readonly Color32 NameGold = new Color32(242, 200, 80, 255);
         private static readonly Color32 NameLegendary = new Color32(232, 156, 255, 255);
-        private static readonly Color32 TabIdleInk = new Color32(198, 186, 164, 255);
         private static readonly Color32 ShelfHeadingCol = new Color32(212, 198, 172, 255);
         private static readonly Color32 HintSubCol = new Color32(198, 186, 164, 255);
         private static readonly Color32 BtnDisabledInk = new Color32(158, 148, 132, 255);
@@ -179,10 +210,15 @@ namespace UI.Game2D
         {
             tab = TabShelf;
             sel = -1;
-            _hoverTab = _hoverItem = _hoverBtn = -1;
-            _hoverKw = _hoverDeck = _hoverShopHelp = _hoverKwHelp = false;
+            _hoverItem = _hoverBtn = _hoverKwSlot = -1;
+            _hoverKw = _hoverDeck = _hoverShopHelp = _hoverKwHelp = _hoverArrow = false;
+            _hoverStepper = _pressStepper = null;
             _termHover = null;
             _buyT0 = _sellT0 = -1f;
+            _panActive = false;
+            _refillFx.Active = false;
+            _goldDrum.initialized = false;
+            provisionQty = 1;
             ResetDoubleClick();
             ShowDialogue(welcomeLine, false);
         }
@@ -192,13 +228,56 @@ namespace UI.Game2D
         {
             tab = newTab;
             _hoverItem = -1;
+            _hoverArrow = false;
+            _hoverKwSlot = -1;
+            _hoverStepper = _pressStepper = null;
             _termHover = null;
             _suppressHoverUntilMove = false;
             _buyT0 = -1f;
             _sellT0 = -1f;
+            _refillFx.Active = false;
             ResetDoubleClick();
             _showDialogue = false;
             sel = FirstSelectableIndex();
+        }
+
+        /// <summary>品棚 ⇔ カード棚の切替直前に呼び、離脱側の上段ステージを撮って 0.20s 水平木製屋台パンを開始する。</summary>
+        public void BeginShelfPan(int fromTab, int toTab)
+        {
+            bool shelfPair = (fromTab == TabShelf && toTab == TabCards) || (fromTab == TabCards && toTab == TabShelf);
+            if (!shelfPair) { _panActive = false; return; }
+            if (_panFromPix == null) _panFromPix = new KitPix(Game2DLayout.Width, 176);
+            else _panFromPix.Clear();
+            float animT = animTimeOverride ?? Time.unscaledTime;
+            float breath = lanternBreathOverride ?? Game2DShopRefillFx.LanternBreathWave(animT);
+            RenderUpperStage(_panFromPix, fromTab, breath, 0, recordHits: false);
+            _panActive = true;
+            _panT = 0f;
+            _panDir = toTab == TabCards ? 1 : -1;
+        }
+
+        /// <summary>物資まとめ買い数量を現在の所持金・空き容量・残在庫へ安全に収める。</summary>
+        public void ClampProvisionQty()
+        {
+            int maxBuy = ProvisionMaxBuy;
+            if (maxBuy <= 0) provisionQty = 1;
+            else provisionQty = Mathf.Clamp(provisionQty, 1, maxBuy);
+        }
+
+        private int EffectiveProvisionQty()
+        {
+            int maxBuy = ProvisionMaxBuy;
+            return maxBuy <= 0 ? 0 : Mathf.Clamp(provisionQty, 1, maxBuy);
+        }
+
+        /// <summary>物資まとめ買い購入時の高速モノリシック液体ゲージ回復演出を開始する (~0.88–1.18s)。</summary>
+        public void PlayProvisionRefillFx(int provBefore, int provAfter, int cap, int goldBefore, int totalCost, int bought, int itemIdx)
+        {
+            _buyT0 = -1f;
+            _sellT0 = -1f;
+            RectInt origin = itemIdx >= 0 && itemIdx < _itemFxR.Count ? _itemFxR[itemIdx] : new RectInt(401, 121, 32, 32);
+            _refillFx.Start(provBefore, provAfter, cap, goldBefore, totalCost, bought, origin);
+            _goldDrum.SyncImmediate(goldBefore);
         }
 
         /// <summary>下段ベイを行商人の台詞窓へ切り替え、次の品ホバー・選択まで台詞を見せる。</summary>
@@ -301,27 +380,63 @@ namespace UI.Game2D
         public bool Draw(KitPix p, RectInt area, int glintTick)
         {
             bool glint = false;
-            _tabR.Clear();
             _itemR.Clear();
             _itemFxR.Clear();
             _btnR.Clear();
             _termHits.Clear();
-            _kwR = _goldPillR = _deckPillR = _shopHelpR = _kwHelpR = default;
+            _titlePlateR = _arrowR = _kwR = _goldPillR = _deckPillR = _shopHelpR = _kwHelpR = default;
+            _stepDecR = _stepIncR = _stepMaxR = default;
+            _kwSlotOriginX = -1;
 
-            // 1. 7 色・厳密 2×2 背景 (棚タブのみ上段木棚あり、カード・売るはカウンターのみ)
-            var bg = Game2DKit.Art(tab == TabShelf ? "shop_bg_shelf" : "shop_bg_counter");
-            if (bg != null) p.Sprite(bg, 0, 0, p.w, p.h);
-            else p.Rect(0, 0, p.w, p.h, new Color32(15, 14, 20, 255));
+            float animT = animTimeOverride ?? Time.unscaledTime;
+            float breath = lanternBreathOverride ?? Game2DShopRefillFx.LanternBreathWave(animT);
 
-            // 2. 上段 HUD (タブ 3 つ + 右揃え所持状況)
+            // 1. 背景＋ランタン呼吸光＋中央ステージ (棚⇔カードの 0.20s 水平パン中は 2 枚合成)
+            if (_panActive && _panFromPix != null)
+            {
+                if (_panToPix == null) _panToPix = new KitPix(p.w, 176);
+                else _panToPix.Clear();
+                glint |= RenderUpperStage(_panToPix, tab, breath, glintTick, recordHits: true);
+                // 下段ベース (y=176..269) は新タブ背景で塗る
+                var bgLow = Game2DKit.Art(tab == TabShelf ? "shop_bg_shelf" : "shop_bg_counter");
+                if (bgLow != null) p.Sprite(bgLow, 0, 0, p.w, p.h);
+                else p.Rect(0, 0, p.w, p.h, new Color32(15, 14, 20, 255));
+                CompositeHorizontalPan(p, _panFromPix, _panToPix, _panT / PanDur, _panDir);
+            }
+            else
+            {
+                var bg = Game2DKit.Art(tab == TabShelf ? "shop_bg_shelf" : "shop_bg_counter");
+                if (bg != null) p.Sprite(bg, 0, 0, p.w, p.h);
+                else p.Rect(0, 0, p.w, p.h, new Color32(15, 14, 20, 255));
+
+                // 2×2 Ordered-Bayer ランタン呼吸光を背景木壁 (y=0..175) にのみ照射 (商品・値札・HUD の前!)
+                Game2DShopRefillFx.ApplyBreathingLantern2x2(p, 176, breath);
+
+                if (tab == TabShelf) glint |= DrawShelf(p, glintTick, recordHits: true);
+                else if (tab == TabCards) glint |= DrawCards(p, glintTick, recordHits: true);
+                else glint |= DrawSell(p, glintTick);
+            }
+
+            // 2. 上段 HUD (単一セクション板 + Q3 `?` / 右: 4枠軸ラック + ユーザーキャニスター + K2ゴールドドラム)
             DrawTopHud(p);
 
-            // 3. 中央コンテンツ
-            if (tab == TabShelf) glint |= DrawShelf(p, glintTick);
-            else if (tab == TabCards) glint |= DrawCards(p, glintTick);
-            else glint |= DrawSell(p, glintTick);
+            // 3. 浮遊・点滅ゴールド棚切替矢印 (品棚右端 ▶ 札 / カード棚左端 ◀ 品・パン中と売却時は非表示)
+            if (!_panActive && !_refillFx.Active)
+            {
+                var dst = new Game2DGaugeArt.PixTarget(p);
+                if (tab == TabShelf)
+                {
+                    _arrowR = new RectInt(450, 82, 28, 44);
+                    Game2DShopRefillFx.DrawFloatingShelfArrow(dst, 464, 102, right: true, animT, _hoverArrow, "札");
+                }
+                else if (tab == TabCards)
+                {
+                    _arrowR = new RectInt(16, 82, 28, 44);
+                    Game2DShopRefillFx.DrawFloatingShelfArrow(dst, 30, 102, right: false, animT, _hoverArrow, "品");
+                }
+            }
 
-            // 4. 下段ベイ (専用行商人台詞窓 ⇔ 品詳細・A-7 で 3 行説明の行間確保のため 176..234 へ拡張)
+            // 4. 下段ベイ (専用行商人台詞窓 ⇔ 品詳細 / 物資まとめ買い Plan B ステッパー)
             _bottomBayR = new RectInt(16, 176, 448, 58);
             int focus = FocusIndex;
             if (_showDialogue || focus < 0)
@@ -332,23 +447,93 @@ namespace UI.Game2D
             // 5. 最下段アクションボタン帯
             DrawBottomButtons(p);
 
-            // 6. 売買演出オーバーレイ
+            // 6. 通常売買演出オーバーレイ (物資ゲージ演出は Bag/Status の上に被せるため DrawOverlay で描く)
             DrawFx(p);
 
             return glint;
         }
 
+        private bool RenderUpperStage(KitPix target, int targetTab, float breath, int glintTick, bool recordHits)
+        {
+            var bg = Game2DKit.Art(targetTab == TabShelf ? "shop_bg_shelf" : "shop_bg_counter");
+            if (bg != null)
+            {
+                int copyH = Mathf.Min(target.h, bg.h);
+                int copyW = Mathf.Min(target.w, bg.w);
+                for (int y = 0; y < copyH; y++)
+                {
+                    int sRow = y * bg.w;
+                    int dRow = (target.h - 1 - y) * target.w;
+                    for (int x = 0; x < copyW; x++)
+                        target.px[dRow + x] = bg.px[sRow + x];
+                }
+            }
+            else target.Rect(0, 0, target.w, target.h, new Color32(15, 14, 20, 255));
+
+            Game2DShopRefillFx.ApplyBreathingLantern2x2(target, target.h, breath);
+            if (targetTab == TabShelf) return DrawShelf(target, glintTick, recordHits);
+            if (targetTab == TabCards) return DrawCards(target, glintTick, recordHits);
+            return false;
+        }
+
+        private static void CompositeHorizontalPan(KitPix dst, KitPix fromPix, KitPix toPix, float uRaw, int dir)
+        {
+            float u = Mathf.Clamp01(uRaw);
+            float ease = u * u * (3f - 2f * u);
+            int w = dst.w;
+            int h = Mathf.Min(dst.h, Mathf.Min(fromPix.h, toPix.h));
+            int shift = Mathf.RoundToInt(ease * w);
+            int seamX = dir > 0 ? (w - shift) : shift;
+
+            for (int y = 0; y < h; y++)
+            {
+                int dRow = (dst.h - 1 - y) * w;
+                int fRow = (fromPix.h - 1 - y) * fromPix.w;
+                int tRow = (toPix.h - 1 - y) * toPix.w;
+                for (int x = 0; x < w; x++)
+                {
+                    if (dir > 0)
+                    {
+                        if (x < seamX) dst.px[dRow + x] = fromPix.px[fRow + x + shift];
+                        else dst.px[dRow + x] = toPix.px[tRow + (x - seamX)];
+                    }
+                    else
+                    {
+                        if (x < seamX) dst.px[dRow + x] = toPix.px[tRow + (w - seamX + x)];
+                        else dst.px[dRow + x] = fromPix.px[fRow + (x - seamX)];
+                    }
+                }
+            }
+            // 木製露店の境目柱 4px
+            if (seamX > 2 && seamX < w - 2)
+            {
+                dst.Rect(seamX - 2, 0, 1, h, Game2DGaugeArt.Edge);
+                dst.Rect(seamX - 1, 0, 2, h, new Color32(42, 30, 20, 255));
+                dst.Rect(seamX + 1, 0, 1, h, Game2DGaugeArt.Edge);
+            }
+        }
+
         public void DrawOverlay(KitPix p)
         {
+            if (_refillFx.Active)
+            {
+                float animT = animTimeOverride ?? Time.unscaledTime;
+                Game2DShopRefillFx.DrawRefillOverlay(p, _refillFx, animT);
+                return;
+            }
             if (_termHover != null)
             {
                 TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: true);
                 return;
             }
-            if (_hoverKw && !string.IsNullOrEmpty(kwTip) && _kwR.width > 0)
+            if (_hoverKw && _kwR.width > 0)
             {
-                DrawKwBanner(p, kwTip, _kwR);
-                return;
+                string tip = ResolveAxisBannerText();
+                if (!string.IsNullOrEmpty(tip))
+                {
+                    DrawKwBanner(p, tip, _kwR);
+                    return;
+                }
             }
             if (_hoverBtn >= 0 && _hoverBtn < buttons.Count && _hoverBtn < _btnR.Count)
             {
@@ -356,6 +541,21 @@ namespace UI.Game2D
                 if (!string.IsNullOrEmpty(tip))
                     Game2DModal.ItemTip(p, SplitTip(tip), _btnR[_hoverBtn]);
             }
+        }
+
+        private string ResolveAxisBannerText()
+        {
+            if (lockedAxes != null && lockedAxes.Count > 0)
+            {
+                string slotNote = (_hoverKwSlot >= 0 && _hoverKwSlot < lockedAxes.Count)
+                    ? "（枠" + (_hoverKwSlot + 1) + ": " + lockedAxes[_hoverKwSlot] + "）"
+                    : "";
+                string joined = string.Join("・", lockedAxes);
+                return kwLocked
+                    ? "出現ロック: " + joined + slotNote
+                    : "出現(" + lockedAxes.Count + "/4): " + joined + slotNote;
+            }
+            return kwTip;
         }
 
         /// <summary>「出現」ホバー説明を HUD 直下の空き帯 (y=28..43) に 1 行コンパクト帯で表示し、上段秘宝の遮蔽を防ぐ (B-3)。</summary>
@@ -389,68 +589,51 @@ namespace UI.Game2D
             return k > 0 ? new ModalItem { name = tip.Substring(0, k), desc = tip.Substring(k + 2) } : new ModalItem { name = tip };
         }
 
-        // ── 上段 HUD ──
+        // ── 上段 HUD (v10: ウェブ風 3 タブ廃止・単一セクションプレート + Q3 `?` / 右: 4枠軸ラック + ユーザーキャニスター + K2ゴールドドラム) ──
 
         private void DrawTopHud(KitPix p)
         {
-            int tx = 16;
-            for (int i = 0; i < TabLabels.Length; i++)
-            {
-                string label = TabLabels[i];
-                int tw = Game2DJpFont.Width(label) + 16;
-                var r = new RectInt(tx, 8, tw, 19);
-                _tabR.Add(r);
-                bool active = i == tab;
-                bool hover = i == _hoverTab && !active;
-                if (active)
-                {
-                    p.DrawK5bFrame(r.x, r.y, r.width, r.height, Game2DKit.GoBody, Game2DKit.K5bGoldHi, shadow: true);
-                    Game2DJpFont.Draw(p, label, r.x + 8, r.y + 3, Game2DKit.Ivory);
-                }
-                else
-                {
-                    p.DrawK5bFrame(r.x, r.y, r.width, r.height, Game2DKit.Off, hover ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid, shadow: true);
-                    Game2DJpFont.Draw(p, label, r.x + 8, r.y + 3, hover ? Game2DKit.Ivory : TabIdleInk);
-                }
-                tx += tw + 3;
-            }
+            var dst = new Game2DGaugeArt.PixTarget(p);
 
-            _shopHelpR = new RectInt(tx + 1, 11, 12, 12);
+            // 左: 単一セクションネームプレート (`品棚` / `カード棚` / `売却`) + 独立 Q3 `?`
+            string title = tab == TabShelf ? "品棚" : tab == TabCards ? "カード棚" : "売却";
+            int tw = Game2DJpFont.Width(title) + 14;
+            _titlePlateR = new RectInt(16, 8, tw, 19);
+            p.DrawK5bFrame(16, 8, tw, 19, new Color32(26, 22, 20, 255), Game2DKit.K5bGoldMid, shadow: true);
+            Game2DJpFont.Draw(p, title, 16 + 7, 11, Game2DGaugeArt.Bone);
+
+            _shopHelpR = new RectInt(16 + tw + 3, 11, 12, 12);
             p.HelpChip(_shopHelpR, _hoverShopHelp);
 
-            // 右端から所持金・物資・コンテキストピルを配置
+            // 右端から 1) Kenney K2 アナログゴールドドラム → 2) ユーザー 10×14 キャニスタープレート → 3) コンテキスト計器
             int xr = 464;
             int dispGold = coins;
-            Color32 goldCol = Game2DKit.Gold;
-            if (_sellT0 >= 0f)
+            Color32? goldFlash = null;
+            if (_refillFx.Active)
+            {
+                dispGold = _refillFx.DisplayGold;
+            }
+            else if (_sellT0 >= 0f)
             {
                 int got = SellArrived(out bool flash);
                 dispGold = _sellGoldBefore + (_sellCoins > 0 ? _sellGain * got / _sellCoins : _sellGain);
-                if (flash) goldCol = FlashCol;
+                if (flash) goldFlash = FlashCol;
             }
             else if (_buyT0 >= 0f && BuyTick < BuyFxLen && _buySpent > 0)
             {
                 dispGold = _buyGoldBefore - Mathf.Min(_buySpent, (BuyTick + 1) * Mathf.Max(1, (_buySpent + 7) / 8));
-                goldCol = Game2DKit.Red;
+                goldFlash = Game2DKit.Red;
             }
 
-            string gStr = dispGold + "G";
-            int gw = 12 + 4 + Game2DJpFont.Width(gStr) + 13;
-            xr -= gw;
-            _goldPillR = new RectInt(xr, 8, gw, 19);
-            p.DrawK5bFrame(xr, 8, gw, 19, Game2DKit.Off, Game2DKit.K5bGoldMid, shadow: true);
-            p.CoinIcon(xr + 6, 12);
-            Game2DJpFont.Draw(p, gStr, xr + 21, 11, goldCol);
-            xr -= 4;
+            if (!_goldDrum.initialized) _goldDrum.SyncImmediate(dispGold);
+            else if (!_goldDrum.IsRolling && _goldDrum.targetVal != dispGold && _refillFx.Active) _goldDrum.SyncImmediate(dispGold);
+            int gw = Game2DGaugeArt.DrawAnalogGoldCounter(dst, xr, 8, _goldDrum, goldFlash, out int goldLeftX);
+            _goldPillR = new RectInt(goldLeftX, 8, gw, 19);
+            xr = goldLeftX - 4;
 
-            string pStr = provision + "/" + provisionCap;
-            int pw = Game2DJpFont.Width("物資") + 4 + Game2DJpFont.Width(pStr) + 14;
-            xr -= pw;
-            p.DrawK5bFrame(xr, 8, pw, 19, Game2DKit.Off, Game2DKit.K5bGoldMid, shadow: true);
-            int lx = xr + 7;
-            lx += Game2DJpFont.Draw(p, "物資", lx, 11, Game2DKit.Dim) + 4;
-            Game2DJpFont.Draw(p, pStr, lx, 11, Game2DKit.Ink);
-            xr -= 4;
+            int dispProv = _refillFx.Active ? _refillFx.DisplaySup : provision;
+            int cw = Game2DShopRefillFx.DrawCompactCanisterPlate(dst, xr, 8, dispProv, provisionCap);
+            xr -= cw + 4;
 
             int maxLeftW = Mathf.Max(40, xr - (_shopHelpR.xMax + 5));
             if (!string.IsNullOrEmpty(adviceBanner))
@@ -463,26 +646,13 @@ namespace UI.Game2D
                 ax += Game2DJpFont.Draw(p, "ULTRA", ax, 11, AdviceInk) + 4;
                 Game2DJpFont.Draw(p, adv, ax, 11, Game2DKit.Ivory);
             }
-            else if (tab == TabShelf && !string.IsNullOrEmpty(kwLabel))
+            else if (tab == TabShelf && (lockedAxes != null || !string.IsNullOrEmpty(kwLabel)))
             {
-                int lockW = kwLocked ? 10 : 0;
-                const int HelpExtra = 13; // 隙間 2px + 11px [?] チップ
-                int prefixW = Game2DJpFont.Width("出現") + 3 + lockW + HelpExtra + 12;
-                string kwText = Game2DJpFont.Clip(kwLabel, Mathf.Max(16, maxLeftW - prefixW));
-                int kwW = prefixW + Game2DJpFont.Width(kwText);
-                xr -= kwW;
-                _kwR = new RectInt(xr, 8, kwW, 19);
-                p.DrawK5bFrame(xr, 8, kwW, 19, Game2DKit.Off, _hoverKw ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid, shadow: true);
-                int kx = xr + 7;
-                kx += Game2DJpFont.Draw(p, "出現", kx, 11, Game2DKit.Dim) + 3;
-                if (kwLocked)
-                {
-                    p.LockIcon(kx + 1, 13, Game2DKit.Amber);
-                    kx += 10;
-                }
-                Game2DJpFont.Draw(p, kwText, kx, 11, kwLocked ? Game2DKit.Amber : Game2DKit.Ink);
-                _kwHelpR = new RectInt(_kwR.xMax - 15, _kwR.y + 3, 11, 12);
-                p.HelpChip(_kwHelpR, _hoverKwHelp);
+                Game2DMapInstruments.DrawMetaBoardAxisRack(
+                    dst, xr, 8, lockedAxes, kwLocked,
+                    _hoverKw ? _hoverKwSlot : -1,
+                    _hoverKwHelp,
+                    out _kwR, out _kwHelpR, out _kwSlotOriginX);
             }
             else if (tab == TabCards)
             {
@@ -492,7 +662,7 @@ namespace UI.Game2D
                 int dw = Game2DJpFont.Width("山札") + 4 + Game2DJpFont.Width(dVal) + 14;
                 xr -= dw;
                 _deckPillR = new RectInt(xr, 8, dw, 19);
-                p.DrawK5bFrame(xr, 8, dw, 19, Game2DKit.Off, _hoverDeck ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid, shadow: true);
+                p.DrawK5bFrame(xr, 8, dw, 19, new Color32(26, 22, 20, 255), _hoverDeck ? Game2DKit.K5bAmberHi : Game2DKit.K5bGoldMid, shadow: true);
                 int dx = xr + 7;
                 dx += Game2DJpFont.Draw(p, "山札", dx, 11, Game2DKit.Dim) + 4;
                 Game2DJpFont.Draw(p, dVal, dx, 11, deckCol);
@@ -501,7 +671,7 @@ namespace UI.Game2D
 
         // ── タブ 0: 棚 (上段: 秘宝 6 / 下段: 消耗品 3 + 賽 1 + 素材 1 + 補給 1・縦仕切りなし) ──
 
-        private bool DrawShelf(KitPix p, int glintTick)
+        private bool DrawShelf(KitPix p, int glintTick, bool recordHits)
         {
             bool glint = false;
             // 段見出し (壁板に馴染むドロップシャドウ付き・暗い木壁上でも視認できる明度)
@@ -530,7 +700,7 @@ namespace UI.Game2D
                 int tagY = e.row == 0 ? 81 : 159;
 
                 var hitR = new RectInt(cellX, e.row == 0 ? 40 : 116, CellW, e.row == 0 ? 58 : 60);
-                _itemR.Add(hitR);
+                if (recordHits) _itemR.Add(hitR);
 
                 bool isSel = i == sel;
                 bool isFocus = i == focus;
@@ -539,7 +709,7 @@ namespace UI.Game2D
 
                 int ix = cx - 16;
                 int iy = shelfY - 31 - (lift ? 2 : 0);
-                _itemFxR.Add(new RectInt(ix, iy, 32, 32));
+                if (recordHits) _itemFxR.Add(new RectInt(ix, iy, 32, 32));
 
                 if (!e.soldOut)
                 {
@@ -562,7 +732,7 @@ namespace UI.Game2D
                     if (!string.IsNullOrEmpty(e.badgeText) && e.col == 5 && e.row == 1)
                     {
                         int bw = Game2DJpFont.Width(e.badgeText) + 6;
-                        int bx = 450 - bw;
+                        int bx = 445 - bw;
                         p.Box(bx, 105, bw, 13, new Color32(22, 18, 16, 255), Game2DKit.K5bGoldDim);
                         Game2DJpFont.Draw(p, e.badgeText, bx + 3, 106, e.disabled ? Game2DKit.Dim : Game2DKit.Amber);
                     }
@@ -588,7 +758,7 @@ namespace UI.Game2D
 
         // ── タブ 1: カード (報酬提示カードと同一フレーム・A-5 / A-6) ──
 
-        private bool DrawCards(KitPix p, int glintTick)
+        private bool DrawCards(KitPix p, int glintTick, bool recordHits)
         {
             bool glint = false;
             // B-4: 木壁上で読める明色 + 暗縁影
@@ -615,11 +785,14 @@ namespace UI.Game2D
                 int cx = cx0 + CW / 2;
                 bool isSel = i == sel;
                 bool isFocus = i == focus;
-                // A-6: 確定選択 (isSel) のみ持ち上げ・金枠・▼・黄値札。ホバーのみは控えめな細枠プレビュー
+                // A-6: 確定選択 (isSel) のみ持ち上げ・金枠・▼・磨き真鍮値札。ホバーのみは控えめな細枠プレビュー
                 int cy0 = 52 - (isSel && !c.soldOut ? 3 : 0);
 
-                _itemR.Add(new RectInt(cx0, 48, CW, 126));
-                _itemFxR.Add(new RectInt(cx0, cy0, CW, CH));
+                if (recordHits)
+                {
+                    _itemR.Add(new RectInt(cx0, 48, CW, 126));
+                    _itemFxR.Add(new RectInt(cx0, cy0, CW, CH));
+                }
 
                 if (c.soldOut)
                 {
@@ -762,6 +935,13 @@ namespace UI.Game2D
         private bool DrawDetailBottomBay(KitPix p, int focusIdx, int glintTick)
         {
             _descToggleR = default;
+            if (tab == TabShelf && focusIdx >= 0 && focusIdx < shelfItems.Count
+                && shelfItems[focusIdx].actionId == ActionPack && !shelfItems[focusIdx].soldOut)
+            {
+                DrawProvisionDetailBottomBay(p);
+                return false;
+            }
+
             string name = "", axis = null, kindLabel = "", priceStr = "", desc = "", simpleDesc = null;
             ItemRarity? rarity = null;
             bool soldOut = false, disabled = false;
@@ -878,6 +1058,89 @@ namespace UI.Game2D
             return glint;
         }
 
+        /// <summary>物資の包選択時の専用詳細ベイ (v9/v10 確定: 左 Plan B 数量ステッパー + 右 ミニバー無しのクリーン数値予報)。</summary>
+        private void DrawProvisionDetailBottomBay(KitPix p)
+        {
+            const int DX = 16, DY = 176, DW = 448, DH = 58;
+            p.DrawK5bFrame(DX, DY, DW, DH, Game2DKit.OffBody, Game2DKit.K5bGoldMid, shadow: true);
+
+            // ヘッダ: 物資の包 | 補給・単価 NG   残M包
+            Game2DJpFont.Draw(p, "物資の包", DX + 10, DY + 3, Game2DGaugeArt.Gold2);
+            string stockS = "残" + provisionPacksLeft + "包";
+            int stockW = Game2DJpFont.Width(stockS);
+            Game2DJpFont.Draw(p, stockS, DX + DW - 10 - stockW, DY + 3, Game2DGaugeArt.Gold);
+            string unitS = "補給・単価" + provisionUnitPrice + "G";
+            Game2DJpFont.Draw(p, unitS, DX + DW - 10 - stockW - 10 - Game2DJpFont.Width(unitS), DY + 3, Game2DGaugeArt.DimC);
+            p.Rect(DX + 10, DY + 15, DW - 20, 1, Game2DKit.K5bGoldDim);
+
+            int dispProv = _refillFx.Active ? _refillFx.FromSup : provision;
+            int dispCap = _refillFx.Active ? _refillFx.Cap : provisionCap;
+            int dispCoins = _refillFx.Active ? _refillFx.GoldBefore : coins;
+            int maxBuy = _refillFx.Active ? Mathf.Max(1, _refillFx.BoughtCount) : ProvisionMaxBuy;
+            int effQty = _refillFx.Active ? _refillFx.BoughtCount : EffectiveProvisionQty();
+            bool fullNow = !_refillFx.Active && dispProv >= dispCap && dispCap > 0;
+            bool noGold = !_refillFx.Active && !fullNow && dispCoins < provisionUnitPrice;
+
+            // 左カラム: 簡潔説明 + Plan B 数量ステッパー (`購入数 [−] [N包] [+] [最大]`)
+            if (fullNow)
+                Game2DJpFont.Draw(p, "※ 物資は満タンのため買えない", DX + 10, DY + 19, Game2DGaugeArt.RedHi);
+            else if (noGold)
+                Game2DJpFont.Draw(p, "※ 所持金が足りない（単価 " + provisionUnitPrice + "G）", DX + 10, DY + 19, Game2DGaugeArt.RedHi);
+            else
+                Game2DJpFont.Draw(p, "1包につき物資を" + ItemSystem.Shop.ShopManager.ProvisionPackAmount + "補給（上限 " + dispCap + "）", DX + 10, DY + 19, Game2DGaugeArt.Bone);
+
+            string activePress = Time.unscaledTime < _pressStepperUntil ? _pressStepper : null;
+            Game2DShopRefillFx.DrawCompactProvisionStepper(
+                p, DX + 10, DY + 34, dispProv, dispCap, effQty, maxBuy,
+                _hoverStepper, activePress, out _stepDecR, out _stepIncR, out _stepMaxR);
+
+            // 中央仕切り線
+            p.Rect(238, DY + 19, 1, 34, new Color32(62, 50, 34, 255));
+
+            // 右カラム: ミニバー無し・ユーザー 10×14 キャニスター + 購入前後数値 + 合計/残金
+            Game2DGaugeArt.DrawProvisionCanister(p, 248, DY + 18, dispProv <= 0);
+            int tx = 262;
+            if (fullNow)
+            {
+                string curS = dispProv.ToString();
+                tx += Game2DJpFont.Draw(p, curS, tx, DY + 20, Game2DGaugeArt.Gold2);
+                Game2DJpFont.Draw(p, "/" + dispCap, tx, DY + 20, Game2DGaugeArt.DimC);
+                string fullLbl = "満タン";
+                Game2DJpFont.Draw(p, fullLbl, 454 - Game2DJpFont.Width(fullLbl), DY + 20, Game2DGaugeArt.Gold2);
+                string remLbl = "残 " + dispCoins + "G";
+                Game2DJpFont.Draw(p, remLbl, 454 - Game2DJpFont.Width(remLbl), DY + 38, Game2DGaugeArt.DimC);
+            }
+            else
+            {
+                int afterSup = _refillFx.Active ? _refillFx.ToSup : Mathf.Min(dispCap, dispProv + effQty * ItemSystem.Shop.ShopManager.ProvisionPackAmount);
+                int totalCost = _refillFx.Active ? _refillFx.TotalCost : effQty * provisionUnitPrice;
+                int remGold = Mathf.Max(0, dispCoins - totalCost);
+
+                string curS = dispProv.ToString();
+                tx += Game2DJpFont.Draw(p, curS, tx, DY + 20, Game2DGaugeArt.Bone) + 3;
+                // 5px 右向き矢印 `→`
+                p.Rect(tx, DY + 26, 5, 1, Game2DGaugeArt.DimC);
+                p.Set(tx + 3, DY + 25, Game2DGaugeArt.DimC);
+                p.Set(tx + 3, DY + 27, Game2DGaugeArt.DimC);
+                tx += 8;
+
+                string afterS = afterSup.ToString();
+                tx += Game2DJpFont.Draw(p, afterS, tx, DY + 20, effQty > 0 ? GreenHi : Game2DGaugeArt.DimC);
+                Game2DJpFont.Draw(p, "/" + dispCap, tx, DY + 20, Game2DGaugeArt.DimC);
+
+                if (effQty > 0)
+                {
+                    string gainS = "+" + (afterSup - dispProv);
+                    Game2DJpFont.Draw(p, gainS, 454 - Game2DJpFont.Width(gainS), DY + 20, GreenHi);
+                }
+
+                Game2DJpFont.Draw(p, "計", 248, DY + 38, Game2DGaugeArt.DimC);
+                Game2DJpFont.Draw(p, totalCost + "G", 264, DY + 38, effQty > 0 ? Game2DGaugeArt.Gold : Game2DGaugeArt.RedHi);
+                string remS = "残 " + remGold + "G";
+                Game2DJpFont.Draw(p, remS, 454 - Game2DJpFont.Width(remS), DY + 38, Game2DGaugeArt.DimC);
+            }
+        }
+
         // ── 最下段ボタン帯 ──
 
         private string ResolveButtonValue(ActionBtn b)
@@ -888,7 +1151,14 @@ namespace UI.Game2D
             {
                 if (sel < 0 || sel >= shelfItems.Count) return null;
                 var e = shelfItems[sel];
-                return e.soldOut ? null : (!string.IsNullOrEmpty(e.detailPriceText) ? e.detailPriceText : e.priceText);
+                if (e.soldOut) return null;
+                if (e.actionId == ActionPack)
+                {
+                    if (_refillFx.Active) return _refillFx.TotalCost + "G";
+                    int effQty = EffectiveProvisionQty();
+                    return (effQty > 0 ? effQty * provisionUnitPrice : provisionUnitPrice) + "G";
+                }
+                return !string.IsNullOrEmpty(e.detailPriceText) ? e.detailPriceText : e.priceText;
             }
             if (tab == TabCards)
             {
@@ -906,7 +1176,13 @@ namespace UI.Game2D
             if (b.disabled) return true;
             if (!b.selValue) return false;
             if (tab == TabShelf)
-                return sel < 0 || sel >= shelfItems.Count || shelfItems[sel].disabled || shelfItems[sel].soldOut;
+            {
+                if (sel < 0 || sel >= shelfItems.Count) return true;
+                var e = shelfItems[sel];
+                if (e.soldOut) return true;
+                if (e.actionId == ActionPack) return ProvisionMaxBuy <= 0;
+                return e.disabled;
+            }
             if (tab == TabCards)
                 return sel < 0 || sel >= cardItems.Count || cardItems[sel].disabled || cardItems[sel].soldOut;
             return sel < 0 || sel >= sellItems.Count;
@@ -914,7 +1190,7 @@ namespace UI.Game2D
 
         private void DrawBottomButtons(KitPix p)
         {
-            const int BY = 236, BH = 23, Gap = 5;
+            const int BY = 236, BH = 23, Gap = 4;
             int n = buttons.Count;
             var widths = new int[n];
             var vals = new string[n];
@@ -925,7 +1201,7 @@ namespace UI.Game2D
                 int iconW = b.rerollMark ? Game2DModal.MarkW(Game2DModal.MarkReroll) + 3 : 0;
                 int lw = string.IsNullOrEmpty(b.label) ? 0 : Game2DJpFont.Width(b.label);
                 int vw = string.IsNullOrEmpty(vals[i]) ? 0 : 5 + Game2DJpFont.Width(vals[i]);
-                widths[i] = Mathf.Max(b.primary ? 68 : 56, iconW + lw + vw + 18);
+                widths[i] = Mathf.Max(b.primary ? 66 : 44, iconW + lw + vw + 14);
                 _btnR.Add(default);
             }
 
@@ -940,8 +1216,8 @@ namespace UI.Game2D
             for (int i = n - 1; i >= 0; i--)
             {
                 if (buttons[i].left) continue;
-                // 有料リロール群 (rerollMark) と主ボタン (買う/売る) の間に広めの隙間を空けて誤クリックを防ぐ
-                if (prevWasPrimary && buttons[i].rerollMark) rx -= 10;
+                // 有料リロール群 (rerollMark) と主ボタン (買う/売る) の間に広めの隙間 (9px) を空けて誤クリックを防ぐ
+                if (prevWasPrimary && buttons[i].rerollMark) rx -= 9;
                 rx -= widths[i];
                 _btnR[i] = new RectInt(rx, BY, widths[i], BH);
                 rx -= Gap;
@@ -1051,54 +1327,8 @@ namespace UI.Game2D
         private static bool DrawPriceTag(KitPix p, int cx, int y, int maxW, string priceText, ItemRarity? rarity,
             bool selected, bool hovered, bool disabled, bool soldOut, int glintTick)
         {
-            const int TagH = 15;
-            string txt = priceText ?? "";
-            int gemW = (rarity.HasValue && !soldOut) ? 10 : 0;
-            int gap = gemW > 0 ? 3 : 0;
-            int maxTxtW = Mathf.Max(14, maxW - gemW - gap - 8);
-            txt = Game2DJpFont.Clip(txt, maxTxtW);
-            int tw = Game2DJpFont.Width(txt);
-            int innerW = gemW + gap + tw;
-            int w = Mathf.Min(maxW, innerW + (innerW + 10 <= maxW ? 10 : 8));
-            int x = cx - w / 2;
-
-            if (soldOut)
-            {
-                p.Box(x, y, w, TagH, new Color32(20, 16, 15, 255), new Color32(46, 38, 32, 255));
-                Game2DJpFont.Draw(p, txt, cx - tw / 2, y + 2, Game2DKit.Faint);
-                return false;
-            }
-
-            Color32 txtCol;
-            if (selected && !disabled)
-            {
-                p.Box(x, y, w, TagH, Game2DKit.Gold, Game2DKit.PlateEdge);
-                p.Rect(x + 1, y + 1, w - 2, 1, Game2DKit.K5bAmberHi);
-                p.Rect(x + 1, y + TagH - 2, w - 2, 1, Game2DKit.Khaki);
-                txtCol = Game2DKit.Dark;
-            }
-            else
-            {
-                var body = disabled ? new Color32(24, 20, 17, 255) : hovered ? new Color32(40, 32, 24, 255) : new Color32(34, 27, 21, 255);
-                var rim = disabled ? new Color32(72, 62, 52, 255) : hovered ? Game2DKit.K5bGoldMid : new Color32(112, 92, 62, 255);
-                var bot = new Color32(26, 20, 16, 255);
-                p.Box(x, y, w, TagH, body, Game2DKit.PlateEdge);
-                p.Rect(x + 1, y + 1, w - 2, 1, rim);
-                p.Rect(x + 1, y + TagH - 2, w - 2, 1, bot);
-                p.Rect(x + 1, y + 1, 1, TagH - 2, rim);
-                p.Rect(x + w - 2, y + 1, 1, TagH - 2, bot);
-                txtCol = disabled ? BtnDisabledInk : Game2DKit.Gold;
-            }
-
-            // 値札上端の真鍮ピン 1px
-            p.Set(cx, y, selected ? Game2DKit.K5bGoldHi : Game2DKit.K5bGoldMid);
-
-            int sx = x + (w - innerW) / 2;
-            bool glint = false;
-            if (gemW > 0)
-                glint = DrawGem2x2(p, sx, y + 2, rarity.Value, disabled, selected && !disabled, glintTick);
-            Game2DJpFont.Draw(p, txt, sx + gemW + gap, y + 2, txtCol);
-            return glint;
+            return Game2DShopRefillFx.DrawBrassPricePlaque(
+                p, cx, y, maxW, priceText, rarity, selected, hovered, disabled, soldOut, glintTick, DrawGem2x2);
         }
 
         private static void DrawTextShadow(KitPix p, string s, int x, int y, Color32 col)
@@ -1262,6 +1492,48 @@ namespace UI.Game2D
         private bool StepFx()
         {
             bool dirty = false;
+            float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+
+            // 1) 物資補給モノリシックゲージ高速演出
+            if (_refillFx.Active)
+            {
+                _refillFx.Step(dt);
+                _goldDrum.Step(dt, _refillFx.DisplayGold);
+                dirty = true;
+            }
+            else
+            {
+                int goldTarget = coins;
+                if (_sellT0 >= 0f)
+                {
+                    int got = SellArrived(out _);
+                    goldTarget = _sellGoldBefore + (_sellCoins > 0 ? _sellGain * got / _sellCoins : _sellGain);
+                }
+                else if (_buyT0 >= 0f && BuyTick < BuyFxLen && _buySpent > 0)
+                {
+                    goldTarget = _buyGoldBefore - Mathf.Min(_buySpent, (BuyTick + 1) * Mathf.Max(1, (_buySpent + 7) / 8));
+                }
+                if (_goldDrum.Step(dt, goldTarget)) dirty = true;
+            }
+
+            // 2) 品棚 ⇔ カード棚 0.20s 水平木製屋台パン
+            if (_panActive)
+            {
+                _panT += dt;
+                if (_panT >= PanDur) { _panActive = false; _panT = 0f; }
+                dirty = true;
+            }
+
+            // 3) 25fps ランタン呼吸光 & 浮遊矢印明滅ティック
+            int animTick = Mathf.FloorToInt(Time.unscaledTime * 25f);
+            if (animTick != _animTickSeen) { _animTickSeen = animTick; dirty = true; }
+
+            if (_pressStepper != null && Time.unscaledTime >= _pressStepperUntil)
+            {
+                _pressStepper = null;
+                dirty = true;
+            }
+
             if (_buyT0 >= 0f)
             {
                 int t = BuyTick;
@@ -1382,8 +1654,21 @@ namespace UI.Game2D
             _lastPointerInside = inside;
             if (inside) _lastPointerLocal = local;
 
-            int ht = -1, hi = -1, hb = -1;
-            bool hkw = false, hdk = false, hdt = false, hsh = false, hkh = false;
+            // 物資補給演出中のクリックはスキップ (0.16s 経過後) のみ受理し背後の誤操作を防ぐ
+            if (_refillFx.Active)
+            {
+                if (inside && click && _refillFx.CanSkip)
+                {
+                    _refillFx.Skip();
+                    _goldDrum.SyncImmediate(coins);
+                    return true;
+                }
+                return false;
+            }
+
+            int hi = -1, hb = -1, hkwSlot = -1;
+            bool hkw = false, hdk = false, hdt = false, hsh = false, hkh = false, harr = false;
+            string hst = null;
             string tm = null;
             RectInt ta = default;
 
@@ -1391,10 +1676,18 @@ namespace UI.Game2D
             {
                 hsh = Hit(local, _shopHelpR);
                 hkh = Hit(local, _kwHelpR);
-                for (int i = 0; i < _tabR.Count; i++) if (Hit(local, _tabR[i])) { ht = i; break; }
+                harr = Hit(local, _arrowR);
+                if (Hit(local, _stepDecR)) hst = "dec";
+                else if (Hit(local, _stepIncR)) hst = "inc";
+                else if (Hit(local, _stepMaxR)) hst = "max";
                 for (int i = 0; i < _itemR.Count; i++) if (Hit(local, _itemR[i])) { hi = i; break; }
                 for (int i = 0; i < _btnR.Count; i++) if (Hit(local, _btnR[i])) { hb = i; break; }
                 hkw = Hit(local, _kwR);
+                if (hkw && _kwSlotOriginX >= 0 && local.y >= _kwR.y + 2 && local.y < _kwR.y + 17)
+                {
+                    int relX = Mathf.FloorToInt(local.x) - _kwSlotOriginX;
+                    if (relX >= 0 && relX < 4 * 17 && (relX % 17) < 16) hkwSlot = relX / 17;
+                }
                 hdk = Hit(local, _deckPillR);
                 hdt = Hit(local, _descToggleR);
                 tm = TermText.At(_termHits, Mathf.FloorToInt(local.x), Mathf.FloorToInt(local.y), out ta);
@@ -1406,13 +1699,15 @@ namespace UI.Game2D
                     _suppressHoverUntilMove = false;
             }
 
-            bool dirty = ht != _hoverTab || hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hdk != _hoverDeck || hdt != _hoverDescToggle || hsh != _hoverShopHelp || hkh != _hoverKwHelp || tm != _termHover;
+            bool dirty = hi != _hoverItem || hb != _hoverBtn || hkw != _hoverKw || hkwSlot != _hoverKwSlot
+                      || hdk != _hoverDeck || hdt != _hoverDescToggle || hsh != _hoverShopHelp || hkh != _hoverKwHelp
+                      || harr != _hoverArrow || hst != _hoverStepper || tm != _termHover;
             if (hi >= 0 && hi != _hoverItem && !_suppressHoverUntilMove)
             {
                 Game2DSfx.Play("ui_hover", 0.65f);
                 if (_showDialogue) { _showDialogue = false; dirty = true; }
             }
-            else if ((ht >= 0 && ht != _hoverTab) || (hdk && !_hoverDeck) || (hdt && !_hoverDescToggle) || (hsh && !_hoverShopHelp) || (hkh && !_hoverKwHelp) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
+            else if ((harr && !_hoverArrow) || (hst != null && hst != _hoverStepper) || (hdk && !_hoverDeck) || (hdt && !_hoverDescToggle) || (hsh && !_hoverShopHelp) || (hkh && !_hoverKwHelp) || (hb >= 0 && hb != _hoverBtn && hb < buttons.Count && !IsButtonDisabled(buttons[hb])))
             {
                 Game2DSfx.Play("ui_hover", 0.7f);
             }
@@ -1422,14 +1717,16 @@ namespace UI.Game2D
                 dirty = true;
             }
 
-            _hoverTab = ht;
             _hoverItem = hi;
             _hoverBtn = hb;
             _hoverKw = hkw;
+            _hoverKwSlot = hkwSlot;
             _hoverDeck = hdk;
             _hoverDescToggle = hdt;
             _hoverShopHelp = hsh;
             _hoverKwHelp = hkh;
+            _hoverArrow = harr;
+            _hoverStepper = hst;
             _termHover = tm;
             _termHoverAt = ta;
 
@@ -1468,15 +1765,30 @@ namespace UI.Game2D
                 return true;
             }
 
-            // タブ切替
-            if (ht >= 0)
+            // 浮遊ゴールド矢印 (▶ 札 / ◀ 品) で品棚 ⇔ カード棚を水平パン切替
+            if (harr)
             {
                 ResetDoubleClick();
-                if (ht != tab)
-                {
-                    Game2DSfx.Play("ui_tab");
-                    onTab?.Invoke(ht);
-                }
+                int nextTab = tab == TabShelf ? TabCards : TabShelf;
+                Game2DSfx.Play("ui_tab");
+                onTab?.Invoke(nextTab);
+                return true;
+            }
+
+            // Plan B 物資まとめ買いステッパーボタン ([−] [+] [最大])
+            if (hst != null)
+            {
+                ResetDoubleClick();
+                SelectProvisionPackEntry();
+                _pressStepper = hst;
+                _pressStepperUntil = Time.unscaledTime + 0.10f;
+                int maxBuy = ProvisionMaxBuy;
+                if (maxBuy <= 0) { Game2DSfx.Error(); return true; }
+                int before = EffectiveProvisionQty();
+                if (hst == "dec") provisionQty = Mathf.Max(1, before - 1);
+                else if (hst == "inc") provisionQty = Mathf.Min(maxBuy, before + 1);
+                else if (hst == "max") provisionQty = maxBuy;
+                Game2DSfx.Play(provisionQty != before ? "ui_click" : "ui_hover", 0.8f);
                 return true;
             }
 
@@ -1529,13 +1841,31 @@ namespace UI.Game2D
             return dirty;
         }
 
+        private void SelectProvisionPackEntry()
+        {
+            if (tab != TabShelf) return;
+            for (int i = 0; i < shelfItems.Count; i++)
+                if (shelfItems[i].actionId == ActionPack) { sel = i; _showDialogue = false; return; }
+        }
+
+        private bool IsProvisionDetailActive()
+        {
+            if (tab != TabShelf || _showDialogue) return false;
+            int f = FocusIndex;
+            return f >= 0 && f < shelfItems.Count && shelfItems[f].actionId == ActionPack && !shelfItems[f].soldOut;
+        }
+
         public static bool IsTradeAction(string action)
             => action == "buy" || action == "buy_card" || action == "sell";
 
         private bool IsEntryDoubleClickable(int idx)
         {
             if (tab == TabShelf && idx >= 0 && idx < shelfItems.Count)
-                return !shelfItems[idx].disabled && !shelfItems[idx].soldOut;
+            {
+                var e = shelfItems[idx];
+                if (e.actionId == ActionPack) return !e.soldOut && ProvisionMaxBuy > 0;
+                return !e.disabled && !e.soldOut;
+            }
             if (tab == TabCards && idx >= 0 && idx < cardItems.Count)
                 return !cardItems[idx].disabled && !cardItems[idx].soldOut;
             return false;
@@ -1545,24 +1875,35 @@ namespace UI.Game2D
         {
             bool dirty = StepFx();
 
+            // 物資補給演出中のキー入力はスキップのみ受理する
+            if (_refillFx.Active)
+            {
+                bool skipKey = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return)
+                            || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Escape);
+                if (Input.GetKeyDown(KeyCode.Space)) GameLoop.GameManager.ScreenUsedSpaceFrame = Time.frameCount;
+                if (skipKey && _refillFx.CanSkip)
+                {
+                    _refillFx.Skip();
+                    _goldDrum.SyncImmediate(coins);
+                    return true;
+                }
+                return dirty;
+            }
+
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 ResetDoubleClick();
                 Game2DSfx.Play("ui_click");
-                onAction?.Invoke("leave", sel);
+                onAction?.Invoke(tab == TabSell ? "close_sell" : "leave", sel);
                 return true;
             }
 
-            if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.E))
+            // Tab / E / Q: 品棚 ⇔ カード棚の水平パン切替 (売却中は元の棚へ戻る)
+            if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Q))
             {
                 Game2DSfx.Play("ui_tab");
-                onTab?.Invoke((tab + 1) % 3);
-                return true;
-            }
-            if (Input.GetKeyDown(KeyCode.Q))
-            {
-                Game2DSfx.Play("ui_tab");
-                onTab?.Invoke((tab + 2) % 3);
+                if (tab == TabSell) onAction?.Invoke("close_sell", sel);
+                else onTab?.Invoke(tab == TabShelf ? TabCards : TabShelf);
                 return true;
             }
             if (Input.GetKeyDown(KeyCode.V))
@@ -1570,6 +1911,37 @@ namespace UI.Game2D
                 ItemCardInfo.ToggleSimpleDescMode();
                 Game2DSfx.Play("ui_click");
                 return true;
+            }
+
+            // Plan B 物資数量ステッパー: キーボード (-/+, [/]) および詳細ベイ・物資の包ホバー中のホイール操作
+            if (IsProvisionDetailActive())
+            {
+                int delta = 0;
+                if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus) || Input.GetKeyDown(KeyCode.LeftBracket)) delta = -1;
+                else if (Input.GetKeyDown(KeyCode.Plus) || Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus) || Input.GetKeyDown(KeyCode.RightBracket)) delta = 1;
+                else if (_lastPointerInside && (Hit(_lastPointerLocal, _bottomBayR) || (_hoverItem >= 0 && _hoverItem < shelfItems.Count && shelfItems[_hoverItem].actionId == ActionPack)))
+                {
+                    float scroll = Input.mouseScrollDelta.y;
+                    if (scroll > 0.05f) delta = 1;
+                    else if (scroll < -0.05f) delta = -1;
+                }
+                if (delta != 0)
+                {
+                    int maxBuy = ProvisionMaxBuy;
+                    if (maxBuy > 0)
+                    {
+                        SelectProvisionPackEntry();
+                        int before = EffectiveProvisionQty();
+                        provisionQty = Mathf.Clamp(before + delta, 1, maxBuy);
+                        if (provisionQty != before)
+                        {
+                            _pressStepper = delta > 0 ? "inc" : "dec";
+                            _pressStepperUntil = Time.unscaledTime + 0.08f;
+                            Game2DSfx.Play("ui_click", 0.8f);
+                            return true;
+                        }
+                    }
+                }
             }
 
             bool lf = Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A);

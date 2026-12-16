@@ -160,6 +160,69 @@ namespace UI.Game2D
         private Color32[] _bgCache;
         private string _bgCacheKey;
         private KitPix _offCard;
+        private int _animTickSeen = -1;
+
+        // ── 儀式 3 (山札除去: 裁断＆2×2 Bayer 焚き火焼却) / 儀式 4 (カード強化: 収束融合＆翡翠刻印) ──
+        private sealed class RemoveCeremonyState
+        {
+            public bool Active;
+            public float Elapsed;
+            public int DeckIndex;
+            public string CardId, DisplayName;
+            public TerminalDef Def;
+            public RectInt SrcRect;
+            public bool SlashSfx, BurnSfx;
+            public KitPix CardBuf; // 72×68 クリーン単体カード (×N バッジなし)
+
+            public const float LiftEnd = 0.24f;
+            public const float SlashStart = 0.24f;
+            public const float BurnStart = 0.44f;
+            public const float BurnEnd = 1.04f;
+            public const float TotalDuration = 1.24f;
+            public const float SkipGrace = 0.15f;
+            public bool CanSkip => Active && Elapsed >= SkipGrace;
+
+            public void Reset()
+            {
+                Active = false;
+                Elapsed = 0f;
+                SlashSfx = BurnSfx = false;
+            }
+        }
+
+        private sealed class UpgradeCeremonyState
+        {
+            public bool Active;
+            public float Elapsed;
+            public int DeckIndex;
+            public string CardId, DisplayName;
+            public TerminalDef BeforeDef, AfterDef;
+            public string BeforeDesc, AfterDesc;
+            public bool[] DeltaMask;
+            public int MaterialsBefore, Cost;
+            public bool FuseSfx, SheenSfx;
+            public KitPix BeforeBuf, AfterBuf;
+
+            public const float FuseTime = 0.36f;
+            public const float TotalDuration = 1.28f;
+            public const float SkipGrace = 0.15f;
+            public bool CanSkip => Active && Elapsed >= SkipGrace;
+
+            public void Reset()
+            {
+                Active = false;
+                Elapsed = 0f;
+                FuseSfx = SheenSfx = false;
+            }
+        }
+
+        private readonly RemoveCeremonyState _removeCeremony = new RemoveCeremonyState();
+        private readonly UpgradeCeremonyState _upgradeCeremony = new UpgradeCeremonyState();
+
+        /// <summary>EditMode テスト用: true の時は除去・強化儀式を挟まず即コールバックを呼ぶ (実行時既定 false)。</summary>
+        public bool InstantConfirmForTests;
+        /// <summary>QA / テスト用: 焚き火アニメーション時刻のオーバーライド。</summary>
+        public float? animTimeOverride;
 
         // ── 公開プロパティ (テスト・状態検査用) ──
         public Mode CurrentMode => _mode;
@@ -167,6 +230,10 @@ namespace UI.Game2D
         public int SelectedIndex => _sel;
         public int ScrollRow => _scrollRow;
         public bool IsPreviewingUpgrade => _previewingUpgrade;
+        public bool CeremonyActive => _removeCeremony.Active || _upgradeCeremony.Active;
+        public bool RemoveCeremonyActive => _removeCeremony.Active;
+        public bool UpgradeCeremonyActive => _upgradeCeremony.Active;
+        public float CeremonyElapsed => _removeCeremony.Active ? _removeCeremony.Elapsed : (_upgradeCeremony.Active ? _upgradeCeremony.Elapsed : 0f);
         public IReadOnlyList<CardGroup> AllGroups => _allGroups;
         public IReadOnlyList<CardGroup> FilteredGroups => _filtered;
         public CardGroup SelectedGroup => _sel >= 0 && _sel < _filtered.Count ? _filtered[_sel] : null;
@@ -176,7 +243,7 @@ namespace UI.Game2D
             ? (RectInt?)new RectInt(GridX0 - 4, GridY0 - 4, Cols * BattleLcdLayout.CardW + (Cols - 1) * GapX + 8, VisibleRows * BattleLcdLayout.CardH + GapY + 8)
             : null;
 
-        /// <summary>新規表示時にタブ・スクロール・選択・プレビュー状態を初期化する。</summary>
+        /// <summary>新規表示時にタブ・スクロール・選択・プレビュー・儀式状態を初期化する。</summary>
         public void ResetView()
         {
             _kindTab = 0;
@@ -184,7 +251,38 @@ namespace UI.Game2D
             _sel = 0;
             _previewingUpgrade = false;
             _previewCardId = null;
+            _animTickSeen = -1;
+            _removeCeremony.Reset();
+            _upgradeCeremony.Reset();
             ClearHoverAndDrag();
+        }
+
+        /// <summary>QA・テスト用: 指定インデックスのカードで山札除去儀式を即開始する。</summary>
+        public void DebugStartRemoveCeremony(int filteredIdx = 0)
+        {
+            if (_filtered.Count == 0) return;
+            _sel = Mathf.Clamp(filteredIdx, 0, _filtered.Count - 1);
+            _upgradeCeremony.Reset();
+            BeginRemoveCeremony(_filtered[_sel], playSfx: false);
+        }
+
+        /// <summary>QA・テスト用: 指定インデックスのカードで強化融合儀式を即開始する。</summary>
+        public void DebugStartUpgradeCeremony(int filteredIdx = 0)
+        {
+            if (_filtered.Count == 0) return;
+            _sel = Mathf.Clamp(filteredIdx, 0, _filtered.Count - 1);
+            _previewingUpgrade = true;
+            _previewCardId = _filtered[_sel].id;
+            _removeCeremony.Reset();
+            BeginUpgradeCeremony(_filtered[_sel], playSfx: false);
+        }
+
+        /// <summary>QA・テスト用: 再生中の除去/強化儀式の経過秒を直接設定する。</summary>
+        public void DebugSetCeremonyTime(float elapsedSec)
+        {
+            float clamped = Mathf.Max(0f, elapsedSec);
+            if (_removeCeremony.Active) _removeCeremony.Elapsed = clamped;
+            if (_upgradeCeremony.Active) _upgradeCeremony.Elapsed = clamped;
         }
 
         private void ClearHoverAndDrag()
@@ -555,22 +653,40 @@ namespace UI.Game2D
 
             BlitBackdrop(p);
 
-            if (_previewingUpgrade && _mode == Mode.RestUpgrade && SelectedGroup != null && SelectedGroup.upgradedDef != null)
+            if (_upgradeCeremony.Active)
+                DrawUpgradeCeremonyBackdropHeader(p);
+            else if (_previewingUpgrade && _mode == Mode.RestUpgrade && SelectedGroup != null && SelectedGroup.upgradedDef != null)
                 DrawUpgradePreview(p, SelectedGroup);
             else
                 DrawGridView(p);
 
-            return false;
+            return _backdropName == "rest_bg" || CeremonyActive;
         }
 
         public void DrawOverlay(KitPix p)
         {
+            if (_removeCeremony.Active)
+            {
+                DrawRemoveCeremonyOverlay(p);
+                return;
+            }
+            if (_upgradeCeremony.Active)
+            {
+                DrawUpgradeCeremonyOverlay(p);
+                return;
+            }
             if (!string.IsNullOrEmpty(_termHover))
                 TermText.Tip(p, _termHover, _termHoverAt, allowLeftClick: true);
         }
 
         private void BlitBackdrop(KitPix p)
         {
+            if (_backdropName == "rest_bg")
+            {
+                float animT = animTimeOverride ?? Time.unscaledTime;
+                Game2DRestFx.DrawPixelPerfectRestBg(p, animT, yLimit: H, drawEmbers: true, dimmedForDeck: true);
+                return;
+            }
             string key = _backdropName ?? "__scrim__";
             if (_bgCache == null || _bgCacheKey != key)
             {
@@ -1147,6 +1263,16 @@ namespace UI.Game2D
 
         public bool Pointer(Vector2 local, bool inside, bool click)
         {
+            if (CeremonyActive)
+            {
+                if (inside && click && CanSkipCeremony())
+                {
+                    SkipAndCompleteCeremony();
+                    return true;
+                }
+                return false;
+            }
+
             bool dirty = false;
 
             // スクロールバーのドラッグ継続
@@ -1313,6 +1439,29 @@ namespace UI.Game2D
 
         public bool Keys()
         {
+            // 1) 山札除去 / カード強化 儀式のフレーム進行 & スキップ
+            if (CeremonyActive)
+            {
+                bool skipKey = KeyDown(KeyCode.Return) || KeyDown(KeyCode.KeypadEnter)
+                            || KeyDown(KeyCode.Space) || KeyDown(KeyCode.Escape);
+                if (KeyDown(KeyCode.Space)) GameManager.ScreenUsedSpaceFrame = Time.frameCount;
+                if (skipKey && CanSkipCeremony())
+                {
+                    SkipAndCompleteCeremony();
+                    return true;
+                }
+                float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
+                StepActiveCeremony(dt, playSfx: true);
+                return true;
+            }
+
+            bool animDirty = false;
+            if (_backdropName == "rest_bg")
+            {
+                int tick = Mathf.FloorToInt(Time.unscaledTime * 25f);
+                if (tick != _animTickSeen) { _animTickSeen = tick; animDirty = true; }
+            }
+
             if (_previewingUpgrade)
             {
                 if (KeyDown(KeyCode.Escape) || KeyDown(KeyCode.Backspace))
@@ -1326,7 +1475,7 @@ namespace UI.Game2D
                     TriggerUpgradeConfirm();
                     return true;
                 }
-                return false;
+                return animDirty;
             }
 
             if (KeyDown(KeyCode.Escape))
@@ -1348,7 +1497,7 @@ namespace UI.Game2D
             if (KeyDown(KeyCode.Alpha3)) { Game2DSfx.Play("ui_tab"); SetKindTab(2); return true; }
             if (KeyDown(KeyCode.Alpha4)) { Game2DSfx.Play("ui_tab"); SetKindTab(3); return true; }
 
-            if (_filtered.Count == 0) return false;
+            if (_filtered.Count == 0) return animDirty;
 
             int next = _sel;
             if (KeyDown(KeyCode.LeftArrow) || KeyDown(KeyCode.A)) next = Mathf.Max(0, _sel - 1);
@@ -1373,7 +1522,7 @@ namespace UI.Game2D
                 TriggerPrimaryFromGrid();
                 return true;
             }
-            return false;
+            return animDirty;
         }
 
         private void TriggerBack()
@@ -1393,7 +1542,13 @@ namespace UI.Game2D
             }
             else if (_mode == Mode.ShopRemove || _mode == Mode.RestRemove || _mode == Mode.EventRemove)
             {
-                onRemove?.Invoke(g.firstDeckIndex, g.id);
+                bool allowed = g.canRemove && (_mode != Mode.ShopRemove || _coins >= _cost);
+                if (!allowed || InstantConfirmForTests)
+                {
+                    onRemove?.Invoke(g.firstDeckIndex, g.id);
+                    return;
+                }
+                BeginRemoveCeremony(g, playSfx: true);
             }
         }
 
@@ -1401,7 +1556,559 @@ namespace UI.Game2D
         {
             var g = SelectedGroup;
             if (g == null || _mode != Mode.RestUpgrade) return;
-            onUpgrade?.Invoke(g.firstDeckIndex, g.id);
+            if (_materials < _cost || g.upgradedDef == null || InstantConfirmForTests)
+            {
+                onUpgrade?.Invoke(g.firstDeckIndex, g.id);
+                return;
+            }
+            BeginUpgradeCeremony(g, playSfx: true);
+        }
+
+        // =====================================================================
+        //  儀式 3 (山札除去: 斜め裁断 + 2×2 Bayer 焚き火焼却) & 儀式 4 (カード強化融合)
+        // =====================================================================
+
+        private bool CanSkipCeremony()
+            => (_removeCeremony.Active && _removeCeremony.CanSkip) || (_upgradeCeremony.Active && _upgradeCeremony.CanSkip);
+
+        /// <summary>EditMode テスト・フレーム更新兼用: 儀式を dt 秒進め、完了したらコールバックを発火する。</summary>
+        public bool StepActiveCeremony(float dt, bool playSfx = true)
+        {
+            if (_removeCeremony.Active)
+            {
+                _removeCeremony.Elapsed += Mathf.Clamp(dt, 0f, 0.05f);
+                if (playSfx)
+                {
+                    if (!_removeCeremony.SlashSfx && _removeCeremony.Elapsed >= RemoveCeremonyState.SlashStart)
+                    {
+                        _removeCeremony.SlashSfx = true;
+                        Game2DSfx.Play("slash_swing", 0.85f, 1.15f);
+                        Game2DSfx.Play("hit_slash", 0.75f, 1.05f);
+                    }
+                    if (!_removeCeremony.BurnSfx && _removeCeremony.Elapsed >= RemoveCeremonyState.BurnStart)
+                    {
+                        _removeCeremony.BurnSfx = true;
+                        Game2DSfx.Play("flare_launch", 0.55f, 1.15f);
+                    }
+                }
+                if (_removeCeremony.Elapsed >= RemoveCeremonyState.TotalDuration)
+                {
+                    FinishRemoveCeremony();
+                    return true;
+                }
+                return false;
+            }
+            if (_upgradeCeremony.Active)
+            {
+                _upgradeCeremony.Elapsed += Mathf.Clamp(dt, 0f, 0.05f);
+                if (playSfx)
+                {
+                    if (!_upgradeCeremony.FuseSfx && _upgradeCeremony.Elapsed >= UpgradeCeremonyState.FuseTime)
+                    {
+                        _upgradeCeremony.FuseSfx = true;
+                        Game2DSfx.Play("charge_shield_crit", 0.85f, 1.15f);
+                    }
+                    if (!_upgradeCeremony.SheenSfx && _upgradeCeremony.Elapsed >= UpgradeCeremonyState.FuseTime + 0.18f)
+                    {
+                        _upgradeCeremony.SheenSfx = true;
+                        Game2DSfx.Play("decide", 0.68f, 1.22f);
+                    }
+                }
+                if (_upgradeCeremony.Elapsed >= UpgradeCeremonyState.TotalDuration)
+                {
+                    FinishUpgradeCeremony();
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
+        private void SkipAndCompleteCeremony()
+        {
+            if (_removeCeremony.Active) FinishRemoveCeremony();
+            else if (_upgradeCeremony.Active) FinishUpgradeCeremony();
+        }
+
+        private void FinishRemoveCeremony()
+        {
+            int idx = _removeCeremony.DeckIndex;
+            string cid = _removeCeremony.CardId;
+            _removeCeremony.Reset();
+            onRemove?.Invoke(idx, cid);
+        }
+
+        private void FinishUpgradeCeremony()
+        {
+            int idx = _upgradeCeremony.DeckIndex;
+            string cid = _upgradeCeremony.CardId;
+            _upgradeCeremony.Reset();
+            onUpgrade?.Invoke(idx, cid);
+        }
+
+        private void BeginRemoveCeremony(CardGroup g, bool playSfx)
+        {
+            if (g == null) return;
+            RectInt srcR = default;
+            for (int i = 0; i < _cardHitRects.Count; i++)
+                if (_cardHitRects[i].filtIdx == _sel) { srcR = _cardHitRects[i].rect; break; }
+            if (srcR.width <= 0)
+            {
+                int localIdx = Mathf.Clamp(_sel - _scrollRow * Cols, 0, PageSize - 1);
+                int col = localIdx % Cols, row = localIdx / Cols;
+                srcR = new RectInt(GridX0 + col * (BattleLcdLayout.CardW + GapX), GridY0 + row * (BattleLcdLayout.CardH + GapY), BattleLcdLayout.CardW, BattleLcdLayout.CardH);
+            }
+
+            if (_removeCeremony.CardBuf == null || _removeCeremony.CardBuf.w != BattleLcdLayout.CardW || _removeCeremony.CardBuf.h != BattleLcdLayout.CardH)
+                _removeCeremony.CardBuf = new KitPix(BattleLcdLayout.CardW, BattleLcdLayout.CardH);
+            else
+                _removeCeremony.CardBuf.Clear();
+
+            bool up = g.def != null && g.def.upgraded;
+            BattleCardVisual.DrawUnwiredCard(
+                _removeCeremony.CardBuf, 0, 0, g.def,
+                isFocus: false,
+                castDropShadow: false,
+                outerHighlight: null,
+                nameColOverride: up ? BattleCardVisual.UpGreen : (Color32?)null,
+                condColOverride: IsCondChangedFromBase(g.def) ? BattleCardVisual.UpGreenHi : (Color32?)null,
+                chargeColOverride: IsChargeCostChangedFromBase(g.def) ? BattleCardVisual.UpGreenHi : (Color32?)null,
+                fallbackName: g.displayName);
+
+            _removeCeremony.DeckIndex = g.firstDeckIndex;
+            _removeCeremony.CardId = g.id;
+            _removeCeremony.DisplayName = g.displayName;
+            _removeCeremony.Def = g.def;
+            _removeCeremony.SrcRect = srcR;
+            _removeCeremony.Elapsed = 0f;
+            _removeCeremony.SlashSfx = false;
+            _removeCeremony.BurnSfx = false;
+            _removeCeremony.Active = true;
+            if (playSfx) Game2DSfx.Play("ui_click", 0.9f, 1.08f);
+        }
+
+        private void BeginUpgradeCeremony(CardGroup g, bool playSfx)
+        {
+            if (g == null || g.upgradedDef == null) return;
+            int ow = BattleLcdLayout.CardW + OffPad * 2;
+            int oh = BattleLcdLayout.CardH + OffPad * 2;
+            if (_upgradeCeremony.BeforeBuf == null || _upgradeCeremony.BeforeBuf.w != ow || _upgradeCeremony.BeforeBuf.h != oh)
+                _upgradeCeremony.BeforeBuf = new KitPix(ow, oh);
+            else _upgradeCeremony.BeforeBuf.Clear();
+            if (_upgradeCeremony.AfterBuf == null || _upgradeCeremony.AfterBuf.w != ow || _upgradeCeremony.AfterBuf.h != oh)
+                _upgradeCeremony.AfterBuf = new KitPix(ow, oh);
+            else _upgradeCeremony.AfterBuf.Clear();
+
+            BattleCardVisual.DrawUnwiredCard(
+                _upgradeCeremony.BeforeBuf, OffPad, OffPad, g.def,
+                isFocus: false, castDropShadow: false, outerHighlight: null,
+                nameColOverride: null, condColOverride: null, chargeColOverride: null,
+                fallbackName: g.displayName);
+
+            bool condChanged = g.def != null && g.upgradedDef != null && g.def.cond != g.upgradedDef.cond;
+            bool chgChanged = g.def != null && g.upgradedDef != null && g.def.chargeCost != g.upgradedDef.chargeCost;
+            BattleCardVisual.DrawUnwiredCard(
+                _upgradeCeremony.AfterBuf, OffPad, OffPad, g.upgradedDef,
+                isFocus: false, castDropShadow: false,
+                outerHighlight: BattleCardVisual.UpGreen,
+                nameColOverride: BattleCardVisual.UpGreen,
+                condColOverride: condChanged ? BattleCardVisual.UpGreenHi : (Color32?)null,
+                chargeColOverride: chgChanged ? BattleCardVisual.UpGreenHi : (Color32?)null,
+                fallbackName: g.displayName + TerminalIds.UpgradeMark);
+
+            string beforeDesc = g.def != null ? (g.def.description ?? "") : "";
+            string afterDesc = g.upgradedDef != null ? (g.upgradedDef.description ?? "") : "";
+
+            _upgradeCeremony.DeckIndex = g.firstDeckIndex;
+            _upgradeCeremony.CardId = g.id;
+            _upgradeCeremony.DisplayName = g.displayName;
+            _upgradeCeremony.BeforeDef = g.def;
+            _upgradeCeremony.AfterDef = g.upgradedDef;
+            _upgradeCeremony.BeforeDesc = beforeDesc;
+            _upgradeCeremony.AfterDesc = afterDesc;
+            _upgradeCeremony.DeltaMask = BuildUpgradeHighlightMask(beforeDesc, afterDesc);
+            _upgradeCeremony.MaterialsBefore = _materials;
+            _upgradeCeremony.Cost = _cost;
+            _upgradeCeremony.Elapsed = 0f;
+            _upgradeCeremony.FuseSfx = false;
+            _upgradeCeremony.SheenSfx = false;
+            _upgradeCeremony.Active = true;
+            if (playSfx) Game2DSfx.Play("ui_click", 0.9f, 1.12f);
+        }
+
+        private void DrawRemoveCeremonyOverlay(KitPix p)
+        {
+            var fx = _removeCeremony;
+            if (!fx.Active || fx.CardBuf == null) return;
+
+            const int Cx = 240, Cy = 126;
+            const int Cw = BattleLcdLayout.CardW * 2; // 144
+            const int Ch = BattleLcdLayout.CardH * 2; // 136
+            float el = fx.Elapsed;
+
+            // 背景暗転 + 元スロット隠し
+            float dimS = Mathf.Clamp01(el / 0.20f) * 0.72f;
+            if (el > RemoveCeremonyState.TotalDuration - 0.16f)
+                dimS *= Mathf.Clamp01((RemoveCeremonyState.TotalDuration - el) / 0.16f);
+            Game2DRestFx.DimScreenBands(p, dimS, dimS, dimS, 0, H);
+            p.Rect(fx.SrcRect.x - 2, fx.SrcRect.y - 4, fx.SrcRect.width + 8, fx.SrcRect.height + 6, Game2DRestFx.Edge);
+
+            if (el < RemoveCeremonyState.LiftEnd)
+            {
+                // 1× → 2× (72×68 → 144×136) 中央へ浮上拡大
+                float u = Mathf.Clamp01(el / RemoveCeremonyState.LiftEnd);
+                float ease = 1f - (1f - u) * (1f - u);
+                int curW = Mathf.RoundToInt(BattleLcdLayout.CardW + BattleLcdLayout.CardW * ease);
+                int curH = Mathf.RoundToInt(BattleLcdLayout.CardH + BattleLcdLayout.CardH * ease);
+                int srcCx = fx.SrcRect.x + fx.SrcRect.width / 2;
+                int srcCy = fx.SrcRect.y + fx.SrcRect.height / 2;
+                int curCx = Mathf.RoundToInt(Mathf.Lerp(srcCx, Cx, ease));
+                int curCy = Mathf.RoundToInt(Mathf.Lerp(srcCy, Cy, ease));
+                int ox = curCx - curW / 2, oy = curCy - curH / 2;
+                p.Rect(ox - 2, oy - 2, curW + 4, curH + 4, Game2DRestFx.Edge);
+                BlitNearest(fx.CardBuf, p, ox, oy, curW, curH);
+                return;
+            }
+
+            // 2× カード (144×136) 斜め裁断 + 2 分割ドリフト + 厳密 2×2 Bayer 焚き火焼却
+            int dtSlash = Mathf.FloorToInt((el - RemoveCeremonyState.SlashStart) * 25f);
+            int shX = dtSlash == 1 ? -2 : (dtSlash == 2 ? 2 : 0);
+            int shY = dtSlash == 1 ? 1 : (dtSlash == 2 ? -1 : 0);
+
+            float burnProg = el >= RemoveCeremonyState.BurnStart
+                ? Mathf.Clamp01((el - RemoveCeremonyState.BurnStart) / (RemoveCeremonyState.BurnEnd - RemoveCeremonyState.BurnStart))
+                : 0f;
+            float splitSep = el >= RemoveCeremonyState.BurnStart
+                ? Mathf.Min(9f, (el - RemoveCeremonyState.BurnStart) * 18.75f)
+                : 0f;
+
+            int ox0 = Cx - Cw / 2 + shX;
+            int oy0 = Cy - Ch / 2 + shY;
+            var charCol = new Color32(46, 22, 20, 255);
+            var emberCol = new Color32(238, 92, 32, 255);
+
+            if (burnProg < 0.99f)
+            {
+                int srcW = fx.CardBuf.w, srcH = fx.CardBuf.h;
+                int dxNeg = -Mathf.RoundToInt(splitSep * 0.76f);
+                int dyNeg = -Mathf.RoundToInt(splitSep * 0.65f) - Mathf.RoundToInt(burnProg * 5f);
+                int dxPos = Mathf.RoundToInt(splitSep * 0.76f);
+                int dyPos = Mathf.RoundToInt(splitSep * 0.65f) + Mathf.RoundToInt(burnProg * 3f);
+                float front = burnProg * 108f;
+                bool cutFlash = el >= RemoveCeremonyState.SlashStart && el < RemoveCeremonyState.BurnStart + 0.08f;
+
+                for (int by = 0; by < Ch; by += 2)
+                {
+                    int sy = by >> 1;
+                    int sRow = (srcH - 1 - sy) * srcW;
+                    int bRow = (sy & 3) * 4;
+                    float cy2 = by + 1f;
+                    float yTerm = (cy2 - Ch * 0.5f) * 0.65f;
+                    for (int bx = 0; bx < Cw; bx += 2)
+                    {
+                        int sx = bx >> 1;
+                        var sc = fx.CardBuf.px[sRow + sx];
+                        if (sc.a < 128) continue;
+
+                        float cx2 = bx + 1f;
+                        float signedD = (cx2 - Cw * 0.5f) * 0.76f + yTerm;
+                        float absD = Mathf.Abs(signedD);
+                        int dstX = ((ox0 + bx + (signedD < 0f ? dxNeg : dxPos)) >> 1) << 1;
+                        int dstY = ((oy0 + by + (signedD < 0f ? dyNeg : dyPos)) >> 1) << 1;
+
+                        Color32 outCol;
+                        if (burnProg > 0f)
+                        {
+                            float wave = Mathf.Sin(cx2 * 0.14f + cy2 * 0.11f) * 5f + Mathf.Cos((cx2 - cy2) * 0.09f) * 4f;
+                            float margin = (absD + wave) - front;
+                            float bThr = (Game2DRestFx.Bayer4[bRow + (sx & 3)] - 7.5f) * 0.75f;
+                            if (margin < -6.0f + bThr) continue;
+                            if (margin < -1.5f + bThr) outCol = charCol;
+                            else if (margin < 2.2f + bThr) outCol = emberCol;
+                            else if (margin < 4.5f + bThr) outCol = ((sx + sy) & 1) != 0 ? Game2DRestFx.Gold2 : Game2DRestFx.WhiteGold;
+                            else outCol = (cutFlash && absD < 2.6f) ? Game2DRestFx.WhiteGold : new Color32(sc.r, sc.g, sc.b, 255);
+                        }
+                        else
+                        {
+                            outCol = (cutFlash && absD < 2.6f) ? Game2DRestFx.WhiteGold : new Color32(sc.r, sc.g, sc.b, 255);
+                        }
+
+                        if (dstY >= TopBarH + 2 && dstY + 1 < H)
+                            Game2DRestFx.Put2x(p, dstX >> 1, dstY >> 1, outCol);
+                    }
+                }
+            }
+
+            // 斜め鋼白フラッシュ一閃 (SlashStart .. +0.22s・カード中心 (Cx, Cy) 基準・ヘッダ帯へはみ出さない)
+            if (dtSlash >= 0 && dtSlash <= 5)
+            {
+                float uSl = dtSlash / 5f;
+                for (int step = -84; step <= 84; step += 2)
+                {
+                    float uP = (step + 84f) / 168f;
+                    if (Mathf.Abs(uP - uSl) > 0.30f && dtSlash < 3) continue;
+                    int sx = Mathf.RoundToInt(Cx - step * 0.84f);
+                    int sy = Mathf.RoundToInt(Cy + step * 0.80f);
+                    if (sy < TopBarH + 4 || sy >= H - 4) continue;
+                    if (dtSlash <= 2)
+                    {
+                        Game2DRestFx.Put2x(p, sx >> 1, sy >> 1, Game2DRestFx.WhiteGold);
+                        Game2DRestFx.Put2x(p, (sx + 2) >> 1, sy >> 1, Game2DRestFx.Gold2);
+                    }
+                    else
+                    {
+                        Game2DRestFx.Put2x(p, sx >> 1, sy >> 1, (step & 2) != 0 ? Game2DRestFx.Gold2 : Game2DRestFx.IronSpec);
+                    }
+                }
+            }
+
+            // 厳密 2×2 上昇火の粉 (34 粒)
+            if (el >= RemoveCeremonyState.BurnStart)
+            {
+                int dtB = Mathf.FloorToInt((el - RemoveCeremonyState.BurnStart) * 25f);
+                var ashCol = new Color32(126, 42, 24, 255);
+                for (int idx = 0; idx < 34; idx++)
+                {
+                    int startOff = idx % 8;
+                    if (dtB < startOff || dtB > 34) continue;
+                    int age = dtB - startOff;
+                    int ex0 = (idx * 19 + 7) % 130 - 65;
+                    int ey0 = (idx * 23 + 11) % 116 - 58;
+                    float spd = 0.8f + (idx % 5) * 0.25f;
+                    int ex = Mathf.RoundToInt(Cx + ex0 + Mathf.Sin(age * 0.35f + idx) * 4f);
+                    int ey = Mathf.RoundToInt(Cy + ey0 - age * spd * 2.2f);
+                    if (ey < 20 || ey > 255) continue;
+                    Color32 ec = age < 4 ? Game2DRestFx.WhiteGold : (age < 10 ? Game2DRestFx.Gold2 : (age < 18 ? emberCol : ashCol));
+                    Game2DRestFx.Put2x(p, ex >> 1, ey >> 1, ec);
+                }
+            }
+
+            // 焼却完了キャプション `山札から除去`
+            if (el >= RemoveCeremonyState.BurnEnd - 0.08f)
+            {
+                const int bw = 84, bh = 18;
+                int bx = Cx - bw / 2, by = Cy - bh / 2;
+                p.Rect(bx - 1, by - 1, bw + 2, bh + 2, Game2DRestFx.Edge);
+                p.Rect(bx, by, bw, bh, new Color32(42, 20, 20, 255));
+                Frame1(p, bx, by, bw, bh, Game2DRestFx.CopHi);
+                var dst = new Game2DGaugeArt.PixTarget(p);
+                dst.TextC("山札から除去", Cx, by + 3, Game2DRestFx.WhiteGold);
+            }
+        }
+
+        private void DrawUpgradeCeremonyBackdropHeader(KitPix p)
+        {
+            var fx = _upgradeCeremony;
+            RectAlpha(p, 0, 0, W, TopBarH, TopBarBg, 0.86f);
+            p.Rect(0, TopBarH, W, 1, Game2DKit.K5bGoldDim);
+            RectAlpha(p, 0, TopBarH + 1, W, 2, ShadowCol, 0.55f);
+
+            int tx = 12;
+            tx += DrawTextShadow(p, "強化するカードを選ぶ", tx, 9, Game2DKit.Ivory);
+            tx += Game2DJpFont.Draw(p, " — ", tx, 9, Game2DKit.K5bGoldMid);
+            DrawTextShadow(p, "素材 " + fx.Cost, tx, 9, Game2DKit.Gold);
+
+            _escRect = DrawEscButton(p, 468, 5, 19, KeyGlyph.Esc + " 戻る", false);
+
+            bool fused = fx.Elapsed >= UpgradeCeremonyState.FuseTime;
+            int afterMats = Mathf.Max(0, fx.MaterialsBefore - fx.Cost);
+            if (fused)
+            {
+                string s = "所持素材 " + afterMats;
+                int sw = Game2DJpFont.Width(s);
+                DrawTextShadow(p, s, _escRect.x - 16 - sw, 9, Game2DRestFx.Gold2);
+            }
+            else
+            {
+                string mPrefix = "所持素材 ";
+                string mCur = fx.MaterialsBefore.ToString();
+                string mArrow = " → ";
+                string mAfter = afterMats.ToString();
+                int matTotalW = Game2DJpFont.Width(mPrefix) + Game2DJpFont.Width(mCur) + Game2DJpFont.Width(mArrow) + Game2DJpFont.Width(mAfter);
+                int mx = _escRect.x - 16 - matTotalW;
+                mx += Game2DJpFont.Draw(p, mPrefix, mx, 9, Game2DKit.Dim);
+                mx += Game2DJpFont.Draw(p, mCur, mx, 9, Game2DKit.Ink);
+                mx += Game2DJpFont.Draw(p, mArrow, mx, 9, Game2DKit.Faint);
+                DrawTextShadow(p, mAfter, mx, 9, Game2DKit.Amber);
+            }
+        }
+
+        private void DrawUpgradeCeremonyOverlay(KitPix p)
+        {
+            var fx = _upgradeCeremony;
+            if (!fx.Active || fx.BeforeBuf == null || fx.AfterBuf == null) return;
+
+            const int Cx = 240, Cy = 114;
+            const int ScW = BattleLcdLayout.CardW * 2; // 144
+            const int ScH = BattleLcdLayout.CardH * 2; // 136
+            const int CardY = 46;
+            const int LeftX = 64, RightX = 272;
+            const int CenterCardX = Cx - ScW / 2; // 168
+            float el = fx.Elapsed;
+
+            if (el < UpgradeCeremonyState.FuseTime)
+            {
+                // 収束フェーズ (64 & 272 → 中央 168)
+                float u = Mathf.Clamp01(el / UpgradeCeremonyState.FuseTime);
+                float ease = u * u;
+                int lx = Mathf.RoundToInt(Mathf.Lerp(LeftX, CenterCardX, ease));
+                int rx = Mathf.RoundToInt(Mathf.Lerp(RightX, CenterCardX, ease));
+
+                // 渦巻き収束する 2×2 翡翠スパーク 10 粒
+                for (int k = 0; k < 10; k++)
+                {
+                    float ang = k * (Mathf.PI * 2f / 10f) + u * 1.4f;
+                    float rad = (1f - u) * 76f;
+                    int sx = Mathf.RoundToInt(Cx + Mathf.Cos(ang) * rad);
+                    int sy = Mathf.RoundToInt(Cy + Mathf.Sin(ang) * rad * 0.7f);
+                    Game2DRestFx.Put2x(p, sx >> 1, sy >> 1, (k & 1) != 0 ? Game2DRestFx.EmerSpec : Game2DRestFx.EmerHi);
+                }
+
+                BlitScaled2x(fx.BeforeBuf, p, lx - OffPad * 2, CardY - OffPad * 2);
+                BlitScaled2x(fx.AfterBuf, p, rx - OffPad * 2, CardY - OffPad * 2);
+
+                if (u > 0.65f)
+                {
+                    Color32 seamCol = u > 0.85f ? Game2DRestFx.EmerSpec : Game2DRestFx.EmerHi;
+                    for (int dy = -66; dy <= 66; dy += 2)
+                        Game2DRestFx.Put2x(p, Cx >> 1, (Cy + dy) >> 1, seamCol);
+                }
+                return;
+            }
+
+            // 融合・翡翠刻印フェーズ
+            int dt = Mathf.FloorToInt((el - UpgradeCeremonyState.FuseTime) * 25f);
+            int shX = dt == 0 ? -2 : (dt == 1 ? 2 : 0);
+            int shY = dt == 0 ? 2 : (dt == 1 ? 0 : 0);
+
+            // 厳密 2×2 翡翠バックライトハロー
+            float glowA = Mathf.Max(0.14f, 0.45f * Mathf.Exp(-dt * 0.08f));
+            int bcx = Cx >> 1, bcy = Cy >> 1;
+            for (int ry = -42; ry <= 42; ry++)
+                for (int rx = -46; rx <= 46; rx++)
+                {
+                    float d = Mathf.Sqrt((rx / 46f) * (rx / 46f) + (ry / 42f) * (ry / 42f));
+                    if (d < 1f) Game2DRestFx.Blend2x(p, bcx + rx, bcy + ry, Game2DRestFx.EmerHi, (1f - d) * glowA);
+                }
+
+            int ox = CenterCardX + shX;
+            int oy = CardY + shY;
+            DrawEmeraldAura(p, ox, oy, ScW, ScH);
+            BlitScaled2x(fx.AfterBuf, p, ox - OffPad * 2, oy - OffPad * 2);
+
+            // 融合瞬間ホワイト-翡翠フラッシュ (dt <= 3・カード意匠を残す抑制アルファ)
+            if (dt <= 3)
+                RectAlpha(p, ox + 2, oy + 2, ScW - 4, ScH - 4, Game2DRestFx.EmerSpec, (4 - dt) * 0.13f);
+
+            // 厳密 2×2 菱形翡翠ルーン衝撃波 (y >= 30 クランプ・1×1 混在ゼロ・ヘッダ/完了印と非干渉)
+            if (dt <= 8)
+            {
+                int radB = 10 + dt * 5;
+                Color32 rc = dt <= 2 ? Game2DRestFx.EmerSpec : (dt <= 5 ? Game2DRestFx.EmerHi : Game2DRestFx.EmerMid);
+                for (int a = -radB; a <= radB; a++)
+                {
+                    int b = radB - Mathf.Abs(a);
+                    if (bcy + b < 114) Game2DRestFx.Put2x(p, bcx + a, bcy + b, rc);
+                    if (bcy - b >= 16) Game2DRestFx.Put2x(p, bcx + a, bcy - b, rc);
+                    if (dt <= 4 && b > 1)
+                    {
+                        if (bcy + b - 1 < 114) Game2DRestFx.Put2x(p, bcx + a, bcy + b - 1, Game2DRestFx.EmerSpec);
+                        if (bcy - b + 1 >= 16) Game2DRestFx.Put2x(p, bcx + a, bcy - b + 1, Game2DRestFx.EmerSpec);
+                    }
+                }
+            }
+
+            // 2 段階ハードエッジ斜め翡翠白フォイル光沢掃引 (dt = 3..18)
+            if (dt >= 3 && dt <= 18)
+            {
+                float su = (dt - 3) / 14f;
+                float gxC = ox - 24f + su * (ScW + 48f);
+                int[] offs = { -5, -4, -3, -2, -1, 2, 3 };
+                float[] alphas = { 0.38f, 0.80f, 0.92f, 0.80f, 0.45f, 0.52f, 0.32f };
+                for (int dy = 2; dy < ScH - 2; dy++)
+                {
+                    int slant = (dy / 2) * 2;
+                    int cxG = (int)(gxC - slant);
+                    for (int k = 0; k < offs.Length; k++)
+                    {
+                        int pxG = cxG + offs[k];
+                        if (pxG >= ox + 2 && pxG < ox + ScW - 2)
+                        {
+                            Color32 cg = (k >= 1 && k <= 3) ? Game2DRestFx.EmerSpec : Game2DRestFx.EmerHi;
+                            BlendPx(p, pxG, oy + dy, cg, alphas[k]);
+                        }
+                    }
+                }
+            }
+
+            // 強化後効果箱スナップイン (dt >= 3)
+            if (dt >= 3)
+            {
+                int efDy = Mathf.Max(0, (6 - dt) * 3);
+                int effW = 160;
+                var aLines = Game2DJpFont.Lines(fx.AfterDesc ?? "", effW - 10);
+                bool centerEff = true;
+                if (aLines.Count > 2)
+                {
+                    effW = 224;
+                    centerEff = false;
+                    aLines = Game2DJpFont.Lines(fx.AfterDesc ?? "", effW - 10);
+                }
+                int effH = aLines.Count >= 3 ? 38 : 30;
+                int effLineStep = aLines.Count >= 3 ? 12 : 13;
+                int effX = Cx - effW / 2;
+                int effY = 188 + efDy;
+                int aCnt = Mathf.Clamp(aLines.Count, 1, 3);
+                int aStartY = effY + Mathf.Max(1, (effH - (aCnt * effLineStep - (effLineStep - Game2DJpFont.Cell))) / 2);
+
+                RectAlpha(p, effX, effY, effW, effH, EffAfterBg, 0.92f);
+                Frame1(p, effX, effY, effW, effH, dt <= 7 ? (dt <= 5 ? Game2DRestFx.EmerSpec : Game2DRestFx.EmerHi) : EffAfterRim);
+                p.Rect(effX + 1, effY, effW - 2, 1, BattleCardVisual.UpGreen);
+                DrawTermDeltaWrap(p, fx.AfterDesc ?? "", fx.DeltaMask, effX + 5, aStartY, effW - 10, 3, effLineStep, centerEff, Cx, null);
+            }
+
+            // 翡翠＆金 `強化完了` スタンプ (dt >= 7)
+            if (dt >= 7)
+            {
+                const int bw = 68, bh = 17;
+                int bx = Cx - bw / 2, by = 232;
+                p.Rect(bx - 1, by - 1, bw + 2, bh + 2, Game2DRestFx.Edge);
+                p.Rect(bx, by, bw, bh, Game2DRestFx.EmerDeep);
+                Frame1(p, bx, by, bw, bh, Game2DRestFx.EmerHi);
+                var dst = new Game2DGaugeArt.PixTarget(p);
+                dst.TextC("強化完了", Cx, by + 3, Game2DRestFx.EmerSpec);
+            }
+
+            // 厳密 2×2 4 芒星きらめき (dt >= 2)
+            if (dt >= 2)
+            {
+                float st = (dt - 2) * 0.04f;
+                int[] sdx = { -86, 86, -90, 88, 0 };
+                int[] sdy = { -64, -62, 58, 60, -76 };
+                float[] sph = { 0f, 0.22f, 0.48f, 0.72f, 0.35f };
+                for (int i = 0; i < 5; i++)
+                {
+                    float suS = (st * 2.5f + sph[i]) % 1f;
+                    int sr = (suS > 0.15f && suS < 0.50f) ? 2 : 1;
+                    Game2DRestFx.DrawStar2x(p, Cx + sdx[i], Cy + sdy[i], sr, Game2DRestFx.EmerHi);
+                }
+            }
+        }
+
+        private static void BlitNearest(KitPix src, KitPix dst, int ox, int oy, int tw, int th)
+        {
+            if (src == null || tw <= 0 || th <= 0) return;
+            for (int j = 0; j < th; j++)
+            {
+                int sy = Mathf.Clamp(j * src.h / th, 0, src.h - 1);
+                int sRow = (src.h - 1 - sy) * src.w;
+                for (int i = 0; i < tw; i++)
+                {
+                    int sx = Mathf.Clamp(i * src.w / tw, 0, src.w - 1);
+                    var c = src.px[sRow + sx];
+                    if (c.a >= 128) dst.Set(ox + i, oy + j, new Color32(c.r, c.g, c.b, 255));
+                }
+            }
         }
 
         private int ScrollRowFromY(float ly)

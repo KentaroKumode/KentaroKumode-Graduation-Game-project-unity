@@ -834,8 +834,8 @@ namespace UI.Game2D
             }
         }
 
-        /// <summary>背水の陣用: HP 数値フード右端の縦軸 (axleX) に真鍮縦蝶番で接続し、右へ横開き (scaleX = cos θ) するダメージ予測 `-N` フラップ。</summary>
-        public static void DrawRightDamageFlap(PixTarget dst, int axleX, int topY, string label, bool isRed, float thetaDeg, bool showHinges, bool axleFlash, float justGuardGlow = 0f, float tSec = 0f)
+        /// <summary>背水の陣・通常共通: HP 数値フード右端の縦軸 (axleX) に真鍮縦蝶番で接続し、右へ横開き (scaleX = cos θ) するダメージ/回復予測フラップ。</summary>
+        public static void DrawRightDamageFlap(PixTarget dst, int axleX, int topY, string label, bool isRed, float thetaDeg, bool showHinges, bool axleFlash, float justGuardGlow = 0f, float tSec = 0f, bool isHeal = false)
         {
             string txt = string.IsNullOrEmpty(label) ? "-0" : label;
             int netW = Game2DJpFont.Width(txt);
@@ -845,9 +845,9 @@ namespace UI.Game2D
             if (!string.IsNullOrEmpty(label) && thetaDeg < 87f)
             {
                 Array.Clear(FlapOcc, 0, fw * fh);
-                Color32 accentHi = isRed ? new Color32(224, 84, 68, 255) : new Color32(88, 190, 232, 255);
-                Color32 accentDk = isRed ? new Color32(126, 42, 38, 255) : new Color32(44, 108, 138, 255);
-                Color32 txtCol   = isRed ? RedHi : (justGuardGlow > 0.25f ? GoldRamp4 : ShieldTxt);
+                Color32 accentHi = isHeal ? new Color32(102, 220, 134, 255) : isRed ? new Color32(224, 84, 68, 255) : new Color32(88, 190, 232, 255);
+                Color32 accentDk = isHeal ? new Color32(42, 118, 66, 255) : isRed ? new Color32(126, 42, 38, 255) : new Color32(44, 108, 138, 255);
+                Color32 txtCol   = isHeal ? new Color32(198, 255, 206, 255) : isRed ? RedHi : (justGuardGlow > 0.25f ? GoldRamp4 : ShieldTxt);
 
                 for (int y = 1; y <= fh - 2; y++)
                 {
@@ -867,7 +867,7 @@ namespace UI.Game2D
                 ApplyFlapRim(fw, fh);
                 StampTextIntoFlap(txt, 4, 1, 2, 13, 2, fw - 3, fw, fh, txtCol, 0);
 
-                Color32 specCol = isRed ? new Color32(255, 228, 200, 255) : CyanWhite;
+                Color32 specCol = isHeal ? new Color32(220, 255, 224, 255) : isRed ? new Color32(255, 228, 200, 255) : CyanWhite;
                 BlitFlap3DHorizontal(dst, axleX, topY, fw, fh, thetaDeg, specCol, justGuardGlow, tSec);
             }
 
@@ -1502,6 +1502,41 @@ namespace UI.Game2D
             dst.Text("G", x + gx0 + 2, y + 4, flashCol ?? Gold);
             return gw;
         }
+
+        /// <summary>ユーザー承認 10×14 物資キャニスター (ui_provision.png.bytes) を描く。empty=true で v9 準拠の脱彩クールトープ版へ変換する。</summary>
+        public static void DrawProvisionCanister(PixTarget dst, int ox, int oy, bool empty = false)
+        {
+            var src = Game2DKit.UiIcon("provision");
+            if (src == null || src.px == null) return;
+            for (int y = 0; y < src.h; y++)
+            {
+                int row = y * src.w;
+                for (int x = 0; x < src.w; x++)
+                {
+                    var c = src.px[row + x];
+                    if (c.a < 128) continue;
+                    if (!empty)
+                    {
+                        dst.Put(ox + x, oy + y, new Color32(c.r, c.g, c.b, 255));
+                    }
+                    else if (c.r <= 24 && c.g <= 24 && c.b <= 24)
+                    {
+                        dst.Put(ox + x, oy + y, new Color32(c.r, c.g, c.b, 255));
+                    }
+                    else
+                    {
+                        float lum = c.r * 0.30f + c.g * 0.59f + c.b * 0.11f;
+                        dst.Put(ox + x, oy + y, new Color32(
+                            (byte)Mathf.Min(255, (int)(lum * 0.72f + 12f)),
+                            (byte)Mathf.Min(255, (int)(lum * 0.65f + 10f)),
+                            (byte)Mathf.Min(255, (int)(lum * 0.58f + 10f)), 255));
+                    }
+                }
+            }
+        }
+
+        public static void DrawProvisionCanister(KitPix p, int ox, int oy, bool empty = false)
+            => DrawProvisionCanister(new PixTarget(p), ox, oy, empty);
 
         // =========================================================================
         //  6. PURE CLASSIFICATION & FORMATTING HELPERS (EditMode テスト対象)

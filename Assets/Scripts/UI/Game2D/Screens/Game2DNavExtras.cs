@@ -66,6 +66,7 @@ namespace UI.Game2D
         private Game2DGaugeArt.AnalogDrumState _turnDrum, _goldDrum;
         private Game2DGaugeArt.HingedFlapState _provFlap;
         private Game2DMapInstruments.PocketCompassState _compassState;
+        private float _supDisp = -1f, _supSlosh, _supSloshV, _supBubbleUntil;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { _shown = false; _instance = null; }
@@ -190,7 +191,7 @@ namespace UI.Game2D
                 _motes.Add(new Mote { x = right - 4 - ((i * 7) % 28), y = 12, vy = 14f + (i * 5) % 9, t0 = Time.unscaledTime + i * 0.04f });
         }
 
-        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vHp.on || _vSup.on || _vGold.on || _turnDrum.IsRolling || _goldDrum.IsRolling || _provFlap.IsAnimating;
+        private bool Animating => Time.unscaledTime < _goldFlashUntil || _motes.Count > 0 || _vHp.on || _vSup.on || _vGold.on || _turnDrum.IsRolling || _goldDrum.IsRolling || _provFlap.IsAnimating || Time.unscaledTime < _supBubbleUntil || Mathf.Abs(_supSlosh) > 0.02f;
 
         // ── 数字の増減 (金・HP・物資): 変わった数字は一度に変わらず数えて動き、 増減の量を横に出す。 1 コマ = VitTick・VitLen コマで終わる ──
         //   HUD が隠れている間 (戦闘など) に変わった分は、 黙って今の値に合わせる (戦闘の中の増減は戦闘の HUD が見せている)。
@@ -234,7 +235,7 @@ namespace UI.Game2D
             {
                 var r0 = GameManager.Instance?.Run;
                 var s0 = GameManager.Instance?.CurrentPhase == GameManager.GamePhase.MapNavigation ? GameManager.Instance?.FreeMap : null;
-                if (r0 != null) _goldDrum.SyncImmediate(r0.coins);
+                if (r0 != null) { _goldDrum.SyncImmediate(r0.coins); _supDisp = r0.provision; _supSlosh = 0f; _supSloshV = 0f; }
                 if (s0 != null) _turnDrum.SyncImmediate(Mathf.Min(9999, s0.Turn));
                 _provFlap.SyncImmediate(false, "", 0);
                 return;
@@ -243,6 +244,35 @@ namespace UI.Game2D
             var sim = gm.CurrentPhase == GameManager.GamePhase.MapNavigation ? gm.FreeMap : null;
             var run = gm.Run;
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+            bool supLiquidAnim = false;
+            if (run != null)
+            {
+                if (_supDisp < 0f || Mathf.Abs(run.provision - _supDisp) > run.provisionCap + 2)
+                {
+                    _supDisp = run.provision; _supSlosh = 0f; _supSloshV = 0f;
+                }
+                else
+                {
+                    if (run.provision > _supDisp + 0.01f)
+                    {
+                        float spd = Mathf.Max(5.5f, (run.provision - _supDisp) * 6.0f);
+                        _supDisp = Mathf.MoveTowards(_supDisp, run.provision, dt * spd);
+                        _supSloshV = Mathf.Clamp(_supSloshV + 26f * dt, -8f, 8f);
+                        _supBubbleUntil = Time.unscaledTime + 0.65f;
+                        supLiquidAnim = true;
+                    }
+                    else if (run.provision < _supDisp - 0.01f)
+                    {
+                        _supDisp = Mathf.MoveTowards(_supDisp, run.provision, dt * 14f);
+                        _supSloshV = Mathf.Clamp(_supSloshV - 18f * dt, -8f, 8f);
+                        supLiquidAnim = true;
+                    }
+                    float acc = -40f * _supSlosh - 6.2f * _supSloshV;
+                    _supSloshV += acc * dt;
+                    _supSlosh = Mathf.Clamp(_supSlosh + _supSloshV * dt, -1f, 1f);
+                    if (Mathf.Abs(_supSlosh) > 0.02f || Time.unscaledTime < _supBubbleUntil) supLiquidAnim = true;
+                }
+            }
 
             var slotItems = SlotItems(run);
             _slotCount = Mathf.Min(MaxSlots, slotItems.Count);
@@ -332,7 +362,7 @@ namespace UI.Game2D
                 RedrawRight(gm, sim, run);
                 RedrawBtnTip(gm, sim, run);
             }
-            if (fullRedraw || provAnim || _vHp.on || _vSup.on)
+            if (fullRedraw || provAnim || supLiquidAnim || _vHp.on || _vSup.on)
                 RedrawBottom(sim, run, pre, preBlink == 1);
             if (sim != null && (fullRedraw || cTick != _compassTick))
             {
@@ -667,13 +697,15 @@ namespace UI.Game2D
             if (lastStand) Battle.Game2DLiquidHpBar.DrawLastStandSeam1x(p, hpBx + hpEffW, hpBy, bh, Time.unscaledTime);
             if (_vHp.on) VitDelta(p, _vHp, PlateW - 5, 6, Game2DKit.Green, Game2DKit.Red);
 
-            // 2) 右: ステッチ革＆真鍮の物資水筒キット (87×28・漢字「物資」なし・3D 蝶番 `-N` 予測フラップ)
+            // 2) 右: ステッチ革＆真鍮の物資水筒キット (87×28・ユーザー 10×14 キャニスター・分断なし連続蜂蜜液体・3D 蝶番 `-N`)
             int cap = Mathf.Max(1, run.provisionCap), sup = Mathf.Clamp(run.provision, 0, cap);
             int supT = VitT(_vSup);
             int shownSup = Mathf.Clamp(VitNow(_vSup), 0, cap);
+            float dispSup = _supDisp >= 0f ? Mathf.Clamp(_supDisp, 0f, cap) : sup;
+            int supBubbles = Time.unscaledTime < _supBubbleUntil ? 6 : 0;
             Color32 supNumCol = supT < 10 ? SupC : Bone;
             Game2DMapInstruments.DrawProvisionHousing(dst, SupX, 0, PlateW, shownSup, cap, supNumCol, out int spBx, out int spBy, out int spInnerW);
-            Battle.Game2DLiquidHpBar.DrawSupplyLiquidBar1x(p, spBx, spBy, spInnerW, bh, sup / (float)cap, cap, preFrac, blinkOn, Time.unscaledTime);
+            Battle.Game2DLiquidHpBar.DrawSupplyLiquidBar1x(p, spBx, spBy, spInnerW, bh, dispSup / cap, cap, preFrac, blinkOn, Time.unscaledTime, _supSlosh, supBubbles);
             int e = spBx + Mathf.RoundToInt((spInnerW - 1) * Mathf.Clamp01(sup / (float)cap));
             if (!_provFlap.ShouldDraw && _vSup.on)
             {

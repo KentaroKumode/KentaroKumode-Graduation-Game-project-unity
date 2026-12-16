@@ -100,7 +100,7 @@ namespace UI.Game2D
             { "大出血", "大出血: ヴェスカの遺物が与える。解除できず、ターンで減らない。ターンの初めに 1 につき 1 の軽減不可ダメージ。" },
             { "充電", "充電: 上限 30。10 以上ある間は過充電。充電を払うカード・秘宝に使う。" },
             { "過充電", "過充電: 充電が 10 以上ある間の状態。" },
-            { "超臨界爆発", "超臨界爆発: 臨界が閾値の 1.5 倍以上で発生する爆発。基礎ダメージ ×2.05。" },
+            { "超臨界爆発", "超臨界爆発: 臨界が閾値の " + (CombatSystem.HeatCore.SuperAtPct / 100f).ToString("0.##") + " 倍以上で発生する爆発。基礎ダメージ ×" + (CombatSystem.HeatCore.SuperMulPct / 100f).ToString("0.##") + "。" },
             { "臨界", "臨界: 臨界の秘宝を持つ時、毎ターン、ダイスを挿して決めたとき（攻撃の前）に、攻撃のカードに挿した出目の合計だけ溜まる。閾値 " + CombatSystem.HeatCore.Threshold + " に届いたその場で爆発し、基礎「" + CombatSystem.HeatCore.BurstBase + " ＋ 武器攻撃力 × " + CombatSystem.HeatCore.BurstWeaponAtkMul + "」のダメージを与える。" },
             { "爆発", "爆発: 臨界が閾値 " + CombatSystem.HeatCore.Threshold + " に届いたその場で起きる。基礎「" + CombatSystem.HeatCore.BurstBase + " ＋ 武器攻撃力 × " + CombatSystem.HeatCore.BurstWeaponAtkMul + "」のダメージ（与ダメ%・会心は乗らない）。" },
             { "シールド", "シールド: ブロックの後に残った攻撃を肩代わりする（軽減不可のダメージも肩代わりする）。2 ターン目から、ターンの初めに残りが半分になる。" },

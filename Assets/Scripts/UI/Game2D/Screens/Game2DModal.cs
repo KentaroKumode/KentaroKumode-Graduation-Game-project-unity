@@ -203,6 +203,14 @@ namespace UI.Game2D
         internal static string ActiveModalDesc(ModalItem it)
             => it == null ? null : (ItemCardInfo.SimpleDescMode && !string.IsNullOrEmpty(it.simpleDesc) ? it.simpleDesc : it.desc);
 
+        private static bool IsCanvasCeremonyBlocking(IModalCanvas cv)
+        {
+            if (cv is Game2DRestView rv) return rv.CeremonyActive;
+            if (cv is TerminalDeckView dv) return dv.CeremonyActive;
+            if (cv is Game2DShopView sv) return sv.RefillFx != null && sv.RefillFx.Active;
+            return false;
+        }
+
         private static bool HasAnySimpleDesc(ScreenDef d)
         {
             if (d == null) return false;
@@ -524,14 +532,15 @@ namespace UI.Game2D
                     if (_open && _sp.x > 0.5f && !Game2DTutorial.Blocking && !animPress)
                     {
                         bool hadConfirm = _confirm != null;
+                        bool ceremonyLock = IsCanvasCeremonyBlocking(_def.canvas);
                         if (hadConfirm) HandleConfirmKeys();
-                        else if (_def.showBag && _def.onBag != null && Input.GetKeyDown(KeyCode.I))
+                        else if (!ceremonyLock && _def.showBag && _def.onBag != null && Input.GetKeyDown(KeyCode.I))
                         {
                             Game2DSfx.Play("ui_click");
                             _def.onBag();
                             return;
                         }
-                        else if (_def.showStatus && _def.onStatus != null && Input.GetKeyDown(KeyCode.C))
+                        else if (!ceremonyLock && _def.showStatus && _def.onStatus != null && Input.GetKeyDown(KeyCode.C))
                         {
                             Game2DSfx.Play("ui_click");
                             _def.onStatus();
@@ -658,6 +667,13 @@ namespace UI.Game2D
                 return;
             }
             if (screen == null || !Game2DPointer.TryDot(screen, out var d)) { SetHover(-1, -1, -1); if (_hoverBag) { _hoverBag = false; _dirty = true; } if (_hoverStatus) { _hoverStatus = false; _dirty = true; } if (_hoverDescToggle) { _hoverDescToggle = false; _dirty = true; } if (_hoverIcon >= 0) { _hoverIcon = -1; _dirty = true; } if (_hoverHead >= 0) { _hoverHead = -1; _dirty = true; } if (_hoverStep >= 0) { _hoverStep = -1; _dirty = true; } if (_termHover != null) { _termHover = null; _dirty = true; } if (_def.canvas != null && _def.canvas.Pointer(default, false, false)) _dirty = true; return; }
+            if (IsCanvasCeremonyBlocking(_def.canvas))
+            {
+                if (_hoverBag || _hoverStatus) { _hoverBag = _hoverStatus = false; _dirty = true; }
+                bool clickCer = Input.GetMouseButtonDown(0);
+                if (_def.canvas.Pointer(new Vector2(d.x - _px, d.y - _py), true, clickCer)) _dirty = true;
+                return;
+            }
             bool hBag = _bagR.width > 0 && Hit(d, _bagR);
             if (hBag != _hoverBag)
             {
@@ -1982,8 +1998,9 @@ namespace UI.Game2D
             if (d.bare && d.canvas != null)      // 全画面を中身が描く (休憩・ショップ・報酬・門)
             {
                 if (d.canvas.Draw(p, new RectInt(0, 0, d.w, d.h), _glintTick)) _glintOn = true;
-                if (_bagR.width > 0) Game2DNavExtras.DrawBagButton(p, _bagR.x, _bagR.y, _hoverBag);
-                if (_statusR.width > 0) Game2DNavExtras.DrawStatusButton(p, _statusR.x, _statusR.y, _hoverStatus);
+                bool cerLock = IsCanvasCeremonyBlocking(d.canvas);
+                if (_bagR.width > 0) Game2DNavExtras.DrawBagButton(p, _bagR.x, _bagR.y, !cerLock && _hoverBag);
+                if (_statusR.width > 0) Game2DNavExtras.DrawStatusButton(p, _statusR.x, _statusR.y, !cerLock && _hoverStatus);
                 if (_confirm == null)
                 {
                     d.canvas.DrawOverlay(p);

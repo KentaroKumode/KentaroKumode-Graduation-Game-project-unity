@@ -40,20 +40,6 @@ namespace UI.Game2D
             "...M....",
         };
 
-        private static readonly string[] CanteenIconGrid =
-        {
-            "...SBB...",
-            "...BBK...",
-            "..KMMBK..",
-            ".HMLLMMK.",
-            "HMLLDDMMK",
-            "HMMDMMDMK",
-            "HMDDMMMMK",
-            "HMMMDMMMK",
-            ".KMMMMMK.",
-            "..KKKKK..",
-        };
-
         // =========================================================================
         //  1. 4-STAGE CONTRACTION BAROMETER (Top-Left, h=19, Ink-Centered Q3 `?`)
         // =========================================================================
@@ -593,44 +579,12 @@ namespace UI.Game2D
             }
             rim.BlitWithRim(dst, x, y, w + 2, 30, Game2DGaugeArt.Edge);
 
-            DrawCanteenIcon(dst, x + 5, y + 3, empty);
+            Game2DGaugeArt.DrawProvisionCanister(dst, x + 4, y + 2, empty);
             dst.Text(ss, x + numX, y + 3, empty ? Game2DGaugeArt.RedHi : numCol);
             dst.Text(cs, x + numX + Game2DJpFont.Width(ss), y + 3, new Color32(162, 146, 126, 255));
 
             barX = x + barX0;
             barY = y + 19;
-        }
-
-        private static void DrawCanteenIcon(Game2DGaugeArt.PixTarget dst, int ox, int oy, bool empty)
-        {
-            for (int dy = 0; dy < CanteenIconGrid.Length; dy++)
-                for (int dx = 0; dx < CanteenIconGrid[dy].Length; dx++)
-                {
-                    char ch = CanteenIconGrid[dy][dx];
-                    if (ch == '.') continue;
-                    Color32 c = empty
-                        ? ch switch
-                        {
-                            'S' => new Color32(176, 156, 128, 255),
-                            'B' => new Color32(122, 102,  82, 255),
-                            'L' => new Color32(152, 134, 114, 255),
-                            'H' => new Color32(132, 112,  94, 255),
-                            'M' => new Color32( 98,  80,  66, 255),
-                            'D' => new Color32( 64,  48,  40, 255),
-                            _   => new Color32( 16,  13,  12, 255),
-                        }
-                        : ch switch
-                        {
-                            'S' => new Color32(255, 246, 206, 255),
-                            'B' => new Color32(208, 160,  72, 255),
-                            'L' => new Color32(252, 224, 132, 255),
-                            'H' => new Color32(244, 198,  92, 255),
-                            'M' => new Color32(196, 140,  52, 255),
-                            'D' => new Color32(118,  66,  32, 255),
-                            _   => new Color32( 16,  13,  12, 255),
-                        };
-                    dst.Put(ox + dx, oy + dy, c);
-                }
         }
 
         // =========================================================================

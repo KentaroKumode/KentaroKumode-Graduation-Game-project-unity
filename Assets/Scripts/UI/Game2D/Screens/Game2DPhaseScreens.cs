@@ -685,23 +685,30 @@ namespace UI.Game2D
             var v = _restView;
             if (_restInitSel) { _restInitSel = false; v.ResetForVisit(DefaultRestSel(run, canUp, canTerm)); }
             v.hp = run.playerHP; v.maxHp = run.playerMaxHP; v.provision = run.provision; v.coins = run.coins; v.materials = run.weaponMaterials;
+            v.provisionCap = run.provisionCap > 0 ? run.provisionCap : GameHooks.ProvisionBaseMax;
+            var fp = BuildForgePreview(run);
+            v.forgePreview = fp;
+            int forgeDispCost = fp.canUpgrade ? fp.totalCost : wCost;
             v.opts = new List<Game2DRestView.Opt>
             {
-                new Game2DRestView.Opt { name = "休む", icon = "rest_heal", hpGain = Mathf.Max(1, healAmt), desc = "ターンも物資も使わない",
-                    note = "HP +" + (Mathf.Min(run.playerMaxHP, run.playerHP + healAmt) - run.playerHP), noteTone = Game2DKit.Green },
-                new Game2DRestView.Opt { name = "多めに休む", icon = "rest_more", off = !canMore, hpGain = canMore ? Mathf.Max(1, moreHealAmt) : 0,
-                    desc = canMore ? "物資 " + moreProv + " と " + moreTurns + " ターンを使う (追跡者が動く)" : "物資が足りない (" + moreProv + " 要る)",
-                    warn = stormDmg > 0 ? "嵐で -" + stormDmg + " HP" + (stormLethal ? "・回復しても力尽きる" : "") : null,
-                    note = canMore ? "物資" + moreProv + "・" + moreTurns + "ターン" : "×物資不足", noteTone = canMore ? (stormLethal ? Game2DKit.Red : Game2DKit.Gold) : Game2DKit.Red },
-                new Game2DRestView.Opt { name = "鍛える", icon = "rest_forge", off = !canForge,
-                    desc = wMaxed ? "装備中の武器は最大まで強化されている。" : canForge ? "素材 " + wCost + " を使って武器を強化する (余剰があれば最大 2 段まで)。" : "素材が足りない (" + wCost + " 要る・所持 " + run.weaponMaterials + ")。",
-                    note = wMaxed ? "最大強化" : canForge ? "素材 " + wCost : "×素材 " + wCost + " が要る", noteTone = canForge ? Game2DKit.Dim : Game2DKit.Red },
-                new Game2DRestView.Opt { name = "山札から抜く", icon = "rest_trim", off = !canTerm, verb = "抜く札を選ぶ",
-                    desc = canTerm ? "回復の代わりに、 山札からカードを 1 枚、 この先ずっと抜く。" : "山札が下限の枚数 (" + CombatSystem.TerminalCards.MinDeckSize + ") を下回る抜き方はできない。",
-                    note = canTerm ? "山札 " + deckN + " 枚" : "×抜けない", noteTone = canTerm ? Game2DKit.Dim : Game2DKit.Red },
-                new Game2DRestView.Opt { name = "カードを強化する", icon = "rest_upgrade", off = !canUp, verb = "強化する札を選ぶ",
-                    desc = !anyUp ? "山札に強化できるカードが無い。" : canUp ? "素材 " + upCost + " を使って、 山札のカードを 1 枚、 この先ずっと強化する。" : "素材が足りない (" + upCost + " 要る)。",
-                    note = !anyUp ? "×強化不可" : canUp ? "素材 " + upCost : "×素材 " + upCost + " が要る", noteTone = canUp ? Game2DKit.Dim : Game2DKit.Red },
+                new Game2DRestView.Opt { name = "休む", icon = "rest_heal", verb = "休む", isRecovery = true, hpGain = Mathf.Max(1, healAmt), desc = "ターンも物資も使わない",
+                    note = "HP +" + (Mathf.Min(run.playerMaxHP, run.playerHP + healAmt) - run.playerHP), noteTone = Game2DRestFx.GreenHi },
+                new Game2DRestView.Opt { name = "多めに休む", icon = "rest_more", verb = "多めに休む", isRecovery = true, off = !canMore, hpGain = canMore ? Mathf.Max(1, moreHealAmt) : 0,
+                    provDelta = -moreProv,
+                    desc = canMore ? "物資 " + moreProv + "・" + moreTurns + "T消費 (追跡者が動く)" : "物資が足りない (" + moreProv + " 要る)",
+                    warn = stormDmg > 0 ? "嵐で -" + stormDmg + " HP" + (stormLethal ? "・致死" : "") : null,
+                    note = canMore ? "物資" + moreProv + "・" + moreTurns + "T" : "×物資不足", noteTone = canMore ? (stormLethal ? Game2DRestFx.RedWarn : Game2DRestFx.Gold2) : Game2DRestFx.RedWarn },
+                new Game2DRestView.Opt { name = "鍛える", icon = "rest_forge", verb = "武器を鍛える", isRecovery = false, off = !canForge,
+                    matDelta = wMaxed ? 0 : -forgeDispCost,
+                    desc = wMaxed ? "装備中の武器は最大まで強化されている。" : canForge ? "素材 " + forgeDispCost + " を使って武器を強化する。" : "素材が足りない (" + wCost + " 要る・所持 " + run.weaponMaterials + ")。",
+                    note = wMaxed ? "最大強化" : canForge ? "素材 " + forgeDispCost : "×素材 " + wCost, noteTone = canForge ? Game2DRestFx.DimC : Game2DRestFx.RedWarn },
+                new Game2DRestView.Opt { name = "山札から抜く", icon = "rest_trim", isRecovery = false, off = !canTerm, verb = "抜く札を選ぶ",
+                    desc = canTerm ? "山札からカードを 1 枚、恒久的に抜く。" : "山札が下限 (" + CombatSystem.TerminalCards.MinDeckSize + "枚) のため抜けない。",
+                    note = canTerm ? "山札 " + deckN + "枚" : "×抜けない", noteTone = canTerm ? Game2DRestFx.DimC : Game2DRestFx.RedWarn },
+                new Game2DRestView.Opt { name = "カードを強化する", shortName = "カード強化", icon = "rest_upgrade", isRecovery = false, off = !canUp, verb = "強化札を選ぶ",
+                    matDelta = anyUp ? -upCost : 0,
+                    desc = !anyUp ? "山札に強化できるカードが無い。" : canUp ? "素材 " + upCost + " を使って山札のカードを 1 枚強化する。" : "素材が足りない (" + upCost + " 要る・所持 " + run.weaponMaterials + ")。",
+                    note = !anyUp ? "×強化不可" : canUp ? "素材 " + upCost : "×素材 " + upCost, noteTone = canUp ? Game2DRestFx.DimC : Game2DRestFx.RedWarn },
             };
             int adv = Ask(GameHooks.AdviceRest), advOpt = adv >= 200 ? 3 : adv >= 100 ? 4 : adv;      // 手の番号 → ボタンの並び (抜く = 3・強化 = 4)
             if (adv != GameHooks.NoAdvice && advOpt >= 0 && advOpt < v.opts.Count)
@@ -722,6 +729,163 @@ namespace UI.Game2D
                 Refresh();
             };
             return AttachBag(new ScreenDef { id = "phase", jp = true, title = "休憩", w = Game2DLayout.Width, h = Game2DLayout.Height, plate = true, bare = true, canvas = v }, gm, 32);
+        }
+
+        /// <summary><see cref="GameManager.RestUpgrade"/> の 1 段/2 段強化ループを非破壊でシミュレートし、公式レアリティ表記の強化見込みを構築する。</summary>
+        public static Game2DRestView.ForgePreview BuildForgePreview(RunState run)
+        {
+            var fp = new Game2DRestView.ForgePreview();
+            if (run == null || string.IsNullOrEmpty(run.equippedWeaponId)) return fp;
+
+            var db = ItemDatabase.Instance;
+            var curDef = db != null ? db.GetItem(run.equippedWeaponId) : null;
+            fp.hasWeapon = true;
+            fp.beforeItemId = run.equippedWeaponId;
+            fp.beforePlus = run.weaponPlus;
+            fp.beforeRarity = curDef != null ? curDef.rarity : ItemRarity.SILVER;
+            fp.beforeName = FormatWeaponName(run.equippedWeaponId, curDef, run.weaponPlus);
+
+            int firstCost = GameManager.WeaponUpgradeCost(run);
+            fp.nextStepCost = firstCost;
+            if (firstCost == int.MaxValue)
+            {
+                fp.isMaxed = true;
+                fp.canUpgrade = false;
+                fp.afterItemId = fp.beforeItemId;
+                fp.afterName = fp.beforeName;
+                fp.afterRarity = fp.beforeRarity;
+                fp.afterPlus = fp.beforePlus;
+                fp.failReason = "装備中の武器は最大まで強化されている。";
+                return fp;
+            }
+
+            var sim = new RunState
+            {
+                equippedWeaponId = run.equippedWeaponId,
+                weaponPlus = run.weaponPlus,
+                limitBreakStage = run.limitBreakStage,
+                weaponMaterials = run.weaponMaterials,
+            };
+
+            var beforePassives = new HashSet<string>(ItemSystem.PassiveSkills.WeaponProgression.Compute(run.equippedWeaponId, run.weaponPlus));
+            int beforeDef = curDef != null ? curDef.DefenseAt(run.weaponPlus) : 0;
+            int beforePen = curDef != null ? curDef.ArmorPenAt(run.weaponPlus) : 0;
+
+            if (run.weaponMaterials < firstCost)
+            {
+                fp.canUpgrade = false;
+                fp.steps = 0;
+                fp.totalCost = firstCost;
+                fp.failReason = "素材が足りない (" + firstCost + " 要る・所持 " + run.weaponMaterials + ")。";
+                if (SimulateSingleWeaponStep(sim, out string tgtId, out int tgtPlus))
+                {
+                    var tgtDef = db != null ? db.GetItem(tgtId) : null;
+                    fp.afterItemId = tgtId;
+                    fp.afterPlus = tgtPlus;
+                    fp.afterRarity = tgtDef != null ? tgtDef.rarity : fp.beforeRarity;
+                    fp.afterName = FormatWeaponName(tgtId, tgtDef, tgtPlus);
+                    fp.defDelta = (tgtDef != null ? tgtDef.DefenseAt(tgtPlus) : beforeDef) - beforeDef;
+                    fp.armorPenDelta = (tgtDef != null ? tgtDef.ArmorPenAt(tgtPlus) : beforePen) - beforePen;
+                    fp.unlockedPassive = FindUnlockedWeaponPassive(beforePassives, ItemSystem.PassiveSkills.WeaponProgression.Compute(tgtId, tgtPlus));
+                }
+                else
+                {
+                    fp.afterItemId = fp.beforeItemId;
+                    fp.afterName = fp.beforeName;
+                    fp.afterRarity = fp.beforeRarity;
+                    fp.afterPlus = fp.beforePlus;
+                }
+                return fp;
+            }
+
+            int matsLeft = run.weaponMaterials;
+            int totalUsed = 0;
+            int stepsDone = 0;
+            string curId = run.equippedWeaponId;
+            int curPlus = run.weaponPlus;
+
+            for (int k = 0; k < 2; k++)
+            {
+                sim.equippedWeaponId = curId;
+                sim.weaponPlus = curPlus;
+                sim.weaponMaterials = matsLeft;
+                int wc = GameManager.WeaponUpgradeCost(sim);
+                if (wc == int.MaxValue || matsLeft < wc) break;
+                if (!SimulateSingleWeaponStep(sim, out string nextId, out int nextPlus)) break;
+                matsLeft -= wc;
+                totalUsed += wc;
+                stepsDone++;
+                if (stepsDone == 1 && nextId == curId && nextPlus > 0)
+                {
+                    fp.hasIntermediatePlus = true;
+                    var midDef = db != null ? db.GetItem(nextId) : null;
+                    fp.midName = FormatWeaponName(nextId, midDef, nextPlus);
+                }
+                curId = nextId;
+                curPlus = nextPlus;
+            }
+
+            var afterDef = db != null ? db.GetItem(curId) : null;
+            fp.steps = stepsDone;
+            fp.totalCost = totalUsed;
+            fp.canUpgrade = stepsDone > 0;
+            fp.afterItemId = curId;
+            fp.afterPlus = curPlus;
+            fp.afterRarity = afterDef != null ? afterDef.rarity : fp.beforeRarity;
+            fp.afterName = FormatWeaponName(curId, afterDef, curPlus);
+            fp.defDelta = (afterDef != null ? afterDef.DefenseAt(curPlus) : beforeDef) - beforeDef;
+            fp.armorPenDelta = (afterDef != null ? afterDef.ArmorPenAt(curPlus) : beforePen) - beforePen;
+            fp.unlockedPassive = FindUnlockedWeaponPassive(beforePassives, ItemSystem.PassiveSkills.WeaponProgression.Compute(curId, curPlus));
+            return fp;
+        }
+
+        private static bool SimulateSingleWeaponStep(RunState sim, out string nextId, out int nextPlus)
+        {
+            nextId = sim.equippedWeaponId;
+            nextPlus = sim.weaponPlus;
+            var db = ItemDatabase.Instance;
+            bool prog = ItemSystem.PassiveSkills.WeaponProgression.IsProgressionWeapon(sim.equippedWeaponId);
+            if (prog)
+            {
+                if (sim.weaponPlus == 0)
+                {
+                    nextId = sim.equippedWeaponId;
+                    nextPlus = 1;
+                    return true;
+                }
+                string next = GameManager.ChooseUpgradeTarget(sim);
+                if (string.IsNullOrEmpty(next)) return false;
+                var nextDef = db != null ? db.GetItem(next) : null;
+                if (GameHooks.WeaponTierCap > 0 && nextDef != null && nextDef.tier > GameHooks.WeaponTierCap) return false;
+                nextId = next;
+                nextPlus = 0;
+                return true;
+            }
+            string nonProgNext = GameManager.NextTierWeaponId(sim.equippedWeaponId);
+            if (string.IsNullOrEmpty(nonProgNext)) return false;
+            var npDef = db != null ? db.GetItem(nonProgNext) : null;
+            if (GameHooks.WeaponTierCap > 0 && npDef != null && npDef.tier > GameHooks.WeaponTierCap) return false;
+            nextId = nonProgNext;
+            nextPlus = 0;
+            return true;
+        }
+
+        private static string FormatWeaponName(string id, CompleteItemData def, int plus)
+        {
+            string n = def != null && !string.IsNullOrEmpty(def.displayName) ? def.displayName : (id ?? "");
+            return plus > 0 ? (n + "+") : n;
+        }
+
+        private static string FindUnlockedWeaponPassive(HashSet<string> before, List<string> after)
+        {
+            if (after == null || after.Count == 0) return null;
+            for (int i = after.Count - 1; i >= 0; i--)
+            {
+                string pName = after[i];
+                if (!string.IsNullOrEmpty(pName) && !before.Contains(pName))
+                    return pName;
+            }
+            return null;
         }
 
         private readonly Game2DRestView _restView = new Game2DRestView();
@@ -746,6 +910,7 @@ namespace UI.Game2D
         private readonly Game2DShopView _shopView = new Game2DShopView();
         private bool _shopInitVisit, _robArmed, _shopAxis;
         private int _shopTab, _sellPage;
+        private int _shopReturnTab = Game2DShopView.TabShelf;
         private int _weaponArmed = -1;      // 入れ替えの警告を出した武器の行 (もう一度「買う」で買う)
         private const int SellPerPage = 10;
 
@@ -832,10 +997,14 @@ namespace UI.Game2D
         private void SwitchShopTab(GameManager gm, int nextTab)
         {
             nextTab = Mathf.Clamp(nextTab, Game2DShopView.TabShelf, Game2DShopView.TabSell);
+            int prevTab = _shopTab;
+            _shopView.BeginShelfPan(prevTab, nextTab);
             _robArmed = false;
             _weaponArmed = -1;
             _shopAxis = false;
             _shopTab = nextTab;
+            if (nextTab == Game2DShopView.TabShelf || nextTab == Game2DShopView.TabCards)
+                _shopReturnTab = nextTab;
             if (_shopTab == Game2DShopView.TabSell) _sellPage = 0;
             bool wantSell = _shopTab == Game2DShopView.TabSell;
             if (gm.ShopSellMode != wantSell) gm.ToggleShopSellMode();
@@ -1037,6 +1206,7 @@ namespace UI.Game2D
             {
                 _shopInitVisit = false;
                 _shopTab = Game2DShopView.TabShelf;
+                _shopReturnTab = Game2DShopView.TabShelf;
                 _robArmed = false;
                 _weaponArmed = -1;
                 string welcome = string.IsNullOrEmpty(_shopLine) ? MerchantWelcome(run) : _shopLine;
@@ -1051,6 +1221,7 @@ namespace UI.Game2D
             v.deckCount = deckN;
             v.kwLocked = ItemSystem.AxisPool.IsLocked(run);
             v.kwLabel = ItemSystem.AxisPool.SlotsLabel(run);
+            v.lockedAxes = run.lockedAxes;
             v.kwTip = v.kwLocked
                 ? "出現(ロック済): この4タグと枠外(金・なし)の秘宝・カードのみ出現"
                 : "出現: 秘宝を拾うと枠が埋まり、4枠揃うとその4タグと枠外のみ出現";
@@ -1062,6 +1233,9 @@ namespace UI.Game2D
 
             int packs = sm != null ? sm.ProvisionPacksLeft : 0;
             int packPrice = ShopManager.ProvisionPackPrice;
+            v.provisionUnitPrice = packPrice;
+            v.provisionPacksLeft = packs;
+            v.ClampProvisionQty();
             bool canAddCons = ShopManager.CanAddConsumable(run);
 
             List<SellEntry> sellAll = null;
@@ -1153,7 +1327,8 @@ namespace UI.Game2D
 
                 bool robOk = sm != null && !run.shopRobberyDone && MetaProgression.MetaBuffApplicator.IsShopRobberyUnlocked();
                 v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
-                if (robOk) v.buttons.Add(new Game2DShopView.ActionBtn { label = _robArmed ? "本当に強盗" : "強盗", action = "rob", left = true, danger = _robArmed });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "売る", action = "open_sell", left = true });
+                if (robOk) v.buttons.Add(new Game2DShopView.ActionBtn { label = _robArmed ? "交渉実行" : "\"値段交渉\"", action = "rob", left = true, danger = _robArmed });
                 if (inv != null && sm != null)
                 {
                     v.buttons.Add(new Game2DShopView.ActionBtn { label = "棚", value = sm.RerollPrice + "G", action = "reroll", rerollMark = true, tip = "振り直す: 売れていない品を並べ替える" });
@@ -1189,6 +1364,7 @@ namespace UI.Game2D
                 int rmPrice = gm.TerminalRemovePrice;
                 bool canRemove = gm.CanRemoveTerminal;
                 v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "売る", action = "open_sell", left = true });
                 v.buttons.Add(new Game2DShopView.ActionBtn
                 {
                     label = canRemove ? "1 枚抜く" : "抜けない",
@@ -1227,6 +1403,7 @@ namespace UI.Game2D
                     });
                 }
                 v.buttons.Add(new Game2DShopView.ActionBtn { label = "店を出る", action = "leave", left = true });
+                v.buttons.Add(new Game2DShopView.ActionBtn { label = "棚へ戻る", action = "close_sell", left = true });
                 if (sellPages > 1) v.buttons.Add(new Game2DShopView.ActionBtn { label = "次の頁 " + (_sellPage + 1) + "/" + sellPages, action = "page" });
                 v.buttons.Add(new Game2DShopView.ActionBtn { label = "売る", action = "sell", primary = true, selValue = true });
             }
@@ -1240,13 +1417,14 @@ namespace UI.Game2D
                 var entry = v.shelfItems[viewIdx];
                 if (entry.actionId == Game2DShopView.ActionPack)
                 {
-                    int before = run.coins;
-                    bool okPack = sm != null && sm.TryBuyProvisionPack(run);
-                    if (okPack)
+                    int reqQty = Mathf.Max(1, v.ProvisionQty);
+                    int packCoinBefore = run.coins, packProvBefore = run.provision;
+                    int packBought = sm != null ? sm.TryBuyProvisionPacks(run, reqQty) : 0;
+                    if (packBought > 0)
                     {
                         Game2DSfx.Play("coin_few_1", 0.8f, 0.88f);      // 購入音 (#232)
                         SetShopDialogue(MerchantBuyLine());
-                        v.PlayBuyFx(viewIdx, before, before - run.coins);
+                        v.PlayProvisionRefillFx(packProvBefore, run.provision, run.provisionCap, packCoinBefore, packCoinBefore - run.coins, packBought, viewIdx);
                     }
                     else
                     {
@@ -1254,7 +1432,7 @@ namespace UI.Game2D
                         SetShopDialogue(run.provision >= run.provisionCap ? "「それ以上は持てまい」" : packs <= 0 ? "「それはもう無い」" : "「……金が足りないな」");
                     }
                     v.ResetDoubleClick();
-                    return okPack;
+                    return packBought > 0;
                 }
 
                 int slotIdx = entry.actionId;
@@ -1331,7 +1509,12 @@ namespace UI.Game2D
                     string buyName;
                     int buyPrice;
                     bool isDiceOverwrite = false, isWeaponOverwrite = false;
-                    if (entry.actionId == Game2DShopView.ActionPack) { buyName = "物資の包"; buyPrice = packPrice; }
+                    if (entry.actionId == Game2DShopView.ActionPack)
+                    {
+                        int reqQty = Mathf.Max(1, v.ProvisionQty);
+                        buyName = reqQty > 1 ? ("物資の包 ×" + reqQty) : "物資の包";
+                        buyPrice = packPrice * reqQty;
+                    }
                     else if (inv != null && sm != null && entry.actionId >= 0 && entry.actionId < inv.slots.Count)
                     {
                         if (!sm.CanBuySlot(entry.actionId, run, out _)) return;
@@ -1416,11 +1599,18 @@ namespace UI.Game2D
                     case "axis":
                         _shopAxis = true;
                         break;
+                    case "open_sell":
+                        _shopReturnTab = _shopTab == Game2DShopView.TabCards ? Game2DShopView.TabCards : Game2DShopView.TabShelf;
+                        SwitchShopTab(gm, Game2DShopView.TabSell);
+                        break;
+                    case "close_sell":
+                        SwitchShopTab(gm, _shopReturnTab);
+                        break;
                     case "rob":
                         if (!_robArmed)
                         {
                             _robArmed = true;
-                            SetShopDialogue("「……本気か？ ただでは済まんぞ」\n強盗: 商人と戦う。勝てば棚の品を奪う（以降の店 ×" + ShopManager.RobberySurcharge.ToString("0.#") + "・再押下で実行）", true);
+                            SetShopDialogue("「……本気か？ ただでは済まんぞ」\n\"値段交渉\": 商人と戦う。勝てば棚の品を奪う（以降の店 ×" + ShopManager.RobberySurcharge.ToString("0.#") + "・再押下で実行）", true);
                         }
                         else
                         {
