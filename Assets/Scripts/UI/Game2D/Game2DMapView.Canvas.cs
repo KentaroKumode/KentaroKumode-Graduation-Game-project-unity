@@ -147,7 +147,11 @@ namespace UI.Game2D
 
         private void Fill(Color32 c) { for (int i = 0; i < _buf.Length; i++) _buf[i] = c; }
 
-        private void Upload() { _tex.SetPixels32(_buf); _tex.Apply(false); }
+        private void Upload()
+        {
+            _tex.GetRawTextureData<Color32>().CopyFrom(_buf);
+            _tex.Apply(false);
+        }
 
         private void Put(int x, int y, Color32 c)
         {

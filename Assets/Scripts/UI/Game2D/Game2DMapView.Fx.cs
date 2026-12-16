@@ -209,8 +209,9 @@ namespace UI.Game2D
                 float cdx = _lox - _lastLox, cdy = _loy - _lastLoy;
                 if ((cdx != 0 || cdy != 0) && Mathf.Abs(cdx) < 120 && Mathf.Abs(cdy) < 120)
                 {
-                    foreach (var arr in new[] { _sand, _snow, _dust })
-                        for (int i = 0; i < arr.Count; i++) { var p = arr[i]; p.x = ((p.x + cdx) % W + W) % W; p.y = ((p.y + cdy) % H + H) % H; arr[i] = p; }
+                    ShiftGrains(_sand, cdx, cdy);
+                    ShiftGrains(_snow, cdx, cdy);
+                    ShiftGrains(_dust, cdx, cdy);
                     for (int i = 0; i < _hail.Count; i++) { var h = _hail[i]; h.x += cdx; h.y += cdy; h.gy += cdy; _hail[i] = h; }
                     for (int i = 0; i < _hits.Count; i++) { var h = _hits[i]; h.x += cdx; h.y += cdy; _hits[i] = h; }
                 }
@@ -311,22 +312,77 @@ namespace UI.Game2D
             _ripples.RemoveAll(r => tNow - r.t0 >= RippleLifeMs);
         }
 
-        /// <summary>霧: 自艦から離れるほど濃くなる、 ゆっくり流れる点のかすみ (ディザ・古地図内枠にクリップ)。</summary>
+        private static void ShiftGrains(List<Grain> arr, float cdx, float cdy)
+        {
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var p = arr[i];
+                float nx = p.x + cdx; if (nx < 0f) nx += W; else if (nx >= W) nx -= W;
+                float ny = p.y + cdy; if (ny < 0f) ny += H; else if (ny >= H) ny -= H;
+                p.x = nx; p.y = ny;
+                arr[i] = p;
+            }
+        }
+
+        private static float[] _fogLvLut;
+        private const int FogLutShift = 4;
+        private const int FogLutMaxIdx = ((int)(FogOuter * FogOuter) >> FogLutShift) + 1;
+
+        private static void EnsureFogLut()
+        {
+            if (_fogLvLut != null) return;
+            _fogLvLut = new float[FogLutMaxIdx + 1];
+            float invSpan = 1f / (FogOuter - FogInner);
+            for (int i = 0; i <= FogLutMaxIdx; i++)
+            {
+                float r = Mathf.Sqrt((i << FogLutShift) + 8f);
+                if (r <= FogInner) { _fogLvLut[i] = 0f; continue; }
+                float t = Mathf.Min(1f, (r - FogInner) * invSpan);
+                _fogLvLut[i] = t * t * (3f - 2f * t) * FogMax * 16f - 0.5f;
+            }
+        }
+
+        /// <summary>霧: 自艦から離れるほど濃くなる、 ゆっくり流れる点のかすみ (ディザ・古地図内枠にクリップ・LUT で Sqrt 廃止)。</summary>
         private void Fog(float tNow)
         {
+            EnsureFogLut();
             var col = Mix(_lc.fill2, _lc.landE, 0.85f);
             int sh = Mathf.FloorToInt(tNow / 1000f * FogDrift);
+            int shY = sh >> 1;
             float cx0 = _me.x, cy0 = _me.y;
             int bx = -(int)_lox, by = -(int)_loy;           // 視点の動き (模様を地図に固定する)
+            const float Inner2 = FogInner * FogInner;
+            const float Outer2 = FogOuter * FogOuter;
+            const float MaxLv = FogMax * 16f - 0.5f;
+            var lut = _fogLvLut;
+            var dst = _buf;
+            var bayer = Bayer;
+
             for (int y = ChartMinY; y <= ChartMaxY; y++)
             {
                 float dy = y - cy0, dy2 = dy * dy;
-                for (int x = ChartMinX; x <= ChartMaxX; x++)
+                int dstRow = (H - 1 - y) * W;
+                int bRow = ((y - by + shY) & 3) * 4;
+                int skipL = W, skipR = -1;
+                if (dy2 < Inner2)
                 {
-                    float dx = x - cx0, r = Mathf.Sqrt(dx * dx + dy2);
-                    if (r <= FogInner) continue;
-                    float t = Mathf.Min(1, (r - FogInner) / (FogOuter - FogInner)), lv = t * t * (3 - 2 * t) * FogMax * 16;
-                    if (lv > Bayer[((y - by + (sh >> 1)) & 3) * 4 + ((x - bx + sh) & 3)] + 0.5f) _buf[(H - 1 - y) * W + x] = col;
+                    float half = Mathf.Sqrt(Inner2 - dy2);
+                    skipL = Mathf.Max(ChartMinX, Mathf.CeilToInt(cx0 - half));
+                    skipR = Mathf.Min(ChartMaxX, Mathf.FloorToInt(cx0 + half));
+                }
+
+                int x = ChartMinX;
+                while (x <= ChartMaxX)
+                {
+                    if (x == skipL && skipL <= skipR) { x = skipR + 1; continue; }
+                    float dx = x - cx0, d2 = dx * dx + dy2;
+                    if (d2 > Inner2)
+                    {
+                        float lv = d2 >= Outer2 ? MaxLv : lut[(int)d2 >> FogLutShift];
+                        if (lv > bayer[bRow + ((x - bx + sh) & 3)]) dst[dstRow + x] = col;
+                    }
+                    x++;
                 }
             }
         }

@@ -18,6 +18,8 @@ namespace UI.Game2D
         private Color32[] _bg;
         private int _bgFloor = -1;
         private float _bgLox = float.NaN, _bgLoy = float.NaN, _bgLs = float.NaN;
+        private int _lastDrawnFloor = -1;
+        private float _lastDrawnLox = float.NaN, _lastDrawnLoy = float.NaN, _lastDrawnLs = float.NaN;
 
         // ── 世界座標に固定された古地図テクスチャ (パン・ズーム時にノードや山と完全 1:1 で動く) ──
         private const int WorldW = 768, WorldH = 448;
@@ -26,7 +28,15 @@ namespace UI.Game2D
         private float _wMinX, _wMinY, _wScaleX, _wScaleY;
         private static byte[] _vigLut;
 
+        // ── 縄張り領域の事前ベイクキャッシュ (層・ズーム・縄張り集合が変わった時のみ再計算、パン中は O(1)/画素の転送のみ) ──
         private readonly List<Vector2> _terrPts = new List<Vector2>(64);
+        private float[] _terrPtX, _terrPtY;
+        private Color32[] _terrBuf;
+        private int _terrMinX, _terrMinY, _terrW, _terrH;
+        private int _terrCacheHash, _terrCacheFloor = -1;
+        private float _terrCacheLs = float.NaN;
+        private object _terrCacheLayout;
+        private bool _terrCacheValid;
 
         private static void EnsureVigLut()
         {
@@ -142,7 +152,7 @@ namespace UI.Game2D
             }
         }
 
-        // ── 地 (カメラ視点に応じて世界地図を切り出し・静止時はキャッシュ再利用) ──
+        // ── 地 (カメラ視点に応じて世界地図を切り出し・静止時はキャッシュ再利用・パン中は _buf へ直描き) ──
         private void Background()
         {
             EnsureVigLut();
@@ -150,10 +160,23 @@ namespace UI.Game2D
             if (_bg != null && _bgFloor == _viewFloor && _bgLox == _lox && _bgLoy == _loy && _bgLs == _ls)
             {
                 System.Array.Copy(_bg, _buf, _buf.Length);
+                _lastDrawnFloor = _viewFloor; _lastDrawnLox = _lox; _lastDrawnLoy = _loy; _lastDrawnLs = _ls;
                 return;
             }
-            if (_bg == null) _bg = new Color32[W * H];
-            _bgFloor = _viewFloor; _bgLox = _lox; _bgLoy = _loy; _bgLs = _ls;
+            bool camMoving = _lastDrawnFloor == _viewFloor && (_lastDrawnLox != _lox || _lastDrawnLoy != _loy || _lastDrawnLs != _ls);
+            _lastDrawnFloor = _viewFloor; _lastDrawnLox = _lox; _lastDrawnLoy = _loy; _lastDrawnLs = _ls;
+
+            Color32[] dst;
+            if (camMoving)
+            {
+                dst = _buf;
+            }
+            else
+            {
+                if (_bg == null) _bg = new Color32[W * H];
+                _bgFloor = _viewFloor; _bgLox = _lox; _bgLoy = _loy; _bgLs = _ls;
+                dst = _bg;
+            }
 
             float invLs = 1f / Mathf.Max(0.01f, _ls);
             float dtx = invLs * _wScaleX;
@@ -161,34 +184,61 @@ namespace UI.Game2D
             float txStart = ((0.5f - _lox) * invLs - _wMinX) * _wScaleX;
             float ty = ((0.5f - _loy) * invLs - _wMinY) * _wScaleY;
 
-            int maxX = WorldW - 1, maxY = WorldH - 1;
+            const int MaxX = WorldW - 1, MaxY = WorldH - 1;
+            int dtxFix = Mathf.RoundToInt(dtx * 65536f);
+            int tx0Fix = Mathf.RoundToInt(txStart * 65536f);
+            // スキャンラインを [左端クランプ][中央ノーチェック][右端クランプ] の 3 区間に分割し内ループ分岐をゼロ化
+            int xLeftEnd = txStart >= 0f ? 0 : Mathf.Min(W, Mathf.CeilToInt(-txStart / Mathf.Max(1e-6f, dtx)));
+            int xRightStart = txStart >= MaxX ? 0 : Mathf.Clamp(Mathf.CeilToInt((MaxX - txStart) / Mathf.Max(1e-6f, dtx)), xLeftEnd, W);
+
+            var worldBg = _worldBg;
+            var vigLut = _vigLut;
             for (int y = 0; y < H; y++)
             {
-                int iy = Mathf.Clamp((int)ty, 0, maxY);
+                int iy = (int)ty;
+                if (iy < 0) iy = 0; else if (iy > MaxY) iy = MaxY;
                 int srcRow = iy * WorldW;
                 int dstRow = (H - 1 - y) * W;
                 int vigRow = y * W;
-                float tx = txStart;
-                for (int x = 0; x < W; x++)
+                if (xLeftEnd > 0)
                 {
-                    int ix = (int)tx;
-                    if (ix < 0) ix = 0; else if (ix > maxX) ix = maxX;
-                    var c = _worldBg[srcRow + ix];
-                    int s = _vigLut[vigRow + x] + 1;
-                    _bg[dstRow + x] = new Color32((byte)((c.r * s) >> 8), (byte)((c.g * s) >> 8), (byte)((c.b * s) >> 8), 255);
-                    tx += dtx;
+                    var c0 = worldBg[srcRow];
+                    for (int x = 0; x < xLeftEnd; x++)
+                    {
+                        int s = vigLut[vigRow + x] + 1;
+                        dst[dstRow + x] = new Color32((byte)((c0.r * s) >> 8), (byte)((c0.g * s) >> 8), (byte)((c0.b * s) >> 8), 255);
+                    }
+                }
+                int txFix = tx0Fix + xLeftEnd * dtxFix;
+                for (int x = xLeftEnd; x < xRightStart; x++)
+                {
+                    int ix = txFix >> 16;
+                    if (ix < 0) ix = 0; else if (ix > MaxX) ix = MaxX;
+                    var c = worldBg[srcRow + ix];
+                    int s = vigLut[vigRow + x] + 1;
+                    dst[dstRow + x] = new Color32((byte)((c.r * s) >> 8), (byte)((c.g * s) >> 8), (byte)((c.b * s) >> 8), 255);
+                    txFix += dtxFix;
+                }
+                if (xRightStart < W)
+                {
+                    var c1 = worldBg[srcRow + MaxX];
+                    for (int x = xRightStart; x < W; x++)
+                    {
+                        int s = vigLut[vigRow + x] + 1;
+                        dst[dstRow + x] = new Color32((byte)((c1.r * s) >> 8), (byte)((c1.g * s) >> 8), (byte)((c1.b * s) >> 8), 255);
+                    }
                 }
                 ty += dty;
             }
 
             // 古地図の二重外罫 (ビューポート枠として固定・四隅に 4×4 角飾り)
-            BoxOutlineBuf(_bg, 5, 5, W - 10, H - 10, _lc.border);
-            BoxOutlineBuf(_bg, 8, 8, W - 16, H - 16, _lc.grid);
-            BoxOutlineBuf(_bg, 5, 5, 4, 4, _lc.border);
-            BoxOutlineBuf(_bg, W - 9, 5, 4, 4, _lc.border);
-            BoxOutlineBuf(_bg, 5, H - 9, 4, 4, _lc.border);
-            BoxOutlineBuf(_bg, W - 9, H - 9, 4, 4, _lc.border);
-            System.Array.Copy(_bg, _buf, _buf.Length);
+            BoxOutlineBuf(dst, 5, 5, W - 10, H - 10, _lc.border);
+            BoxOutlineBuf(dst, 8, 8, W - 16, H - 16, _lc.grid);
+            BoxOutlineBuf(dst, 5, 5, 4, 4, _lc.border);
+            BoxOutlineBuf(dst, W - 9, 5, 4, 4, _lc.border);
+            BoxOutlineBuf(dst, 5, H - 9, 4, 4, _lc.border);
+            BoxOutlineBuf(dst, W - 9, H - 9, 4, 4, _lc.border);
+            if (!camMoving) System.Array.Copy(_bg, _buf, _buf.Length);
         }
 
         /// <summary>層の古地図地 (等高線帯 + 紙目・石目 + 涸れ川 + 5層方位線 + 罫線) を W×H の画素へ描く。 ロード画面も同じ地を敷く。</summary>
@@ -332,27 +382,49 @@ namespace UI.Game2D
             }
         }
 
-        // ── 縄張り領域 (斜線ハッチング + 赤黒い染み + 有機的境界線) ──
+        // ── 縄張り領域 (斜線ハッチング + 赤黒い染み + 有機的境界線・ズーム/縄張り変化時のみ焼成キャッシュ) ──
 
-        private void DrawTerritoryZone(FreeMapSim sim)
+        private static void BlendOver(ref float pr, ref float pg, ref float pb, ref float invA, Color32 c, float a)
         {
+            float k = 1f - a;
+            pr = pr * k + c.r * a;
+            pg = pg * k + c.g * a;
+            pb = pb * k + c.b * a;
+            invA *= k;
+        }
+
+        private void EnsureTerritoryCache(FreeMapSim sim)
+        {
+            int sig = 17;
+            int nodeCount = 0;
+            foreach (int i in sim.Territory)
+            {
+                if (sim.IsSunk(i)) continue;
+                sig = sig * 31 + i;
+                nodeCount++;
+            }
+            if (nodeCount == 0) { _terrCacheValid = true; _terrW = 0; _terrH = 0; _terrCacheHash = 0; _terrCacheFloor = _viewFloor; _terrCacheLs = _ls; _terrCacheLayout = sim.Layout; return; }
+            if (_terrCacheValid && ReferenceEquals(_terrCacheLayout, sim.Layout) && _terrCacheFloor == _viewFloor && _terrCacheLs == _ls && _terrCacheHash == sig) return;
+
             var lay = sim.Layout;
             _terrPts.Clear();
             float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
             foreach (int i in sim.Territory)
             {
                 if (sim.IsSunk(i)) continue;
-                var p = Sp(lay.pos[i]);
+                var lp = lay.pos[i];
+                var p = new Vector2(Mathf.Floor((float)lp.x * _ls + 0.5f) + 0.5f, Mathf.Floor((float)lp.y * _ls + 0.5f) + 0.5f);
                 _terrPts.Add(p);
                 if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
                 if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
             }
-            if (_terrPts.Count == 0) return;
 
             foreach (var (a, b) in sim.Roads())
             {
                 if (sim.IsSunk(a) || sim.IsSunk(b) || !sim.InTerritory(a) || !sim.InTerritory(b)) continue;
-                var pa = Sp(lay.pos[a]); var pb = Sp(lay.pos[b]);
+                var la = lay.pos[a]; var lb = lay.pos[b];
+                var pa = new Vector2(Mathf.Floor((float)la.x * _ls + 0.5f) + 0.5f, Mathf.Floor((float)la.y * _ls + 0.5f) + 0.5f);
+                var pb = new Vector2(Mathf.Floor((float)lb.x * _ls + 0.5f) + 0.5f, Mathf.Floor((float)lb.y * _ls + 0.5f) + 0.5f);
                 _terrPts.Add(Vector2.Lerp(pa, pb, 0.25f));
                 _terrPts.Add(Vector2.Lerp(pa, pb, 0.50f));
                 _terrPts.Add(Vector2.Lerp(pa, pb, 0.75f));
@@ -360,28 +432,38 @@ namespace UI.Game2D
 
             float rad = Mathf.Clamp(0.68f * _hopUnit * _ls, 26f, 42f);
             float rad2 = rad * rad, invRad = 1f / rad;
-            int tx0 = Mathf.Max(9, Mathf.FloorToInt(minX - rad - 4f));
-            int tx1 = Mathf.Min(W - 9, Mathf.CeilToInt(maxX + rad + 4f));
-            int ty0 = Mathf.Max(9, Mathf.FloorToInt(minY - rad - 4f));
-            int ty1 = Mathf.Min(H - 9, Mathf.CeilToInt(maxY + rad + 4f));
-            if (tx0 > tx1 || ty0 > ty1) return;
+            int minMx = Mathf.FloorToInt(minX - rad - 4f);
+            int maxMx = Mathf.CeilToInt(maxX + rad + 4f);
+            int minMy = Mathf.FloorToInt(minY - rad - 4f);
+            int maxMy = Mathf.CeilToInt(maxY + rad + 4f);
+            int tw = maxMx - minMx + 1;
+            int th = maxMy - minMy + 1;
+            int need = tw * th;
+            if (_terrBuf == null || _terrBuf.Length < need) _terrBuf = new Color32[need];
+
+            int ptCount = _terrPts.Count;
+            if (_terrPtX == null || _terrPtX.Length < ptCount) { _terrPtX = new float[ptCount]; _terrPtY = new float[ptCount]; }
+            for (int k = 0; k < ptCount; k++) { _terrPtX[k] = _terrPts[k].x; _terrPtY[k] = _terrPts[k].y; }
 
             float invLs = 1f / Mathf.Max(0.01f, _ls);
-            int ptCount = _terrPts.Count;
             int seedWarp = _lc.seed + 61, seedHatch = _lc.seed + 91;
-            int ox = Mathf.RoundToInt(_lox), oy = Mathf.RoundToInt(_loy);
+            var pxArr = _terrPtX;
+            var pyArr = _terrPtY;
+            var buf = _terrBuf;
+            var empty = new Color32(0, 0, 0, 255);
 
-            for (int y = ty0; y <= ty1; y++)
+            for (int ry = 0; ry < th; ry++)
             {
-                float wy = (y - _loy) * invLs;
-                int my = y - oy;
-                for (int x = tx0; x <= tx1; x++)
+                int my = minMy + ry;
+                float wy = my * invLs;
+                int rowOff = ry * tw;
+                for (int rx = 0; rx < tw; rx++)
                 {
+                    int mx = minMx + rx;
                     float field = 0f;
                     for (int k = 0; k < ptCount; k++)
                     {
-                        var tp = _terrPts[k];
-                        float dx = x - tp.x, dy = y - tp.y;
+                        float dx = mx - pxArr[k], dy = my - pyArr[k];
                         float d2 = dx * dx + dy * dy;
                         if (d2 < rad2)
                         {
@@ -389,22 +471,65 @@ namespace UI.Game2D
                             field += t * t;
                         }
                     }
-                    if (field <= 0.12f) continue;
-                    float wx = (x - _lox) * invLs;
+                    if (field <= 0.12f) { buf[rowOff + rx] = empty; continue; }
+                    float wx = mx * invLs;
                     float nw = (VNoise(wx * 22f, wy * 22f, 12f, seedWarp) - 0.5f) * 0.20f;
                     float f = field + nw;
-                    if (f > 0.24f)
-                    {
-                        int mx = x - ox;
-                        float stainA = Mathf.Min(0.42f, 0.14f + (f - 0.24f) * 0.36f);
-                        PutA(x, y, ColTerrWash, stainA);
-                        int hmod = (mx + my) % 5; if (hmod < 0) hmod += 5;
-                        if (hmod == 0 && f > 0.28f && H2d(mx >> 1, my >> 1, seedHatch) > 0.22f)
-                            PutA(x, y, ColTerrHatch, Mathf.Min(0.46f, 0.18f + (f - 0.28f) * 0.45f));
-                        int bmod = (mx + my * 2) % 3; if (bmod < 0) bmod += 3;
-                        if (f < 0.295f && bmod != 0)
-                            PutA(x, y, ColTerrEdge, 0.72f);
-                    }
+                    if (f <= 0.24f) { buf[rowOff + rx] = empty; continue; }
+
+                    float pr = 0f, pg = 0f, pb = 0f, invA = 1f;
+                    float stainA = Mathf.Min(0.42f, 0.14f + (f - 0.24f) * 0.36f);
+                    BlendOver(ref pr, ref pg, ref pb, ref invA, ColTerrWash, stainA);
+                    int hmod = (mx + my) % 5; if (hmod < 0) hmod += 5;
+                    if (hmod == 0 && f > 0.28f && H2d(mx >> 1, my >> 1, seedHatch) > 0.22f)
+                        BlendOver(ref pr, ref pg, ref pb, ref invA, ColTerrHatch, Mathf.Min(0.46f, 0.18f + (f - 0.28f) * 0.45f));
+                    int bmod = (mx + my * 2) % 3; if (bmod < 0) bmod += 3;
+                    if (f < 0.295f && bmod != 0)
+                        BlendOver(ref pr, ref pg, ref pb, ref invA, ColTerrEdge, 0.72f);
+
+                    buf[rowOff + rx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(pr), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(pg), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(pb), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(invA * 255f), 0, 254));
+                }
+            }
+
+            _terrMinX = minMx; _terrMinY = minMy; _terrW = tw; _terrH = th;
+            _terrCacheHash = sig; _terrCacheFloor = _viewFloor; _terrCacheLs = _ls; _terrCacheLayout = lay; _terrCacheValid = true;
+        }
+
+        private void DrawTerritoryZone(FreeMapSim sim)
+        {
+            EnsureTerritoryCache(sim);
+            if (_terrW <= 0 || _terrH <= 0) return;
+
+            int ox = Mathf.RoundToInt(_lox), oy = Mathf.RoundToInt(_loy);
+            int sx0 = Mathf.Max(9, ox + _terrMinX);
+            int sx1 = Mathf.Min(W - 9, ox + _terrMinX + _terrW - 1);
+            int sy0 = Mathf.Max(9, oy + _terrMinY);
+            int sy1 = Mathf.Min(H - 9, oy + _terrMinY + _terrH - 1);
+            if (sx0 > sx1 || sy0 > sy1) return;
+
+            var tbuf = _terrBuf;
+            var dst = _buf;
+            int tw = _terrW, baseX = ox + _terrMinX, baseY = oy + _terrMinY;
+            for (int y = sy0; y <= sy1; y++)
+            {
+                int srcRow = (y - baseY) * tw - baseX;
+                int dstRow = (H - 1 - y) * W;
+                for (int x = sx0; x <= sx1; x++)
+                {
+                    var tc = tbuf[srcRow + x];
+                    int inv = tc.a;
+                    if (inv == 255) continue;
+                    int di = dstRow + x;
+                    var d = dst[di];
+                    int m = inv + 1;
+                    int r = ((d.r * m) >> 8) + tc.r;
+                    int g = ((d.g * m) >> 8) + tc.g;
+                    int b = ((d.b * m) >> 8) + tc.b;
+                    dst[di] = new Color32((byte)(r > 255 ? 255 : r), (byte)(g > 255 ? 255 : g), (byte)(b > 255 ? 255 : b), 255);
                 }
             }
         }

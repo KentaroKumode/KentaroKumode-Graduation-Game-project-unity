@@ -97,6 +97,7 @@ namespace UI.Game2D
             {
                 ShakeDots = Vector2.zero; ApplyShake();
                 _reconActive = false; _meInit = false; _hover = -1; _camManual = false; _dragOn = false;
+                _lastDrawnFloor = -1; _stormPrevValid = false;
                 return;
             }
             if (_cam == null)
@@ -116,11 +117,19 @@ namespace UI.Game2D
             if (sim.Layout != null && sim.Layout.storm && !_lastGoalKnown && goalKnownNow && !GameHooks.BotDriving)
                 Game2DSfx.Play("recon", 0.75f, 0.78f);
             _lastGoalKnown = goalKnownNow;
-            SetScreen(sim, dt);
+            AdvanceFollow(sim, dt);
+            UpdateViewport(sim);
+            int prevZoom = _zoom;
+            bool prevManual = _camManual;
+            Vector2 prevCam = _camPos;
             HandleInput(sim, dt);
+            if (_zoom != prevZoom || _camManual != prevManual || _camPos != prevCam)
+            {
+                if (!_camManual) _camPos = _meP;
+                UpdateViewport(sim);          // ドラッグ・WASD・ズームを 1 フレーム遅らせず即座に反映
+            }
 
-            Fill(_lc.bg);
-            Plot(sim);
+            Plot(sim);                        // Background() が全画素を上書きするため直前の Fill は不要
             WeatherFx(sim, dt);
             ReconFx();
             DrawSelf();                       // 自分は天候・測量の演出より手前
@@ -149,6 +158,9 @@ namespace UI.Game2D
             _meInit = false;
             _bg = null;
             _worldFloor = -1;
+            _terrCacheValid = false;
+            _stormMaskValid = false;
+            _lastDrawnFloor = -1;
             _lastGoalKnown = sim.Layout != null && sim.Layout.goal >= 0 && sim.Layout.goal < sim.Known.Length && sim.Known[sim.Layout.goal];
         }
 
@@ -159,14 +171,17 @@ namespace UI.Game2D
         /// <summary>右列計器 (x 416〜464) との干渉を抑えるため地図の表示中心を左へ寄せる量 (dot)。</summary>
         private const float ViewBiasX = -16f;
 
-        private void SetScreen(FreeMapSim sim, float dt)
+        private void AdvanceFollow(FreeMapSim sim, float dt)
         {
-            float mapW = (float)FreeMapParams.Width, mapH = (float)FreeMapParams.Height;
             var target = sim.Layout.pos[sim.Me];
             if (!_meInit) { _meP = new Vector2((float)target.x, (float)target.y); _meInit = true; }
             else _meP = Vector2.Lerp(_meP, new Vector2((float)target.x, (float)target.y), 1f - Mathf.Exp(-14f * dt));   // 1 歩ぶんをなめらかに動く
             if (!_camManual) _camPos = _meP;                    // 拡大中の自由な視点でなければ、 自分に追従する
+        }
 
+        private void UpdateViewport(FreeMapSim sim)
+        {
+            float mapW = (float)FreeMapParams.Width, mapH = (float)FreeMapParams.Height;
             float iw = W, ih = H;
             float padU = 2f * _hopUnit, padV = 2f * _hopUnit;
             _ls = Mathf.Min(iw / mapW, ih / (mapH + 2 * padV)) * ZoomK[_zoom - 1];      // 基準 = 上下の余白ごと全体が収まる縮尺。 X1 はそれより少し寄る (全体は収まらないが、 視点を動かして見回せる)

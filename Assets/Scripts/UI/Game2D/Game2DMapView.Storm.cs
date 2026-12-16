@@ -104,38 +104,192 @@ namespace UI.Game2D
             }
         }
 
+        // ── 嵐マスクキャッシュ (静止時は 8 FPS ごとにのみ計算・パン中は Sqrt 回避＋内側スキップで直描き) ──
+        private byte[] _stormMask;
+        private bool _stormMaskValid;
+        private int _stormMaskPhase, _stormMaskFrame, _stormMaskQx, _stormMaskQy, _stormMaskR10, _stormMaskBx, _stormMaskBy;
+        private int _stormPrevQx, _stormPrevQy, _stormPrevR10;
+        private bool _stormPrevValid;
+
         /// <summary>嵐の側の暗いインク霞 (Bayer ディザ) ＋ 境界際の僅かな燻り火の粉。 輪の外側にだけ置く。</summary>
         private void StormGrainFx(FreeMapSim sim, int phase, int frame, Vector2 q, float R)
         {
             var boss = Sp(sim.Layout.pos[sim.Layout.goal]);
-            float keep2 = 14f * 14f;
+            int qxKey = Mathf.RoundToInt(q.x), qyKey = Mathf.RoundToInt(q.y), r10Key = Mathf.RoundToInt(R * 10f);
+            int bxKey = Mathf.RoundToInt(boss.x), byKey = Mathf.RoundToInt(boss.y);
+
+            if (_stormMaskValid && _stormMask != null
+                && _stormMaskPhase == phase && _stormMaskFrame == frame
+                && _stormMaskQx == qxKey && _stormMaskQy == qyKey && _stormMaskR10 == r10Key
+                && _stormMaskBx == bxKey && _stormMaskBy == byKey)
+            {
+                ApplyStormMask();
+                _stormPrevQx = qxKey; _stormPrevQy = qyKey; _stormPrevR10 = r10Key; _stormPrevValid = true;
+                return;
+            }
+
+            bool moving = _stormPrevValid && (_stormPrevQx != qxKey || _stormPrevQy != qyKey || _stormPrevR10 != r10Key);
+            _stormPrevQx = qxKey; _stormPrevQy = qyKey; _stormPrevR10 = r10Key; _stormPrevValid = true;
+
+            bool useCache = !moving;
+            if (useCache)
+            {
+                if (_stormMask == null) _stormMask = new byte[W * H];
+                else System.Array.Clear(_stormMask, 0, _stormMask.Length);
+            }
+
+            const float Keep2 = 14f * 14f;
             float baseDark = phase >= 4 ? 0.58f : phase == 3 ? 0.48f : phase == 2 ? 0.38f : 0.28f;
-            float rMin = Mathf.Max(0f, R - 4f);
+            bool hasRing = R > 0.01f;
+            float rMin = hasRing ? Mathf.Max(0f, R - 4f) : 0f;
             float rMin2 = rMin * rMin;
+            float dSat = (0.72f - baseDark) / 0.012f;
+            float rSat = R + dSat, rSat2 = rSat * rSat;
+            float rEmb = R + 16f, rEmb2 = rEmb * rEmb;
+            float emberProb = phase >= 3 ? 0.008f : 0.0045f;
             int sh = frame & 3;
+            int f77 = frame + 77;
+            var ink = _lc.inkDark;
+            var emb = ColStormEmber;
+            var dst = _buf;
+            var mask = _stormMask;
+            const int SatAlphaByte = 179; // Mathf.RoundToInt(0.70f * 255f)
+            const int EmbAlphaByte = 179;
+            float satCheck = 0.72f / 0.62f * 16f; // bayer < satCheck (always true since satCheck > 18)
 
             for (int y = 9; y < H - 9; y++)
             {
                 float dy = y - q.y, dy2 = dy * dy;
                 float bdy = y - boss.y, bdy2 = bdy * bdy;
+                bool bossRow = bdy2 <= Keep2;
                 int brow = ((y + sh) & 3) * 4;
+                int dstRow = (H - 1 - y) * W;
+
+                // 内側の安全圏 (d2 <= rMin2) を丸ごとスキップする 2 区間に分割
+                int skipL = W, skipR = -1;
+                if (hasRing && dy2 < rMin2)
+                {
+                    float half = Mathf.Sqrt(rMin2 - dy2);
+                    skipL = Mathf.Max(9, Mathf.CeilToInt(q.x - half));
+                    skipR = Mathf.Min(W - 10, Mathf.FloorToInt(q.x + half));
+                }
+
+                int x = 9;
+                while (x < W - 9)
+                {
+                    if (x == skipL && skipL <= skipR) { x = skipR + 1; continue; }
+                    if (bossRow)
+                    {
+                        float bdx = x - boss.x;
+                        if (bdx * bdx + bdy2 <= Keep2) { x++; continue; }
+                    }
+
+                    float a;
+                    bool checkEmber = false;
+                    if (!hasRing)
+                    {
+                        a = Mathf.Min(0.72f, baseDark + 24f * 0.012f);
+                    }
+                    else
+                    {
+                        float dx = x - q.x;
+                        float d2 = dx * dx + dy2;
+                        if (d2 <= rMin2) { x++; continue; }
+                        if (d2 >= rSat2)
+                        {
+                            a = 0.72f;
+                            checkEmber = d2 < rEmb2;
+                        }
+                        else
+                        {
+                            float d = Mathf.Sqrt(d2) - R;
+                            if (d <= 0f) { x++; continue; }
+                            a = Mathf.Min(0.72f, baseDark + d * 0.012f);
+                            checkEmber = d < 16f;
+                        }
+                    }
+
+                    int bi = dstRow + x;
+                    bool darkOn = a >= 0.72f ? (Bayer[brow + ((x + sh) & 3)] < satCheck) : (a > Bayer[brow + ((x + sh) & 3)] * (0.62f / 16f));
+                    byte darkByte = 0;
+                    if (darkOn)
+                    {
+                        int ia = a >= 0.70f ? SatAlphaByte : (int)(a * 255f);
+                        darkByte = (byte)(ia < 1 ? 1 : (ia > 254 ? 254 : ia));
+                    }
+                    bool emberOn = checkEmber && Hash01(x * 31 + y, f77) < emberProb;
+
+                    if (useCache)
+                    {
+                        if (emberOn) mask[bi] = 255;
+                        else if (darkByte > 0) mask[bi] = darkByte;
+                    }
+                    else
+                    {
+                        if (darkByte > 0)
+                        {
+                            var d0 = dst[bi];
+                            int m = darkByte + 1;
+                            dst[bi] = new Color32(
+                                (byte)(d0.r + (((ink.r - d0.r) * m) >> 8)),
+                                (byte)(d0.g + (((ink.g - d0.g) * m) >> 8)),
+                                (byte)(d0.b + (((ink.b - d0.b) * m) >> 8)), 255);
+                        }
+                        if (emberOn)
+                        {
+                            var d0 = dst[bi];
+                            int m = EmbAlphaByte + 1;
+                            dst[bi] = new Color32(
+                                (byte)(d0.r + (((emb.r - d0.r) * m) >> 8)),
+                                (byte)(d0.g + (((emb.g - d0.g) * m) >> 8)),
+                                (byte)(d0.b + (((emb.b - d0.b) * m) >> 8)), 255);
+                        }
+                    }
+                    x++;
+                }
+            }
+
+            if (useCache)
+            {
+                _stormMaskPhase = phase; _stormMaskFrame = frame;
+                _stormMaskQx = qxKey; _stormMaskQy = qyKey; _stormMaskR10 = r10Key;
+                _stormMaskBx = bxKey; _stormMaskBy = byKey;
+                _stormMaskValid = true;
+                ApplyStormMask();
+            }
+        }
+
+        private void ApplyStormMask()
+        {
+            var mask = _stormMask;
+            var dst = _buf;
+            var ink = _lc.inkDark;
+            var emb = ColStormEmber;
+            const int EmbM = 180;
+            for (int y = 9; y < H - 9; y++)
+            {
+                int dstRow = (H - 1 - y) * W;
                 for (int x = 9; x < W - 9; x++)
                 {
-                    float dx = x - q.x;
-                    float d2 = dx * dx + dy2;
-                    if (R > 0.01f && d2 <= rMin2) continue;
-                    float bdx = x - boss.x;
-                    if (bdx * bdx + bdy2 <= keep2) continue;
-
-                    float d = R > 0.01f ? Mathf.Sqrt(d2) - R : 24f;
-                    if (d <= 0f) continue;
-
-                    float a = Mathf.Min(0.72f, baseDark + d * 0.012f);
-                    float bayer = Bayer[brow + ((x + sh) & 3)] * (1f / 16f);
-                    if (a > bayer * 0.62f) PutA(x, y, _lc.inkDark, Mathf.Min(0.70f, a));
-
-                    if (d < 16f && Hash01(x * 31 + y, frame + 77) < (phase >= 3 ? 0.008f : 0.0045f))
-                        PutA(x, y, ColStormEmber, 0.70f);
+                    int bi = dstRow + x;
+                    byte v = mask[bi];
+                    if (v == 0) continue;
+                    var d0 = dst[bi];
+                    if (v == 255)
+                    {
+                        dst[bi] = new Color32(
+                            (byte)(d0.r + (((emb.r - d0.r) * EmbM) >> 8)),
+                            (byte)(d0.g + (((emb.g - d0.g) * EmbM) >> 8)),
+                            (byte)(d0.b + (((emb.b - d0.b) * EmbM) >> 8)), 255);
+                    }
+                    else
+                    {
+                        int m = v + 1;
+                        dst[bi] = new Color32(
+                            (byte)(d0.r + (((ink.r - d0.r) * m) >> 8)),
+                            (byte)(d0.g + (((ink.g - d0.g) * m) >> 8)),
+                            (byte)(d0.b + (((ink.b - d0.b) * m) >> 8)), 255);
+                    }
                 }
             }
         }
