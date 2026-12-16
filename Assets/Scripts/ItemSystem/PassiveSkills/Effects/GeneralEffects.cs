@@ -74,6 +74,7 @@ namespace ItemSystem.PassiveSkills.Effects
 
         public static void Gold(int n, string label)
         {
+            if (CombatSystem.CombatPreview.Active) return;
             var run = Run;
             if (run != null && n > 0) GameLoop.GoldIncome.Gain(run, n, label);
         }
@@ -98,7 +99,7 @@ namespace ItemSystem.PassiveSkills.Effects
         {
             if (n <= 0) return;
             ctx.consShield += n;
-            CombatSystem.ShieldDiag.Note(label, n);
+            if (!CombatSystem.CombatPreview.Active) CombatSystem.ShieldDiag.Note(label, n);
             ctx.shieldGainedTotal += n;
         }
 
@@ -107,12 +108,20 @@ namespace ItemSystem.PassiveSkills.Effects
             if (n > 0) ctx.AddStatus(StatusTarget.Enemy, StatusRegistry.PoisonId, n);
         }
 
-        public static void Log(string s) => Debug.Log(s);
+        public static void Log(string s)
+        {
+            if (!CombatSystem.CombatPreview.Active) Debug.Log(s);
+        }
 
         /// <summary>プレイヤーの HP を n 回復する (戦闘中は CombatManager.HealPlayer ── 手元の HP と ctx の両方・回復を削るデバフも通す)。</summary>
         public static void Heal(CombatContext ctx, int n)
         {
             if (n <= 0) return;
+            if (CombatSystem.CombatPreview.Active)
+            {
+                if (ctx != null) ctx.playerCurrentHP = System.Math.Min(ctx.playerMaxHP, ctx.playerCurrentHP + n);
+                return;
+            }
             var cm = CombatSystem.CombatManager.Instance;
             if (cm != null && cm.IsCombatActive) cm.HealPlayer(n);
             else if (ctx != null) ctx.playerCurrentHP = System.Math.Min(ctx.playerMaxHP, ctx.playerCurrentHP + n);
@@ -121,6 +130,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// <summary>次のターンに端子を n 枚多く引く (端子〈先読み〉と同じ口・TerminalBattleState.extraDrawNext)。</summary>
         public static void DrawNext(int n)
         {
+            if (CombatSystem.CombatPreview.Active) return;
             var deck = CombatSystem.CombatManager.Instance?.TerminalDeck;
             if (deck != null && n > 0) deck.state.extraDrawNext += n;
         }
@@ -254,7 +264,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class HeavyBreakerWedge : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.TacWedge;
-        public const int MaxHpPct = 10, Block = 15;
+        public const int MaxHpPct = 20, Block = 32;   // CP5: 15/22 → 20/32
         public PassiveSkillTrigger[] Triggers => Rw.HeavyCanceled;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -335,8 +345,8 @@ namespace ItemSystem.PassiveSkills.Effects
             //   「揃えば強い、 単体でも損しない」へ寄せる。 集めに行く動機はここで作る。
             //   (2026-09-05 に HP半減 → -10% へ緩和した経緯があり、 今回で全廃。)
             if (trigger == PassiveSkillTrigger.OnBattleStart) return;
-            // OnPostRoll: 与ダメージ +10% (2026-11-10・旧 攻撃に挿した出目 +10%・その前は 攻撃+1)。 [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20)
-            ctx.AddOutgoingPct(0.6f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+            // OnPostRoll: 与ダメージ +70% (CP1: 0.6 → 0.7)。 [剣の舞] 2 枚で 1.5 倍・3 枚で 2 倍 (2026-11-20)
+            ctx.AddOutgoingPct(0.7f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
         }
     }
 
@@ -358,13 +368,13 @@ namespace ItemSystem.PassiveSkills.Effects
             {
                 // 旧: 自他ダイス合計+5 (差分不変で「合計」参照系と相乗) / 新: 自攻撃+5 のみ
                 // (敵ダイス合計+5 は新モデルではロール勝負がないため機能喪失 = 廃止)
-                // 与ダメージ +80% (2026-12-12 R2: 0.4 → 0.8)
-                ctx.AddOutgoingPct(1.0f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+                // 与ダメージ +110% (CP1: 1.0 → 1.1)
+                ctx.AddOutgoingPct(1.1f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
                 return;
             }
-            // OnPreReceiveDamage: 被ダメ+20%（毎被弾イベントで都度乗る＝累積しない）
+            // OnPreReceiveDamage: 被ダメ+5% (CP1: 1.2 → 1.05・毎被弾イベントで都度乗る＝累積しない)
             if (ctx.finalDamage > 0)
-                ctx.finalDamage = UnityEngine.Mathf.CeilToInt(ctx.finalDamage * 1.2f);
+                ctx.finalDamage = UnityEngine.Mathf.CeilToInt(ctx.finalDamage * 1.05f);
         }
     }
 
@@ -377,8 +387,8 @@ namespace ItemSystem.PassiveSkills.Effects
         public PassiveSkillTrigger[] Triggers => Rw.PostRoll;
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
-            // 与ダメージ +50% (2026-12-12 R2: 0.25 → 0.50)
-            ctx.AddOutgoingPct(0.7f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
+            // 与ダメージ +80% (CP1: 0.7 → 0.8)
+            ctx.AddOutgoingPct(0.8f * GameLoop.SwordDanceSet.SoloScale(GameLoop.GameManager.Instance?.Run));
         }
     }
 
@@ -395,7 +405,7 @@ namespace ItemSystem.PassiveSkills.Effects
         /// 10G の LEGENDARY が無効果では買われず、 ペナルティを外した意味が消えるため、
         /// セット共通の書式 (ワルツ +1 / バレエ +3 / パソドブレ +5) に合わせて最小限の上振れを持たせる。
         /// <b>この値だけが今回の追加分</b>なので、 不要ならここを 0 にすれば元の「無効果」に戻る。</para></summary>
-        public const float OutgoingPct = 0.7f;   // 与ダメージ +70% (2026-12-12 R4: 0.5 → 0.7)
+        public const float OutgoingPct = 0.8f;   // 与ダメージ +80% (CP1: 0.7 → 0.8)
 
         public void Execute(PassiveSkillTrigger trigger, CombatContext ctx)
         {
@@ -466,7 +476,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     {
                         // ctx だけに書くと敵の攻撃の後と収支で CombatManager の HP に上書きされて消えるので、 Heal を通す
                         if (kensaki > 0) Rw.Heal(ctx, kensaki);
-                        if (ctx.IsRealHit) kensaki++;
+                        if (ctx.IsRealHit && !CombatSystem.CombatPreview.Active) kensaki++;
                     }
                     break;
                 case PassiveSkillTrigger.OnPostReceiveDamage:

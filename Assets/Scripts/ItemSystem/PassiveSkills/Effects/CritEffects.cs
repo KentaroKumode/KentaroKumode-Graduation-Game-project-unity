@@ -456,13 +456,17 @@ namespace ItemSystem.PassiveSkills.Effects
         }
     }
 
-    /// <summary>寸鉄【規則】(2026-11-26 練気上限解放化): 【練気】の上限 +6 (12 → 18)。 【練気】4 以上の撃が会心したとき、 敵の防御を完全に無視する。</summary>
+    /// <summary>寸鉄【規則】(CP8): 戦闘開始時【練気】+3。【練気】の上限 +10 (15 → 25)。【練気】1 以上の撃が会心したとき、敵の防御を完全に無視する。</summary>
     public class Suntetsu : IPassiveSkillEffect
     {
         public string SkillId => ItemIds.CritSuntetsu;
-        public const int CapAdd = 10, IgnoreRenki = 1;
+        public const int CapAdd = 10, IgnoreRenki = 1, StartRenki = 3;
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.critExcessDouble = true;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            ctx.critExcessDouble = true;
+            Crit.AddRenki(ctx, StartRenki);
+        }
     }
 
     /// <summary>千里眼の水晶 (2026-11-26 安定機関化): 会心を 1 ターンに 2 回以上出したか、 【練気】4 以上で会心したとき (1 ターン 1 回)、 次のターンの手札 +1 枚・会心率 +35%・ブロック +8。</summary>

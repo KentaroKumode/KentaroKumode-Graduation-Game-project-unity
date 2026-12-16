@@ -161,8 +161,8 @@ namespace CombatSystem
 
         // ── SILVER (9..14) ──
         public const int PedometerMaxSteps = 6, PedometerOffset = 2, PedometerBase = DefaultWeaponAtk + PedometerOffset, PedometerPenPct = 50;
-        public const int BugleStartAmmo = 3, BugleEvery = 4, BugleFlatAdd = 1, BugleFlatMax = 5, BugleHeavyMul = 2;   // Phase 3 R2: Max 6→5
-        public const int MonoclePenAddPct = 25, MonocleEvery = 5, MonoclePctAdd = 4, MonoclePctMax = 20;   // Phase 3 R2: Max 24→20
+        public const int BugleStartAmmo = 3, BugleEvery = 4, BugleFlatAdd = 1, BugleFlatMax = 7, BugleHeavyMul = 2;   // CP1: Max 5→7
+        public const int MonoclePenAddPct = 25, MonocleEvery = 5, MonoclePctAdd = 4, MonoclePctMax = 28;   // CP1: Max 20→28
         public const int ArrowSlitBlock = 2, ArrowSlitHeavyMul = 2, ArrowSlitMaxTurn = 14;
         public const int SpareSheafOffset = 4, SpareSheafBase = DefaultWeaponAtk + SpareSheafOffset, SpareSheafPenPct = 50, SpareSheafDamageNeed = 75, SpareSheafShots = 1, SpareSheafBossGauge = 1, SpareSheafDraw = 1;
         public const int SmokeLandingsNeed = 3, SmokeCutPct = 15, SmokeHeavyCutPct = 25;
@@ -171,18 +171,18 @@ namespace CombatSystem
         public const int MetronomeAmmoCost = 1, MetronomeShots = 3, MetronomeOffset = 2, MetronomeBase = DefaultWeaponAtk + MetronomeOffset, MetronomePenPct = 50, MetronomeMaxTurn = 3;
         public const int TwinMirrorShots = 1, TwinMirrorOffset = 2, TwinMirrorBase = DefaultWeaponAtk + TwinMirrorOffset, TwinMirrorPenPct = 50;
         public const int FletchingLandingsNeed = 5, FletchingShots = 2, FletchingOffset = 3, FletchingBase = DefaultWeaponAtk + FletchingOffset, FletchingPenPct = 50, FletchingFlatAdd = 2, FletchingDraw = 1;
-        public const int IronBallMinAmmo = 4, IronBallFlatBase = 17, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 11, IronBallPenPct = 100, IronBallBlock = 8;   // Phase 3 R2: 20/13 → 17/11
+        public const int IronBallMinAmmo = 4, IronBallFlatBase = 22, IronBallAtkMul = 2, IronBallBase = IronBallFlatBase + DefaultWeaponAtk * IronBallAtkMul, IronBallPerAmmo = 14, IronBallPenPct = 100, IronBallBlock = 8;   // CP1: 17/11 → 22/14
         public const int AimGearAmmo = 3, AimGearPctAdd = 55, AimGearPctMax = 110;
         public const int FlashPanSelfAmmoCost = 4, FlashPanShots = 3, FlashPanFlat = 6, FlashPanBase = FlashPanFlat + DefaultWeaponAtk, FlashPanPenPct = 100, FlashPanBossGauge = 2;
 
         // ── LEGENDARY (21..26) ──
-        public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 65, ChaliceEvery = 5, ChaliceAmmoGain = 1;   // Phase 3 R2: Max 75→65
+        public const int ChalicePctNum = 3, ChalicePctDen = 2, ChalicePctMax = 90, ChaliceEvery = 4, ChaliceAmmoGain = 1;   // CP1: Max 65→90, Every 5→4
         public const int BottomlessTurnStartAmmo = 1, BottomlessAmmoCost = 3, BottomlessShots = 5, BottomlessOffset = 3, BottomlessBase = DefaultWeaponAtk + BottomlessOffset, BottomlessPenPct = 50;
-        public const int SiegeAmmoBonusMinRaw = 2, SiegeAmmoBonusAdd = 2, SiegeHeavyAmmoNeed = 7, SiegeHeavyMulPct = 175, SiegeHeavyBossGauge = 4;   // Phase 3 R3: Need 10→7
-        public const int TwinMortarSelfMinAmmo = 6, TwinMortarSelfFlatBase = 15, TwinMortarSelfAtkMul = 2, TwinMortarSelfPerAmmo = 10;   // Phase 3 R2: PerAmmo 12→10
+        public const int SiegeAmmoBonusMinRaw = 2, SiegeAmmoBonusAdd = 2, SiegeHeavyAmmoNeed = 6, SiegeHeavyMulPct = 200, SiegeHeavyBossGauge = 4;   // CP1: Need 7→6, Mul 175→200
+        public const int TwinMortarSelfMinAmmo = 5, TwinMortarSelfFlatBase = 15, TwinMortarSelfAtkMul = 2, TwinMortarSelfPerAmmo = 13;   // CP1: Min 6→5, PerAmmo 10→13
         public const int TwinMortarHeavyFollowShots = 2, TwinMortarPanFollowShots = 1, TwinMortarShellFlat = 12, TwinMortarBase = TwinMortarShellFlat + DefaultWeaponAtk, TwinMortarPenPct = 100;
-        public const int TuningForkDamageNeed = 30, TuningForkStep = 45, TuningForkMaxShots = 5, TuningForkOffset = 7, TuningForkBase = DefaultWeaponAtk + TuningForkOffset, TuningForkPenPct = 100;
-        public const int WarFanEvery = 15, WarFanPctAdd = 6, WarFanPctMax = 30;
+        public const int TuningForkDamageNeed = 20, TuningForkStep = 35, TuningForkMaxShots = 5, TuningForkOffset = 7, TuningForkBase = DefaultWeaponAtk + TuningForkOffset, TuningForkPenPct = 100;   // CP1: 30/45 → 20/35
+        public const int WarFanEvery = 10, WarFanPctAdd = 8, WarFanPctMax = 48;   // CP1: 15/6/30 → 10/8/48
 
         // ── 専用カード 2 枚 (装填台 / 号令の一矢) ──
         public const int ReloadStandMax = 4, ReloadStandUpBonus = 1, ReloadStandMaxUp = 6;

@@ -33,7 +33,7 @@ namespace CombatSystem
         /// <summary>残り火: 挿さずに捨てた目の何倍を次のターンの攻撃に足すか (Phase 3 R1: 4 → 5)。</summary>
         public const int EmberMul = 5;
         /// <summary>逆目: 攻撃に挿した目に max(0, ReverseBase − 出目) を足す (Phase 3 R3: 13 → 14)。</summary>
-        public const int ReverseBase = 14;
+        public const int ReverseBase = 18;   // CP3: 14 → 18
         /// <summary>拾い物: ①が出たターンの終わりにゴールド +N (Phase 3 R3: 4 → 5)。</summary>
         public const int ScavengerGold = 5;
         /// <summary>鈍色: 偶数を防御に挿すと防御 +N・奇数を攻撃に挿すと攻撃 +N (2026-12-11: 2 → 1)。</summary>

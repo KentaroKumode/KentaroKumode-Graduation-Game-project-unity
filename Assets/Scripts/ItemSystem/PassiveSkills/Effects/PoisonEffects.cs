@@ -33,7 +33,7 @@ namespace ItemSystem.PassiveSkills.Effects
             int dmg = PoisonCore.Damage(spent, flags, before, BossDown.DownOrStaggerNow, ctx.enemyMaxHP, 100, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
             ctx.accumulatedValues[DetonateCountKey] = before + 1;
             ctx.accumulatedValues[DetonatedTurnKey] = ctx.currentTurn;
-            CombatManager.DetonateFired++;
+            if (!CombatPreview.Active) CombatManager.DetonateFired++;
             Kw.DamageEnemy(ctx, dmg);
             if ((flags & PoisonItems.SlowBlade) != 0)
             {
@@ -48,7 +48,7 @@ namespace ItemSystem.PassiveSkills.Effects
                     {
                         int left = ctx.enemyCurrentHP;
                         ctx.enemyCurrentHP = 0;
-                        CombatSystem.EnemyDamage.RecordExecution(CombatSystem.DamageChannel.ExecuteSlowBlade, left);
+                        if (!CombatPreview.Active) CombatSystem.EnemyDamage.RecordExecution(CombatSystem.DamageChannel.ExecuteSlowBlade, left);
                         Rw.Log($"[遅効の毒刃] 劇症後 敵 HP {left} ≤ {line} (毒 {ctx.EnemyPoison}) → 倒す");
                     }
                 }
@@ -373,7 +373,7 @@ namespace ItemSystem.PassiveSkills.Effects
             if (p < PoisonCore.MantleEchoNeed) return;
             int dmg = PoisonCore.Damage(PoisonCore.Spend(p), PoisonCore.ItemsOf(Rw.Run), Psn.Count(ctx, Psn.DetonateCountKey), BossDown.DownOrStaggerNow, ctx.enemyMaxHP, PoisonCore.MantleEchoPct, ctx.currentTurn, ctx.AxisDepth(AxisRules.Poison));
             Kw.DamageEnemy(ctx, dmg);
-            Rw.Log($"[瘴気の外套] 毒 {p} → 消費せずに起爆の 50% ({dmg})");
+            Rw.Log($"[瘴気の外套] 毒 {p} → 消費せずに起爆の {PoisonCore.MantleEchoPct}% ({dmg})");
         }
     }
 

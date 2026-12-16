@@ -63,8 +63,8 @@ namespace CombatSystem
         public const int FocusMissKeepPct = 90;
         public const float FocusMissTakenBonus = 0f;
         public const string FocusMissVulnTurnKey = "crit.focusMissTurn";
-        /// <summary>集中の品の賭け金 (レア度ごと: BRONZE 0・SILVER 0・GOLD 10%・LEGENDARY 6%・Phase 3 R1)。</summary>
-        public const float FocusCostB = 0f, FocusCostS = 0f, FocusCostG = 0.10f, FocusCostL = 0.06f;
+        /// <summary>集中の品の賭け金 (レア度ごと: BRONZE 0・SILVER 0・GOLD 10%・LEGENDARY 0%・CP1)。</summary>
+        public const float FocusCostB = 0f, FocusCostS = 0f, FocusCostG = 0.10f, FocusCostL = 0.00f;
         /// <summary>集中の品の相殺 (会心の秘宝 1 つにつき賭け金から引く・GOLD 2%・LEGENDARY 3%・answer10)。</summary>
         public const float FocusOffsetB = 0f, FocusOffsetS = 0f, FocusOffsetG = 0.02f, FocusOffsetL = 0.03f;
 
@@ -135,9 +135,9 @@ namespace CombatSystem
         public static int RenkiSpend(int renkiAfterGain) => renkiAfterGain <= 0 ? 0 : (renkiAfterGain + 1) / 2;
 
         /// <summary>〈白濁の義眼〉〈必殺の照準器〉の他軸つまみ食い防止ゲート: 発動に要る消費【練気】。</summary>
-        public const int HeavenMinSpent = 1, SniperMinSpent = 2;
-        /// <summary>〈必殺の照準器〉(2026-12-11 練気依存化): もう 1 回発火した撃の会心倍率の上乗せ = 0.40 ＋ 元の集中会心で使った【練気】× 0.50。</summary>
-        public const float SniperMulBase = 0.40f, SniperMulPerRenki = 0.50f;
+        public const int HeavenMinSpent = 1, SniperMinSpent = 1;   // CP1: SniperMinSpent 2 → 1
+        /// <summary>〈必殺の照準器〉(CP5: 0.40/0.50 → 0.80/0.70): もう 1 回発火した撃の会心倍率の上乗せ = 0.80 ＋ 元の集中会心で使った【練気】× 0.70。</summary>
+        public const float SniperMulBase = 0.80f, SniperMulPerRenki = 0.70f;
         public static float SniperMulAdd(int spent) => SniperMulBase + SniperMulPerRenki * spent;
     }
 }

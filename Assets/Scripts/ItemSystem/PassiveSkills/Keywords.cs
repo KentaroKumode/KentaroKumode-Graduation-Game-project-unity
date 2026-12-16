@@ -98,7 +98,7 @@ namespace ItemSystem.PassiveSkills.Keywords
             finally
             {
                 _heatOuter--;
-                if (outer)
+                if (!CombatSystem.CombatPreview.Active && outer)
                 {
                     int bursts = (int)ctx.GetAccumulated(BurstTotalKey) - burstsBefore;
                     if (bursts > HeatMaxBurstsOneAdd)
@@ -139,7 +139,7 @@ namespace ItemSystem.PassiveSkills.Keywords
             finally
             {
                 _heatOuter--;
-                if (outer && added > 0)
+                if (!CombatSystem.CombatPreview.Active && outer && added > 0)
                 {
                     int bursts = (int)ctx.GetAccumulated(BurstTotalKey) - burstsBefore;
                     if (bursts > HeatMaxBurstsOneAdd)
@@ -169,14 +169,14 @@ namespace ItemSystem.PassiveSkills.Keywords
                 ctx.accumulatedValues[BurstExcessKey] = b.excess;
                 ctx.accumulatedValues[BurstTurnKey] = ctx.currentTurn;
                 ctx.accumulatedValues[BurstDamageNowKey] = b.landed;
-                CombatSystem.CombatManager.BurstFired++;   // [計装]
-                if (Debug.unityLogger.logEnabled) Debug.Log($"[臨界] 閾値{b.threshold} 到達 → {(b.super ? "超臨界" : "")}爆発 (溜まり {b.meterAt}・超過 {b.excess}・残 {s.meter}・ダメージ {b.damage} → 防御の後 {b.landed}・この戦闘 {s.burstsTotal} 回目)");
+                if (!CombatSystem.CombatPreview.Active) CombatSystem.CombatManager.BurstFired++;   // [計装]
+                if (!CombatSystem.CombatPreview.Active && Debug.unityLogger.logEnabled) Debug.Log($"[臨界] 閾値{b.threshold} 到達 → {(b.super ? "超臨界" : "")}爆発 (溜まり {b.meterAt}・超過 {b.excess}・残 {s.meter}・ダメージ {b.damage} → 防御の後 {b.landed}・この戦闘 {s.burstsTotal} 回目)");
                 var pm = PassiveSkillManager.Instance;
                 var cm = pm != null && ReferenceEquals(pm.Context, ctx) ? CombatSystem.CombatManager.Instance : null;
                 if (cm != null)
                 {
                     cm.LandBurst(ctx, b.landed);
-                    CombatSystem.CombatManager.RaiseCue(b.super ? CombatSystem.CombatManager.CombatCue.RinkaiSuperBurst : CombatSystem.CombatManager.CombatCue.RinkaiBurst);
+                    if (!CombatSystem.CombatPreview.Active) CombatSystem.CombatManager.RaiseCue(b.super ? CombatSystem.CombatManager.CombatCue.RinkaiSuperBurst : CombatSystem.CombatManager.CombatCue.RinkaiBurst);
                     // 爆発は混乱を入れない (2026-11-27 GAME.md §23-38: 撃の中で起きるかが決まり、 配線の時点で読めないため)
                     // 〈柱折りの発破筒〉: 超臨界の爆発で、 次のダウンを 1 ターン延ばす (1 戦闘 2 回まで)
                     if (b.super && CombatSystem.HeatCore.Has(s.items, CombatSystem.HeatItems.Pillar)) cm.ExtendNextBossDown(GameLoop.ItemIds.HeatPillar);
@@ -231,7 +231,7 @@ namespace ItemSystem.PassiveSkills.Keywords
             if (ctx == null || n <= 0 || ctx.enemyBleedStacks <= 0) return 0;
             int used = System.Math.Min(n, ctx.enemyBleedStacks);
             ctx.enemyBleedStacks -= used;
-            CombatSystem.CombatManager.BleedSpendFired++;   // [計装]
+            if (!CombatSystem.CombatPreview.Active) CombatSystem.CombatManager.BleedSpendFired++;   // [計装]
             Raise(ctx, PassiveSkillTrigger.OnBleedConsume, used);
             if (ctx.enemyBleedStacks == 0) Raise(ctx, PassiveSkillTrigger.OnBleedZero, 1);
             return used;

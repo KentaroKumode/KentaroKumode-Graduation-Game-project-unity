@@ -107,6 +107,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public string SkillId => ItemIds.LinkSampleBox;
         public const float PriceMul = 0.5f;
+        public const int MaxOwnedForLend = 3;   // CP6: 0 → 3 (回復薬を持ったままでも護符・油を借りられる)
         private static string _grantedId;
         private static CombatContext _ctx;
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBattleStart, PassiveSkillTrigger.OnBattleEnd };
@@ -124,13 +125,13 @@ namespace ItemSystem.PassiveSkills.Effects
                 return;
             }
             _grantedId = null; _ctx = null;
-            if (run.ownedConsumables.Count > 0) return;
+            if (run.ownedConsumables.Count > MaxOwnedForLend) return;
             var pool = Consumables.SampleBoxLendPool;
             if (pool.Length == 0) return;
             string id = pool[GameRng.Range(0, pool.Length, "link.sampleBox")];
             run.ownedConsumables.Add(id);
             _grantedId = id; _ctx = ctx;
-            Rw.Log($"[行商人の見本箱] 消耗品が無い → 〈{id}〉をこの戦闘の間だけ借りる");
+            Rw.Log($"[行商人の見本箱] 消耗品 {MaxOwnedForLend} 個以下 → 〈{id}〉をこの戦闘の間だけ借りる");
         }
     }
 }

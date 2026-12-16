@@ -64,6 +64,8 @@ BOT_WIRING_SKILL = {
     "optimal": 1,
     "super": 2,
     "ultra": 4,
+    "super_v2": 5,
+    "optimal_v2": 6,
 }
 
 # TerminalDiag.Width = 26 の列添字 (CombatSystem.TerminalDiag と同一)
@@ -494,6 +496,7 @@ def stage_headless_runtime(
     weights_arg: str,
     learning_dir: str | None,
     protected_roots: list[str],
+    enemies_json_arg: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """隔離ディレクトリへ DiceBoundHeadless 実行環境を組み立てる (保護領域・既存 bin 非改変・mtime 鮮度検査付き)。"""
     assert_not_protected(stage_dir, protected_roots)
@@ -555,9 +558,11 @@ def stage_headless_runtime(
         if os.path.isfile(fp):
             shutil.copy2(fp, os.path.join(runtime_dir, fn))
 
-    # 最新 Assets から正本データを常に上書き同期
+    # 最新 Assets から正本データを常に上書き同期 (任意で --enemies-json を非破壊差し替え)
     items_src = os.path.join(repo_root, "Assets", "Data", "InventorySystem", "items.json")
-    enemies_src = os.path.join(repo_root, "Assets", "Resources", "enemies.json")
+    enemies_src = os.path.abspath(enemies_json_arg) if enemies_json_arg else os.path.join(repo_root, "Assets", "Resources", "enemies.json")
+    if not os.path.isfile(enemies_src):
+        raise FileNotFoundError(f"enemies.json が見つかりません: {enemies_src}")
     meta_src = os.path.join(repo_root, "Assets", "Resources", "meta_board_panels.json")
     events_src = os.path.join(repo_root, "Assets", "Resources", "Events")
     shutil.copy2(items_src, os.path.join(runtime_dir, "Data", "items.json"))
@@ -607,7 +612,11 @@ def stage_headless_runtime(
     return staged_exe, weights_info
 
 
-def build_base_config(bot: str, use_custom_weights: bool) -> tuple[list[str], list[str]]:
+def build_base_config(
+    bot: str,
+    use_custom_weights: bool,
+    extra_cfg: list[tuple[str, str]] | None = None,
+) -> tuple[list[str], list[str]]:
     cfg = [
         ("masterSeed", "0000000000000000"),
         ("challengeCardDifficulty", "0"),
@@ -642,6 +651,8 @@ def build_base_config(bot: str, use_custom_weights: bool) -> tuple[list[str], li
         ("ashKingBeatenEver", "True"),
         ("runWatchdogSeconds", "0"),
     ]
+    if extra_cfg:
+        cfg.extend(extra_cfg)
     return [k for k, _ in cfg], [v for _, v in cfg]
 
 
@@ -669,11 +680,12 @@ def run_parallel_headless(
     label: str,
     bot: str,
     use_custom_weights: bool,
+    extra_cfg: list[tuple[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float]:
     n_chunks = max(1, min(workers, runs))
     base_sz = runs // n_chunks
     extra = runs % n_chunks
-    ck, cv = build_base_config(bot, use_custom_weights)
+    ck, cv = build_base_config(bot, use_custom_weights, extra_cfg=extra_cfg)
     fp = sha256_file(exe_path)[:16]
 
     slots = []
@@ -2107,9 +2119,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--seed0", type=int, default=DEFAULT_SEED0, help="開始シード (既定 150000000、4000000 未満は拒否)")
     ap.add_argument("--workers", type=int, default=default_workers, help=f"並列ワーカー数 (既定 {default_workers})")
     ap.add_argument("--weights", default="", help="任意の Ultra 重みファイル (.bytes) パス")
+    ap.add_argument("--enemies-json", default="", help="任意の enemies.json パス (Assets を書き換えずに非破壊試算)")
+    ap.add_argument("--meta-mode", choices=["standard", "off"], default="standard", help="整備盤モード (standard=9/9, off=0/9)")
     ap.add_argument("--out", required=True, help="出力ディレクトリ")
     ap.add_argument("--label", default="d0_balance", help="この計測条件のラベル名")
-    ap.add_argument("--bot", choices=["ultra", "super", "optimal", "naive"], default="ultra", help="使用 BOT (既定 ultra)")
+    ap.add_argument("--bot", choices=["ultra", "super", "optimal", "naive", "super_v2", "optimal_v2"], default="ultra", help="使用 BOT (既定 ultra)")
+    ap.add_argument("--ultra-temp-macro", type=float, default=None, help="Ultra 弱体化ノブ: マクロ温度 (未指定=プリセット既定)")
+    ap.add_argument("--ultra-temp-wire", type=float, default=None, help="Ultra 弱体化ノブ: 戦闘温度 (未指定=プリセット既定)")
+    ap.add_argument("--ultra-temp-nav", type=float, default=None, help="Ultra 弱体化ノブ: 航行温度 (未指定=プリセット既定)")
+    ap.add_argument("--ultra-logit-cap", type=float, default=None, help="Ultra 弱体化ノブ: 悪手上限カット Δlogit (未指定=プリセット既定)")
+    ap.add_argument("--ultra-knowledge-sigma", type=float, default=None, help="Ultra 弱体化ノブ: ラン固定アイテム認識バイアス σ (未指定=プリセット既定)")
+    ap.add_argument("--ultra-shop-reroll-cap", type=int, default=None, help="Ultra 弱体化ノブ: 1店舗あたり非 argmax リロール上限 (未指定=プリセット既定)")
     ap.add_argument("--rebuild-headless", action="store_true", help="最新 Assets から DiceBoundHeadless.exe を事前再ビルド")
     ap.add_argument("--headless-exe", default="", help="明示的な DiceBoundHeadless.exe パス (任意)")
     ap.add_argument("--learning-dir", default="", help="band_0 学習データディレクトリ (省略時自動検出)")
@@ -2160,10 +2180,27 @@ def main(argv: list[str] | None = None) -> int:
             weights_arg=args.weights,
             learning_dir=learning_dir,
             protected_roots=protected_roots,
+            enemies_json_arg=args.enemies_json,
         )
         if os.path.exists(chunks_dir):
             shutil.rmtree(chunks_dir)
         os.makedirs(chunks_dir, exist_ok=True)
+
+        extra_cfg: list[tuple[str, str]] = []
+        if args.meta_mode == "off":
+            extra_cfg.append(("metaBuffMode", "0"))
+        if args.ultra_temp_macro is not None:
+            extra_cfg.append(("ultraTempMacro", f"{args.ultra_temp_macro:g}"))
+        if args.ultra_temp_wire is not None:
+            extra_cfg.append(("ultraTempWire", f"{args.ultra_temp_wire:g}"))
+        if args.ultra_temp_nav is not None:
+            extra_cfg.append(("ultraTempNav", f"{args.ultra_temp_nav:g}"))
+        if args.ultra_logit_cap is not None:
+            extra_cfg.append(("ultraLogitCap", f"{args.ultra_logit_cap:g}"))
+        if args.ultra_knowledge_sigma is not None:
+            extra_cfg.append(("ultraKnowledgeSigma", f"{args.ultra_knowledge_sigma:g}"))
+        if args.ultra_shop_reroll_cap is not None:
+            extra_cfg.append(("ultraShopRerollCap", str(args.ultra_shop_reroll_cap)))
 
         responses, raw_runs, elapsed = run_parallel_headless(
             exe_path=staged_exe,
@@ -2174,6 +2211,7 @@ def main(argv: list[str] | None = None) -> int:
             label=args.label,
             bot=args.bot,
             use_custom_weights=bool(args.weights),
+            extra_cfg=extra_cfg or None,
         )
 
         gpu_diag = None

@@ -605,13 +605,10 @@ namespace AutoTest
             }
         }
 
-        public static int Choose(List<int> owned, List<int> candIds, List<float[]> cands, int nc)
+        public static int Choose(List<int> owned, List<int> candIds, List<float[]> cands, int nc, uint blockedMask = 0u)
         {
             EvalLogits(_stBuf, owned, candIds, cands, _logits);
-            int pick = 0;
-            for (int i = 1; i < nc; i++)
-                if (_logits[i] > _logits[pick]) pick = i;
-            return pick;
+            return UltraSkillSampler.ChooseWire(_logits, nc, blockedMask);
         }
     }
 }

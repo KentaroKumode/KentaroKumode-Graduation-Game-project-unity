@@ -1315,20 +1315,14 @@ namespace AutoTest
             }
         }
 
-        /// <summary>候補集合から greedy (argmax) で 1 つ選ぶ。未ロード時は botBest を返す。</summary>
+        /// <summary>候補集合から 1 つ選ぶ (既定 Ultra は greedy argmax、SuperV2/OptimalV2 は有界合理性サンプリング)。未ロード時は botBest を返す。</summary>
         public static int Choose(float[] state, List<int> ownedIds, List<int> candIds, List<float[]> cands, int botBest)
         {
             if (!_loaded || cands == null || cands.Count == 0) return botBest;
             int n = cands.Count;
             if (_logitsBuf == null || _logitsBuf.Length < n) _logitsBuf = new float[n * 2];
             EvalLogits(state, ownedIds, candIds, cands, _logitsBuf);
-            int best = 0;
-            float bestLogit = _logitsBuf[0];
-            for (int ci = 1; ci < n; ci++)
-            {
-                if (_logitsBuf[ci] > bestLogit) { bestLogit = _logitsBuf[ci]; best = ci; }
-            }
-            return best;
+            return UltraSkillSampler.ChooseMacro(_logitsBuf, candIds, cands, n);
         }
     }
 }

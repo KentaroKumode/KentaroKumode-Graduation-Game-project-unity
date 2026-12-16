@@ -28,7 +28,7 @@ namespace GameLoop
         public const int NightVision = 2;
         public const int MirrorFamiliarSee = 0;
         public const double SketchRadius = 5.0;
-        public const float OutpostSupplyMul = 1.5f;
+        public const float OutpostSupplyMul = 2.0f;   // CP7: 1.5 → 2.0
         public const float HunterSupplyMul = 1.5f;
 
         public static bool IsNavItem(string id) => !string.IsNullOrEmpty(id) && ItemIds.NavItems.Contains(id);

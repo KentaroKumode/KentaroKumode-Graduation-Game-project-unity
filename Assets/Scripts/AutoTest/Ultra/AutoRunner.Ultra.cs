@@ -15,7 +15,7 @@ namespace AutoTest
     /// </summary>
     public partial class AutoRunner
     {
-        public bool IsUltraMacroActive => wiringSkill == WiringSkill.Ultra && UltraMacroPolicy.IsLoaded;
+        public bool IsUltraMacroActive => UsesUltraModel && UltraMacroPolicy.IsLoaded;
 
         private static float ClampU(float v, float lo, float hi) => v < lo ? lo : (v > hi ? hi : v);
 
@@ -285,6 +285,10 @@ namespace AutoTest
             int maxSteps = unshackled ? 32 : 25;
             int matBuys = 0;
             bool termRemoved = false;
+            bool trackShopSession = advice == null;
+            if (trackShopSession) UltraSkillSampler.BeginShop();
+            try
+            {
             for (int step = 0; step < maxSteps && !shouldAbort(); step++)
             {
                 var state = BuildUltraState(run);
@@ -785,6 +789,11 @@ namespace AutoTest
                     if (!buy(act)) break;
                     if (wasMat) matBuys++;
                 }
+            }
+            }
+            finally
+            {
+                if (trackShopSession) UltraSkillSampler.EndShop();
             }
         }
 

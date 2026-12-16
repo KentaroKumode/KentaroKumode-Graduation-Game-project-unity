@@ -443,7 +443,7 @@ namespace ItemSystem.PassiveSkills.Effects
             int add = CombatRules.BashBonus(spent, RatePct[_lv]);
             ctx.AddPlayerAttackOrDiceBonus(add);
             ctx.accumulatedValues[TurnKey] = ctx.currentTurn;
-            CombatManager.WeaponBashFired++;
+            if (!CombatPreview.Active) CombatManager.WeaponBashFired++;
             Rw.Log($"[{SkillId}] シールド {spent} を使い × {RatePct[_lv]}% → 攻撃 +{add}・目盛りへの削り +{NotchPct}%");
         }
     }
@@ -522,7 +522,7 @@ namespace ItemSystem.PassiveSkills.Effects
                 ctx.hitFinalDamagePct += pct;   // 確定会心は 2026-11-23 に撤去 (〈竜閃〉は武器の会心率 100%)
                 ctx.accumulatedValues[TurnKey] = ctx.currentTurn;
                 ctx.accumulatedValues[GaugeKey] = pct >= FinalPct ? NotchPct : RollMaxNotchPct;
-                CombatManager.WeaponGaryoFired++;
+                if (!CombatPreview.Active) CombatManager.WeaponGaryoFired++;
                 Rw.Log($"[画竜点睛] 目 {ctx.hitFaceMax} (振った最大 {RolledMax(ctx)}・ダイスの最大 {MaxFace(ctx)}) → 最終与ダメージ +{pct}%");
                 return;
             }

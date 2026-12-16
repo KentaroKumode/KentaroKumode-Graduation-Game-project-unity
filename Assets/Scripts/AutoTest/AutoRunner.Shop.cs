@@ -711,6 +711,78 @@ namespace AutoTest
                     return;
                 }
 
+                // --- [2026-12-16 案1] Naive の素朴な買い物 (ITT 非依存・リロールなし・強盗なし) ---
+                //   回復薬の最低限確保 → 武器強化素材 → レア度＋自軸数で棚から貪欲に買う。
+                if (EffectiveWiringSkill == WiringSkill.Naive)
+                {
+                    int wantHeals = run.Depth >= 5 ? 2 : 1;
+                    for (int hg = 0; hg < 4 && HealCount() < wantHeals; hg++)
+                        if (!BuyHeal()) break;
+
+                    if (GameManager.CanSpendMaterials(run))
+                    {
+                        int upgCost = GameManager.WeaponUpgradeCost(run);
+                        if (upgCost > 0 && upgCost != int.MaxValue)
+                        {
+                            for (int i = 0; i < inv.slots.Count; i++)
+                            {
+                                var ms = inv.slots[i];
+                                if (ms == null || ms.kind != ShopSlotKind.WeaponMaterial) continue;
+                                int mg = 0;
+                                while (run.weaponMaterials < upgCost && mg++ < 6 && Buy(i)) { }
+                            }
+                        }
+                    }
+
+                    int affordableMax;
+                    for (int step = 0; step < 30; step++)
+                    {
+                        affordableMax = GameLoop.ProvisionPayment.PolicyAffordable(run) - d7Res;
+                        int bestIdx = -1;
+                        float bestSc = float.NegativeInfinity;
+                        int consCnt = run.ownedConsumables != null ? run.ownedConsumables.Count : 0;
+                        for (int i = 0; i < inv.slots.Count; i++)
+                        {
+                            var s = inv.slots[i];
+                            if (s == null || s.sold) continue;
+                            if (s.kind == ShopSlotKind.WeaponMaterial) continue;
+                            int effPrice = sm.EffectiveSlotPrice(i, run);
+                            if (effPrice > affordableMax) continue;
+                            if (BotHooks.IsBanned(s.itemId)) continue;
+
+                            float sc;
+                            if (s.kind == ShopSlotKind.Passive)
+                            {
+                                sc = BotHooks.NaivePassiveScore(run, s.itemId);
+                            }
+                            else if (s.kind == ShopSlotKind.Weapon)
+                            {
+                                if (!WouldBuyWeapon(run, s.itemId)) continue;
+                                sc = BotHooks.NaivePassiveScore(run, s.itemId) + 1.5f;
+                            }
+                            else if (s.kind == ShopSlotKind.Dice)
+                            {
+                                if (!WouldBuyDie(run, s.itemId)) continue;
+                                sc = BotHooks.NaivePassiveScore(run, s.itemId) + 1.0f;
+                            }
+                            else if (s.kind == ShopSlotKind.Consumable)
+                            {
+                                if (consCnt >= 2) continue;
+                                sc = 1.2f + GameLoop.ItemIds.ConsTierOf(s.itemId) * 0.4f;
+                            }
+                            else continue;
+
+                            sc += s.discountPct * 0.005f;
+                            if (sc > bestSc) { bestSc = sc; bestIdx = i; }
+                        }
+                        if (bestIdx < 0 || !Buy(bestIdx)) break;
+                    }
+
+                    AuditShopExit(gm, inv);
+                    gm.ExitShop();
+                    return;
+                }
+
                 bool BuyKind(ShopSlotKind k)
                 {
                     // 武器/ダイスは **装備に至るものだけ**。 劣る個体を買っても

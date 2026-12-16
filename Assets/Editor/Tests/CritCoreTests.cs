@@ -94,7 +94,7 @@ namespace AutoTest.EditorTests
             Assert.That(CritCore.RenkiSpend(4), Is.EqualTo(2));
             Assert.That(CritCore.RenkiSpend(5), Is.EqualTo(3));
             Assert.That(CritCore.RenkiSpend(12), Is.EqualTo(6));
-            Assert.That(CritCore.SniperMulAdd(3), Is.EqualTo(1.70f).Within(1e-5f));   // 0.80 + 0.30 × 3
+            Assert.That(CritCore.SniperMulAdd(3), Is.EqualTo(CritCore.SniperMulBase + CritCore.SniperMulPerRenki * 3).Within(1e-5f));   // 0.80 + 0.70 × 3 = 2.90
             Assert.That(CritCore.RenkiMulPer, Is.EqualTo(0.06f).Within(1e-6f));
         }
 

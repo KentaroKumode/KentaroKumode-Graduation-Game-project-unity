@@ -95,7 +95,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodFate : IPassiveSkillEffect
     {
         public string SkillId => GameLoop.ItemIds.BleedFirstBlood;
-        public const int Opening = 6;   // Phase 3 R2: 4 → 6
+        public const int Opening = 4;   // CP1: 6 → 4
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.AddEnemyBleed(Opening);
     }
@@ -131,7 +131,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class Wringing : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => "逆締めの止血帯";
-        public const int Mul = 2, MulMulti = 3, MinHits = 2, MultiHits = 3;   // Phase 3 R2: 1/2 → 2/3
+        public const int Mul = 1, MulMulti = 2, MinHits = 2, MultiHits = 3;   // CP1: 2/3 → 1/2
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.enemyBleedStacks > 0 && ctx.hitCount >= MinHits);
         public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
@@ -156,7 +156,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodWheel : IPassiveSkillEffect
     {
         public string SkillId => "血車";
-        public const int Mul = 4, Draw = 1;   // Phase 3 R2: 2 → 4
+        public const int Mul = 3, Draw = 1;   // CP1: 4 → 3
         public PassiveSkillTrigger[] Triggers => Rw.BleedConsume;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -211,7 +211,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class BloodlineRing : IPassiveSkillEffect
     {
         public string SkillId => "血脈の災環";
-        public const int Mul = 5, HealPct = 20, HealMax = 10;   // Phase 3 R2: 3 → 5
+        public const int Mul = 3, HealPct = 20, HealMax = 10;   // CP1: 5 → 3
         private const string Key = "bld.bloodline";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnBleedDecay, PassiveSkillTrigger.OnBleedConsume };
         public PassiveSkillTrigger[] Triggers => _triggers;

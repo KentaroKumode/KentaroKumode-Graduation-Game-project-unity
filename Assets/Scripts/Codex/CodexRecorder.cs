@@ -18,7 +18,9 @@ namespace Codex
         private static void Boot()
         {
             if (_shuttingDown || _instance != null || Application.isBatchMode) return;
-            var go = new GameObject("CodexRecorder") { hideFlags = HideFlags.HideAndDontSave };
+            foreach (var old in Resources.FindObjectsOfTypeAll<CodexRecorder>())
+                if (old != null && old.gameObject != null) Destroy(old.gameObject);
+            var go = new GameObject("CodexRecorder") { hideFlags = HideFlags.HideInHierarchy };
             DontDestroyOnLoad(go);
             _instance = go.AddComponent<CodexRecorder>();
         }
@@ -35,7 +37,7 @@ namespace Codex
             _instance = this;
         }
 
-        private void OnApplicationQuit() { _shuttingDown = true; }
+        private void OnApplicationQuit() { _shuttingDown = true; Destroy(gameObject); }
         private void OnDestroy() { if (_instance == this) _instance = null; }
 
         private void Update()

@@ -332,7 +332,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "破城斧";
         public string SkillId => Id;
-        public const int MinShield = 6, PerHitShield = 3, FinalPct = 160;
+        public const int MinShield = 4, PerHitShield = 2, FinalPct = 170;   // CP1: 6/3/160 → 4/2/170
         private const string TurnKey = "shd.siegeAxe.turn";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.consShield >= MinShield);
         public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
@@ -420,7 +420,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "落城の礎石";
         public string SkillId => Id;
-        public const int Need = 8, FinalPct = 55, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // 2026-12-12 R4: Need 6→8・FinalPct 80→55
+        public const int Need = 4, FinalPct = 100, GaugePerShield = 5, GaugeMaxPerTurn = 4;   // CP4: 5/80 → 4/100 (+lost full)
         /// <summary>このターンに失ったシールド (Psn.TurnN) / 上乗せが働くターン / その攻撃 +N。</summary>
         private const string LostKey = "shd.castle.lost", TurnKey = "shd.castle.turn", AtkKey = "shd.castle.atk";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnShieldAbsorb, PassiveSkillTrigger.OnShieldDecay, PassiveSkillTrigger.OnShieldSpend, PassiveSkillTrigger.OnTurnEnd, PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPreDealDamage };
@@ -437,8 +437,8 @@ namespace ItemSystem.PassiveSkills.Effects
                     int lost = Psn.TurnN(ctx, LostKey);
                     if (lost < Need) return;
                     ctx.accumulatedValues[TurnKey] = ctx.currentTurn + 1;
-                    ctx.accumulatedValues[AtkKey] = lost / 2;
-                    Rw.Log($"[落城の礎石] このターン シールド −{lost} → 次のターン 全撃の攻撃 +{lost / 2}・最終与ダメージ +{FinalPct}%");
+                    ctx.accumulatedValues[AtkKey] = lost;
+                    Rw.Log($"[落城の礎石] このターン シールド −{lost} → 次のターン 全撃の攻撃 +{lost}・最終与ダメージ +{FinalPct}%");
                     return;
                 }
                 case PassiveSkillTrigger.OnWired:

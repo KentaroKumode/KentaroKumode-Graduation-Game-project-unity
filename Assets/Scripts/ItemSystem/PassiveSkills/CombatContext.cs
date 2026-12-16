@@ -93,7 +93,7 @@ namespace ItemSystem.PassiveSkills
 
         /// <summary>[perTurn] ADR-0011: このターン効いた役 (ログ・計装用。 使用済みの管理は持たない)。
         /// BeginNewTurn Phase B でクリアする。</summary>
-        public readonly List<CombatSystem.RoleKind> firedRolesThisTurn = new List<CombatSystem.RoleKind>();
+        public List<CombatSystem.RoleKind> firedRolesThisTurn = new List<CombatSystem.RoleKind>();
 
         // ===== ダメージ計算 =====
         /// <summary>[persistent] (ProcessDamage が計算のたびに上書きする作業値) 基本ダメージ</summary>
@@ -740,9 +740,9 @@ namespace ItemSystem.PassiveSkills
         /// <summary>[perTurn] ヴェスカ〈解析演算〉の回避がこのターン発動したか (援護射撃と主攻撃の両方で共有)。 BeginNewTurn で false。</summary>
         public bool vescaDodgedThisTurn;
         /// <summary>[persistent] この戦闘で発射された全【援護】イベント履歴 (VFX・診断連携用)。</summary>
-        public readonly List<CombatSystem.SupportShotRecord> supportShots = new List<CombatSystem.SupportShotRecord>();
+        public List<CombatSystem.SupportShotRecord> supportShots = new List<CombatSystem.SupportShotRecord>();
         /// <summary>[perTurn] 直近ターン (T1 は開幕先制射撃を含む) の【援護】発射イベント列 (Wave 2 UI/VFX 再生用)。</summary>
-        public readonly List<CombatSystem.SupportShotRecord> supportShotsThisTurn = new List<CombatSystem.SupportShotRecord>();
+        public List<CombatSystem.SupportShotRecord> supportShotsThisTurn = new List<CombatSystem.SupportShotRecord>();
         /// <summary>[perTurn] ApplyWiredSupport 完了直後の supportShots.Count (未実行時は -1・VFX 分割点 s1 同期用)。</summary>
         public int supportWiredEndIdx = -1;
 
@@ -892,7 +892,7 @@ namespace ItemSystem.PassiveSkills
             if (poisonCrown && enemyPoison) max = int.MaxValue;   // 〈腐蝕の王冠〉
             int next = System.Math.Max(0, System.Math.Min(max, cur + stacks));
             dict[id] = next;
-            if (CombatSystem.CombatDiag.DiagnosticsEnabled && enemyPoison && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
+            if (!CombatSystem.CombatPreview.Active && CombatSystem.CombatDiag.DiagnosticsEnabled && enemyPoison && stacks > 0)   // [計装 2026-11-05] 毒の付与量を出どころ別に
             {
                 string hlSrc = string.IsNullOrEmpty(CurrentSkillId) ? "(戦闘開始・品以外)" : CurrentSkillId;
                 CombatSystem.HpLossDiag.Add("毒付与:" + hlSrc, stacks);
@@ -1370,7 +1370,7 @@ namespace ItemSystem.PassiveSkills
         {
             if (FlatAttackMul < 0.999f && n > 0)
                 n = UnityEngine.Mathf.Max(1, UnityEngine.Mathf.RoundToInt(n * FlatAttackMul));
-            if (CombatSystem.CombatDiag.DiagnosticsEnabled && n != 0)
+            if (!CombatSystem.CombatPreview.Active && CombatSystem.CombatDiag.DiagnosticsEnabled && n != 0)
             {
                 string key = string.IsNullOrEmpty(CurrentSkillId) ? "(不明)" : CurrentSkillId;
                 AddStat(AttackBonusBySkill, key, n);
@@ -1414,8 +1414,11 @@ namespace ItemSystem.PassiveSkills
             int next = (int)System.Math.Min((long)cap, (long)cur + n);
             // [計装] 充電経済。 **上限で捨てられた分**を分けて数える ── 収入が支出を上回って
             //   常に満タンなら、 リロールが「安い」のではなく**財布が溢れている**ことになる。
-            ChargeGained += next - cur;
-            ChargeWasted += n - (next - cur);
+            if (!CombatSystem.CombatPreview.Active)
+            {
+                ChargeGained += next - cur;
+                ChargeWasted += n - (next - cur);
+            }
             accumulatedValues[MutualChargeKey] = next;
             // 増えた分と、 上限で捨てた分 (過充電) を配る (2026-10-31 アイテム再編)
             Keywords.Kw.Raise(this, PassiveSkillTrigger.OnChargeGain, next - cur);
@@ -1442,8 +1445,11 @@ namespace ItemSystem.PassiveSkills
             if (cur < n) return false;
             LastChargeBeforeSpend = cur;
             accumulatedValues[MutualChargeKey] = cur - n;
-            ChargeSpentTotal += n;
-            ChargeSpendCalls++;
+            if (!CombatSystem.CombatPreview.Active)
+            {
+                ChargeSpentTotal += n;
+                ChargeSpendCalls++;
+            }
             NoteChargeSpent(n);
             Keywords.Kw.Raise(this, PassiveSkillTrigger.OnChargeSpend, n);   // リロールもここを通る
             return true;
@@ -1474,7 +1480,7 @@ namespace ItemSystem.PassiveSkills
             int cur = GetCharge(), take = System.Math.Min(System.Math.Max(0, n), cur);
             if (take <= 0) return 0;
             accumulatedValues[MutualChargeKey] = cur - take;
-            ChargeWasted += take;
+            if (!CombatSystem.CombatPreview.Active) ChargeWasted += take;
             return take;
         }
 
@@ -1526,6 +1532,29 @@ namespace ItemSystem.PassiveSkills
             for (int i = 0; i < activeModifiers.Count; i++)
                 if (activeModifiers[i].id == id) return true;
             return false;
+        }
+
+        /// <summary>敵被ダメ予測 (CombatManager.PreviewEnemyDamage) 用の独立ディープコピー。
+        /// 元の CombatContext の辞書・リスト・配列・SupportState を一切汚さない。</summary>
+        public CombatContext CloneForPreview()
+        {
+            var c = (CombatContext)MemberwiseClone();
+            c.playerDice = playerDice != null ? (int[])playerDice.Clone() : null;
+            c.enemyDice = enemyDice != null ? (int[])enemyDice.Clone() : null;
+            c.playerDiceFaceIdx = playerDiceFaceIdx != null ? (int[])playerDiceFaceIdx.Clone() : null;
+            c.firedRolesThisTurn = new List<CombatSystem.RoleKind>(firedRolesThisTurn);
+            c.activeModifiers = new List<BattleModifier>(activeModifiers);
+            c.accumulatedValues = new Dictionary<string, float>(accumulatedValues);
+            c.nextTurnBuffs = new Dictionary<string, float>(nextTurnBuffs);
+            c.currentBuffs = new Dictionary<string, float>(currentBuffs);
+            c.enemyDiceOverrides = new Dictionary<int, int>(enemyDiceOverrides);
+            c.pendingDiceOverrides = new List<DiceOverrideRequest>(pendingDiceOverrides);
+            c.playerStatusStacks = new Dictionary<string, int>(playerStatusStacks);
+            c.enemyStatusStacks = new Dictionary<string, int>(enemyStatusStacks);
+            c.vescaDrawnRelics = new List<string>(vescaDrawnRelics);
+            c.supportShots = new List<CombatSystem.SupportShotRecord>(supportShots.Count);
+            c.supportShotsThisTurn = new List<CombatSystem.SupportShotRecord>(supportShotsThisTurn.Count);
+            return c;
         }
     }
 

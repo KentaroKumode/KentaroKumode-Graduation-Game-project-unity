@@ -32,11 +32,11 @@ namespace AutoTest.EditorTests
             Assert.That(PoisonCore.Damage(12, PoisonItems.SlowBlade, 2, false, 100), Is.EqualTo(76));                  // 〈遅効の毒刃〉+30% × 2 回 (48 × 1.6 = 76.8 → 76)
             Assert.That(PoisonCore.Damage(12, PoisonItems.Oil, 0, true, 100), Is.EqualTo(96));                         // 〈骨溶かしの黒油〉ダウン中 ×2
             Assert.That(PoisonCore.Damage(12, PoisonItems.Oil, 0, false, 100), Is.EqualTo(48));
-            Assert.That(PoisonCore.Damage(12, PoisonItems.None, 0, false, 100, PoisonCore.MantleEchoPct), Is.EqualTo(24));   // 〈瘴気の外套〉50%
+            Assert.That(PoisonCore.Damage(12, PoisonItems.None, 0, false, 100, PoisonCore.MantleEchoPct), Is.EqualTo(48 * PoisonCore.MantleEchoPct / 100));   // 〈瘴気の外套〉75%
             // 最大 HP の大きい敵 (2026-11-22 neon 収束): floor(消費 × 最大 HP × 25 / 10000)・〈劇毒の火薬庫〉は 32
             Assert.That(PoisonCore.Damage(12, PoisonItems.None, 0, false, 3000), Is.EqualTo(12 * 3000 * PoisonCore.DetonateMaxHpBp / 10000));   // 90
             Assert.That(PoisonCore.Damage(12, PoisonItems.Magazine, 0, false, 3000), Is.EqualTo(12 * 3000 * PoisonCore.MagazineMaxHpBp / 10000));   // 115
-            Assert.That(PoisonCore.Damage(12, PoisonItems.None, 0, false, 3000, PoisonCore.MantleEchoPct), Is.EqualTo(45));
+            Assert.That(PoisonCore.Damage(12, PoisonItems.None, 0, false, 3000, PoisonCore.MantleEchoPct), Is.EqualTo(90 * PoisonCore.MantleEchoPct / 100));
         }
 
         [Test]
@@ -55,7 +55,7 @@ namespace AutoTest.EditorTests
         [Test]
         public void Terminals_MantleAndBlowpipeNeedPoison()
         {
-            Assert.That(Run(PoisonItems.Mantle, new[] { 5, 3 }, new[] { 0, 1 }, PoisonCore.MantleNeed).takenMul, Is.EqualTo(0.65f).Within(1e-4f));
+            Assert.That(Run(PoisonItems.Mantle, new[] { 5, 3 }, new[] { 0, 1 }, PoisonCore.MantleNeed).takenMul, Is.EqualTo((100 - PoisonCore.MantleCutPct) / 100f).Within(1e-4f));
             Assert.That(Run(PoisonItems.Mantle, new[] { 5, 3 }, new[] { 0, 1 }, PoisonCore.MantleNeed - 1).takenMul, Is.EqualTo(1f));
             Assert.That(Run(PoisonItems.Blowpipe, new[] { 5, 3 }, new[] { 0, 1 }, PoisonCore.BlowpipeIgnoreAt).ignoreDefense, Is.True);
             Assert.That(Run(PoisonItems.Blowpipe, new[] { 5, 3 }, new[] { 0, 1 }, PoisonCore.BlowpipeIgnoreAt - 1).ignoreDefense, Is.False);

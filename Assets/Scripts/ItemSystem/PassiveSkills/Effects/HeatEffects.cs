@@ -40,7 +40,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class DryTinderbox : IPassiveSkillEffect
     {
         public string SkillId => "乾き火口箱";
-        public const int Heat = 16;
+        public const int Heat = 22;   // CP1: 16 → 22
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx) => Kw.AddHeat(ctx, Heat);
     }
@@ -121,7 +121,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "二度目の打金";
         public string SkillId => Id;
-        public const int Atk = 3;   // Phase 3 R3: 5 → 3 (主攻撃偏重を抑え爆発比率へ再配分)
+        public const int Atk = 7;   // CP1: 3 → 7
         public static bool On(CombatContext ctx) { int b = Rw.Count(ctx, Kw.BurstTurnKey); return b > 0 && (b == ctx.currentTurn || b == ctx.currentTurn - 1); }
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(On(ctx));
         public PassiveSkillTrigger[] Triggers => Rw.Wired;
@@ -201,17 +201,21 @@ namespace ItemSystem.PassiveSkills.Effects
 
     // ── L: 規則破壊 ── (〈燧石の指輪〉〈暴れ窯の火床〉〈柱折りの発破筒〉は HeatCore の旗)
 
-    /// <summary>八日目の灰燼: 実 HP 減算で致死 (HP 0 以下) に至るダメージを受けたとき臨界が 18 以上あれば HP 1 で踏みとどまり、 臨界を全部使って 使った量 × 4 の防御無視のダメージを敵へ (1 戦闘 1 回)。
-    /// 臨界 36 以上で起きた爆発 ×1.75 は HeatCore の旗。</summary>
+    /// <summary>八日目の灰燼 (CP9): 戦闘開始時、臨界 +8。実 HP 減算で致死 (HP 0 以下) に至るダメージを受けたとき臨界が 12 以上あれば HP 1 で踏みとどまり、 臨界を全部使って 使った量 × 4 の防御無視のダメージを敵へ (1 戦闘 1 回)。
+    /// 臨界 36 以上で起きた爆発 ×2.0 は HeatCore の旗。</summary>
     public class UnyieldingHeat : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.HeatAshen;
-        public const int Need = 18, Mul = 4;
+        public const int StartHeat = 8, Need = 12, Mul = 4;
         /// <summary>[persistent] この品を持っている / [persistent] この戦闘で使った (1/0)。</summary>
         private const string HeldKey = "heat.ashen.held", UsedKey = "heat.ashen.used";
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.Once(Rw.Count(ctx, UsedKey) > 0, ctx.rinkaiMeter >= Need);
         public PassiveSkillTrigger[] Triggers => Rw.BattleStart;
-        public void Execute(PassiveSkillTrigger t, CombatContext ctx) => ctx.accumulatedValues[HeldKey] = 1;
+        public void Execute(PassiveSkillTrigger t, CombatContext ctx)
+        {
+            ctx.accumulatedValues[HeldKey] = 1;
+            Kw.AddHeat(ctx, StartHeat);
+        }
 
         /// <summary>実 HP 減算で致死 (HP &gt; 0 → &lt;= 0) に至った瞬間に呼び出す。 臨界 18 以上かつ未使用なら HP 1 で踏みとどまり、 臨界 × 4 の防御無視爆発ダメージを与える。</summary>
         public static bool TryPreventLethal(CombatContext ctx, ref int playerHP)
@@ -235,7 +239,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "烈刃";
         public string SkillId => Id;
-        public const int PctPerBurst = 15, MaxPct = 90;   // Phase 3 R3: 20/120 → 15/90 (主攻撃偏重を抑え爆発比率を 12–18% 帯へ)
+        public const int PctPerBurst = 20, MaxPct = 120;   // CP1: 15/90 → 20/120
         public static int PctForBursts(int bursts) => System.Math.Min(MaxPct, PctPerBurst * bursts);
         public static int PctNow(CombatContext ctx) => PctForBursts(Rw.Count(ctx, Kw.BurstTotalKey));
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(Kw.Overheated(ctx));

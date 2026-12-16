@@ -54,6 +54,26 @@ namespace AutoTest
             return false;
         }
 
+        /// <summary>[2026-12-16] Naive 技量時は ITT (BuyScore) を使わず「レア度＋自軸数」の素朴評価で秘宝・店・武器を選ぶ。</summary>
+        public static bool NaiveItemScoring;
+
+        /// <summary>初心者の直感評価: レア度 (1..4) ＋ 所持している自軸の個数 (最大 4 × 0.6) − 呪い補正。ITT 非依存。</summary>
+        public static float NaivePassiveScore(RunState run, string id)
+        {
+            if (string.IsNullOrEmpty(id)) return 0f;
+            var d = ItemSystem.ItemDatabase.Instance?.GetItem(id);
+            if (d == null) return 0f;
+            float sc = (int)d.rarity + 1f; // BRONZE=1, SILVER=2, GOLD=3, LEGENDARY=4
+            if (run != null && ItemSystem.AxisPool.IsRanked(d.axis))
+            {
+                int cnt = ItemSystem.PassiveSkills.AxisRules.Count(run, d.axis);
+                if (cnt > 4) cnt = 4;
+                sc += cnt * 0.6f;
+            }
+            if (CombatSystem.DiePassives.IsCursedOffer(run, id)) sc -= 0.5f;
+            return sc;
+        }
+
         public static void Install()
         {
             GameHooks.BotDriving = true;
@@ -264,7 +284,9 @@ namespace AutoTest
             {
                 for (int i = 0; i < offers.Count; i++)
                 {
-                    float sc = LearnedPriorityProvider.BuyScore(offers[i]);
+                    float sc = (NaiveItemScoring && !UltraMacroPolicy.Active)
+                        ? NaivePassiveScore(run, offers[i])
+                        : LearnedPriorityProvider.BuyScore(offers[i]);
                     if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;
                     if (sc < bestScore) { bestScore = sc; best = i; }
                 }
@@ -320,6 +342,17 @@ namespace AutoTest
         public static int ChooseOrSkip(IReadOnlyList<string> offers)
         {
             var run = GameManager.Instance?.Run;
+            if (NaiveItemScoring && !UltraMacroPolicy.Active)
+            {
+                int nBest = -1; float nBestSc = float.NegativeInfinity;
+                for (int i = 0; i < offers.Count; i++)
+                {
+                    if (IsBanned(offers[i])) continue;
+                    float sc = NaivePassiveScore(run, offers[i]);
+                    if (sc > nBestSc) { nBestSc = sc; nBest = i; }
+                }
+                return nBest;
+            }
             bool skipDeadVesca = !UltraMacroPolicy.Active && run != null && run.Depth >= 5;
             int best = -1; float bestScore = float.NegativeInfinity;
             for (int i = 0; i < offers.Count; i++)
@@ -336,30 +369,23 @@ namespace AutoTest
 
         private static int ChooseByBuyScore(IReadOnlyList<string> offers)
         {
+            var run = GameManager.Instance?.Run;
             int best = 0; float bestScore = float.NegativeInfinity;
             for (int i = 0; i < offers.Count; i++)
             {
                 if (IsBanned(offers[i])) continue;
-                float sc = LearnedPriorityProvider.BuyScore(offers[i]) - CursePenalty(offers[i]);
+                float sc = (NaiveItemScoring && !UltraMacroPolicy.Active)
+                    ? NaivePassiveScore(run, offers[i])
+                    : (LearnedPriorityProvider.BuyScore(offers[i]) - CursePenalty(offers[i]));
                 if (IsFocusItem(offers[i])) sc += AxisFocusBonus * (1 + BranchAdj(offers[i])) * LearnedPriorityProvider.StepPerTier;   // [2026-11-10] 軸に寄せる方策
                 if (sc > bestScore) { bestScore = sc; best = i; }
             }
             return best < offers.Count && IsBanned(offers[best]) ? -1 : best;   // 禁止の品しか無い = 見送り
         }
 
-        /// <summary>家系パッシブの価値。 素のステータスには現れないので学習値から引く。
-        ///
-        /// <para><b>家系の終端 (T4) の学習値で代表させる。</b> T1 の盾を拾うことは
-        /// 「盾の家系に乗る」ことであり、 判断すべきはチェーン全体の価値だから ──
-        /// 同家系なら上位段へ自動で乗る段ルールと同じ理屈である。
-        /// T1〜T3 は <c>ExcludedFromLift</c> で学習値を持たない (チェーン下流の効果が
-        /// lift に流れ込むため) ので、 終端を見ないと<b>家系パッシブが評価に一切入らない</b>。</para>
-        ///
-        /// <para>**未学習なら 0** ── 学習ゼロのバッチでは素の EV だけで比較する
-        /// (<c>PowerScore</c> は未学習に <c>Unlearned</c> を返すので、 そのまま足すと
-        /// 全武器に同じ下駄を履かせることになり比較の役に立たない)。</para></summary>
         private static float LearnedWeaponBonus(string id)
         {
+            if (NaiveItemScoring) return 0f;
             if (string.IsNullOrEmpty(id)) return 0f;
             string fam = ItemSystem.ItemDatabase.Instance?.GetItem(id)?.family;
             string key = !string.IsNullOrEmpty(fam) ? fam + "_t4" : id;   // 家系の終端で代表

@@ -133,17 +133,37 @@ namespace AutoTest
             ///
             /// <para><b>末尾に足すこと。</b> 既存値の番号を動かすとセーブ/EditorPrefs が壊れる。</para></summary>
             Ultra,
+            /// <summary>SuperV2: Ultra 4 頭モデルの弱体化版（熟練者・シナジー/戦闘/航行を理解しつつ僅差の揺らぎと軽い知識ムラ）。</summary>
+            SuperV2,
+            /// <summary>OptimalV2: Ultra 4 頭モデルの中程度弱体化版（経験者・単体知識とシナジー知識が均等に荒い）。</summary>
+            OptimalV2,
         }
-        [Tooltip("配線方策の技量。同一シードで Naive/Optimal/Super/Ultra を比較すると技量帯が測れる")]
+        [Tooltip("配線方策の技量。同一シードで Naive/Optimal/Super/Ultra/SuperV2/OptimalV2 を比較すると技量帯が測れる")]
         public WiringSkill wiringSkill = WiringSkill.Optimal;
         [Tooltip("Ultra の用途別プロファイル (Max=難易度帯自動切替 / HighMax=難易度10 / Low=3層ボス / Band*=固定帯 / ForceMax=max固定)")]
         public UltraProfile ultraProfile = UltraProfile.Max;
+        [Tooltip("Ultra 弱体化ノブ (マクロ温度)。負 = 技量プリセット既定 (Ultra=0, SuperV2=1.45, OptimalV2=1.95)")]
+        public float ultraTempMacro = -1f;
+        [Tooltip("Ultra 弱体化ノブ (戦闘温度)。負 = 技量プリセット既定")]
+        public float ultraTempWire = -1f;
+        [Tooltip("Ultra 弱体化ノブ (航行温度)。負 = 技量プリセット既定")]
+        public float ultraTempNav = -1f;
+        [Tooltip("Ultra 弱体化ノブ (悪手上限カット Δlogit)。負 = 技量プリセット既定・0 = 上限なし")]
+        public float ultraLogitCap = -1f;
+        [Tooltip("Ultra 弱体化ノブ (案B: ラン固定アイテム認識バイアス σ)。負 = 技量プリセット既定・0 = 無効")]
+        public float ultraKnowledgeSigma = -1f;
+        [Tooltip("Ultra 弱体化ノブ (1店舗あたり非 argmax リロール上限)。負 = 技量プリセット既定")]
+        public int ultraShopRerollCap = -1;
         /// <summary>現在ロード中の Ultra 重みリソース名 (未ロード時は空)。</summary>
         public string UltraLoadedResource => UltraMacroPolicy.IsLoaded ? (UltraMacroPolicy.LoadedResourceName ?? "") : "";
 
-        /// <summary>判断に使う技量。 旧 Ultra (4) は <see cref="Begin"/> が Super に読み替えるので、 ここでも Super として読む。</summary>
+        /// <summary>Ultra 4 頭モデル (UMAC+UATT / UWIR / UNAV) を駆動する技量か (Ultra / SuperV2 / OptimalV2)。</summary>
+        public bool UsesUltraModel
+            => wiringSkill == WiringSkill.Ultra || wiringSkill == WiringSkill.SuperV2 || wiringSkill == WiringSkill.OptimalV2;
+
+        /// <summary>判断に使う内部基盤の技量。 Ultra 系 (Ultra / SuperV2 / OptimalV2) は Super を基盤に使う。</summary>
         public WiringSkill EffectiveWiringSkill
-            => wiringSkill == WiringSkill.Ultra ? WiringSkill.Super : wiringSkill;
+            => UsesUltraModel ? WiringSkill.Super : wiringSkill;
 
         /// <summary>[アブレーション 2026-11-17・体験の物差し] 戦闘の技量だけを潰す: true なら配線を素朴版 (本体の既定の挿し方)・リロールなしにする。
         /// 航行・店・イベント・消耗品の判断は <see cref="wiringSkill"/> のまま。 既定 false (今の挙動と同じ)。 乱数は引かない。</summary>
@@ -895,7 +915,7 @@ namespace AutoTest
             var st = MetaProgression.MetaProgressManager.Instance?.State;
             if (st == null) return "[実効状態] MetaProgressState が null";
             return $"[実効状態] 挑戦の難易度 {st.challengeDifficulty} "
-                 + (wiringSkill == WiringSkill.Ultra ? $"/ Ultra {ultraProfile} ({(UltraMacroPolicy.IsLoaded ? UltraMacroPolicy.LoadedResourceName : "未読込")}) " : "")
+                 + (UsesUltraModel ? $"/ {wiringSkill}[{ultraProfile}/{UltraSkillSampler.DescribeActive()}] ({(UltraMacroPolicy.IsLoaded ? UltraMacroPolicy.LoadedResourceName : "未読込")}) " : "")
                  + $"/ 学習の帯 {(string.IsNullOrEmpty(LearnedPriorityProvider.LoadedRoot) ? "(未読み込み)" : BandFolderName(LearnedPriorityProvider.LoadedRoot))}"
                  + $"{(LearnedPriorityProvider.UsingFallback ? " **手書きの序列 (学習データなし)**" : "")} "
                  + $"/ 山札の先読み {(deckLookahead && EffectiveWiringSkill != WiringSkill.Naive ? "ON" : "OFF")} (deckLookahead={deckLookahead}) "
@@ -1866,20 +1886,30 @@ namespace AutoTest
                 if (stBegin != null) stBegin.challengeDifficulty = IntendedChallengeDifficulty();
             }
 
-            // Ultra (4): 難易度解決後に帯別モデル (d0 / d1_3 / d4_6 / d7_9 / d10 → max フォールバック) をロードする。
-            if (wiringSkill == WiringSkill.Ultra)
+            // Ultra 系 (Ultra=4 / SuperV2=5 / OptimalV2=6): 難易度解決後に帯別モデルをロードしサンプラーを構成する。
+            if (UsesUltraModel)
             {
                 int initDiff = _ascensionPersonaLock
                     ? (MetaProgression.MetaProgressManager.Instance?.State?.challengeDifficulty ?? 0)
                     : IntendedChallengeDifficulty();
                 if (UltraMacroPolicy.EnsureLoadedForDifficulty(ultraProfile, initDiff))
-                    Debug.Log($"[AutoRunner] 配線技量 Ultra[{UltraMacroPolicy.LoadedProfile}/{UltraMacroPolicy.LoadedResourceName}] (diff={initDiff}, 純 C# 多難度 RL 推論) を有効化");
+                {
+                    UltraSkillSampler.Configure(wiringSkill, ultraTempMacro, ultraTempWire, ultraTempNav,
+                        ultraLogitCap, ultraKnowledgeSigma, ultraShopRerollCap);
+                    Debug.Log($"[AutoRunner] 配線技量 {wiringSkill}[{UltraMacroPolicy.LoadedProfile}/{UltraMacroPolicy.LoadedResourceName}/{UltraSkillSampler.DescribeActive()}] (diff={initDiff}, 純 C# 多難度 RL 推論) を有効化");
+                }
                 else
                 {
-                    Debug.LogWarning("[AutoRunner] Ultra 重み未配置のため Super として走る");
+                    Debug.LogWarning($"[AutoRunner] {wiringSkill} 重み未配置のため Super として走る");
+                    UltraSkillSampler.Clear();
                     wiringSkill = WiringSkill.Super;
                 }
             }
+            else
+            {
+                UltraSkillSampler.Clear();
+            }
+            BotHooks.NaiveItemScoring = (EffectiveWiringSkill == WiringSkill.Naive);
 
             AutoTest.LearnedPriorityProvider.IttMode = ittRawPt
                 ? AutoTest.LearnedPriorityProvider.IttScoreMode.RawPt

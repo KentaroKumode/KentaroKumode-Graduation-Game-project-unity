@@ -70,7 +70,7 @@ namespace AutoTest
             {
                 var go = new GameObject("[UltraAdvisor]");
                 go.SetActive(false);      // 非アクティブ = Awake も Start も走らない (BotHooks.Install を呼ばせない)
-                go.hideFlags = HideFlags.HideAndDontSave;
+                go.hideFlags = HideFlags.HideInHierarchy;
                 _runner = go.AddComponent<AutoRunner>();
                 _runner.autoStart = false;
                 _runner.wiringSkill = AutoRunner.WiringSkill.Ultra;
@@ -96,6 +96,7 @@ namespace AutoTest
             var gm = GameManager.Instance;
             if (GameHooks.BotDriving || gm?.Run == null) return GameHooks.NoAdvice;
             bool was = UltraMacroPolicy.Active;
+            var samplerSnap = UltraSkillSampler.DisableTemporarily();
             try
             {
                 if (!Prepare()) return GameHooks.NoAdvice;
@@ -133,7 +134,7 @@ namespace AutoTest
                 }
             }
             catch (System.Exception e) { Debug.LogWarning("[UltraAdvisor] " + kind + " の答えを出せなかった: " + e); return GameHooks.NoAdvice; }      // 画面の組み立てを止めない
-            finally { UltraMacroPolicy.Active = was; }
+            finally { UltraMacroPolicy.Active = was; UltraSkillSampler.Restore(in samplerSnap); }
 #endif
         }
     }

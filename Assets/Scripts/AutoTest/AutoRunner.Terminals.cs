@@ -718,7 +718,27 @@ namespace AutoTest
                 candIds.Add(cid);
                 cands.Add(cf);
             }
-            int pick = UltraWirePolicy.Choose(owned, candIds, cands, nc);
+            // 戦闘の致死回避ガード (SuperV2/OptimalV2): 生存可能な手が存在する時に即死手へ揺らがない
+            uint blockedMask = 0u;
+            if (UltraSkillSampler.IsActive && UltraSkillSampler.TempWire > 0f && ev.env.hp > 0)
+            {
+                bool anySurvives = false;
+                for (int ci = 0; ci < nc; ci++)
+                {
+                    ref readonly var o = ref outs[_ultraWireTopCands[ci]];
+                    if (o.killsNow || o.taken < ev.env.hp) { anySurvives = true; break; }
+                }
+                if (anySurvives)
+                {
+                    for (int ci = 0; ci < nc && ci < 32; ci++)
+                    {
+                        ref readonly var o = ref outs[_ultraWireTopCands[ci]];
+                        if (!o.killsNow && o.taken >= ev.env.hp)
+                            blockedMask |= (1u << ci);
+                    }
+                }
+            }
+            int pick = UltraWirePolicy.Choose(owned, candIds, cands, nc, blockedMask);
             return _ultraWireTopCands[pick];
         }
 

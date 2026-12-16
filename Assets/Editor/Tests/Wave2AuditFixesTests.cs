@@ -266,8 +266,8 @@ namespace AutoTest.EditorTests
                 var ctx = _psm.Context;
                 ctx.playerDefenseBase = 0;
                 ctx.playerDefense = 0;
-                // ターン開始ティックで 14 -> 半減して 7 (< 8)。配線後の緑染みの小刀で 7 + 2 = 9 (>= 8)。
-                ctx.enemyStatusStacks[StatusRegistry.PoisonId] = 14;
+                // ターン開始ティックで 10 -> 半減して 5 (< MantleNeed=6)。配線後の緑染みの小刀で 5 + 2 = 7 (>= 6)。
+                ctx.enemyStatusStacks[StatusRegistry.PoisonId] = 10;
                 _cm.ExecuteTurn();
                 int lost = 100 - _cm.PlayerHP;
                 Assert.That(ctx.EnemyPoison, Is.GreaterThanOrEqualTo(PoisonCore.MantleNeed));
@@ -278,7 +278,7 @@ namespace AutoTest.EditorTests
             int lostWithout = RunDamageTaken(false);
             int lostWith = RunDamageTaken(true);
             Assert.That(lostWithout, Is.EqualTo(40));
-            Assert.That(lostWith, Is.EqualTo(30), "配線後に毒 >= 8 となったライブ毒で瘴気の外套 -25% が効くこと");
+            Assert.That(lostWith, Is.EqualTo(40 * (100 - PoisonCore.MantleCutPct) / 100), $"配線後に毒 >= {PoisonCore.MantleNeed} となったライブ毒で瘴気の外套 -{PoisonCore.MantleCutPct}% が効くこと");
 
             // (B) ターン終了エコーで turn = ctx.currentTurn を使い、1〜5T は蓋付きの毒指輪 (+25%) が乗る
             SetRun(new RunState
@@ -446,10 +446,10 @@ namespace AutoTest.EditorTests
             Assert.That(oHeavy.shield, Is.EqualTo(6 * 2 + TerminalCards.InsulatorBonus), "二重障壁で出目 6 が Effect 前に 2 倍され 12+4=16 シールドになること");
             Assert.That(oHeavy.blockAdd, Is.EqualTo(0), "旧 post-effect の blockAdd +6 残骸が無いこと");
 
-            // (B) 剛腕との乗算: Piercer に出目 4 + 剛腕(補助カード)に出目 3 -> Piercer = 4 * 2(剛腕) * 2(兆し読み) * 6 = 96, 剛腕自身は補助なので 3*4=12
+            // (B) 剛腕との乗算: Piercer に出目 4 + 剛腕(補助カード)に出目 3 -> Piercer = 4 * 2(剛腕) * 2(兆し読み) * PiercerMul, 剛腕自身は補助なので 3 * TransformerAttackMul
             var stB = new TerminalBattleState();
             var oStack = TerminalCards.Resolve(board, new[] { 0, 2 }, new[] { 4, 3 }, envHeavy, stB);
-            Assert.That(oStack.attackAdd, Is.EqualTo(4 * 2 * 2 * TerminalCards.PiercerMul + 3 * 4), "剛腕と兆し読みの賽が両方 Effect 前に掛かること");
+            Assert.That(oStack.attackAdd, Is.EqualTo(4 * 2 * 2 * TerminalCards.PiercerMul + 3 * TerminalCards.TransformerAttackMul), "剛腕と兆し読みの賽が両方 Effect 前に掛かること");
 
             // (C) 非大技ターン (heavyTurn = false): 倍化なし
             var envNormal = new TerminalEnv { dieId = DieIds.HeavyRead, heavyTurn = false, hp = 50, maxHp = 50, enemyHp = 500, enemyMaxHp = 500 };

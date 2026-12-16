@@ -18,7 +18,7 @@ namespace ItemSystem.Shop
         ///
         /// <para>較正用に static にしてある (書き換えるのは <c>AutoRunner.saberWaltzShopBias</c> だけ)。
         /// 実効値は <c>[実効状態]</c> に印字される。</para></summary>
-        public static float SaberWaltzShopBias = 0.15f;
+        public static float SaberWaltzShopBias = 0.26f;
 
         /// <summary>[計装 2026-09-14] パッシブ枠が何回出て、 そのうち何回 LEGENDARY 帯を引いたか。
         /// <b>差し替えの天井はここで決まる。</b> 4 枚集約に必要なのは「LEGENDARY 枠 4 回」で、
@@ -210,19 +210,27 @@ namespace ItemSystem.Shop
         /// <summary>この店に残っている物資の包。 <see cref="Generate"/> で戻る。</summary>
         public int ProvisionPacksLeft { get; private set; } = ProvisionPackStock;
 
-        /// <summary>物資を 1 包買う (ゴールドのみ・兵站の物資払いは使わない ── 物資を物資で買うことになる)。</summary>
-        public bool TryBuyProvisionPack(RunState run)
+        /// <summary>物資をまとめて N 包買う (ゴールドのみ・兵站の物資払いは使わない ── 物資を物資で買うことになる)。実際に買えた包数を返す。</summary>
+        public int TryBuyProvisionPacks(RunState run, int count)
         {
-            if (run == null || ProvisionPacksLeft <= 0 || run.coins < ProvisionPackPrice) return false;
-            if (run.provision >= run.provisionCap) return false;
-            run.coins -= ProvisionPackPrice;
-            run.coinsSpent += ProvisionPackPrice;
-            ProvisionPacksLeft--;
-            GameLoop.ProvisionSystem.Supply(run, ProvisionPackAmount);
+            if (run == null || count <= 0 || ProvisionPacksLeft <= 0) return 0;
+            int space = Mathf.Max(0, run.provisionCap - run.provision);
+            int price = ProvisionPackPrice;
+            int byCoins = price > 0 ? (run.coins / price) : count;
+            int bought = Mathf.Min(count, Mathf.Min(ProvisionPacksLeft, Mathf.Min(space, byCoins)));
+            if (bought <= 0) return 0;
+            int totalCost = bought * price;
+            run.coins -= totalCost;
+            run.coinsSpent += totalCost;
+            ProvisionPacksLeft -= bought;
+            GameLoop.ProvisionSystem.Supply(run, bought * ProvisionPackAmount);
             MetaProgression.Achievements.AchievementService.NoteShopPurchase(run.coins, countsAsItem: false, surcharged: false);   // 物資の包は品ではない (清貧に数えない)
-            if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 物資を買った +{ProvisionPackAmount} (-{ProvisionPackPrice}G / 残り {ProvisionPacksLeft} 包)");
-            return true;
+            if (Debug.unityLogger.logEnabled) Debug.Log($"[ShopManager] 物資を {bought} 包買った +{bought * ProvisionPackAmount} (-{totalCost}G / 残り {ProvisionPacksLeft} 包)");
+            return bought;
         }
+
+        /// <summary>物資を 1 包買う (後方互換ラッパー)。</summary>
+        public bool TryBuyProvisionPack(RunState run) => TryBuyProvisionPacks(run, 1) > 0;
 
         /// <summary>[撤去 2026-12-14] 囮罠はゲームから廃止されたため常に false を返す。</summary>
         public bool TryBuyLure(RunState run) => false;
@@ -255,13 +263,13 @@ namespace ItemSystem.Shop
         /// 金が余る中で全部買えてしまい、 強い品を選ぶことに金の重みが無い。 上のレア度ほど高くして、 買い物を選択にする。</para>
         ///
         /// <para>s = 0 で無効。 出目パーツ (Tier で値付け) は対象外。 値は A/B で決める (AutoRunner の <c>shopRaritySlope</c>)。</para></summary>
-        public static float RaritySlope = 0.25f;   // 2026-11-05 決定 (K=3 と組みで クリア 21.2%・LEGENDARY の取得 12→7 個/ラン)
+        public static float RaritySlope = 0.00f;   // CP4: 0.05 → 0.00 (LEGENDARY shop cost 13% cheaper relative to Bronze/Silver)
 
         /// <summary><b>品物の価格の倍率 (2026-11-06・2 倍)</b>。 パッシブ・消耗品・武器・出目パーツの店頭価格に掛ける。
         /// リロール・物資の包・囮罠・強化素材は対象外 (在庫操作と資源)。 売値は items.json の基準価格のままで変えない
         /// (基準価格を倍にすると売値も倍になり、 売却で取り戻せてしまう)。
         /// クリアしたランはパッシブを約 71 個集めて最終ボスに挑んでおり (店のパッシブは全 82 種)、 買い物が選択になっていなかった。</summary>
-        public static float ItemPriceScale = 2f;   // 2026-11-06 決定 (最低でも 2 倍)。 敵の攻撃を出目の幅へ戻した後の値。 それ以前の測定 (2.5 で 2 層までに品が 13 個) は敵が違う
+        public static float ItemPriceScale = 2.65f;   // CP4/CP9: 2.45 → 2.65 (keeps OptimalV2 > Naive while RelWin ~24-28)
 
         /// <summary>レア度による価格の倍率。</summary>
         public static float RarityPriceMul(ItemRarity rarity) => 1f + RaritySlope * (int)rarity;

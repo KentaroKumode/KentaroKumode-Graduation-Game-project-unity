@@ -52,7 +52,7 @@ namespace ItemSystem.PassiveItems
                 string id = items[i];
                 var effect = PassiveItemRegistry.Get(id);
                 if (effect == null || effect.Trigger != trigger) continue;
-                bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+                bool diagOn = !CombatSystem.CombatPreview.Active && CombatSystem.CombatDiag.DiagnosticsEnabled;
                 var dsBefore = diagOn ? CombatSystem.DmgSourceDiag.Take(ctx) : default;
                 // [計装 2026-11-05] ctx は戦闘の外 (層に入る時など) では null
                 int hlFixed = diagOn && ctx != null ? ctx.fixedDamageToEnemy : 0;

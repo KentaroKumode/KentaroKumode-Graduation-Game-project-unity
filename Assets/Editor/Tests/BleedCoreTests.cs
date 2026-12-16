@@ -48,9 +48,9 @@ namespace AutoTest.EditorTests
             Assert.That(BleedCore.CleaverKillLine(40, 1000, false), Is.EqualTo(250));
             Assert.That(BleedCore.CrystalGain(3, BleedCore.CrystalNeed, true), Is.EqualTo(6));
             Assert.That(BleedCore.CrystalGain(3, BleedCore.CrystalNeed - 1, true), Is.EqualTo(3));
-            Assert.That(BleedCore.SakuraPct(12), Is.EqualTo(24));
+            Assert.That(BleedCore.SakuraPct(12), Is.EqualTo(12 * BleedCore.SakuraPctPer));
             Assert.That(BleedCore.SakuraPct(80), Is.EqualTo(BleedCore.SakuraMaxPct));
-            Assert.That(BleedCore.PressSpend(16), Is.EqualTo(6));
+            Assert.That(BleedCore.PressSpend(16), Is.EqualTo(BleedCore.PressSpendFixed));
         }
     }
 }

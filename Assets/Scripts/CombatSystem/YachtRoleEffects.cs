@@ -106,6 +106,52 @@ namespace CombatSystem
             DmgSourceDiag.Attribute(dsKey, dsBefore, ctx);
         }
 
+        /// <summary>敵被ダメ予測 (CombatManager.PreviewEnemyDamage) 用の副作用ゼロ役適用。
+        /// 複製済み <paramref name="simCtx"/> と <paramref name="outcome"/> のみを更新し、計装・Run・実績には一切触れない。</summary>
+        public static void ApplyPreview(RoleKind role, CombatContext simCtx, ref RoleOutcome outcome)
+        {
+            if (simCtx == null || role == RoleKind.Straight) return;
+            int face = YachtRoles.FaceOf(role);
+            bool triple = YachtRoles.IsTriple(role);
+            switch (face)
+            {
+                case 1:
+                {
+                    int faces = simCtx.equippedDiceFaces != null && simCtx.equippedDiceFaces.Length > 0
+                        ? simCtx.equippedDiceFaces.Length : DiceFaceParts.StartingFaces.Length;
+                    bool isBoss = !string.IsNullOrEmpty(simCtx.bossId);
+                    float pctPerFace = !triple
+                        ? (isBoss ? YachtPairPctPerFaceNormal * 0.5f : YachtPairPctPerFaceNormal)
+                        : (isBoss ? YachtPctPerFaceBoss : YachtPctPerFaceNormal);
+                    outcome.yachtFired = true;
+                    outcome.yachtChunkPct += faces * pctPerFace;
+                    break;
+                }
+                case 2:
+                    simCtx.enemyPassivesDisabledTurns = Mathf.Max(simCtx.enemyPassivesDisabledTurns, SealPassiveTurns);
+                    break;
+                case 3:
+                    outcome.extraDamageRatio += triple ? PursuitTriple : PursuitPair;
+                    outcome.extraDamageTrue |= triple;
+                    break;
+                case 4:
+                    simCtx.AddOutgoingPct(triple ? AttackMulTriple : AttackMulPair);
+                    if (triple) simCtx.forceCritical = true;
+                    break;
+                case 5:
+                    outcome.damageTakenCutPct = 100 - (100 - outcome.damageTakenCutPct) * (100 - (triple ? GuardTriplePct : GuardPairPct)) / 100;
+                    break;
+                case 7:
+                    if (!triple) outcome.armorPenBonus += ShatterPenPair;
+                    else outcome.ignoreEnemyDefense = true;
+                    outcome.bossGaugeAdd += triple ? ShatterGaugeTriple : ShatterGaugePair;
+                    break;
+                case 8:
+                    outcome.healAmount += (triple ? HealTriple : HealPair) + DiePassives.RoleHealBonus(GameManager.Instance?.Run);
+                    break;
+            }
+        }
+
         static void ApplyCore(RoleKind role, CombatContext ctx, ref RoleOutcome outcome)
         {
             if (role == RoleKind.Straight)

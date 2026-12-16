@@ -279,10 +279,7 @@ namespace AutoTest
         public static int Choose(float[] state, List<int> owned, List<float[]> cands, int totalCands)
         {
             EvalLogits(state, owned, cands, _logits);
-            int pick = 0;
-            for (int i = 1; i < totalCands; i++)
-                if (_logits[i] > _logits[pick]) pick = i;
-            return pick;
+            return UltraSkillSampler.ChooseNav(_logits, totalCands);
         }
     }
 }

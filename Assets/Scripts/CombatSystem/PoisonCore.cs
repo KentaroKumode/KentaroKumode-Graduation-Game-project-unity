@@ -47,8 +47,8 @@ namespace CombatSystem
         public const int OilDownMul = 2;
         /// <summary>【起爆】でボスの次の目盛りを上げる割合 (起爆のダメージの %) / 〈骨溶かしの黒油〉: ボスをダウンさせたとき敵に与える毒 (2026-11-25 neon answer_gauge)。</summary>
         public const int OilDownPoison = 8;
-        /// <summary>〈瘴気の外套〉: 受けるダメージ −25% の毒 (8) / ターンの終わりの消費しない起爆 (威力 50%) の毒 (15) (2026-12-11: 15/35/25 → 8/25/15)。</summary>
-        public const int MantleNeed = 8, MantleCutPct = 25, MantleEchoNeed = 15, MantleEchoPct = 50;
+        /// <summary>〈瘴気の外套〉: 受けるダメージ −30% の毒 (6) / ターンの終わりの消費しない起爆 (威力 75%) の毒 (12) (CP4: 8/25/15/50 → 6/30/12/75)。</summary>
+        public const int MantleNeed = 6, MantleCutPct = 30, MantleEchoNeed = 12, MantleEchoPct = 75;
         /// <summary>〈毒溜まりの主〉: ターン開始の毒のダメージが 2 回になる毒。</summary>
         public const int PoolNeed = 10;
         /// <summary>出来事 OnPoisonTick を配っている間 1: この毒のダメージの後に毒が減る (ターン開始の 1 回目だけ・〈瘴気溜まりの壺〉が読む)。

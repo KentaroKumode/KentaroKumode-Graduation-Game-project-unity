@@ -276,6 +276,14 @@ namespace ItemSystem.PassiveSkills
             return fk;
         }
 
+        /// <summary>プレビュー実行中のみ一時的にコンテキストを差し替える（必ず finally で戻す）。</summary>
+        internal CombatContext SwapContextForPreview(CombatContext simCtx)
+        {
+            var prev = context;
+            context = simCtx;
+            return prev;
+        }
+
         /// <summary>
         /// 敵スキルのトリガー発火
         /// 2026-11-27〜 視点は入れ替えない (欄は名前どおり)
@@ -287,7 +295,8 @@ namespace ItemSystem.PassiveSkills
             if (context.enemyPassivesDisabledTurns > 0) return;
             if (!enemySkillsByTrigger.TryGetValue(trigger, out var skills)) return;
 
-            int ledgerHpBefore = context.enemyCurrentHP;   // [計装 2026-11-10] 敵自身の効果による敵 HP の増減
+            bool preview = CombatSystem.CombatPreview.Active;
+            int ledgerHpBefore = preview ? 0 : context.enemyCurrentHP;   // [計装 2026-11-10] 敵自身の効果による敵 HP の増減
 
             // 2026-11-27: 視点の入れ替え (SwapPerspective) は廃止。 敵のパッシブは欄を名前どおりの意味で読み書きする
             //   (player* = プレイヤー・enemy* = 敵自身・docs/perspective-swap-removal-approval.md)
@@ -302,11 +311,14 @@ namespace ItemSystem.PassiveSkills
                     CombatContext.CurrentSkillId = sid;
                     skills[i].Execute(trigger, context);
                     CombatContext.CurrentSkillId = "";
-                    triggeredEnemySkills.Add(sid);
-                    if (CombatSystem.CombatDiag.DiagnosticsEnabled)
+                    if (!preview)
                     {
-                        string fk = EnemyFireKey(sid, trigger);   // [計装 2026-11-27] 敵のパッシブが鳴った回数
-                        EnemySkillFires[fk] = EnemySkillFires.TryGetValue(fk, out long fc) ? fc + 1 : 1;
+                        triggeredEnemySkills.Add(sid);
+                        if (CombatSystem.CombatDiag.DiagnosticsEnabled)
+                        {
+                            string fk = EnemyFireKey(sid, trigger);   // [計装 2026-11-27] 敵のパッシブが鳴った回数
+                            EnemySkillFires[fk] = EnemySkillFires.TryGetValue(fk, out long fc) ? fc + 1 : 1;
+                        }
                     }
                 }
                 catch (System.Exception e)
@@ -314,7 +326,7 @@ namespace ItemSystem.PassiveSkills
                     Debug.LogError($"[PassiveSkillManager] Error in enemy skill '{sid}': {e.Message}");
                 }
             }
-            CombatSystem.EnemyHpLedger.NoteEnemyTriggerDelta(context.enemyCurrentHP - ledgerHpBefore);
+            if (!preview) CombatSystem.EnemyHpLedger.NoteEnemyTriggerDelta(context.enemyCurrentHP - ledgerHpBefore);
         }
 
         /// <summary>[計装 2026-11-27] 敵のパッシブが鳴った回数 (「品の id|トリガー」ごと・バッチ累計・結果を変えない)。
@@ -361,18 +373,19 @@ namespace ItemSystem.PassiveSkills
             if (context == null) return;
             if (!activeSkillsByTrigger.TryGetValue(trigger, out var skills)) return;
 
+            bool preview = CombatSystem.CombatPreview.Active;
             for (int i = 0; i < skills.Count; i++)
             {
                 try
                 {
                     CombatContext.CurrentSkillId = skills[i].SkillId;
-                    bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+                    bool diagOn = !preview && CombatSystem.CombatDiag.DiagnosticsEnabled;
                     var dsBefore = diagOn ? CombatSystem.DmgSourceDiag.Take(context) : default;
                     int hlFixed = diagOn ? context.fixedDamageToEnemy : 0;                                              // [計装 2026-11-05]
                     int hlPend = diagOn ? (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) : 0;
                     int ledHp = diagOn ? context.enemyCurrentHP : 0;   // [計装 2026-11-10] ctx を通した削りの品別
-                    bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(skills[i]); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320・画面が見ている時だけ・見え方を持つ品は見張らない)
-                    bool comboRec = CombatSystem.ComboAttribution.Recording;
+                    bool probe = !preview && RelicFireProbe.Active && RelicFireProbe.Wants(skills[i]); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320・画面が見ている時だけ・見え方を持つ品は見張らない)
+                    bool comboRec = !preview && CombatSystem.ComboAttribution.Recording;
                     if (comboRec) CombatSystem.ComboAttribution.BeginSkillScope(context);
                     try { skills[i].Execute(trigger, context); }
                     finally { if (comboRec) CombatSystem.ComboAttribution.EndSkillScope(skills[i].SkillId, trigger, context, this); }
@@ -385,7 +398,7 @@ namespace ItemSystem.PassiveSkills
                             (int)context.GetAccumulated(Keywords.Kw.PendingEnemyDamageKey) - hlPend);
                     }
                     CombatContext.CurrentSkillId = "";
-                    triggeredPlayerSkills.Add(skills[i].SkillId);
+                    if (!preview) triggeredPlayerSkills.Add(skills[i].SkillId);
                 }
                 catch (System.Exception e)
                 {
@@ -429,7 +442,8 @@ namespace ItemSystem.PassiveSkills
         {
             if (context == null || amount <= 0) return;
             if (!activeSkillsByTrigger.TryGetValue(trigger, out var skills) || skills.Count == 0) return;
-            bool diagOn = CombatSystem.CombatDiag.DiagnosticsEnabled;
+            bool preview = CombatSystem.CombatPreview.Active;
+            bool diagOn = !preview && CombatSystem.CombatDiag.DiagnosticsEnabled;
             if (diagOn && _kwDepth == 0) _kwFired.Clear();
             if (_kwDepth >= ChainGuardDepth)
             {
@@ -452,14 +466,14 @@ namespace ItemSystem.PassiveSkills
                     {
                         CombatContext.CurrentSkillId = sid;
                         if (diagOn) _kwPath.Add((trigger, amount, sid));
-                        bool probe = RelicFireProbe.Active && RelicFireProbe.Wants(s); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320)
-                        bool comboRec = CombatSystem.ComboAttribution.Recording;
+                        bool probe = !preview && RelicFireProbe.Active && RelicFireProbe.Wants(s); ulong fp = probe ? RelicFireProbe.Take(context) : 0;      // 秘宝の発動の表示 (#320)
+                        bool comboRec = !preview && CombatSystem.ComboAttribution.Recording;
                         if (comboRec) CombatSystem.ComboAttribution.BeginSkillScope(context);
                         try { s.Execute(trigger, context); }
                         finally { if (comboRec) CombatSystem.ComboAttribution.EndSkillScope(sid, trigger, context, this); }
                         if (probe) RelicFireProbe.After(sid, fp, context);
                         CombatContext.CurrentSkillId = "";
-                        triggeredPlayerSkills.Add(sid);
+                        if (!preview) triggeredPlayerSkills.Add(sid);
                     }
                     catch (System.Exception e)
                     {
@@ -775,6 +789,162 @@ namespace ItemSystem.PassiveSkills
                 context.fixedDamageToEnemy = UnityEngine.Mathf.CeilToInt(context.fixedDamageToEnemy * context.fixedDamageMultiplier);
 
             return (totalDamage, context.fixedDamageToEnemy, context.isCritical);
+        }
+
+        /// <summary>プレビュー用の ProcessPostRoll（複製コンテキストに対してのみ実行）。</summary>
+        internal void PreviewProcessPostRoll(int[] playerDice, int[] enemyDice)
+        {
+            if (context == null) return;
+            context.playerDice = playerDice;
+            context.enemyDice = enemyDice;
+            ApplyDiceOverrides(enemyDice);
+            RecomputeDiceTotals(playerDice, enemyDice);
+            FireTrigger(PassiveSkillTrigger.OnPostRoll);
+        }
+
+        /// <summary>プレビュー用のプレイヤー主攻撃 ProcessDamage（乱数なし・案 A 確定下限会心・計装/ログなし）。
+        /// 確定会心 (forceCritical / forceCritThisHit / critRate &gt;= 1.0) のみ会心倍率を適用し、確率会心 (0 &lt; p &lt; 1) は非会心側で下限算出する。</summary>
+        internal (int totalDamage, int fixedDamage, bool isCritical) PreviewProcessDamage(
+            int baseDamage, int pursuitDamage, float critBaseRate = 0f)
+        {
+            if (context == null) return (baseDamage + pursuitDamage, 0, false);
+
+            context.baseDamage = baseDamage;
+            context.finalDamage = baseDamage;
+            context.pursuitDamage = pursuitDamage;
+
+            int dmgBonus = (int)context.GetBuff("damageBonus");
+            context.finalDamage += dmgBonus;
+
+            if (context.playerWonRoll)
+                FireTrigger(PassiveSkillTrigger.OnPreDealDamage);
+            else
+                FireTrigger(PassiveSkillTrigger.OnPreReceiveDamage);
+
+            FireTrigger(PassiveSkillTrigger.OnPrePursuitDamage);
+            FireEnemyTrigger(PassiveSkillTrigger.OnPrePursuitDamage);
+
+            if (context.nullifyPursuitDamage)
+                context.pursuitDamage = 0;
+
+            int totalDamage = context.finalDamage + context.pursuitDamage;
+
+            FireTrigger(PassiveSkillTrigger.OnCriticalCheck);
+            context.critRatePctAdd += context.GetBuff(CombatContext.CritRateBuffKey);
+
+            if (context.critSuppressed)
+            {
+                context.isCritical = false;
+                context.lastCritAddPct = 0f;
+            }
+            else
+            {
+                float critAdd = System.Math.Max(0f,
+                    critBaseRate
+                    + context.critRatePctAdd
+                    + MetaProgression.MetaBuffApplicator.GetCritRatePctBonus());
+                critAdd *= 1f + System.Math.Max(0f, context.hitCritRateMulAdd);
+
+                context.hitIsFocused = false;
+                if (context.IsRealHit && context.hitCount == 1 && !context.isRefireHit)
+                {
+                    var frun = GameLoop.GameManager.Instance?.Run;
+                    var fitems = CombatSystem.CritCore.FocusOf(frun);
+                    if (CombatSystem.CritCore.FocusCount(fitems) >= CombatSystem.CritCore.FocusNeedCount)
+                    {
+                        float bonus = Effects.QuickDrawArt.FocusRateBonus(context, frun, CombatSystem.CombatManager.Instance?.EnemyDownNow ?? false);
+                        float fr = CombatSystem.CritCore.FocusedRate(critAdd, true, false, fitems, CombatSystem.CritCore.CritRelicCount(frun), bonus);
+                        if (fr > 0f)
+                        {
+                            context.hitIsFocused = true;
+                            critAdd = fr;
+                        }
+                    }
+                }
+
+                float critRate = CombatContext.ResolveCritRate(critAdd);
+                if (context.hitIsFocused && critRate > CombatSystem.CritCore.FocusMaxRate)
+                    critRate = CombatSystem.CritCore.FocusMaxRate;
+
+                // 案 A (確定下限): 確率会心 (0 < critRate < 1) は非会心側で評価する。
+                context.isCritical = !context.critSkipRoll && critRate >= 1f;
+                context.lastCritAddPct = critAdd;
+            }
+
+            if (context.forceCritical || context.forceCritThisHit)
+                context.isCritical = true;
+
+            if (context.critToDamage && !context.isCritical && context.lastCritAddPct > 0f)
+                context.AddOutgoingPct(System.Math.Min(1f, context.lastCritAddPct));
+
+            if (context.isCritical && totalDamage > 0)
+            {
+                Effects.Crit.GainOnCrit(context);
+                if (Effects.Crit.HitRenki(context) > 0 && CombatSystem.CritCore.CritRelicCount(GameLoop.GameManager.Instance?.Run) > 0)
+                    context.criticalMultiplier += CombatSystem.CritCore.RenkiMulPer * Effects.Crit.HitRenki(context);
+                Effects.Crit.Note(context);
+                FireTrigger(PassiveSkillTrigger.OnCriticalDamage);
+                float effCritMul = CombatSystem.CritCore.EffectiveMul(
+                    context.criticalMultiplier,
+                    context.EffectiveEnemyCritMultReduction,
+                    context.lastCritAddPct,
+                    context.critExcessDouble,
+                    context.hitIsFocused);
+                totalDamage = (int)(totalDamage * effCritMul);
+                context.accumulatedValues[Keywords.Kw.LastCritMulKey] = effCritMul;
+            }
+            else if (totalDamage > 0 && context.nonCritOutgoingMultiplier > 0f)
+            {
+                totalDamage = (int)(totalDamage * (1f + context.nonCritOutgoingMultiplier));
+            }
+
+            if (!context.isCritical && totalDamage > 0 && context.GetAccumulated(Effects.PinpointEye.NonCritCutKey) > 0f)
+                totalDamage = totalDamage * Effects.PinpointEye.NonCritKeepPct / 100;
+
+            if (!context.isCritical && context.hitIsFocused)
+            {
+                if (totalDamage > 0) totalDamage = totalDamage * CombatSystem.CritCore.FocusMissKeepPct / 100;
+                context.accumulatedValues[CombatSystem.CritCore.FocusMissVulnTurnKey] = context.currentTurn;
+            }
+
+            context.finalDamage = totalDamage;
+            if (context.playerWonRoll)
+                FireTrigger(PassiveSkillTrigger.OnPostDealDamage);
+            else
+                FireTrigger(PassiveSkillTrigger.OnPostReceiveDamage);
+
+            if (context.fixedDamageMultiplier > 1f && context.fixedDamageToEnemy > 0)
+                context.fixedDamageToEnemy = UnityEngine.Mathf.CeilToInt(context.fixedDamageToEnemy * context.fixedDamageMultiplier);
+
+            return (totalDamage, context.fixedDamageToEnemy, context.isCritical);
+        }
+
+        /// <summary>プレビュー用の敵攻撃 ProcessDamage (attackerIsEnemy: true・会心なし・乱数なし・計装/ログなし)。</summary>
+        internal int PreviewProcessEnemyDamage(int baseDamage, bool fireEnemyDealTriggers = true)
+        {
+            if (context == null) return System.Math.Max(0, baseDamage);
+
+            context.baseDamage = baseDamage;
+            context.finalDamage = baseDamage;
+            context.pursuitDamage = 0;
+
+            int dmgBonus = (int)context.GetBuff("damageBonus");
+            context.finalDamage += dmgBonus;
+
+            if (fireEnemyDealTriggers && context.finalDamage > 0)
+                FireEnemyTrigger(PassiveSkillTrigger.OnPreDealDamage);
+
+            FireTrigger(PassiveSkillTrigger.OnPreReceiveDamage);
+            FireTrigger(PassiveSkillTrigger.OnPrePursuitDamage);
+
+            if (context.nullifyPursuitDamage)
+                context.pursuitDamage = 0;
+
+            int totalDamage = context.finalDamage + context.pursuitDamage;
+            context.isCritical = false;
+            context.finalDamage = totalDamage;
+            FireTrigger(PassiveSkillTrigger.OnPostReceiveDamage);
+            return System.Math.Max(0, totalDamage);
         }
 
         // ===========================================================

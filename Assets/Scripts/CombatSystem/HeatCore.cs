@@ -38,13 +38,13 @@ namespace CombatSystem
         // 閾値 30 → 36 (2026-11-22 段 3 の較正 4・臨界の腕が寄せなしの約 2 倍 / ターンの終わりの攻撃の合計が毎ターン溜まる)
         // → 32 (2026-11-22 neon 収束: ターンの終わりの臨界を攻撃の合計から「攻撃に挿した出目の合計の半分」へ下げたのと合わせて)
         /// <summary>爆発でボスの次の目盛りを上げる割合 (旧 2026-11-25・現在は爆発で混乱/目盛りを進めない)。</summary>
-        public const int Threshold = 34, ThresholdFloor = 12, BurstBase = 22, BurstWeaponAtkMul = 4, DefensePenPct = 50;   // Phase 3 R3: 爆発本体へ再配分 (基礎 22+4×武器)
-        public const int SuperAtPct = 150, SuperMulPct = 205, KilnSuperMulPct = 260;   // Phase 3 R2: 超臨界 175→205・暴れ窯 220→260
+        public const int Threshold = 30, ThresholdFloor = 12, BurstBase = 32, BurstWeaponAtkMul = 6, DefensePenPct = 50;   // CP5: 基礎 32+6×武器
+        public const int SuperAtPct = 140, SuperMulPct = 205, KilnSuperMulPct = 260;   // CP1: 超臨界到達 150→140%
         public const int StoneTwo = 6, StoneAll = 12, BreastHeat = 4, BreastBlock = 4, PokerPerDie = 6, SpannerPerHit = 3, WhetPerHit = 2;   // 2026-12-12 R3: 過熱石 6/12
-        public const int OvenRestart = 10, PrimerAdd = 9, CoalAdd = 2, CoalMax = 8, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // Phase 3 R3: 雷管 7→9
+        public const int OvenRestart = 10, PrimerAdd = 11, CoalAdd = 2, CoalMax = 8, MoldPerExcess = 3, LedgerMax = 5, KettleCut = 5;   // CP1: 雷管 9→11
         public const int SparkPctPerBurst = 16, SparkMaxPct = 200,   // Phase 3 R3: 火花読みの眼鏡 +12%/160% → +16%/200%
-                          AshenMulPct = 200, FlintPctPerBurst = 40, FlintFinalPctPerBurst = 10, KilnStep = 4, KilnMax = 16,
-                          PillarDownMulPct = 250, PillarSuperMulPct = 150, LedgerChainPct = 50, LedgerGainBonusPct = 25;   // Phase 3 R3: 燧石主攻撃 +20%→+10%
+                          AshenMulPct = 200, FlintPctPerBurst = 50, FlintFinalPctPerBurst = 30, KilnStep = 4, KilnMax = 16,
+                          PillarDownMulPct = 280, PillarSuperMulPct = 175, LedgerChainPct = 50, LedgerGainBonusPct = 25;   // CP1: 燧石 +20%, 柱折り 280/175%
         /// <summary>〈燧石の指輪〉: 攻撃の撃 (攻撃の端子の発動・【再起動】の撃も 1 つ) がこの数以上のターン (2026-12-11: 3撃 → 2撃)。</summary>
         public const int FlintAttackHits = 2;
         /// <summary>配線のとき (攻撃の前) の臨界 = 攻撃の端子に挿した出目の合計 (<see cref="TerminalOutcome.attackPips"/>) ÷ これ (2026-12-03: 2 → 1、出目合計と等倍)。</summary>
@@ -52,7 +52,7 @@ namespace CombatSystem
         /// <summary>配線のとき (攻撃の前) に得る臨界 (本体 CombatManager.Terminals・<see cref="Forecast"/> が同じ式)。 基礎攻撃・端子の倍率・品の攻撃 +N は入らない。</summary>
         public static int EndGain(TerminalOutcome o) => o == null ? 0 : o.attackPips / EndGainDiv;
         /// <summary>赤熱: 現在の臨界 <see cref="RedHeatDiv"/> ごとに基礎攻撃 +1 (【過熱】のターンは最低 +<see cref="RedHeatOverheatedAtk"/>)。</summary>
-        public const int RedHeatDiv = 12, RedHeatOverheatedAtk = 2;   // Phase 3 R3: 8/3 → 12/2 (主攻撃偏重を抑え爆発比率を 12–18% 帯へ)
+        public const int RedHeatDiv = 8, RedHeatOverheatedAtk = 4;   // CP1: 12/2 → 8/4
         public static int RedHeatAtk(int meter, bool overheated)
         {
             int a = meter > 0 ? meter / RedHeatDiv : 0;

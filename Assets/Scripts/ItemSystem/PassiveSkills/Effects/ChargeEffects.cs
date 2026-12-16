@@ -170,7 +170,7 @@ namespace ItemSystem.PassiveSkills.Effects
     {
         public const string Id = "雷鯰の棘";
         public string SkillId => Id;
-        public const int Pen = 8, Gauge = 1;   // 2026-11-26: 目盛りへの削り 20% → 混乱 +1 (撃ごと)
+        public const int Pen = 12, Gauge = 1;   // CP1: Pen 8 → 12
         private const string Key = "chg.catfish";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnWired, PassiveSkillTrigger.OnPostDealDamage };
         public RelicView View(CombatContext ctx, RelicEnv env) => RelicView.On(ctx.IsOvercharged());
@@ -344,7 +344,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ThunderSpear : IPassiveSkillEffect
     {
         public string SkillId => "雷神槍";
-        public const int Need = 4, PctPer = 10;
+        public const int Need = 3, PctPer = 12;   // CP1: 4/10 → 3/12
         public PassiveSkillTrigger[] Triggers => Rw.PreDeal;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {
@@ -379,7 +379,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class FourthStrikeCore : IPassiveSkillEffect, IRelicDisplay
     {
         public string SkillId => GameLoop.ItemIds.ChargeFourthCoil;
-        public const int Every = 6, BaseDmg = 30, PerRebootDmg = 18, MaxDmg = 180, NextPct = 65, MaxPerTurn = 2;
+        public const int Every = 5, BaseDmg = 40, PerRebootDmg = 18, MaxDmg = 180, NextPct = 75, MaxPerTurn = 2;   // CP1: 6/30/65 → 5/40/75
         public const string CountKey = "chg.four";
         private const string PendingKey = "chg.four.next", TurnKey = "chg.four.turn";
         private static readonly PassiveSkillTrigger[] _triggers = { PassiveSkillTrigger.OnChargeSpend, PassiveSkillTrigger.OnPreDealDamage };
@@ -428,7 +428,7 @@ namespace ItemSystem.PassiveSkills.Effects
     public class ThunderReliquary : IPassiveSkillEffect
     {
         public string SkillId => "黒錫のライデン瓶";
-        public const int Need = 10, MaxPct = 12, DownBonusPct = 50, DownCharge = 10;
+        public const int Need = 7, MaxPct = 15, DownBonusPct = 50, DownCharge = 12;   // CP1: 10/12/10 → 7/15/12
         public PassiveSkillTrigger[] Triggers => Rw.TurnEnd;
         public void Execute(PassiveSkillTrigger t, CombatContext ctx)
         {

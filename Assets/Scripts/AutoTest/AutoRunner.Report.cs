@@ -31,9 +31,13 @@ namespace AutoTest
             string policy = EffectiveWiringSkill == WiringSkill.Naive
                 ? "配線=山札の方策 (素朴)・リロールなし"
                 : "配線=山札の方策 (DeckWiringPlanPolicy)・リロール=MutualRerollPolicy";
-            string extra = EffectiveWiringSkill == WiringSkill.Super
-                ? " / Super の差: 予告を読む防御と護符・与ダメの倍率と敵のパッシブを読む・航行の計画と戦闘名の危険度・無段階の序列 (ITT super)"
-                : "";
+            string extra = UsesUltraModel
+                ? $" / Ultra4頭 ({UltraSkillSampler.DescribeActive()})"
+                : EffectiveWiringSkill == WiringSkill.Super
+                    ? " / Super の差: 予告を読む防御と護符・与ダメの倍率と敵のパッシブを読む・航行の計画と戦闘名の危険度・無段階の序列 (ITT super)"
+                    : EffectiveWiringSkill == WiringSkill.Naive
+                        ? " / Naive: レア度+自軸の素朴購入・ショップリロールなし・最短航行"
+                        : "";
             return $"{wiringSkill} ({policy} / {la}{extra})";
         }
 

@@ -244,15 +244,24 @@ namespace AutoTest
             GameHooks.ChooseTerminalRemoval = deck => terminalsLeaveDeck ? -1 : PruneTarget(GameManager.Instance?.Run);
             // イベントの値付けが読む端子の点 (戦闘の報酬の素の点・EventChoiceScorer.TerminalPoints)
             EventChoiceScorer.TerminalPoints = (d, r) => RewardBaseScore(d, r);
-            if (wiringSkill == WiringSkill.Ultra)
+            if (UsesUltraModel)
             {
                 var stUltra = MetaProgression.MetaProgressManager.Instance?.State;
                 int effDiff = stUltra != null && !RunSpec.NoMeta
                     ? Mathf.Clamp(stUltra.challengeDifficulty, 0, MetaProgression.ChallengeCards.MaxDifficulty)
                     : 0;
                 UltraMacroPolicy.EnsureLoadedForDifficulty(ultraProfile, effDiff);
+                UltraSkillSampler.Configure(wiringSkill, ultraTempMacro, ultraTempWire, ultraTempNav,
+                    ultraLogitCap, ultraKnowledgeSigma, ultraShopRerollCap);
+                ulong runSeed = GameLoop.GameRng.IsSeeded ? GameLoop.GameRng.MasterSeed : 0xA5A5A5A5UL;
+                UltraSkillSampler.BeginRun(index, runSeed);
+            }
+            else
+            {
+                UltraSkillSampler.Clear();
             }
             UltraMacroPolicy.Active = IsUltraMacroActive;
+            BotHooks.NaiveItemScoring = (EffectiveWiringSkill == WiringSkill.Naive);
             gm.StartNewRun();
             // アイテム アブレーション: 開幕付与。 **StartNewRun の直後**でないと
             //   ownedPassiveItems がまだ存在しない。 AddPassiveItem は GameRng を
