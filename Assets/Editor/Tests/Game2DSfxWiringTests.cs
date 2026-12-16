@@ -150,6 +150,35 @@ namespace AutoTest.EditorTests
         }
 
         [Test]
+        public void Phase1MasterClips_All37ExistNonEmptyAndReferencedInCode()
+        {
+            string[] phase1Clips =
+            {
+                "ui_hover", "ui_click", "ui_confirm", "ui_open", "ui_close", "ui_tab", "ui_error", "decide",
+                "dice_1", "dice_2", "dice_3", "wire", "hand_deal", "term_pickup", "term_fire",
+                "slash_swing", "hit_slash", "hit_crit", "hit_axe", "crit_axe",
+                "charge_shield", "charge_shield_crit", "hit_shield", "crit_shield",
+                "block", "hit_enemy", "hurt", "chase_riser", "chase_hit", "flare_burst", "enemy_death", "down_gauge_break",
+                "role_fired", "role_formed", "battle_start", "victory", "defeat",
+            };
+            Assert.That(phase1Clips.Length, Is.EqualTo(37));
+
+            var allCode = new System.Text.StringBuilder();
+            foreach (var f in Directory.GetFiles("Assets/Scripts", "*.cs", SearchOption.AllDirectories))
+                allCode.AppendLine(File.ReadAllText(f));
+            string merged = allCode.ToString();
+
+            foreach (var clip in phase1Clips)
+            {
+                string path = Path.Combine(SfxDir, clip + ".wav");
+                Assert.That(File.Exists(path), Is.True, $"Phase 1 マスター WAV が欠落: {path}");
+                Assert.That(new FileInfo(path).Length, Is.GreaterThan(1000), $"Phase 1 マスター WAV が異常サイズ: {path}");
+                if (!clip.StartsWith("dice_"))
+                    Assert.That(merged, Does.Contain("\"" + clip + "\""), $"Phase 1 クリップ \"{clip}\" が C# コードから参照されていない");
+            }
+        }
+
+        [Test]
         public void ExitConfirmDefs_UseDistinctOpenPitchForVesca()
         {
             var normal = Game2DNavExtras.BuildNormalExitDef(50, 60, 10, 20, null, null);

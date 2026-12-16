@@ -169,8 +169,8 @@ namespace UI.Game2D
             { "迷い犬",           EventWarm },
         };
 
-        /// <summary>曲の音量 (設定の BGM の音量を掛ける前・TitleBgm の既定と同じ)。</summary>
-        public const float BaseVolume = 0.2f;
+        /// <summary>曲の音量 (設定の BGM の音量を掛ける前・TitleBgm の既定と同じ。戦闘 -16 LUFS → 実効 -24.9 LUFS / 探索 -18 LUFS → 実効 -26.9 LUFS)。</summary>
+        public const float BaseVolume = 0.36f;
         /// <summary>曲を替える時のクロスフェードの秒。</summary>
         public const float Crossfade = 0.8f;
 
@@ -184,13 +184,26 @@ namespace UI.Game2D
         private static void Boot()
         {
             if (_shuttingDown || _instance != null || Application.isBatchMode) return;
-            var go = new GameObject("Game2DBgm") { hideFlags = HideFlags.HideAndDontSave };
+            foreach (var old in Resources.FindObjectsOfTypeAll<Game2DBgm>())
+            {
+                if (old == null || old.gameObject == null) continue;
+                old.StopAllSources();
+                Destroy(old.gameObject);
+            }
+            var go = new GameObject("Game2DBgm") { hideFlags = HideFlags.HideInHierarchy };
             DontDestroyOnLoad(go);
             _instance = go.AddComponent<Game2DBgm>();
         }
 
-        private void OnApplicationQuit() { _shuttingDown = true; }
-        private void OnDestroy() { if (_instance == this) _instance = null; }
+        private void StopAllSources()
+        {
+            if (_a != null) _a.Stop();
+            if (_b != null) _b.Stop();
+        }
+
+        private void OnDisable() { StopAllSources(); }
+        private void OnApplicationQuit() { _shuttingDown = true; StopAllSources(); Destroy(gameObject); }
+        private void OnDestroy() { StopAllSources(); if (_instance == this) _instance = null; }
 
         /// <summary>いま鳴らそうとしている曲の名前 (確認用・null = 何も選んでいない)。 曲が Resources に無ければ選んでいても鳴らない。</summary>
         public static string Current => _instance != null ? _instance._want : null;
@@ -202,10 +215,49 @@ namespace UI.Game2D
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private UI.Game2D.Battle.Game2DBattleSim _battleSim;
 
+        // ── ジングル再生中 (victory / defeat) の一時ダッキング ──
+        private float _duckK = 1f;
+        private float _duckTarget = 1f;
+        private float _duckHold;
+        private float _duckAttack = 0.08f;
+        private float _duckRelease = 0.85f;
+
+        /// <summary>ジングル再生中など、一時的に BGM 音量を <paramref name="targetMul"/> 倍へ下げ <paramref name="holdSec"/> 秒保持したのち滑らかに復帰させる。</summary>
+        public static void Duck(float targetMul, float holdSec, float attackSec = 0.08f, float releaseSec = 0.85f)
+        {
+            if (_instance == null) return;
+            float tgt = Mathf.Clamp01(targetMul);
+            if (_instance._duckHold <= 0f || tgt < _instance._duckTarget) _instance._duckTarget = tgt;
+            _instance._duckHold = Mathf.Max(_instance._duckHold, Mathf.Max(0f, holdSec));
+            _instance._duckAttack = Mathf.Max(0.01f, attackSec);
+            _instance._duckRelease = Mathf.Max(0.05f, releaseSec);
+        }
+
+        /// <summary>一時ダッキング係数を 1 ステップ進める（EditMode テスト検証用の純粋関数）。</summary>
+        public static float StepEventDuck(float current, ref float holdSec, float targetMul, float attackSec, float releaseSec, float dt)
+        {
+            float d = Mathf.Max(0f, dt);
+            if (holdSec > 0f)
+            {
+                holdSec = Mathf.Max(0f, holdSec - d);
+                float rate = attackSec > 0.001f ? 1f / attackSec : 1000f;
+                return Mathf.MoveTowards(current, Mathf.Clamp01(targetMul), rate * d);
+            }
+            float rel = releaseSec > 0.001f ? 1f / releaseSec : 1000f;
+            return Mathf.MoveTowards(current, 1f, rel * d);
+        }
+
         private void Awake()
         {
+            if (_instance != null && _instance != this) { Destroy(gameObject); return; }
+            _instance = this;
             _a = gameObject.AddComponent<AudioSource>(); _b = gameObject.AddComponent<AudioSource>();
-            foreach (var s in new[] { _a, _b }) { s.playOnAwake = false; s.spatialBlend = 0f; s.loop = true; s.volume = 0f; }
+            var grp = Game2DAudioBus.BgmGroup;
+            foreach (var s in new[] { _a, _b })
+            {
+                s.playOnAwake = false; s.spatialBlend = 0f; s.loop = true; s.volume = 0f;
+                if (grp != null) s.outputAudioMixerGroup = grp;
+            }
         }
 
         private AudioClip Clip(string name)
@@ -431,10 +483,13 @@ namespace UI.Game2D
             return _a != null && _a.clip != null && _a.isPlaying;
         }
 
-        private float Vol => BaseVolume * GameSettings.Bgm01;
+        private float Vol => BaseVolume * GameSettings.Bgm01 * _duckK;
 
         private void Update()
         {
+            float dt = Time.unscaledDeltaTime;
+            _duckK = StepEventDuck(_duckK, ref _duckHold, _duckTarget, _duckAttack, _duckRelease, dt);
+
             string raw = Want(_want);
             string w = ApplyFloorClearHold(raw, _playing, IsTrackActivelyPlaying(FloorClear));
             int descentSerial = Game2DLoadingScreen.DescentSerial;
@@ -447,7 +502,6 @@ namespace UI.Game2D
                 if (forceRestart) _lastDescentSerial = descentSerial;
                 Switch(w, forceRestart);
             }
-            float dt = Time.unscaledDeltaTime;
             if (_xf < 1f)
             {
                 _xf = Mathf.Min(1f, _xf + dt / Crossfade);

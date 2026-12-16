@@ -28,12 +28,15 @@ namespace UI.Game2D
         private static void Boot()
         {
             if (_shuttingDown || _instance != null || Application.isBatchMode) return;
-            var go = new GameObject("Game2DSettingsApply") { hideFlags = HideFlags.HideAndDontSave };
+            foreach (var old in Resources.FindObjectsOfTypeAll<Game2DSettingsApply>())
+                if (old != null && old.gameObject != null) Destroy(old.gameObject);
+            var go = new GameObject("Game2DSettingsApply") { hideFlags = HideFlags.HideInHierarchy };
             DontDestroyOnLoad(go);
             _instance = go.AddComponent<Game2DSettingsApply>();
         }
 
-        private void OnApplicationQuit() { _shuttingDown = true; GameSettings.Save(); }
+        private void Awake() { if (_instance != null && _instance != this) { Destroy(gameObject); return; } _instance = this; }
+        private void OnApplicationQuit() { _shuttingDown = true; GameSettings.Save(); Destroy(gameObject); }
 
         private int _applied = -1;
         private float _nextFind;

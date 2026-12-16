@@ -11,20 +11,46 @@ namespace UI.Game2D
     /// 何がどこで鳴るかの表は docs/GAME.md の「音」の節。</summary>
     public class Game2DSfxHost : MonoBehaviour
     {
-        private struct Job { public AudioClip c; public float at, vol, pitch; }
+        private struct Job { public AudioClip c; public float at, vol, pitch; public string name; }
         private readonly List<Job> _jobs = new List<Job>();
         private AudioSource[] _src;
+        private float[] _startedAt;
         private int _next;
 
         private void Awake()
         {
-            _src = new AudioSource[12];
-            for (int i = 0; i < _src.Length; i++) { _src[i] = gameObject.AddComponent<AudioSource>(); _src[i].playOnAwake = false; _src[i].spatialBlend = 0f; }
+            _src = new AudioSource[16];
+            _startedAt = new float[_src.Length];
+            var grp = Game2DAudioBus.SfxGroup;
+            for (int i = 0; i < _src.Length; i++)
+            {
+                _src[i] = gameObject.AddComponent<AudioSource>();
+                _src[i].playOnAwake = false;
+                _src[i].spatialBlend = 0f;
+                if (grp != null) _src[i].outputAudioMixerGroup = grp;
+            }
         }
 
         public void Shot(AudioClip c, float vol, float pitch)
         {
-            var s = _src[_next]; _next = (_next + 1) % _src.Length;
+            // 空きボイスを優先探索し、全使用中のみ最古のボイスを奪取（長尺 SE の途中ぶつ切りを防止）
+            int pick = -1;
+            int n = _src.Length;
+            for (int k = 0; k < n; k++)
+            {
+                int idx = (_next + k) % n;
+                if (!_src[idx].isPlaying) { pick = idx; break; }
+            }
+            if (pick < 0)
+            {
+                pick = 0;
+                float oldest = _startedAt[0];
+                for (int i = 1; i < n; i++)
+                    if (_startedAt[i] < oldest) { oldest = _startedAt[i]; pick = i; }
+            }
+            _next = (pick + 1) % n;
+            _startedAt[pick] = Time.unscaledTime;
+            var s = _src[pick];
             s.pitch = pitch; s.volume = Mathf.Clamp01(vol); s.clip = c; s.Play();
         }
 
@@ -38,10 +64,13 @@ namespace UI.Game2D
         // エディタで Play を抜けても HideAndDontSave の係が残り、 Play のたびに増えていたので、 終わる時に消す (2026-11-15)
         private void OnApplicationQuit() { Destroy(gameObject); }
 
-        public void Later(AudioClip c, float sec, float vol, float pitch) { _jobs.Add(new Job { c = c, at = Time.unscaledTime + sec, vol = vol, pitch = pitch }); }
+        public void Later(AudioClip c, float sec, float vol, float pitch, string name = null)
+        {
+            _jobs.Add(new Job { c = c, at = Time.unscaledTime + sec, vol = vol, pitch = pitch, name = name });
+        }
 
         // ── ループの音 (#316・2026-11-15) ──
-        //   名前ごとに AudioSource を 1 本。 音量は「頼まれた音量 × Game2DSfx.Volume × フェード」で毎フレーム掛け直す (設定の SE の音量を変えるとすぐ効く)。
+        //   名前ごとに AudioSource を 1 本。 音量は「頼まれた音量 × Game2DSfx.BaseVolume × Game2DSfx.Volume × フェード」で毎フレーム掛け直す (設定の SE の音量を変えるとすぐ効く)。
         private sealed class LoopVoice { public AudioSource src; public float vol, k, target, rate; }
         private readonly Dictionary<string, LoopVoice> _loops = new Dictionary<string, LoopVoice>();
 
@@ -50,6 +79,8 @@ namespace UI.Game2D
             if (!_loops.TryGetValue(name, out var v))
             {
                 var s = gameObject.AddComponent<AudioSource>(); s.playOnAwake = false; s.spatialBlend = 0f; s.loop = true;
+                var grp = Game2DAudioBus.SfxGroup;
+                if (grp != null) s.outputAudioMixerGroup = grp;
                 v = new LoopVoice { src = s }; _loops[name] = v;
             }
             v.vol = vol; v.target = 1f; v.rate = fade > 0.001f ? 1f / fade : 1000f;
@@ -71,7 +102,7 @@ namespace UI.Game2D
             {
                 if (v.src == null) continue;
                 v.k = Mathf.MoveTowards(v.k, v.target, v.rate * dt);
-                v.src.volume = Mathf.Clamp01(v.vol * Game2DSfx.Volume * v.k);
+                v.src.volume = Mathf.Clamp01(v.vol * Game2DSfx.BaseVolume * Game2DSfx.Volume * v.k);
                 if (v.k <= 0f && v.target <= 0f && v.src.isPlaying) v.src.Stop();
             }
         }
@@ -142,13 +173,14 @@ namespace UI.Game2D
             if ((ev & FreeMapEvent.Died) != 0) Game2DSfx.Play("defeat");
         }
 
-        /// <summary>戦闘の出来事の合図 (#319)。 音を付けるのは今ある音で合う物だけ (激化の段が上がった = 警戒の音を低く)。 ほかは合図だけ (音の素材ができたらここに足す)。</summary>
+        /// <summary>戦闘の出来事の合図 (#319)。</summary>
         private void OnCombatCue(CombatManager.CombatCue cue, string arg)
         {
-            if (GameHooks.BotDriving) return;
+            if (GameHooks.BotDriving || Application.isBatchMode) return;
             switch (cue)
             {
                 case CombatManager.CombatCue.EscalationUp: Game2DSfx.PlayOrFallback("escalation_up", "alert", 0.6f, 1.0f, -1f, 0.8f); break;
+                case CombatManager.CombatCue.BossDownStart: Game2DSfx.Play("down_gauge_break"); break;
             }
         }
 
@@ -156,7 +188,13 @@ namespace UI.Game2D
         {
             Hook();
             for (int i = _jobs.Count - 1; i >= 0; i--)
-                if (Time.unscaledTime >= _jobs[i].at) { Shot(_jobs[i].c, _jobs[i].vol, _jobs[i].pitch); _jobs.RemoveAt(i); }
+                if (Time.unscaledTime >= _jobs[i].at)
+                {
+                    if (_jobs[i].name == "victory") Game2DBgm.Duck(0.22f, holdSec: 2.0f, attackSec: 0.06f, releaseSec: 0.9f);
+                    else if (_jobs[i].name == "defeat") Game2DBgm.Duck(0.12f, holdSec: 2.1f, attackSec: 0.05f, releaseSec: 1.0f);
+                    Shot(_jobs[i].c, _jobs[i].vol, _jobs[i].pitch);
+                    _jobs.RemoveAt(i);
+                }
             StepLoops(Time.unscaledDeltaTime);
         }
     }

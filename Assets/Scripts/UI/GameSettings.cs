@@ -21,9 +21,9 @@ namespace UI
         /// <summary>項目の定義 (並びは <see cref="Key"/> と同じ)。</summary>
         public static readonly Def[] Defs =
         {
-            new Def { pref = "Settings.master",   name = "メイン",     min = 1, max = 100, def = 100, desc = "すべての音の音量。" },
-            new Def { pref = "Settings.bgm",      name = "BGM",        min = 1, max = 100, def = 100, desc = "音楽の音量 (メインの音量に掛かる)。" },
-            new Def { pref = "Settings.se",       name = "SE",         min = 1, max = 100, def = 80,  desc = "効果音の音量 (メインの音量に掛かる)。" },
+            new Def { pref = "Settings.master",   name = "メイン",     min = 0, max = 100, def = 100, desc = "すべての音の音量 (0 で消音)。" },
+            new Def { pref = "Settings.bgm",      name = "BGM",        min = 0, max = 100, def = 100, desc = "音楽の音量 (メインの音量に掛かる・0 で消音)。" },
+            new Def { pref = "Settings.se",       name = "SE",         min = 0, max = 100, def = 80,  desc = "効果音の音量 (メインの音量に掛かる・0 で消音)。" },
             new Def { pref = "Settings.bright",   name = "明るさ",     min = 1, max = 100, def = 50,  desc = "液晶全体の明るさ。 50 が標準。" },
             new Def { pref = "Settings.scan",     name = "走査線",     min = 0, max = 100, def = 25,  desc = "横線の暗い帯の濃さ。 25 が標準・0 で切。" },
             new Def { pref = "Settings.curve",    name = "湾曲",       min = 0, max = 100, def = 25,  desc = "画面のふくらみ。 25 が標準・0 で平ら。" },
@@ -73,9 +73,17 @@ namespace UI
         public static void Save() => GameLoop.SaveGuard.Save();
 
         // ── 効かせる側が読む値 ──
-        public static float Master01 => Get(Key.Master) / 100f;
-        public static float Bgm01 => Get(Key.Bgm) / 100f;
-        public static float Se01 => Get(Key.Se) / 100f;
+        /// <summary>音量スライダー (0〜100) を聴感に沿った 0〜1 ゲインへ変換する（0=完全消音、100=1.0、中間はべき乗カーブで操作しやすい勾配）。</summary>
+        public static float Perceptual01(int pct)
+        {
+            if (pct <= 0) return 0f;
+            if (pct >= 100) return 1f;
+            return Mathf.Pow(pct / 100f, 1.6f);
+        }
+
+        public static float Master01 => Perceptual01(Get(Key.Master));
+        public static float Bgm01 => Perceptual01(Get(Key.Bgm));
+        public static float Se01 => Perceptual01(Get(Key.Se));
         /// <summary>液晶の明るさの倍率 (50 → 1)。</summary>
         public static float Brightness => 0.5f + Get(Key.Bright) / 100f;
         /// <summary>液晶の効果の倍率 (50 → 1・100 → 2・0 → 0)。</summary>

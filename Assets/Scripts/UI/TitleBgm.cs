@@ -12,8 +12,8 @@ namespace UI
     ///
     /// 付け先: タイトル常駐の任意 GameObject。 既存の <c>clip</c> フィールドは Day BGM として継続利用。
     ///
-    /// <para><b>タイトルの間だけ鳴る</b> (#314・2026-11-15): GameManager のフェーズがタイトル以外になったら <see cref="phaseFade"/> 秒で消えて止まり (一時停止)、
-    /// タイトルへ戻ったら続きから戻る。 タイトル以外の場面の曲は <see cref="UI.Game2D.Game2DBgm"/>。</para>
+    /// <para><b>タイトルの間だけ鳴る</b> (#314・2026-11-15 / 頭出し改定 2026-12-16): GameManager のフェーズがタイトル以外になったら <see cref="phaseFade"/> 秒で消えて停止し、
+    /// タイトルへ戻ったら曲頭 (0 秒) からフェードインで再生し直す。 タイトル以外の場面の曲は <see cref="UI.Game2D.Game2DBgm"/>。</para>
     /// <para><b>音量は設定の BGM の音量だけ</b> (#315・2026-11-15): 独自の消音 (PlayerPrefs の TitleBgm.Muted・シーンの isMuted・ホットキー) は廃止した。
     /// 消したい時は設定の BGM の音量を下げる (<see cref="GameSettings.Bgm01"/>)。</para>
     /// </summary>
@@ -30,7 +30,7 @@ namespace UI
         public AudioClip nightClip;
 
         [Header("ボリューム / フェード")]
-        [Range(0f, 1f)] public float volume = 0.2f;
+        [Range(0f, 1f)] public float volume = 0.36f;
         [Tooltip("最初の再生時のフェードイン秒数。 0 で即時。")]
         [Range(0f, 5f)] public float fadeIn = 0.5f;
         [Tooltip("モード切替時のクロスフェード秒数。 0 で即時切替。")]
@@ -40,7 +40,7 @@ namespace UI
 
         [Header("立体音響")]
         [Tooltip("ON で 3D 音源（カメラ移動で左右の耳に振れる）／OFF で 2D。")]
-        public bool spatial = true;
+        public bool spatial = false;
         [Tooltip("音源位置として使う Transform。 未指定なら このGameObject の位置を使う。 LCD 中央に置いた空 GO を割り当てるのが推奨。")]
         public Transform sourcePoint;
         [Tooltip("3D 音源の減衰開始距離。 これより近いと最大音量。")]
@@ -65,11 +65,16 @@ namespace UI
         /// メインの音量は AudioListener 側で掛かる。</summary>
         private float Vol => volume * GameSettings.Bgm01 * _phaseK * _duckK;
 
-        /// <summary>タイトルの間 = 1 / それ以外 = 0 へ <see cref="phaseFade"/> 秒で動く。 0 になったら一時停止する。</summary>
+        /// <summary>タイトルの間 = 1 / それ以外 = 0 へ <see cref="phaseFade"/> 秒で動く。 0 になったら停止する。</summary>
         private float _phaseK = 1f;
-        private bool _phasePaused;
+        private bool _phaseStopped;
+        private bool _wasInTitle = true;
         /// <summary>ギャラリーの「本」閲覧中 = <see cref="galleryBooksDuck"/> / それ以外 = 1 へ <see cref="duckFade"/> 秒で動く (#309)。</summary>
         private float _duckK = 1f;
+
+        /// <summary>非タイトルフェーズからタイトルへ復帰した瞬間に曲頭から再再生すべきかを判定する（EditMode テスト共有の純粋関数）。</summary>
+        public static bool ShouldRestartOnTitleReturn(bool wasInTitle, bool nowInTitle, bool phaseStopped)
+            => nowInTitle && (!wasInTitle || phaseStopped);
 
         /// <summary>ギャラリー閲覧時の音量ダッキング係数を 1 ステップ進める (#309・EditMode テスト共有の純粋関数)。</summary>
         public static float StepDuck(float current, bool ducking, float duckMul, float fadeSec, float dt)
@@ -97,10 +102,12 @@ namespace UI
         {
             _srcA = GetComponent<AudioSource>();
             _srcB = gameObject.AddComponent<AudioSource>();
+            var grp = Game2D.Game2DAudioBus.BgmGroup;
             foreach (var s in new[] { _srcA, _srcB })
             {
                 s.playOnAwake = false;
                 s.loop = true;
+                if (grp != null) s.outputAudioMixerGroup = grp;
             }
             ApplySpatialSettings();
             if (dontDestroyOnLoad) DontDestroyOnLoad(gameObject);
@@ -158,6 +165,7 @@ namespace UI
             CurrentMode = m;
             var next = ResolveClip(m);
             if (_srcA == null || _srcB == null) return;
+            if (_phaseStopped || !TitlePhase) return; // タイトル外で停止中なら復帰時に CurrentMode の曲を頭から鳴らす
 
             // クロスフェード無し or 現行が無音なら即切替
             if (crossfade <= 0.001f || !_srcA.isPlaying)
@@ -196,12 +204,38 @@ namespace UI
         {
             if (_srcA == null) return;
 
-            // タイトル以外の場面では消えて止まる (#314)。 タイトルへ戻ったら続きから戻る
-            _phaseK = Mathf.MoveTowards(_phaseK, TitlePhase ? 1f : 0f, Time.unscaledDeltaTime / Mathf.Max(0.05f, phaseFade));
+            // タイトル以外の場面ではフェードアウトして停止し、タイトルへ戻ったら曲頭 (0 秒) からフェードインし直す
+            bool inTitle = TitlePhase;
             _duckK = StepDuck(_duckK, Game2D.Game2DGalleryScreen.IsReadingBooks, galleryBooksDuck, duckFade, Time.unscaledDeltaTime);
-            if (_phaseK <= 0f && !_phasePaused) { _srcA.Pause(); if (_srcB != null) _srcB.Pause(); _phasePaused = true; }
-            else if (_phaseK > 0f && _phasePaused) { _srcA.UnPause(); if (_srcB != null && _xfActive) _srcB.UnPause(); _phasePaused = false; }
-            if (_phasePaused) return;
+
+            if (ShouldRestartOnTitleReturn(_wasInTitle, inTitle, _phaseStopped))
+            {
+                _wasInTitle = true;
+                _phaseStopped = false;
+                _xfActive = false;
+                _phaseK = 0f;
+                _srcA.Stop();
+                if (_srcB != null) _srcB.Stop();
+                var c = ResolveClip(CurrentMode);
+                _srcA.clip = c;
+                _srcA.time = 0f;
+                _srcA.volume = 0f;
+                if (c != null) _srcA.Play();
+            }
+            else
+            {
+                _wasInTitle = inTitle;
+            }
+
+            _phaseK = Mathf.MoveTowards(_phaseK, inTitle ? 1f : 0f, Time.unscaledDeltaTime / Mathf.Max(0.05f, phaseFade));
+            if (!inTitle && _phaseK <= 0f && !_phaseStopped)
+            {
+                _srcA.Stop();
+                if (_srcB != null) _srcB.Stop();
+                _xfActive = false;
+                _phaseStopped = true;
+            }
+            if (_phaseStopped) return;
 
             // 音源位置を sourcePoint に追従
             if (sourcePoint != null && transform.position != sourcePoint.position)
@@ -224,7 +258,12 @@ namespace UI
                 return;
             }
 
-            // 初回フェードイン
+            // 初回フェードイン（Game2DBoot 待機等で AudioListener.pause 中はタイマーを進めない）
+            if (AudioListener.pause)
+            {
+                if (fadeIn > 0f && _fadeT < fadeIn) _srcA.volume = 0f;
+                return;
+            }
             if (_srcA.isPlaying && fadeIn > 0f && _fadeT < fadeIn)
             {
                 _fadeT += Time.unscaledDeltaTime;

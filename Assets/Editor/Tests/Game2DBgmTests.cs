@@ -357,6 +357,73 @@ namespace AutoTest.EditorTests
             // 境界値: 範囲外 duckMul クランプ / dt<=0 で変化なし / fadeSec=0 で即時
             Assert.That(UI.TitleBgm.StepDuck(1f, true, -0.5f, 0f, 0.016f), Is.EqualTo(0f).Within(1e-4f));
             Assert.That(UI.TitleBgm.StepDuck(0.6f, true, 0.35f, 0.5f, 0f), Is.EqualTo(0.6f).Within(1e-4f));
+
+            // タイトル復帰時は停止後・フェード途中いずれでも曲頭から再再生、タイトル滞在中・タイトル外では発火しない
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: false, nowInTitle: true,  phaseStopped: true),  Is.True);
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: false, nowInTitle: true,  phaseStopped: false), Is.True);
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: true,  nowInTitle: true,  phaseStopped: true),  Is.True);
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: true,  nowInTitle: true,  phaseStopped: false), Is.False);
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: true,  nowInTitle: false, phaseStopped: false), Is.False);
+            Assert.That(UI.TitleBgm.ShouldRestartOnTitleReturn(wasInTitle: false, nowInTitle: false, phaseStopped: true),  Is.False);
+        }
+
+        // ── 10. オーディオバス・設定カーブ・ジングルダッキング・クリップ補正 ──
+
+        [Test]
+        public void AudioBalanceArchitecture_MixerGroups_PerceptualSettings_EventDuck_AndClipGains()
+        {
+            // AudioMixer と BGM / SFX バスが Resources から解決できること
+            Assert.That(Game2DAudioBus.Mixer, Is.Not.Null, "Game2DAudioMixer が未配置");
+            Assert.That(Game2DAudioBus.BgmGroup, Is.Not.Null, "BGM ミキサーグループが未定義");
+            Assert.That(Game2DAudioBus.SfxGroup, Is.Not.Null, "SFX ミキサーグループが未定義");
+
+            // 音量設定は min=0 (完全消音可) かつ聴感カーブが単調増加すること
+            foreach (var key in new[] { UI.GameSettings.Key.Master, UI.GameSettings.Key.Bgm, UI.GameSettings.Key.Se })
+                Assert.That(UI.GameSettings.Defs[(int)key].min, Is.EqualTo(0), $"{key} は 0 で消音できること");
+            Assert.That(UI.GameSettings.Perceptual01(0),   Is.EqualTo(0f).Within(1e-5f));
+            Assert.That(UI.GameSettings.Perceptual01(100), Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(UI.GameSettings.Perceptual01(50),  Is.GreaterThan(0.25f).And.LessThan(0.45f));
+            Assert.That(UI.GameSettings.Perceptual01(80),  Is.GreaterThan(UI.GameSettings.Perceptual01(50)));
+
+            // ジングル再生中ダッキング: 素早く減衰し、hold 後に 1.0 へ復帰
+            float k = 1f, hold = 1.0f;
+            k = Game2DBgm.StepEventDuck(k, ref hold, targetMul: 0.22f, attackSec: 0.1f, releaseSec: 0.8f, dt: 0.1f);
+            Assert.That(k, Is.EqualTo(0.22f).Within(1e-4f));
+            Assert.That(hold, Is.EqualTo(0.9f).Within(1e-4f));
+            k = Game2DBgm.StepEventDuck(k, ref hold, targetMul: 0.22f, attackSec: 0.1f, releaseSec: 0.8f, dt: 0.9f);
+            Assert.That(k, Is.EqualTo(0.22f).Within(1e-4f));
+            Assert.That(hold, Is.EqualTo(0f).Within(1e-4f));
+            k = Game2DBgm.StepEventDuck(k, ref hold, targetMul: 0.22f, attackSec: 0.1f, releaseSec: 0.8f, dt: 0.4f);
+            Assert.That(k, Is.GreaterThan(0.5f).And.LessThan(1f));
+            k = Game2DBgm.StepEventDuck(k, ref hold, targetMul: 0.22f, attackSec: 0.1f, releaseSec: 0.8f, dt: 0.6f);
+            Assert.That(k, Is.EqualTo(1f).Within(1e-4f));
+
+            // クリップ補正: Phase 1 コアは 1.0、レガシー低音量クリップはプラス補正を持つ
+            Assert.That(Game2DSfx.ClipGainOf("hit_slash"),       Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("crit_axe"),        Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("ui_hover"),        Is.GreaterThan(1f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_cannon_boom"), Is.GreaterThan(1.5f));
+            Assert.That(Game2DSfx.ClipGainOf("ui_cancel"),       Is.GreaterThan(1.8f));
+            Assert.That(Game2DSfx.ClipGainOf("node_hover"),      Is.GreaterThan(1.8f));
+        }
+
+        [Test]
+        public void RuntimeAudioSingletons_DoNotUseHideAndDontSave_PreventingEditorZombieLeaks()
+        {
+            string[] files =
+            {
+                "Assets/Scripts/UI/Game2D/Game2DBgm.cs",
+                "Assets/Scripts/UI/Game2D/Game2DSettingsApply.cs",
+                "Assets/Scripts/UI/Game2D/Game2DSfx.cs",
+                "Assets/Scripts/UI/Game2D/Battle/FxLayerPreload.cs",
+                "Assets/Scripts/Codex/CodexRecorder.cs",
+            };
+            foreach (var f in files)
+            {
+                string src = File.ReadAllText(f);
+                Assert.That(src, Does.Not.Contain("HideFlags.HideAndDontSave"),
+                    $"{f} に HideFlags.HideAndDontSave が残存（エディタ Play 終了後にゾンビ残留・BGM 多重再生の原因）");
+            }
         }
     }
 }

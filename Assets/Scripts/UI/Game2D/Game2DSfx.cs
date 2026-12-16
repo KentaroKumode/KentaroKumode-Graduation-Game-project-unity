@@ -11,8 +11,62 @@ namespace UI.Game2D
     /// </summary>
     public static class Game2DSfx
     {
-        /// <summary>全体の音量 (0〜1)。</summary>
-        public static float Volume = 0.8f;
+        /// <summary>全体の音量 (0〜1・GameSettings.Se01 と同期)。</summary>
+        public static float Volume = 0.7f;
+
+        /// <summary>SE バスの基準ヘッドルーム倍率。BGM (BaseVolume=0.36 / -24.9 LUFS 帯) に対し Phase 1 T4/T5 を +5〜+8 dB へ収めつつ 2 音重複のハードクリップを防止する。</summary>
+        public const float BaseVolume = 0.64f;
+
+        /// <summary>
+        /// クリップ単位の補正倍率。
+        /// Phase 1 (37 音) は原則 1.0（二重減衰している ui_hover のみ軽微補正）、
+        /// Phase 2 置換待ちのレガシー音は旧マスタリング (-22〜-31 dB) との 8 dB 断絶を埋める暫定トリムを一元管理する。
+        /// Phase 2 で専用 WAV へ差し替えた項目はここから削除する。
+        /// </summary>
+        private static readonly Dictionary<string, float> ClipGains = new Dictionary<string, float>
+        {
+            // Phase 1 二重減衰補正 (60+ 箇所で 0.6〜0.7 倍呼び出しされる ui_hover を BGM 上で明瞭に保つ)
+            { "ui_hover",           1.35f },
+            // レガシー音 (Phase 2 置換待ちの音量整合トリム)
+            { "sup_cannon_launch",  1.65f },
+            { "sup_cannon_boom",    1.75f },
+            { "sup_ap_hit",         1.85f },
+            { "sup_fire_pillar",    2.00f },
+            { "sup_reload_click",   1.55f },
+            { "enemy_appear",       1.80f },
+            { "flare_launch",       1.75f },
+            { "floor_up",           1.55f },
+            { "recon",              1.55f },
+            { "step",               1.70f },
+            { "lost",               1.65f },
+            { "caught",             1.75f },
+            { "familiar",           1.85f },
+            { "lure_hit",           1.70f },
+            { "coin_few_1",         1.60f },
+            { "coin_few_2",         1.60f },
+            { "coin_pour_1",        1.60f },
+            { "coin_pour_2",        1.60f },
+            { "coin_pour_3",        1.60f },
+            { "pot_open",           1.65f },
+            { "pot_close",          1.65f },
+            { "gui_in",             1.65f },
+            { "gui_out",            1.65f },
+            { "count_tick",         1.50f },
+            { "ui_cancel",          2.20f },
+            { "node_hover",         2.20f },
+            { "wx_sand",            1.40f },
+            { "wx_hail",            2.20f },
+        };
+
+        /// <summary>クリップ単位の補正倍率を返す（未登録は 1.0）。</summary>
+        public static float ClipGainOf(string name)
+            => !string.IsNullOrEmpty(name) && ClipGains.TryGetValue(name, out float g) ? g : 1f;
+
+        private static void NoteBgmDuckForClip(string name)
+        {
+            if (name == "victory") Game2DBgm.Duck(0.22f, holdSec: 2.0f, attackSec: 0.06f, releaseSec: 0.9f);
+            else if (name == "defeat") Game2DBgm.Duck(0.12f, holdSec: 2.1f, attackSec: 0.05f, releaseSec: 1.0f);
+        }
 
         /// <summary>名前を組み立てて鳴らす音の頭 (dice_1〜3・wx_霧など・coin_few_1/2)。 <b>音の名前を文字列で書かない呼び方を足したら、 ここに頭を足す</b>。
         /// Tools/sfx_real_apply.py はコードに "名前" が無い wav を消すが、 この表の頭で始まる音は残す (表はこの 1 か所・道具がこの行を読む・#326)。</summary>
@@ -54,7 +108,7 @@ namespace UI.Game2D
             if (!Application.isPlaying) return false;
             // 前の Play の係が残っていれば使い直す (HideAndDontSave はエディタで Play を抜けても消えないことがある・2026-11-15)
             foreach (var h in Resources.FindObjectsOfTypeAll<Game2DSfxHost>()) if (h != null && h.isActiveAndEnabled) { _host = h; return true; }
-            var go = new GameObject("Game2DSfx") { hideFlags = HideFlags.HideAndDontSave };
+            var go = new GameObject("Game2DSfx") { hideFlags = HideFlags.HideInHierarchy };
             Object.DontDestroyOnLoad(go);
             _host = go.AddComponent<Game2DSfxHost>();
             return true;
@@ -68,7 +122,8 @@ namespace UI.Game2D
             if (Last.TryGetValue(name, out var l) && now - l < 0.03f) return;
             Last[name] = now;
             var c = Get(name); if (c == null) return;
-            _host.Shot(c, vol * Volume, pitch);
+            NoteBgmDuckForClip(name);
+            _host.Shot(c, vol * BaseVolume * Volume * ClipGainOf(name), pitch);
         }
 
         /// <summary><paramref name="primary"/> の有無に応じて実際に鳴らすクリップ・音量・ピッチを解決する（純関数・EditMode テスト検証用）。</summary>
@@ -149,7 +204,7 @@ namespace UI.Game2D
         {
             if (!Ensure()) return;
             var c = Get(name); if (c == null) return;
-            _host.Later(c, sec, vol * Volume, pitch);
+            _host.Later(c, sec, vol * BaseVolume * Volume * ClipGainOf(name), pitch, name);
         }
 
         /// <summary>
@@ -268,7 +323,7 @@ namespace UI.Game2D
             if (!Ensure()) return;
             var c = Get("step");
             if (c == null) return;
-            _host.Shot(c, vol, pitch);
+            _host.Shot(c, vol * BaseVolume * ClipGainOf("step"), pitch);
         }
     }
 }
