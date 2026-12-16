@@ -91,27 +91,31 @@ namespace AutoTest.EditorTests
             int twoHpRowsTop = BattleLcdLayout.HpPlateY - BattleLcdLayout.LeftRowStep * 2 - 1;
             Assert.That(twoHpRowsTop, Is.GreaterThan(BattleLcdLayout.BandY1), "左下 HP 直上 2 行 (シールド/与ダメ補正) が待機帯下端に干渉しない");
 
-            // Right-edge Reroll (BandWaiting only): flush right to SafeX1=464 (x=386..464, no [?] chip), centered inside Band 138..188
-            Assert.That(BattleLcdLayout.RerollX, Is.EqualTo(386));
+            // Right action console (案 S1-B, always visible in P.Wire below BandY1=170):
+            // Reroll(178..196) -> AutoWire Side(0)(199..217) -> FIGHT!(223..259), flush right to SafeX1=464
+            Assert.That(BattleLcdLayout.ConsoleX, Is.EqualTo(386));
+            Assert.That(BattleLcdLayout.ConsoleX + BattleLcdLayout.ConsoleW, Is.EqualTo(BattleLcdLayout.SafeX1));
+            Assert.That(BattleLcdLayout.ConsoleY, Is.GreaterThan(BattleLcdLayout.BandY1), "右コンソールが待機帯下端(170)と非干渉");
+            Assert.That(BattleLcdLayout.RerollX, Is.EqualTo(388));
             Assert.That(BattleLcdLayout.RerollX + BattleLcdLayout.RerollW, Is.EqualTo(BattleLcdLayout.SafeX1), "Reroll が SafeX1=464 に右揃え");
-            Assert.That(BattleLcdLayout.RerollY, Is.GreaterThan(BattleLcdLayout.BandY0));
-            Assert.That(BattleLcdLayout.RerollY + BattleLcdLayout.RerollH, Is.LessThan(BattleLcdLayout.BandY1));
+            Assert.That(BattleLcdLayout.RerollY, Is.GreaterThan(BattleLcdLayout.BandY1));
+            Assert.That(BattleLcdLayout.RerollY + BattleLcdLayout.RerollH, Is.LessThan(BattleLcdLayout.SideY));
 
-            // Right action stack (!BandWaiting, Reroll hidden): Flee -> Read(k=-2,-1 at ReadY=153) -> Side(0 おまかせ at SideY=174) -> Go(決める)
-            int fleeBot = BattleLcdLayout.FleeY + BattleLcdLayout.FleeH;
+            // Top-right Deck Counter -> Escalation G1 -> Charge toggles (ReadY=156, !BandWaiting only) -> Console
+            int escBot = BattleLcdLayout.EscY + BattleLcdLayout.EscH;
             int readRow1Top = BattleLcdLayout.ReadY - BattleLcdLayout.ReadStep;
-            Assert.That(BattleLcdLayout.ReadY, Is.EqualTo(153));
-            Assert.That(readRow1Top, Is.GreaterThan(fleeBot));
-            Assert.That(BattleLcdLayout.ReadY + BattleLcdLayout.ReadH, Is.LessThan(BattleLcdLayout.SideY));
+            Assert.That(BattleLcdLayout.ReadY, Is.EqualTo(156));
+            Assert.That(readRow1Top, Is.GreaterThan(escBot));
+            Assert.That(BattleLcdLayout.ReadY + BattleLcdLayout.ReadH, Is.LessThan(BattleLcdLayout.RerollY));
             Assert.That(BattleLcdLayout.SideY + BattleLcdLayout.SideH, Is.LessThan(BattleLcdLayout.GoY));
-            Assert.That(BattleLcdLayout.SideX + BattleLcdLayout.SideW, Is.LessThanOrEqualTo(BattleLcdLayout.SafeX1));
-            Assert.That(BattleLcdLayout.GoX + BattleLcdLayout.GoW, Is.LessThanOrEqualTo(BattleLcdLayout.SafeX1));
+            Assert.That(BattleLcdLayout.SideX + BattleLcdLayout.SideW, Is.EqualTo(BattleLcdLayout.SafeX1));
+            Assert.That(BattleLcdLayout.GoX + BattleLcdLayout.GoW, Is.EqualTo(BattleLcdLayout.SafeX1));
             Assert.That(BattleLcdLayout.GoY + BattleLcdLayout.GoH, Is.LessThanOrEqualTo(BattleLcdLayout.SafeY1));
 
-            // Unified waiting band: settled dice (up to 6) left of BandDividerX, text right of BandTextX clears RerollX (+11px room without [?])
+            // Unified waiting band (1.B: y=120..170): full width to SafeX1 since Reroll moved below band
             Assert.That(BattleLcdLayout.BandDividerX, Is.LessThan(BattleLcdLayout.BandTextX));
-            int bandTextAvail = BattleLcdLayout.RerollX - 7 - BattleLcdLayout.BandTextX;
-            Assert.That(bandTextAvail, Is.GreaterThanOrEqualTo(190), "待機帯中央の役説明テキスト幅が最長役文言(174px)を余裕で収容できる");
+            int bandTextAvail = BattleLcdLayout.SafeX1 - BattleLcdLayout.BandTextX;
+            Assert.That(bandTextAvail, Is.GreaterThanOrEqualTo(250), "待機帯中央の役説明テキスト幅が最長役文言を余裕で収容できる");
             for (int n = 1; n <= 6; n++)
             {
                 int step = n > 1 ? System.Math.Min(38, 120 / (n - 1)) : 0;
@@ -121,10 +125,10 @@ namespace AutoTest.EditorTests
                 Assert.That(rightEdge, Is.LessThan(BattleLcdLayout.BandDividerX), $"待機帯ダイス n={n} 右端が区切り線に衝突");
             }
 
-            // Reroll [?] chip must not exist in Game2DBattleLcd.cs, and Reroll must be gated to BandWaiting
+            // Reroll [?] chip must not exist in Game2DBattleLcd.cs, and Flee command must be removed
             string battleLcdCode = System.IO.File.ReadAllText("Assets/Scripts/UI/Game2D/Game2DBattleLcd.cs");
             Assert.That(battleLcdCode, Does.Not.Contain("RerollHelpRect"), "振り直しボタンに [?] チップを持たせない");
-            Assert.That(battleLcdCode, Does.Contain("BandWaiting && (_sim.rerollsLeft > 0 || _sim.gambleDie)"), "振り直し表示は待機帯中のみ");
+            Assert.That(battleLcdCode, Does.Not.Contain("PressFlee"), "逃げるコマンドが戦闘 HUD から撤去されていること");
         }
 
         [Test]

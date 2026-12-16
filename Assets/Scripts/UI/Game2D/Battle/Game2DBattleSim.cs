@@ -244,7 +244,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        private bool _rinkaiBurstCaptured, _rinkaiSuperCaptured;
+        private bool _rinkaiBurstCaptured, _rinkaiSuperCaptured, _roleFiredCaptured;
 
         private void BeginTurnCapture()
         {
@@ -254,6 +254,7 @@ namespace UI.Game2D.Battle
             _skipEnemyAnimAfterParry = false;
             _rinkaiBurstCaptured = false;
             _rinkaiSuperCaptured = false;
+            _roleFiredCaptured = false;
             LastStand.ClearLastTriggered();
             _atkHitSupFired = false;
             _powderPouchSupFired = false;
@@ -277,6 +278,11 @@ namespace UI.Game2D.Battle
                 {
                     PlayRinkaiBurstSfx(isSuper, 0f);
                 }
+                return;
+            }
+            if (cue == CombatManager.CombatCue.Role)
+            {
+                if (_turnCaptureActive) _roleFiredCaptured = true;
                 return;
             }
             if (!_turnCaptureActive || cue != CombatManager.CombatCue.TerminalFired) return;
@@ -709,13 +715,12 @@ namespace UI.Game2D.Battle
             if (foe != null && BossIds.IsBoss(foe.id)) Game2DTutorial.Request(TutorialTopics.LayerBoss);
         }
 
-        /// <summary>配線の判断に入った時 (ダイスを振り終えた時) の手引き: 「ダイスを振る」「敵の予告」「端子に挿す」(初回戦闘)・「逃げる」(「端子に挿す」を読んだ後の、 逃げられる戦闘)。</summary>
+        /// <summary>配線の判断に入った時 (ダイスを振り終えた時) の手引き: 「ダイスを振る」「敵の予告」「端子に挿す」(初回戦闘)。</summary>
         private void TutorialOnWire()
         {
             Game2DTutorial.Request(TutorialTopics.RollDice);
             Game2DTutorial.Request(TutorialTopics.Telegraph);
             Game2DTutorial.Request(TutorialTopics.Plug);
-            if (Game2DTutorial.Seen(TutorialTopics.Plug) && CanFlee) Game2DTutorial.Request(TutorialTopics.Flee);
         }
 
         /// <summary>出目の個数を n に合わせる (挿し先は持ち越せる分だけ持ち越す)。 個数の上限は置かない。</summary>
@@ -1006,14 +1011,11 @@ namespace UI.Game2D.Battle
         }
 
         public bool CanOperate => phase == P.Wire && !IsLethalParryBlocking;
-        private bool AnySlotPlugged() { for (int i = 0; i < slot.Length; i++) if (slot[i] >= 0) return true; return false; }
         public bool CanRerollNow
         {
             get
             {
-                if (!CanOperate || !canReroll || AnySlotPlugged()) return false;
-                var lcd = Game2DBattleLcd.Instance;
-                if (lcd != null && !lcd.IsBandWaiting) return false;
+                if (!CanOperate || !canReroll) return false;
                 return rerollsLeft > 0 || (gambleDie && playerHp > DiePassives.GambleHpCost);
             }
         }
@@ -1075,7 +1077,18 @@ namespace UI.Game2D.Battle
             Touch();
         }
 
-        /// <summary>全ダイスを振り直す (残り回数または〈賭場の賽〉HP −1)。</summary>
+        /// <summary>振り直し実行時に仮挿し・対象選択・充電トグルを自動解除する (「残す」印 keepMark は保持)。</summary>
+        private void ClearWiringForReroll()
+        {
+            for (int i = 0; i < slot.Length; i++) slot[i] = -1;
+            for (int s = 0; s < target.Length; s++) target[s] = -1;
+            focusSlot = -1;
+            rebootSel = ChargeCore.RebootNone;
+            overclockOn = false;
+            ClearDragHover();
+        }
+
+        /// <summary>全ダイスを振り直す (残り回数または〈賭場の賽〉HP −1。「決める」前なら仮挿し後でも自動解除して実行可能)。</summary>
         public void Reroll()
         {
             var cm = CombatManager.Instance;
@@ -1086,6 +1099,8 @@ namespace UI.Game2D.Battle
             cm.AnswerReroll(true, -1);
             if (!cm.IsAwaitingDecision) { Resolve(cm); return; }
             if (cm.PendingDecision?.kind != TurnPauseKind.LethalParry) { _turnCaptureActive = false; FlushCapturedRinkaiSfx(0f); }
+            if (cm.PlayerHP != playerHp) { _hpBefore += cm.PlayerHP - playerHp; playerHp = cm.PlayerHP; }
+            ClearWiringForReroll();
             StartPlayerRoll(cm); SyncDecision(cm, false); Touch();
         }
 
@@ -1114,27 +1129,52 @@ namespace UI.Game2D.Battle
             return false;
         }
 
-        // ── 消耗品・逃げる (配線の判断の間だけ) ──
+        // ── 消耗品 (配線の判断の間だけ・逃げるコマンドは Battle HUD v2 で完全撤去) ──
 
-        /// <summary>この戦闘で逃げられるか (層のボス・イベント戦は不可)。</summary>
-        public bool CanFlee
+        /// <summary>現在カードへ配線済みのダイス個数。</summary>
+        public int PluggedDiceCount
         {
             get
             {
-                var cm = CombatManager.Instance; var e = GameManager.Instance?.CurrentEnemy;
-                return CanOperate && !IsLethalParryBlocking && cm != null && cm.PendingDecision?.kind != TurnPauseKind.LethalParry && cm.FleeAllowed && !cm.FleeRequested && (e == null || !BossIds.IsBoss(e.id));
+                int n = 0;
+                for (int i = 0; i < slot.Length; i++) if (slot[i] >= 0) n++;
+                return n;
             }
         }
 
-        /// <summary>逃げると宣言して、 このターンを解決する (こちらは攻撃せず、 敵の予告攻撃をブロックで受けて離脱)。</summary>
-        public bool Flee()
+        /// <summary>全ダイスが配線済み、または未配線の残りダイスがいずれの空きソケットにも挿せないか (FIGHT! ランプ全点灯条件)。</summary>
+        public bool AllWirableDicePlugged
         {
-            var cm = CombatManager.Instance;
-            if (_lastButtonFrame == Time.frameCount || !CanFlee || !cm.RequestFlee()) return false;
-            Game2DSfx.Play("gui_out", 0.9f, 0.92f);
-            Game2DSfx.PlayDelayed("step", 0.08f, 0.7f, 1.12f);      // 離脱の足音 (#200)
-            Button();      // 配線を渡してターンを進める (逃げのターンとして解決される)
-            return true;
+            get
+            {
+                if (!CanOperate || slot.Length == 0 || board.Count == 0) return false;
+                for (int d = 0; d < slot.Length; d++)
+                {
+                    if (slot[d] >= 0) continue;
+                    for (int s = 0; s < board.Count; s++)
+                        if (CanPlug(d, s)) return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>現在敵の防御値が基礎防御値から上昇している分 (大盾の構え +30 や装甲パッシブ等)。</summary>
+        public int EnemyDefDelta
+        {
+            get
+            {
+                var e = DisplayedEnemy ?? CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy;
+                int baseDef = e != null ? e.defense : 0;
+                return Mathf.Max(0, edef - baseDef);
+            }
+        }
+
+        /// <summary>激化ゲージ G1 用: 現在段階 (-4..4)・次段までの進捗・倍率を返す。</summary>
+        public void GetEscalationGauge(out int escStage, out int stepInStage, out int stepsPerStage, out float stageMult)
+        {
+            var e = DisplayedEnemy ?? CombatManager.Instance?.CurrentEnemy ?? GameManager.Instance?.CurrentEnemy;
+            string profile = e != null ? e.EffectiveEscalationProfile : Escalation.ProfileStd;
+            Escalation.StageProgress(profile, Mathf.Max(1, turn), out escStage, out stepInStage, out stepsPerStage, out stageMult);
         }
 
         /// <summary>消耗品を使える段か: ターンの判断 (振り直し・配線) で止まっている間だけ。 本体は CombatManager.Interactive のイテレーターで待っている。
@@ -1185,8 +1225,9 @@ namespace UI.Game2D.Battle
             {
                 TakeBoard(cm);
                 for (int i = 0; i < slot.Length; i++) slot[i] = -1;
-                RecomputePreview();
             }
+            // 消耗品 (瞬間研磨剤・鬼火の油・急所突きの針・毒瓶・レイピア等) 使用直後に敵ダメ予測を再計算する
+            RecomputePreview();
             Touch();
         }
 
@@ -1287,13 +1328,25 @@ namespace UI.Game2D.Battle
 
         // ── ドラッグ中の仮プレビュー (実盤面 slot / _plugSeq / preview を一切汚さずにキャッシュ保持) ──
         private TerminalOutcome _hoverPreview;
+        private EnemyDamagePreview _enemyCutPreview, _hoverEnemyCutPreview;
         private int _hoverDie = -1, _hoverSlot = -1, _hoverVer = -1;
         private int[] _hoverSlotBuf = new int[0], _hoverRankBuf = new int[0];
 
         /// <summary>表示用の見込み (ドラッグ中の仮プレビューがあればそれ、 無ければ通常の preview)。 実判定・入力には使わない。</summary>
         public TerminalOutcome ActivePreview => _hoverPreview ?? preview;
+        /// <summary>現在表示中の敵ダメージ確定下限予測 (ドラッグ中プレビュー優先・キャッシュ済み)。</summary>
+        public EnemyDamagePreview ActiveEnemyDamagePreview => _hoverPreview != null ? _hoverEnemyCutPreview : _enemyCutPreview;
         /// <summary>現在ドラッグ中の仮プレビューが有効か。</summary>
         public bool HasDragPreview => _hoverPreview != null;
+
+        private EnemyDamagePreview ComputeEnemyCutPreview(TerminalOutcome o, int[] dice, in TerminalEnv env)
+        {
+            var cm = CombatManager.Instance;
+            var ctx = Ctx;
+            if (cm == null || ctx == null || o == null || !cm.IsCombatActive) return default;
+            var faceIdx = cm.PendingDecision?.playerFaceIdx ?? ctx.playerDiceFaceIdx;
+            return cm.PreviewEnemyDamage(ctx, o, in env, dice, faceIdx);
+        }
 
         /// <summary>ドラッグ中の仮プレビューを更新する。 die / card / version が同じなら再計算しない。</summary>
         public void SetDragHover(int die, int card)
@@ -1306,6 +1359,7 @@ namespace UI.Game2D.Battle
             if (die == _hoverDie && card == _hoverSlot && version == _hoverVer) return;
             _hoverDie = die; _hoverSlot = card; _hoverVer = version;
             _hoverPreview = null;
+            _hoverEnemyCutPreview = default;
             if (!CanPlugDie(die, card, out int bumped)) return;
             if (!TermInputs(out var dice, out var env, out var st)) return;
             int n = dice.Length;
@@ -1321,12 +1375,14 @@ namespace UI.Game2D.Battle
             if (bumped >= 0 && bumped < n) { _hoverSlotBuf[bumped] = -1; _hoverRankBuf[bumped] = -1; }
             if (die < n) { _hoverSlotBuf[die] = card; _hoverRankBuf[die] = nextRank; }
             _hoverPreview = TerminalCards.Resolve(board, _hoverSlotBuf, dice, env, st.Clone(), target, reboot: rebootSel, overclock: overclockOn, plugRank: _hoverRankBuf);
+            _hoverEnemyCutPreview = ComputeEnemyCutPreview(_hoverPreview, dice, in env);
         }
 
         /// <summary>ドラッグ中の仮プレビューを破棄して通常の preview 表示へ戻す。</summary>
         public void ClearDragHover()
         {
             _hoverPreview = null;
+            _hoverEnemyCutPreview = default;
             _hoverDie = _hoverSlot = -1;
             _hoverVer = -1;
         }
@@ -1334,9 +1390,10 @@ namespace UI.Game2D.Battle
         private void RecomputePreview()
         {
             ClearDragHover();
-            if (lastOutcome != null) { preview = lastOutcome; return; }
-            if (!TermInputs(out var dice, out var env, out var st)) { preview = null; return; }
+            if (lastOutcome != null) { preview = lastOutcome; _enemyCutPreview = default; return; }
+            if (!TermInputs(out var dice, out var env, out var st)) { preview = null; _enemyCutPreview = default; return; }
             preview = TerminalCards.Resolve(board, BuildSlots(dice.Length), dice, env, st.Clone(), target, reboot: rebootSel, overclock: overclockOn, plugRank: PlugRank(dice.Length));
+            _enemyCutPreview = ComputeEnemyCutPreview(preview, dice, in env);
         }
 
         // ── 充電のコアアクション (2026-11-21・ChargeCore・仮置き) ──
@@ -1486,7 +1543,7 @@ namespace UI.Game2D.Battle
         // ── 会心の超過会心率 (2026-11-21・CritCore・仮置き) ── 会心の品を持つ戦闘で、 配線の前に分かる会心率と会心倍率 (100% を超えた分は倍率に入る・PreviewHudStats) を右の列に出す (表示だけ)。
         //   100% 以上 (超えた分が倍率へ変わる) なら金。 配線で決まる品 (〈鷹匠の革手袋〉〈一の矢〉ほか) と撃ごとの分は入らない。
         public bool HasCrit => ItemSystem.PassiveSkills.AxisRules.Count(GameLoop.GameManager.Instance?.Run, ItemSystem.PassiveSkills.AxisRules.Crit) > 0 && CombatManager.Instance != null;
-        public bool CritLive => HasCrit && CombatManager.Instance.PreviewHudStats().critRate >= 1f;
+        public bool CritLive { get { if (!HasCrit) return false; var hs = CombatManager.Instance.PreviewHudStats(); return hs.critRate >= 1f || hs.roleForceCrit; } }
         public string CritLabel
         {
             get
@@ -2070,6 +2127,23 @@ namespace UI.Game2D.Battle
             int totalSup = shots != null ? shots.Count : _supPlayedIdx;
             int s0 = Mathf.Clamp(_supPlayedIdx, 0, totalSup), s1 = s0, s2 = s0, s3 = totalSup;
             int firedCards = lastOutcome != null ? lastOutcome.fired.Count : 0;
+            bool roleFired = _roleFiredCaptured || roles.Count > 0;
+            _roleFiredCaptured = false;
+            // 役演出は解決開始時 (ResolveRoles 実発動と同期) に並列再生し、配線開始のテンポを止めない
+            if (fx != null && roles.Count > 0)
+                fx.PlayRoleFx(roles[0]);
+            if (!Application.isBatchMode && !GameHooks.BotDriving)
+            {
+                if (roleFired && (fx == null || roles.Count == 0))
+                    Game2DSfx.PlayDelayed("role_fired", 0.04f, 0.95f);
+                if (firedCards > 0)
+                {
+                    int nFire = Mathf.Min(firedCards, 4);
+                    const float baseDelay = 0.10f;
+                    for (int fi = 0; fi < nFire; fi++)
+                        Game2DSfx.PlayDelayed("term_fire", baseDelay + fi * 0.08f, 0.92f, 1.0f + fi * 0.04f);
+                }
+            }
             if (ctx != null && ctx.supportWiredEndIdx >= s0)
             {
                 s1 = Mathf.Clamp(ctx.supportWiredEndIdx, s0, s3);

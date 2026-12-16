@@ -266,7 +266,7 @@ namespace UI.Game2D.Battle
 
             private static Runner Get()
             {
-                if (_inst == null) { var go = new GameObject("QaBattleRunner") { hideFlags = HideFlags.HideAndDontSave }; _inst = go.AddComponent<Runner>(); }
+                if (_inst == null) { var go = new GameObject("QaBattleRunner") { hideFlags = HideFlags.HideInHierarchy }; DontDestroyOnLoad(go); _inst = go.AddComponent<Runner>(); }
                 return _inst;
             }
             public static void Cancel() { if (_inst != null) _inst._pending = false; if (State == "pending") State = "canceled"; }

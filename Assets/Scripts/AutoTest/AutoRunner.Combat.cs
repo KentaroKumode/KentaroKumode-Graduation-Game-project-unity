@@ -92,7 +92,6 @@ namespace AutoTest
             EndCombatMainCorr();   // [V3 mainCorr] 前の戦闘の残りを締めてから、 この戦闘の累計を 0 から
             _fbUnavoidSeen = false; _fbPrevHp = -1; _fbPrevExpTaken = 0;
             if (UltraWirePolicy.IsLoaded) UltraWirePolicy.BeginCombat(run);
-            bool lowHpCounted = false;      // [計装 2026-12-06] 追跡者の戦闘の HP の少なさは 1 戦闘 1 回だけ数える
             if (_cur != null && GameManager.Instance != null && GameManager.Instance.InPursuerCombat) _cur.pursuerBattles++;
             try
             {
@@ -142,12 +141,7 @@ namespace AutoTest
                                 UseFirst(run, ItemIds.HealPotion2, ItemIds.HealPotion1);
                         }
                     }
-                    // 逃げる (2026-09-28): 追跡者の戦闘は、 頭で HP が少なければ逃げる。
-                    if (cm.CurrentCombatTurn <= 1 && ShouldFleePursuer(run, GameManager.Instance))
-                    {
-                        if (!lowHpCounted && _cur != null) { lowHpCounted = true; _cur.pursuerLowHp++; }
-                        if (!neverFlee && cm.RequestFlee()) { FreeMapPursuerFlees++; if (_cur != null) _cur.fled++; }
-                    }
+                    // 逃げるコマンドはゲームから完全撤去済み (Battle HUD v2): 追跡者戦闘でも常に決着まで戦う。
                     BeginTurnDealt();   // [計装 2026-11-17] 1 ターンの与ダメ
                     CombatSystem.TurnResult tr;
                     using (BotTiming.Enter(BotTiming.Cat.Resolve)) tr = cm.ExecuteTurn();

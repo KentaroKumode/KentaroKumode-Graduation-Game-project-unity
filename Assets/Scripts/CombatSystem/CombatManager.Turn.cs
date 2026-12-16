@@ -303,6 +303,11 @@ namespace CombatSystem
         /// ターンの解決中は手元の HP (enemyHP)、 それ以外は ctx の HP を減らす。 戻り値 = この爆発で敵が倒れた。</summary>
         public bool LandBurst(ItemSystem.PassiveSkills.CombatContext ctx, int landed)
         {
+            if (CombatPreview.Active)
+            {
+                if (landed > 0) CombatPreview.OnPreviewBurst?.Invoke(landed);
+                return false;
+            }
             if (ctx == null || landed <= 0 || !isCombatActive) return false;
             bool resolving = ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey) > 0;
             int hp = resolving ? enemyHP : ctx.enemyCurrentHP;
@@ -319,6 +324,7 @@ namespace CombatSystem
         /// <summary>保留中の【援護】射撃キューをすべて解決し、ブロック・ドロー・煙幕の副次効果も即座に適用する (OnBattleStart / OnTurnStart / 攻撃命中 / OnTurnEnd 用)。</summary>
         public SupportCore.StepEffects DrainSupportQueue(ItemSystem.PassiveSkills.CombatContext ctx)
         {
+            if (CombatPreview.Active) return default;
             var fx = DrainSupportQueueRaw(ctx);
             if (ctx == null) return fx;
             if (fx.blockAdd > 0)
@@ -342,6 +348,7 @@ namespace CombatSystem
         /// 他軸の OnHit / OnPreDealDamage / OnPostDealDamage は一切発火させない。</summary>
         public SupportCore.StepEffects DrainSupportQueueRaw(ItemSystem.PassiveSkills.CombatContext ctx)
         {
+            if (CombatPreview.Active) return default;
             var fx = default(SupportCore.StepEffects);
             if (ctx == null || !isCombatActive) return fx;
             bool resolving = ctx.GetAccumulated(ItemSystem.PassiveSkills.Keywords.Kw.ResolvingKey) > 0;

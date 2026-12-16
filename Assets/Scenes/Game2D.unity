@@ -2474,7 +2474,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_UiScaleMode: 0
   m_ReferencePixelsPerUnit: 100
-  m_ScaleFactor: 1.3740741
+  m_ScaleFactor: 1.7518518
   m_ReferenceResolution: {x: 800, y: 600}
   m_ScreenMatchMode: 0
   m_MatchWidthOrHeight: 0
@@ -3651,7 +3651,10 @@ MonoBehaviour:
   rolled: 0
   canReroll: 0
   rerollCost: 0
+  rerollsLeft: 0
+  gambleDie: 0
   baseAtk: 0
+  rollGeneration: 0
   slot: ffffffffffffffffffffffff
   target: 
   keepMark: 
@@ -8296,16 +8299,18 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   clip: {fileID: 8300000, guid: 8f995116a2aeb044fbbe8506eb382934, type: 3}
   nightClip: {fileID: 8300000, guid: c81b2c1f03c9ee744affa4c5eeac348e, type: 3}
-  volume: 0.1
+  volume: 0.36
   fadeIn: 0.5
   crossfade: 1
   dontDestroyOnLoad: 0
-  spatial: 1
+  spatial: 0
   sourcePoint: {fileID: 0}
   minDistance: 1
   maxDistance: 50
   startMode: 0
   phaseFade: 1
+  galleryBooksDuck: 0.35
+  duckFade: 0.6
 --- !u!82 &1677628796
 AudioSource:
   m_ObjectHideFlags: 0
@@ -8315,10 +8320,10 @@ AudioSource:
   m_GameObject: {fileID: 1677628793}
   m_Enabled: 1
   serializedVersion: 4
-  OutputAudioMixerGroup: {fileID: 0}
+  OutputAudioMixerGroup: {fileID: -4825938695877263097, guid: fdda57b186df9064c92e1a4c71b276fa, type: 2}
   m_audioClip: {fileID: 8300000, guid: 8f995116a2aeb044fbbe8506eb382934, type: 3}
-  m_PlayOnAwake: 1
-  m_Volume: 0.5
+  m_PlayOnAwake: 0
+  m_Volume: 0.36
   m_Pitch: 1
   Loop: 0
   Mute: 0
@@ -8362,7 +8367,7 @@ AudioSource:
     m_Curve:
     - serializedVersion: 3
       time: 0
-      value: 1
+      value: 0
       inSlope: 0
       outSlope: 0
       tangentMode: 0

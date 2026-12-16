@@ -134,6 +134,7 @@ namespace CombatSystem
         /// 目盛りの無い敵では何もしない。 ターンの解決中は CombatManager の手元の HP、 それ以外は ctx の HP の低い方を今の HP とみなす。</summary>
         public void AddBossGauge(int add)
         {
+            if (CombatPreview.Active) { CombatPreview.OnPreviewBossGauge?.Invoke(add); return; }
             if (!_down.Enabled || currentEnemy == null || enemyHP <= 0 || add <= 0) return;
             // 敵が行動した後に足された分 (〈黎明〉〈落城の礎石〉ほか) は預かり、 次のターンの頭で最初に入れる (2026-11-26・作者の決定: 満ちるのは常に敵が動く前)
             if (_gaugeLate) { _gaugeCarry += add; if (Debug.unityLogger.logEnabled) Debug.Log($"[混乱] 敵が動いた後の +{add} は次のターンの頭へ (預かり {_gaugeCarry})"); return; }
@@ -201,6 +202,7 @@ namespace CombatSystem
         /// <summary>次のダウン (よろめきは数えない) の受けるダメージの倍率 +<paramref name="pct"/>% (上限 +100%)・そのダウンの開始時にシールド / 充電 (〈英雄の意志〉〈黒錫のライデン瓶〉・2026-11-25)。 目盛りの無い敵では何もしない。</summary>
         public void BuffNextBossDown(string label, int pct, int shield, int charge)
         {
+            if (CombatPreview.Active) return;
             if (!_down.Enabled || currentEnemy == null || enemyHP <= 0) return;
             _down.BuffNext(pct, shield, charge);
             if (Debug.unityLogger.logEnabled) Debug.Log($"[{label}] 次のダウン: 受けるダメージ ×{BossDown.TakenMulCard + _down.bonusPct * 0.01f:0.0#}" + (_down.shieldOnDown > 0 ? $"・開始時シールド +{_down.shieldOnDown}" : "") + (_down.chargeOnDown > 0 ? $"・開始時充電 +{_down.chargeOnDown}" : ""));
@@ -209,6 +211,7 @@ namespace CombatSystem
         /// <summary>次のダウンを 1 ターン延ばす (〈柱折りの発破筒〉・1 戦闘 2 回まで・2026-11-25)。 仕込めたら true。</summary>
         public bool ExtendNextBossDown(string label)
         {
+            if (CombatPreview.Active) return false;
             if (!_down.Enabled || currentEnemy == null || enemyHP <= 0 || !_down.ExtendNext()) return false;
             if (Debug.unityLogger.logEnabled) Debug.Log($"[{label}] 次のダウンを 1 ターン延ばす (この戦闘 {_down.extendsUsed + 1} 回目)");
             return true;

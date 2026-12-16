@@ -32,12 +32,15 @@ namespace UI.Game2D.Battle
         private static void Boot()
         {
             if (_shuttingDown || _instance != null || Application.isBatchMode) return;
-            var go = new GameObject("FxLayerPreload") { hideFlags = HideFlags.HideAndDontSave };
+            foreach (var old in Resources.FindObjectsOfTypeAll<FxLayerPreload>())
+                if (old != null && old.gameObject != null) Destroy(old.gameObject);
+            var go = new GameObject("FxLayerPreload") { hideFlags = HideFlags.HideInHierarchy };
             DontDestroyOnLoad(go);
             _instance = go.AddComponent<FxLayerPreload>();
         }
 
-        private void OnApplicationQuit() { _shuttingDown = true; }
+        private void Awake() { if (_instance != null && _instance != this) { Destroy(gameObject); return; } _instance = this; }
+        private void OnApplicationQuit() { _shuttingDown = true; Destroy(gameObject); }
         private void OnDestroy() { if (_instance == this) _instance = null; }
 
         private static RunState _lastRun; private static int _lastFloor = int.MinValue;

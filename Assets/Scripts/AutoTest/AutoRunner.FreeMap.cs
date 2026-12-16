@@ -41,8 +41,6 @@ namespace AutoTest
         private const float UnknownNodeDesire = 5f;
         /// <summary>Rank の天井。 これより悪い (大きい) 点は行く価値が無いとして候補から外す。</summary>
         private const float RankCeil = 10f;
-        /// <summary>追跡者の戦闘で逃げる HP 割合。</summary>
-        private const float PursuerFleeHpRatio = 0.45f;
         /// <summary>この歩数以内に追跡者が居ると分かっている点へは、 避けられる限り踏まない。</summary>
         private const int FoeAvoidHops = 2;
         /// <summary>囮罠を使う「最短で何手で捕まるか」の上限。</summary>
@@ -1048,13 +1046,6 @@ namespace AutoTest
             if (run?.ownedConsumables == null) return false;
             foreach (var c in run.ownedConsumables) if (c == id) return true;
             return false;
-        }
-
-        /// <summary>追跡者の戦闘の頭で逃げるか: HP が少なければ逃げる。</summary>
-        private static bool ShouldFleePursuer(RunState run, GameManager gm)
-        {
-            if (run == null || gm == null || !gm.InPursuerCombat || run.playerMaxHP <= 0) return false;
-            return (float)run.playerHP / run.playerMaxHP < PursuerFleeHpRatio;
         }
     }
 }

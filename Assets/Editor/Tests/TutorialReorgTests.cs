@@ -32,7 +32,7 @@ namespace AutoTest.EditorTests
                 .Where(f => f.IsLiteral && !f.IsInitOnly && f.FieldType == typeof(string))
                 .ToArray();
 
-            Assert.That(topicFields.Length, Is.GreaterThanOrEqualTo(39), "TutorialTopics の節数");
+            Assert.That(topicFields.Length, Is.GreaterThanOrEqualTo(38), "TutorialTopics の節数 (逃げる撤去後 38 節)");
 
             var tableTopics = new HashSet<string>(Game2DTutorial.AllTableTopics());
             foreach (var f in topicFields)

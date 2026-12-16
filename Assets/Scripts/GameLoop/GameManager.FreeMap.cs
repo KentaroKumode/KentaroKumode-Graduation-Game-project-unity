@@ -484,7 +484,6 @@ namespace GameLoop
             Log($"追跡者に捕まった ── {CurrentEnemy.displayName}" + (CurrentEnemySecondary != null ? $" ＋ {CurrentEnemySecondary.displayName}" : ""));
 
             StartCombatWithPlayerStats(CurrentEnemy, enterCombatPhase: true, CurrentEnemySecondary);
-            CombatManager.Instance.FleeAllowed = true;
         }
 
         /// <summary>追跡者に勝った: 追跡者は倒れ、 物資 +3 とアイテム 1 個。</summary>
@@ -554,7 +553,6 @@ namespace GameLoop
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             Log($"使い魔に捕捉された: {CurrentEnemy.displayName}");
             StartCombatWithPlayerStats(CurrentEnemy);
-            CombatManager.Instance.FleeAllowed = true;
         }
 
         /// <summary>使い魔との戦闘が終わった (勝っても逃げても使い魔は消える。 猟犬は本体の元へ戻る)。</summary>

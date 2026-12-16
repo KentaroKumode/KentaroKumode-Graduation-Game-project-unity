@@ -322,36 +322,36 @@ tier2_icons['ui_bolt'] = pattern_icon([
     'L.....',
 ], {'H': (255, 248, 198, 255), 'L': (236, 172, 42, 255)})
 
-# 6) ui_deck / ui_discard / ui_exile (1.A フラット記号化: 鋭角矩形カード・同系2色 + 暗影、リアル塗り廃止)
-# ui_deck (10×11: 8×9 鋭角矩形 2 枚重ねの山札シルエット)
-tier2_icons['ui_deck'] = pattern_icon([
-    'HHHHHH..',
-    'H....H..',
-    'H.HH.H.L',
-    'H.HH.H.L',
-    'H....H.L',
-    'H....H.L',
-    'HHHHHH.L',
-    '.......L',
-    '..LLLLLL',
-], {
-    'H': (236, 228, 206, 255), 'L': (152, 142, 122, 255),
-})
-# ui_discard (11×11: 9×9 鋭角矩形の捨て札 + 明瞭な下向き矢印)
-tier2_icons['ui_discard'] = pattern_icon([
-    'HHHHHHHHL',
-    'H.......L',
-    'H...H...L',
-    'H...H...L',
-    'H.HHHHH.L',
-    'H..HHH..L',
-    'H...H...L',
-    'H.......L',
-    'LLLLLLLLL',
-], {
-    'H': (196, 190, 176, 255), 'L': (122, 116, 106, 255),
-})
-# ui_exile (10×11: 8×9 鋭角矩形が斜めに真っ二つに裂けた除外札)
+# 6) ui_deck / ui_discard / ui_exile (Battle HUD v2 K3 確定: Kenney 1:1 ネイティブカード + ui_exile 現行維持)
+def kenney_card_icon(col, row, fg_hi, fg_lo, bg_fill):
+    """Kenney onebit_mono.png の 16×16 タイルから実寸 bbox (12×14) を無拡縮抽出し、2色＋中塗りで焼成する。"""
+    m = bbox(mask(ONE, col, row))
+    h, w = len(m), len(m[0])
+    img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    px = img.load()
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            px[x, y] = bg_fill
+    for y in range(h):
+        for x in range(w):
+            if not m[y][x]:
+                continue
+            edge_br = (x + 1 >= w or not m[y][x + 1]) or (y + 1 >= h or not m[y + 1][x])
+            px[x, y] = fg_lo if edge_br else fg_hi
+    return img
+
+
+# ui_deck (12×14: Kenney (19,17) 格子裏カード・象牙/青)
+tier2_icons['ui_deck'] = kenney_card_icon(
+    19, 17,
+    fg_hi=(238, 232, 212, 255), fg_lo=(178, 170, 146, 255), bg_fill=(46, 92, 168, 255),
+)
+# ui_discard (12×14: Kenney (20,16) A♥ 表カード・反転明灰フェイス＋暗灰記号)
+tier2_icons['ui_discard'] = kenney_card_icon(
+    20, 16,
+    fg_hi=(110, 114, 124, 255), fg_lo=(84, 88, 96, 255), bg_fill=(206, 208, 214, 255),
+)
+# ui_exile (10×11: 8×9 鋭角矩形が斜めに真っ二つに裂けた除外札・現行維持)
 tier2_icons['ui_exile'] = pattern_icon([
     'HHHHH...',
     'H...H..L',
@@ -486,6 +486,42 @@ weather_specs = [
 ]
 for wname, wm, wcol in weather_specs:
     tier2_icons['ui_' + wname] = shadow_icon(flat_mask(wm, wcol), len(wm[0]), len(wm))
+
+# 10b) ui_provision (10×14: ユーザー手描き真鍮＆蜂蜜キャニスター・(0,0,0)背景は透過・(10,8,10)暗縁を厳密保持)
+PROVISION_CANISTER_PAL = {
+    'A': ( 10,   8,  10, 255),
+    'B': (162, 122,  58, 255),
+    'C': (106,  76,  36, 255),
+    'D': (216, 174,  92, 255),
+    'E': (118,  76,  46, 255),
+    'F': ( 52,  32,  20, 255),
+    'G': (252, 234, 168, 255),
+    'H': ( 44,  30,  16, 255),
+}
+PROVISION_CANISTER_ROWS = [
+    '..AAAAAA..',
+    '.AGGDGDDA.',
+    'ADAAAAAAAA',
+    '.ADBBBBCA.',
+    'AEAAAAAAFA',
+    'AEAEEFFAFA',
+    'ADBAAAACCA',
+    'ADBBBBCBCA',
+    'ADDBBBBCCA',
+    'ADBDBBBCCA',
+    'ADDBBBBCCA',
+    'ADDDBCCCCA',
+    '.ACCCCHHA.',
+    '..AAAAAA..',
+]
+_img_prov = Image.new('RGBA', (10, 14), (0, 0, 0, 0))
+_px_prov = _img_prov.load()
+for _py, _row in enumerate(PROVISION_CANISTER_ROWS):
+    assert len(_row) == 10
+    for _px, _ch in enumerate(_row):
+        if _ch != '.':
+            _px_prov[_px, _py] = PROVISION_CANISTER_PAL[_ch]
+tier2_icons['ui_provision'] = _img_prov
 
 for tname, tim in tier2_icons.items():
     tim.save(os.path.join(icons_dir, tname + '.png.bytes'), format='PNG')

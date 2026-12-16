@@ -42,7 +42,6 @@ namespace UI.Game2D
         public const string Rinkai = "臨界";
         public const string Support = "援護と装填";
         public const string Provision = "物資";
-        public const string Flee = "逃げる";
         public const string Inventory = "持ち物";
         public const string Equip = "装備と強化";
         public const string Shop = "ショップ";
@@ -214,7 +213,6 @@ namespace UI.Game2D
             new Topic(TutorialTopics.Support, Scene.Battle, null,
                 "**援護**は武器の攻撃とは別枠の追加射撃。援護の秘宝を持つとカード通常発動ごとに**装填**が +1 される。\n上限を超えた分は自動で援護矢を発射し、消費して連射や重砲撃を放つ品もある。"),
             new Topic(TutorialTopics.Provision, Scene.Map, ManualOnly),
-            new Topic(TutorialTopics.Flee, Scene.Battle, ManualOnly),
             new Topic(TutorialTopics.Inventory, Scene.Any, ManualOnly),
             new Topic(TutorialTopics.Equip, Scene.Rest, null,
                 "1 回の休憩で行動できるのは **1 つだけ**。回復のほかに**山札から抜く**こともできる。\n**強化素材**は**鍛える**（武器強化）と**カードを強化する**の両方に使う。"),
@@ -609,7 +607,6 @@ namespace UI.Game2D
                 case TutorialTopics.Rinkai: return Focus.HeatGauge;                // 左列臨界ゲージ
                 case TutorialTopics.Support: return Focus.SupportGauge;            // 左列装填ゲージ
                 case TutorialTopics.BossDown: return Focus.BossStagger;            // 敵頭上・混乱ゲージ
-                case TutorialTopics.Flee: return Focus.Ctl;                        // 右列操作
                 case TutorialTopics.Equip: return Focus.RestActions;               // 休憩: 下部 5 行動ボタン
                 case TutorialTopics.Shop: return Focus.ShopTabs;                   // ショップ: 棚タブ
                 case TutorialTopics.Inventory: return Focus.InvToggle;             // 持ち物: [簡易|詳細]

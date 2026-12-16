@@ -215,15 +215,6 @@ namespace UI.Game2D
             private static readonly RectInt PassiveAreaRect = new RectInt(PassiveListX, PassiveListY, PassiveListW, PassiveListH);
             private static readonly RectInt DetailAreaRect = new RectInt(DetailX, DetailY, DetailW, DetailH);
 
-            // 激化 5×5 ダイヤ灯火パレット (Game2DBattleLcd.DrawDiamondPip と厳密一致)
-            private static readonly Color32 PipOffEdge = new Color32(42, 38, 44, 255),
-                                            PipOffHi   = new Color32(88, 82, 90, 255),
-                                            PipOffMid  = new Color32(66, 62, 68, 255);
-            private static readonly Color32[] PipHi   = { new Color32(248, 232, 168, 255), new Color32(255, 230, 144, 255), new Color32(255, 222, 122, 255), new Color32(255, 212, 120, 255), new Color32(255, 252, 232, 255) };
-            private static readonly Color32[] PipTop  = { new Color32(224, 196, 118, 255), new Color32(248, 182,  66, 255), new Color32(252, 152,  54, 255), new Color32(248,  94,  56, 255), new Color32(255, 138,  60, 255) };
-            private static readonly Color32[] PipMid  = { new Color32(176, 146,  78, 255), new Color32(208, 128,  32, 255), new Color32(224,  94,  26, 255), new Color32(214,  38,  42, 255), new Color32(232,  38,  44, 255) };
-            private static readonly Color32[] PipDark = { new Color32(108,  86,  44, 255), new Color32(136,  72,  18, 255), new Color32(152,  48,  16, 255), new Color32(140,  18,  28, 255), new Color32(150,  16,  30, 255) };
-
             // バッジ・状態チップ色
             private static readonly Color32 BossFill    = new Color32( 88,  18,  28, 255),
                                             BossRim     = new Color32(218,  66,  70, 255),
@@ -296,7 +287,8 @@ namespace UI.Game2D
             private bool _hasDown, _isDown;
             private int _downGauge, _downGaugeMax;
             private bool _hasSim, _hideEscalation;
-            private int _turn, _stage, _nextStageIn;
+            private int _turn, _stage, _escStep = 1, _escPer = 5;
+            private float _escMult = 1f;
             private string _atkRange = "";
             private bool _knownAtk;
             private int _eatk, _def, _baseDef, _pen;
@@ -360,7 +352,8 @@ namespace UI.Game2D
                 _hideEscalation = RunSpec.Hides(RunSpec.HideEscalation);
                 _turn = s != null ? s.turn : (ctx != null ? ctx.currentTurn : 1);
                 _stage = s != null ? s.Stage : 0;
-                _nextStageIn = s != null ? s.NextStageIn : -1;
+                if (s != null) s.GetEscalationGauge(out _stage, out _escStep, out _escPer, out _escMult);
+                else Escalation.StageProgress(e.EffectiveEscalationProfile, Mathf.Max(1, _turn), out _stage, out _escStep, out _escPer, out _escMult);
 
                 _atkRange = AttackRange(e);
                 _knownAtk = s != null && s.phase != Game2DBattleSim.P.ERoll && s.phase != Game2DBattleSim.P.Won && s.phase != Game2DBattleSim.P.Lost;
@@ -393,6 +386,19 @@ namespace UI.Game2D
                             desc = NormalizePassiveDesc(BossParams.Describe(e.id, ps.description)) ?? "",
                         });
                     }
+                }
+                if (e.guardPeriod > 0 && e.guardDefense > 0)
+                {
+                    string atkNote = e.guardAttackMul > 0f && e.guardAttackMul < 0.999f
+                        ? "・攻撃 ×" + e.guardAttackMul.ToString("0.#")
+                        : "";
+                    _passives.Add(new PassiveEntry
+                    {
+                        key = "guard_stance",
+                        name = "大盾の構え",
+                        title = "〈大盾の構え〉",
+                        desc = e.guardPeriod + "ターンごとに防御 +" + e.guardDefense + atkNote + "。次のターンは隙となり防御 0。",
+                    });
                 }
                 if (cm != null && cm.VescaClockActive)
                 {
@@ -447,23 +453,10 @@ namespace UI.Game2D
                         key = "b:def_up",
                         pxIcon = PixelIconKind.DefUpGold,
                         label = "+" + delta,
-                        title = "防御強化 (+" + delta + ")",
-                        desc = "防御値が基礎値 (" + _baseDef + ") から +" + delta + " 上昇している。",
+                        title = "防御上昇 (+" + delta + ")",
+                        desc = "防御値が基礎値 (" + _baseDef + ") から +" + delta + " 上昇している（シールドではなくダメージ軽減）。",
                         isBuff = true,
                         labelCol = Game2DKit.K5bAmberHi,
-                    });
-                }
-                if (s != null && s.guardIn == 0)
-                {
-                    _buffs.Add(new StatusChip
-                    {
-                        key = "b:guard",
-                        spriteName = "guard",
-                        label = "構え",
-                        title = "構え",
-                        desc = "このターンは構えを取り、防御力が高まっている。",
-                        isBuff = true,
-                        labelCol = Game2DKit.Ivory,
                     });
                 }
                 if (s != null && s.charging)
@@ -746,25 +739,25 @@ namespace UI.Game2D
                 int rightLimit = 450;
                 if (_hasSim)
                 {
-                    string turnTxt = _hideEscalation
-                        ? "第" + _turn + "T"
-                        : "第" + _turn + "T  激化" + _stage + (_nextStageIn >= 0 ? " (次あと" + _nextStageIn + "T)" : " (最大)");
-                    int tw = Game2DJpFont.Width(turnTxt);
-                    int tx = 450 - tw;
-                    Game2DJpFont.Draw(p, turnTxt, tx, 8, Game2DKit.Dim);
-                    rightLimit = tx - 8;
-
                     if (!_hideEscalation)
                     {
-                        int pipCount = BattleLcdLayout.PipMax;
-                        int pipSpan = (pipCount - 1) * BattleLcdLayout.PipStep + 5;
-                        int pipX0 = rightLimit - pipSpan + 2;
-                        for (int i = 0; i < pipCount; i++)
-                        {
-                            int pcx = pipX0 + i * BattleLcdLayout.PipStep;
-                            DrawDiamondPip(p, pcx, 14, i, i < _stage, _stage >= pipCount && i == pipCount - 1);
-                        }
-                        rightLimit = pipX0 - 10;
+                        var dst = new Game2DGaugeArt.PixTarget(p);
+                        Game2DBattleHudArt.DrawEscalationG1(dst, 450, 5, _stage, _escStep, _escPer, _escMult, hovered: false);
+                        rightLimit = 450 - BattleLcdLayout.EscW - 8;
+                        string escSuffix = _stage < 0 ? " (逆転)"
+                            : _stage >= Escalation.Thresholds.Length ? " (最大)"
+                            : " (次あと" + Mathf.Max(1, _escPer - _escStep + 1) + "T)";
+                        string turnTxt = "第" + _turn + "T" + escSuffix;
+                        int tw = Game2DJpFont.Width(turnTxt);
+                        Game2DJpFont.Draw(p, turnTxt, rightLimit - tw, 8, Game2DKit.Dim);
+                        rightLimit -= tw + 8;
+                    }
+                    else
+                    {
+                        string turnTxt = "第" + _turn + "T";
+                        int tw = Game2DJpFont.Width(turnTxt);
+                        Game2DJpFont.Draw(p, turnTxt, 450 - tw, 8, Game2DKit.Dim);
+                        rightLimit = 450 - tw - 8;
                     }
                 }
 
@@ -1390,45 +1383,6 @@ namespace UI.Game2D
                         if (a >= 250) p.Set(px, py, col);
                         else BlendSet(p, px, py, col, a / 255f);
                     }
-                }
-            }
-
-            private static void DrawDiamondPip(KitPix p, int cx, int cy, int idx, bool lit, bool maxSpark)
-            {
-                var shadow = new Color32(14, 12, 18, 255);
-                for (int dy = -3; dy <= 3; dy++)
-                    for (int dx = -3; dx <= 3; dx++)
-                    {
-                        int md = Mathf.Abs(dx) + Mathf.Abs(dy);
-                        if (md == 3)
-                        {
-                            if (dx >= 0 && dy >= 0) BlendSet(p, cx + dx, cy + dy, shadow, 0.72f);
-                        }
-                        else if (md <= 2)
-                        {
-                            Color32 col;
-                            if (!lit)
-                            {
-                                if (md == 2) col = PipOffEdge;
-                                else if ((dx == 0 && dy == -1) || (dx == -1 && dy == 0)) col = PipOffHi;
-                                else col = PipOffMid;
-                            }
-                            else
-                            {
-                                int k = Mathf.Clamp(idx, 0, PipHi.Length - 1);
-                                if (dx == 0 && dy == 0) col = PipHi[k];
-                                else if ((dx == 2 && dy == 0) || (dx == 1 && dy == 1) || (dx == 0 && dy == 2)) col = PipDark[k];
-                                else if ((dx == 1 && dy == 0) || (dx == 0 && dy == 1)) col = PipMid[k];
-                                else col = PipTop[k];
-                            }
-                            p.Set(cx + dx, cy + dy, col);
-                        }
-                    }
-                if (maxSpark)
-                {
-                    p.Set(cx, cy - 3, new Color32(255, 242, 184, 255));
-                    p.Set(cx - 2, cy - 2, new Color32(248, 126, 48, 255));
-                    p.Set(cx + 2, cy - 2, new Color32(248, 126, 48, 255));
                 }
             }
 

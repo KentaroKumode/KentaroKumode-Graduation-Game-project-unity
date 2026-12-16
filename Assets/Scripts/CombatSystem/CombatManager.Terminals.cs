@@ -52,8 +52,8 @@ namespace CombatSystem
 
         /// <summary>この戦闘の山札 (画面・BOT が読む)。 最初の戦闘の前だけ null。 書き換えないこと。</summary>
         public TerminalDeckState TerminalDeck => _deck;
-        /// <summary>このターンの端子の結果 (画面が発動した端子を光らせるのに使う)。</summary>
-        public TerminalOutcome LastTerminalOutcome => _termOutcome;
+        /// <summary>このターンの端子の結果 (画面が発動した端子を光らせるのに使う)。 プレビュー実行中は仮結果を返す。</summary>
+        public TerminalOutcome LastTerminalOutcome => CombatPreview.Active && CombatPreview.OutcomeOverride != null ? CombatPreview.OutcomeOverride : _termOutcome;
 
         private void BeginTerminalDeck()
         {

@@ -156,7 +156,7 @@ namespace UI.Game2D.Battle
 
         public bool IsRoleFxActive => _roleFxActive;
 
-        /// <summary>戦闘ダイス役確定時に 2×2 Sharp SSAA 1:1 役演出を再生する。</summary>
+        /// <summary>解決開始時に 2×2 Sharp SSAA 1:1 役演出を解決アクションと並列再生する。</summary>
         public void PlayRoleFx(RoleKind role)
         {
             Init();
@@ -168,8 +168,8 @@ namespace UI.Game2D.Battle
             _roleFxDur = _roleFxSheet != null ? Mathf.Max(_roleFxSheet.Duration, 1.05f) : 1.05f;
             _roleFxActive = true;
             _roleShakeX = _roleShakeY = 0;
-            if (!string.IsNullOrEmpty(_roleFxTheme.sfx))
-                Game2DSfx.Play(_roleFxTheme.sfx, 0.9f);
+            if (!Application.isBatchMode && !GameLoop.GameHooks.BotDriving)
+                Game2DSfx.PlayDelayed("role_fired", 0.04f, 0.95f);
         }
 
         public void ClearRoleFx()

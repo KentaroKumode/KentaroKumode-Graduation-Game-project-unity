@@ -503,9 +503,18 @@ namespace UI.Game2D.Battle
                 }
                 _dealtSoFar = _dealt;
                 _ghosts.Clear(); _cp.Clear();
-                _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle;
-                _t = 0f;
+                if (_ehp <= 0) EnterDying();
+                else { _phase = Phase.Idle; _t = 0f; }
             }
+        }
+
+        private void EnterDying()
+        {
+            if (_phase == Phase.Dying || _phase == Phase.Won) return;
+            _phase = Phase.Dying;
+            _t = 0f;
+            if (!Application.isBatchMode && !GameHooks.BotDriving)
+                Game2DSfx.Play("enemy_death");
         }
 
         /// <summary>本体攻撃の終了 (IsIdle) から【再起動】ホログラム攻撃を始めるまでの追加待機秒数 (自動 間A / 間B)。
@@ -654,7 +663,11 @@ namespace UI.Game2D.Battle
         private void UpdateDot()
         {
             if (_dotPending && _t >= _dotHitAt) FlushDot();
-            if (_t >= _dotEnd) { _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle; _t = 0; }
+            if (_t >= _dotEnd)
+            {
+                if (_ehp <= 0) EnterDying();
+                else { _phase = Phase.Idle; _t = 0; }
+            }
         }
 
         /// <summary>戦闘の表示を入り切りする。 入る時は「戦闘への切り替わり」と「敵の出現」の演出から始まる。</summary>
@@ -1044,7 +1057,7 @@ namespace UI.Game2D.Battle
                 _ghosts.Clear(); _cp.Clear();
                 if (_ehp <= 0)
                 {
-                    if (!_comboHoldDeath) { _phase = Phase.Dying; _t = 0; }
+                    if (!_comboHoldDeath) EnterDying();
                 }
                 else { _phase = Phase.Idle; _t = 0; }
             }
@@ -1470,8 +1483,12 @@ namespace UI.Game2D.Battle
             if (!hideForImpact)
             {
                 var lcd = Game2DBattleLcd.Drawing ? Game2DBattleLcd.Instance : null;
-                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy && !_comboUiActive) { DrawMarks(ecx, efeet); if (lcd != null) lcd.DrawHead(_c, ecx, HeadFeet(efeet)); }
-                if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawBar(_c, _phase == Phase.Dying ? Cl(1 - _dissolve / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん上の帯 (gate 0) と同じ割合で頭上の棒も抜く      // 演出の絵 (大技のコマ) より手前・ダメージの数字より奥
+                if (SimDriven && _phase != Phase.Intro && _phase != Phase.Won) { if (lcd != null) lcd.DrawBar(_c, _phase == Phase.Dying ? Cl(1 - _dissolve / 0.45f, 0, 1) : 1f); }      // 撃破: 体のいちばん上の帯 (gate 0) と同じ割合で頭上の棒も抜く (DrawHead より先に描き _enemyHousingRightX を確定)
+                if (SimDriven && (_phase == Phase.Idle || _phase == Phase.Dot) && !_boss.Busy && !_comboUiActive)
+                {
+                    if (lcd != null) lcd.DrawHead(_c, ecx, HeadFeet(efeet));
+                    else DrawMarks(ecx, efeet);
+                }
                 if (SimDriven && lcd != null) lcd.DrawUi(_c);      // 手札・出目・左下・右下 (ダメージの数字より奥)
                 ApplyFullscreenRoleWash2x();
                 DrawRoleSheetOverlay();
@@ -1714,6 +1731,8 @@ namespace UI.Game2D.Battle
         public static BSprite GetIcon(string name) => Icon(name);
         public int IconWidth(string name) { var s = Icon(name); return s != null ? s.w : 16; }
         public int IconHeight(string name) { var s = Icon(name); return s != null ? s.h : 16; }
+        /// <summary>現在敵の胴体基準幅 (エネミー右バフ・デバフ列の配置算出用)。</summary>
+        public int EnemyBodyWidth => BodyW;
 
         /// <summary>頭上の印の絵を 1 つ打つ (液晶の中の戦闘の画面 Game2DBattleLcd.DrawHead が、 前触れの行に使う)。元 PNG の色と黒縁をそのまま描画する。</summary>
         public void StampIcon(string name, int x, int y, Color32? tint = null)

@@ -134,28 +134,17 @@ namespace CombatSystem
         private int challengeBossStrikeCount;
         private int fleeAfterTurns;          // >0 のとき、このターン数を終えても未決着なら敵が逃走（偽の商人）
 
-        // ── 逃げる (2026-09-28・docs/GAME.md §6-3) ──
-        //   プレイヤーのターン (配線の前) に選べる。 そのターンはこちらの攻撃が発生せず、 敵の予告攻撃は
-        //   ブロック有効で受ける (配線したブロック端子で軽減できる)。 生き残ったらそこで戦闘を抜ける。
-        //   代償 (物資 −100・ゴールド半減・報酬なし・直前の点へ戻る) は GameManager 側。
+        // ── 逃げる (Battle HUD v2 確定: プレイヤー逃走コマンドは完全撤去。偽の商人の fleeAfterTurns のみ維持) ──
         private bool _fleeRequested;
-        /// <summary>この戦闘で逃げられるか。 GameManager が戦闘開始時に立てる
-        /// (航行マップの層の戦闘・エリート・追跡者／使い魔の戦闘だけ。 層のボス・イベント戦では false)。</summary>
-        public bool FleeAllowed { get; set; }
-        /// <summary>このターンに逃げると宣言済みか。</summary>
-        public bool FleeRequested => _fleeRequested;
-        /// <summary>直前の戦闘が逃げて終わったか。 CombatResult.playerFled と同じ値。</summary>
+        /// <summary>プレイヤー逃走は撤去済みのため常に false。</summary>
+        public bool FleeAllowed { get => false; set { } }
+        /// <summary>このターンに逃げると宣言済みか (撤去済みのため常に false)。</summary>
+        public bool FleeRequested => false;
+        /// <summary>直前の戦闘が逃げて終わったか (撤去済みのため常に false)。</summary>
         public bool LastCombatFled { get; private set; }
 
-        /// <summary>逃げると宣言する。 次の <see cref="ExecuteTurn"/> がそのターンを逃げとして解決する。
-        /// 層のボスからは逃げられない (<see cref="FleeAllowed"/> が false)。</summary>
-        public bool RequestFlee()
-        {
-            if (!isCombatActive || !FleeAllowed) return false;
-            if (currentEnemy != null && GameLoop.BossIds.IsBoss(currentEnemy.id)) return false;
-            _fleeRequested = true;
-            return true;
-        }
+        /// <summary>プレイヤー逃走は撤去済みのため常に false を返す。</summary>
+        public bool RequestFlee() => false;
         private int playerDiceCount;
         private int playerDiceMax;
         private int playerAttackPower = 2;            // #2 案A': 装備武器の素火力（勝利base = attackPower + floor(|差|/3)）

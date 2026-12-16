@@ -126,6 +126,8 @@ namespace AutoTest
                 b.Append(" d6=").Append(navD6HpFloorPct).Append(navD6NoElite ? "E" : "").Append(navD6NoStormFight ? "S" : "")
                  .Append("w").Append(navD6HpWeightMul.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
                  .Append(navD6PathFightCost > 0f ? "p" + navD6PathFightCost.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : "");
+            if (UsesUltraModel && UltraSkillSampler.IsActive)
+                b.Append(" uw=").Append(wiringSkill).Append(UltraSkillSampler.SignatureSuffix());
             return b.ToString();
         }
 
@@ -148,8 +150,7 @@ namespace AutoTest
             /// 家系ごとの被ダメ・クリアを、 早く死んだランも落とさずに分けるため (強化した武器の id で分けると、 強化前に死んだランが抜ける)。</summary>
             public string startClass = "";
             public Outcome outcome;
-            /// <summary>[計装 2026-12-06] 追跡者の戦闘に入った回数 / そのうち頭で HP が逃げる線 (<see cref="PursuerFleeHpRatio"/>) を割っていた回数 / 実際に逃げた回数。
-            /// 逃げない腕 (<see cref="neverFlee"/>) でも下の 2 つは数える (同じシードの対で「逃げた」の効き目を見るため)。</summary>
+            /// <summary>[計装 2026-12-06] 追跡者の戦闘に入った回数 / 低 HP 回数 / 離脱回数 (逃げるコマンド撤去済み・スキーマ互換保持)。</summary>
             public int pursuerBattles, pursuerLowHp, fled;
             public DeathCause cause = DeathCause.None;
             public int deathFloor;

@@ -542,7 +542,7 @@ namespace CombatSystem
         /// どちらも本判定 (<c>ApplyWinDamageModifiers</c>) で同じ加算プールへ入るので、 outgoingPct にも含める。 戦闘中に使った品を画面に出すため。</para>
         /// <para>toilCutPct (2026-11-14) = 〈徒労〉の戦闘のデバフ (与えるダメージ −N%・<see cref="MetaProgression.MetaDebuffApplicator.GetToilDamageCutPct"/>)。
         /// 与ダメ% の加算プールとは別の掛け算 (すべての倍率の後) なので outgoingPct には含めない。 0 = 持っていない / 口が 0。</para></summary>
-        public struct HudStats { public float critRate, critMul; public int attack, outgoingPct, defense, pen, consOutgoingPct, toilCutPct; }
+        public struct HudStats { public float critRate, critMul; public int attack, outgoingPct, defense, pen, consOutgoingPct, toilCutPct, roleOutgoingPct; public bool roleForceCrit; }
 
         public HudStats PreviewHudStats()
         {
@@ -557,9 +557,33 @@ namespace CombatSystem
                         + MetaProgression.MetaBuffApplicator.GetBattleSpiritPct(GameLoop.GameManager.Instance?.Run);
             // 消耗品の分 (ApplyWinDamageModifiers の〈瞬間研磨剤〉+150%・〈油・膏薬〉consDmgMultPct と同じ条件)
             s.consOutgoingPct = Mathf.Max(0, ctx.consDmgMultPct) + (ctx.polishArmed ? 150 : 0);
-            s.outgoingPct = Mathf.RoundToInt((mul - 1f) * 100f) + metaPct + s.consOutgoingPct;
             s.defense = ctx.playerDefense;
             s.pen = ctx.playerArmorPen;
+            // 配線判断中に成立している未封印の役 (〈攻め〉与ダメ+40%/+100%・会心確定、〈破砕・対〉貫通+8) を HUD 見込みへ反映
+            if (isCombatActive && IsAwaitingDecision
+                && (_pause.kind == TurnPauseKind.Reroll || _pause.kind == TurnPauseKind.Wiring)
+                && _pause.playerDice != null && _pause.playerDice.Length > 0)
+            {
+                var activeRoles = new List<RoleKind>(2);
+                YachtRoles.Evaluate(RoleDice(_pause.playerDice), _pause.playerFaceIdx, ctx.equippedFaceTiers, activeRoles);
+                for (int i = 0; i < activeRoles.Count; i++)
+                {
+                    var k = activeRoles[i];
+                    if ((ctx.sealedRoleMask & (1 << (int)k)) != 0 || k == RoleKind.Straight) continue;
+                    int face = YachtRoles.FaceOf(k);
+                    bool triple = YachtRoles.IsTriple(k);
+                    if (face == 4)
+                    {
+                        s.roleOutgoingPct += triple ? 100 : 40;
+                        if (triple) s.roleForceCrit = true;
+                    }
+                    else if (face == 7 && !triple)
+                    {
+                        s.pen += YachtRoleEffects.ShatterPenPair;
+                    }
+                }
+            }
+            s.outgoingPct = Mathf.RoundToInt((mul - 1f) * 100f) + metaPct + s.consOutgoingPct + s.roleOutgoingPct;
             return s;
         }
 

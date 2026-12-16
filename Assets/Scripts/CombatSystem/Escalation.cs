@@ -95,6 +95,31 @@ namespace CombatSystem
             return -1;
         }
 
+        /// <summary>激化ゲージ G1 用: 現在段階 (逆巻きの賽による負段階 -4..-1 および 0..4)・次段階までの進捗 (1..stepsPerStage)・段階倍率を返す。</summary>
+        public static void StageProgress(string profile, int turn, out int stage, out int stepInStage, out int stepsPerStage, out float stageMult)
+        {
+            stage = EffectiveStage(turn);
+            if (stage < 0)
+            {
+                stageMult = 1f + NegativeStageBuff(-stage);
+                stepsPerStage = 5;
+                stepInStage = 5;
+                return;
+            }
+            stageMult = CurveMultiplier(profile, turn);
+            if (stage >= Thresholds.Length)
+            {
+                stepsPerStage = 5;
+                stepInStage = 5;
+                return;
+            }
+            int rawIdx = Mathf.Clamp(StageOf(turn), 0, Thresholds.Length - 1);
+            int prevTh = rawIdx == 0 ? 0 : ThresholdAt(rawIdx - 1);
+            int nextTh = ThresholdAt(rawIdx);
+            stepsPerStage = Math.Max(1, nextTh - prevTh);
+            stepInStage = Mathf.Clamp(turn - prevTh, 1, stepsPerStage);
+        }
+
         /// <summary>プロファイル×ターンの攻撃値倍率。</summary>
         public static float GetMultiplier(string profile, int turn)
         {

@@ -1863,8 +1863,8 @@ namespace UI.Game2D.Battle
             if (_t >= _supEndAt)
             {
                 FlushSupportVolley();
-                _phase = _ehp <= 0 ? Phase.Dying : Phase.Idle;
-                _t = 0f;
+                if (_ehp <= 0) EnterDying();
+                else { _phase = Phase.Idle; _t = 0f; }
             }
         }
 

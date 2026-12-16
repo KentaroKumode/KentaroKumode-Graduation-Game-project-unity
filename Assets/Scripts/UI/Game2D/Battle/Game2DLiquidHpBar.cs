@@ -95,6 +95,20 @@ namespace UI.Game2D.Battle
             glassHi:  new Color32( 46,  38,  28, 255),
             glassLo:  new Color32( 26,  22,  16, 255));
 
+        // ショップ補給到達見込みの透過薄蜂蜜ゴースト液体パレット (v2/v6/v9 確定)
+        public static readonly Palette HoneyGhost = new Palette(
+            rimDeep:  new Color32( 56,  44,  24, 255),
+            clearDk:  new Color32( 96,  76,  44, 255),
+            bodyMid:  new Color32(146, 120,  74, 255),
+            glowIn:   new Color32(196, 168, 114, 255),
+            caustic:  new Color32(242, 224, 176, 255),
+            specHi:   new Color32(255, 250, 236, 255),
+            specSoft: new Color32(228, 212, 178, 255),
+            bubble:   new Color32(255, 248, 226, 255),
+            glassBg:  new Color32( 15,  11,   8, 255),
+            glassHi:  new Color32( 44,  36,  28, 255),
+            glassLo:  new Color32( 25,  21,  16, 255));
+
         // Tier 2-1C 案A: 援護【装填】透過シアン液体パレット
         public static readonly Palette SupportCyan = new Palette(
             rimDeep:  new Color32( 14,  44,  64, 255),
@@ -388,7 +402,7 @@ namespace UI.Game2D.Battle
         }
 
         private static void DrawSmall1xCore(PutPx put, int x0, int y0, int w, int h, float ratio, in Palette pal,
-            float tSec, float slosh, Droplet[] droplets, int dropCount, bool organicWide = false)
+            float tSec, float slosh, Droplet[] droplets, int dropCount, bool organicWide = false, int extraBubbles = 0)
         {
             if (w <= 0 || h <= 0) return;
             ratio = Mathf.Clamp01(ratio);
@@ -506,23 +520,25 @@ namespace UI.Game2D.Battle
                     }
                 }
 
-                // 広幅拡大バー (h >= 8) のランダム浮遊気泡 (不規則位置・上昇ループ)
-                if (organicWide && h >= 8)
+                // 広幅拡大バー (h >= 8) または補給上昇演出 (extraBubbles > 0) の浮遊気泡 (不規則位置・上昇ループ)
+                int nb = (organicWide && h >= 8 ? 9 : 0) + Mathf.Max(0, extraBubbles);
+                if (nb > 0 && h >= 6)
                 {
                     int fillLim = Mathf.Clamp(Mathf.RoundToInt(fillF) - 3, 0, w - 3);
-                    for (int bi = 0; bi < 9; bi++)
+                    int travel = Mathf.Max(1, h - 3);
+                    for (int bi = 0; bi < nb; bi++)
                     {
                         uint h1 = HashU32((uint)(bi * 2654435761u + 97u));
                         float ux = 0.04f + (h1 & 1023u) / 1023f * 0.90f;
                         int bx = Mathf.RoundToInt(ux * w);
                         if (bx < 3 || bx >= fillLim) continue;
-                        float spd = 0.28f + ((h1 >> 10) & 255u) / 255f * 0.34f;
+                        float spd = 0.32f + ((h1 >> 10) & 255u) / 255f * 0.42f;
                         float ph = ((h1 >> 18) & 255u) / 255f;
                         float u = (tSec * spd + ph) % 1f;
-                        int by = h - 2 - Mathf.FloorToInt(u * (h - 3));
+                        int by = h - 2 - Mathf.FloorToInt(u * travel);
                         int wobble = Mathf.RoundToInt(Mathf.Sin(tSec * 3.1f + bi * 1.9f) * 0.6f);
                         int pxB = bx + wobble;
-                        if (pxB >= 2 && pxB < fillLim && by >= 2 && by <= h - 2)
+                        if (pxB >= 2 && pxB < fillLim && by >= 1 && by <= h - 2)
                             put(x0 + pxB, y0 + by, (bi & 1) == 0 ? pal.Bubble : pal.SpecSoft);
                     }
                 }
@@ -1029,6 +1045,47 @@ namespace UI.Game2D.Battle
             }
         }
 
+        /// <summary>自機 HP 板内部の攻撃前回復見込み (役〈癒し〉・端子回復等) をエメラルド透過液体として [curFillW .. healFillW) へ描画する。</summary>
+        public static void DrawPlayerHealPreview1x(BattleCanvas c, int bx, int by, int effW, int bh,
+            int curFillW, int healFillW, float dark = 1f)
+        {
+            if (effW <= 0 || bh < 4 || healFillW <= curFillW) return;
+            curFillW = Mathf.Clamp(curFillW, 0, effW);
+            healFillW = Mathf.Clamp(healFillW, curFillW + 1, effW);
+
+            var pal = Emerald;
+            for (int i = curFillW; i < healFillW; i++)
+            {
+                int px = bx + i;
+                bool rightTip = i == healFillW - 1;
+                bool leftSeam = i == curFillW && curFillW > 0;
+
+                c.Put(px, by - 1, ScaleCol(rightTip ? pal.SpecHi : pal.GlowIn, dark), 0.78f);
+                c.Put(px, by + bh, ScaleCol(pal.BodyMid, dark), 0.78f);
+
+                c.Put(px, by, ScaleCol(pal.ClearDk, dark), 0.82f);
+                c.Put(px, by + 1, ScaleCol((rightTip || leftSeam) ? pal.SpecHi : pal.SpecSoft, dark), 0.85f);
+                for (int dy = 2; dy < bh - 2; dy++)
+                    c.Put(px, by + dy, ScaleCol(rightTip ? pal.Caustic : pal.BodyMid, dark), 0.80f);
+                c.Put(px, by + bh - 2, ScaleCol(rightTip ? pal.SpecHi : pal.Caustic, dark), 0.86f);
+                c.Put(px, by + bh - 1, ScaleCol(pal.RimDeep, dark), 0.82f);
+            }
+        }
+
+        /// <summary>被弾帯と重なる回復バッファ領域 [curFillW .. healFillW) の上端に控えめなエメラルド目盛りを添え、回復後に削られる構造を視認させる。</summary>
+        public static void DrawPlayerHealRim1x(BattleCanvas c, int bx, int by, int effW,
+            int curFillW, int healFillW, float dark = 1f)
+        {
+            if (effW <= 0 || healFillW <= curFillW) return;
+            curFillW = Mathf.Clamp(curFillW, 0, effW);
+            healFillW = Mathf.Clamp(healFillW, curFillW + 1, effW);
+            for (int i = curFillW; i < healFillW; i++)
+            {
+                bool edge = i == curFillW || i == healFillW - 1;
+                c.Put(bx + i, by - 1, ScaleCol(edge ? Emerald.SpecHi : Emerald.GlowIn, dark));
+            }
+        }
+
         // =====================================================================
         //  2.6. Tier 2-1 共通液体ガラス管バー群 (1A 案B 休憩 / 1B 案C 航行物資 / 1C 案A 戦闘装填・充電・見込み)
         // =====================================================================
@@ -1113,14 +1170,15 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>Tier 2-1B 案C: 航行 HUD 物資バー (77×6・HP バー同高)。蜂蜜茶液体ガラス管 + 1 ゲージ毎 (cap 等分・通常 10 区画) の目盛り + 消費予告暗透過。</summary>
+        /// <summary>航行 HUD 物資バー (77×6・HP バー同高)。分断線なしの連続透過蜂蜜茶液体ガラス管 + 外枠ベゼルのみの 1/cap 刻印目盛り + 消費予告暗透過。</summary>
         public static void DrawSupplyLiquidBar1x(KitPix p, int x0, int y0, int w, int h,
-            float ratio, int cap, float spendFrac, bool blinkOn, float time)
+            float ratio, int cap, float spendFrac, bool blinkOn, float time,
+            float slosh = 0f, int extraBubbles = 0)
         {
             if (w <= 2 || h <= 2) return;
             ratio = Mathf.Clamp01(ratio);
             p.Rect(x0 - 1, y0 - 1, w + 2, h + 2, BrassEdge);
-            DrawSmall1xCore((px, py, col) => p.Set(px, py, col), x0, y0, w, h, ratio, HoneyOchre, time, 0f, null, 0, organicWide: true);
+            DrawSmall1xCore((px, py, col) => p.Set(px, py, col), x0, y0, w, h, ratio, HoneyOchre, time, slosh, null, 0, organicWide: true, extraBubbles: extraBubbles);
 
             // 消費予告 (-N: 戦闘 HP の bite と同じ暗透過切り抜き + 左端明線)
             int endX = ratio > 0.001f ? Mathf.Clamp(Mathf.RoundToInt(w * ratio), 1, w) : 0;
@@ -1140,16 +1198,19 @@ namespace UI.Game2D.Battle
                     }
             }
 
-            // 1 ゲージ分ごとの縦目盛り (cap == 10 なら 10 区画 = 9 本の暗半透明仕切り・y=1 ガラス反射を潰さないよう上端弱め)
+            // 1/cap 刻印目盛り: 液体を分断せず外枠上下ベゼル (y0-1, y0+h) にのみ 1px 真鍮刻みを打つ (v2 確定)
             int divs = cap > 1 ? cap : 10;
             if (divs > 16) divs = Mathf.Max(2, divs / 2);
-            var tickDark = new Color32(14, 10, 12, 255);
+            var tickTop = new Color32(118, 92, 54, 255);
+            var tickMid = new Color32(178, 142, 82, 255);
+            var tickBot = new Color32( 70, 54, 34, 255);
             for (int k = 1; k < divs; k++)
             {
                 int dx = Mathf.RoundToInt(w * k / (float)divs);
                 if (dx <= 0 || dx >= w - 1) continue;
-                for (int y = 0; y < h; y++)
-                    BlendKitPix(p, x0 + dx, y0 + y, tickDark, y == 1 ? 0.38f : 0.74f);
+                bool mid = k * 2 == divs;
+                p.Set(x0 + dx, y0 - 1, mid ? tickMid : tickTop);
+                p.Set(x0 + dx, y0 + h, mid ? tickTop : tickBot);
             }
         }
 

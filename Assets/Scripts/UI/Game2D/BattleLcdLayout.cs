@@ -36,8 +36,8 @@ namespace UI.Game2D
         public const int Lift = 3;
         /// <summary>ホバー／ドラッグ対象カードの最前面リフト量 (dot) と、両隣カードを左右へ逃がす幅 (dot)。</summary>
         public const int HoverLift = 6, HoverSpread = 6;
-        /// <summary>手札の並び: 左端・右端 (この間に並べる)・基準の送り (72幅で64送り=8px軽重ね)・展開時の上端 (挿し済み下端が SafeY1=259 内に収まる高さ)。</summary>
-        public const int HandX0 = 96, HandX1 = 426, HandStep = 64, HandY = 192;
+        /// <summary>手札の並び: 左端・右端 (画面中心 240 に対し完全左右対称 96..384)・基準の送り (72幅で64送り=8px軽重ね)・展開時の上端。</summary>
+        public const int HandX0 = 96, HandX1 = 384, HandStep = 64, HandY = 192;
         /// <summary>弧 (中央が高く端ほど下がる二次カーブ) の最大下げ量。</summary>
         public const int Arc = 4;
         /// <summary>手札に触っていない間に下げる量 (展開 HandY=192 + HandPeek=40 = y 232。敵足もと y 232 に被らず、レア金冠・名前帯・絵上部 20px が常時見える)。</summary>
@@ -62,11 +62,13 @@ namespace UI.Game2D
         /// <summary>1 個目の出目の左上と送り。 3 個で 1 段・4 個目からは上の段へ (仮)。 右端は敵の左下の「構え」の字 (x 170〜・Game2DBattleFx.DrawMarks) にかからない所まで。</summary>
         public const int FloorX = 96, FloorY = 162, FloorStepX = 24, FloorZig = 6, FloorRowStep = 26, FloorPerRow = 3;
 
-        // ── 敵の棒 (頭上・v3 確定: 液体ガラス管×真鍮枠・真鍮留め具 / 直下に 5px ニキシー管混乱ゲージ) ──
+        // ── 敵の棒 (頭上・案1 上下一体真鍮フード: 上段 14px フード + 8px 液体ガラス管 + 直下 5px ニキシー管) ──
         /// <summary>棒 (真鍮枠上下 1px + 中身 6px 液体ガラス管 = 8px) の左端と上端 (敵の体の中心・足もとからのずれ) と幅。
         /// 直下に混乱のニキシー管ゲージ (全高 5px = 上下 1px スモークガラス壁 + 中身 3px 真空管・ボスだけ)。</summary>
-        public const int EBarDx = -50, EBarDy = -131, EBarW = 102, EBarH = 8, EGaugeH = 5;
-        /// <summary>右端 K5b 数値タグ (高さ 16px) の左端 (棒の右端から・真鍮留め具 4px + 余白) と上端 (棒の上端から)。</summary>
+        public const int EBarDx = -51, EBarDy = -131, EBarW = 102, EBarH = 8, EGaugeH = 5;
+        /// <summary>案1 上段 HP 数値フードの高さ・バー上端からのずれ・右端から行動予告までの余白。</summary>
+        public const int EHoodH = 14, EHoodDy = -15, EIntentGap = 11, EIntentDy = -7;
+        /// <summary>右端 K5b 数値タグ (互換定数)。</summary>
         public const int ENumGap = 7, ENumDy = -3, ENumH = 16;
 
         // ── 左下: 自分 (K5b 1×1 dot 方針 B-1・HP 板専用) / 中左: 軸リソースゲージ (装填・臨界・充電) ──
@@ -82,8 +84,8 @@ namespace UI.Game2D
         public const int BattleHpPlateY = 220, BattleMNumY = 223, BattleMBarY = 239, BattleHpTubeX = LeftX + 5, BattleHpTubeW = LeftW - 10;
         /// <summary>戦闘 HUD 左下 HP 計器の直上に出す任意補正行 (与ダメ+...% / 徒労) の y (待機帯下端 188 と BattleHpPlateY=220 の間へ非干渉配置)。</summary>
         public const int BattleModLineY = 205;
-        /// <summary>中左の軸リソースゲージ (装填・臨界・充電) の統一幅・高さ・ピッチ・起点 y (1〜2 個は y=86 起点、3 個同時は y=68 起点で Status 下端 57〜待機帯上端 138 に収容)。</summary>
-        public const int BattleGaugeW = 108, AxisGaugeH = 18, AxisGaugeStep = 20, AxisGaugeY2 = 86, AxisGaugeY3 = 68;
+        /// <summary>中左の軸リソースゲージ (装填・臨界・充電) の統一幅・高さ・ピッチ・起点 y (1.B: 1〜2 個は y=74 起点、3 個同時は y=60 起点で Status 下端 57〜待機帯上端 120 に収容)。</summary>
+        public const int BattleGaugeW = 108, AxisGaugeH = 18, AxisGaugeStep = 20, AxisGaugeY2 = 74, AxisGaugeY3 = 60;
         /// <summary>充電ゲージの既定上端と高さ (中左の軸リソーススタックへ統合)。</summary>
         public const int ChgY = AxisGaugeY2, ChgH = AxisGaugeH;
         /// <summary>シールドの行・与ダメの補正の行の送り (左下 HP 板の直上へ積む・どちらも出す物がある時だけ)。</summary>
@@ -93,21 +95,23 @@ namespace UI.Game2D
         public static int AxisGaugeY(int slotIndex, int activeCount)
             => (activeCount >= 3 ? AxisGaugeY3 : AxisGaugeY2) + slotIndex * AxisGaugeStep;
 
-        // ── 右 (K5b 1×1 dot 方針 B-1) ──
-        /// <summary>「決める」の板 (主のボタン・押せる時は琥珀の面)。 手札の右 (<see cref="HandX1"/>) から安全な範囲の右端まで。</summary>
-        public const int GoX = 428, GoY = 211, GoW = 36, GoH = 48;
-        /// <summary>右の列の主補助操作 (おまかせ) の板: 左端・幅・上端・送り・高さ (展開右端カード y=196 より上に収め完全非干渉)。</summary>
-        public const int SideX = 402, SideW = 62, SideY = 174, SideStep = 21, SideH = 19;
-        /// <summary>「振り直す」の板 (待機帯 y=138..188 内の右端 SafeX1=464 揃え・待機帯解除後は非表示)。</summary>
-        public const int RerollX = 386, RerollY = 153, RerollW = 78, RerollH = 19;
-        /// <summary>統一待機帯 (ロール着地後の出目・役説明帯) の上下端・ダイス中心 x・区切り線 x・説明文左端 x。</summary>
-        public const int BandY0 = 138, BandY1 = 188, BandDiceCx = 100, BandDividerX = 178, BandTextX = 188;
-        /// <summary>右上の「逃げる」ボタン (「決める」「おまかせ」から物理分離し誤爆を防止)。</summary>
-        public const int FleeX = 414, FleeY = 34, FleeW = 50, FleeH = 17;
-        /// <summary>操作の上に積むトグルの行 (再起動・オーバークロック・出ている物だけを下から詰める): 右端・1 行目の上端 (おまかせ y=174 の直上)・送り・高さ。</summary>
-        public const int SideRight = 464, ReadY = 153, ReadStep = 18, ReadH = 16;
-        /// <summary>山と捨て札の枚数の板 (右上・右端と上端と高さ)。</summary>
-        public const int DeckRight = 464, DeckY = 9, DeckH = 19;
+        // ── 右コンソール (案 S1-B: 独立プレート 3 枚・常時表示・左下 HP 16..94 と左右対称の 386..464) ──
+        /// <summary>右コンソール全体の占有領域 (幅 78・高さ 85・待機帯 y=120..170 の 4px 下へ非干渉配置)。</summary>
+        public const int ConsoleX = 386, ConsoleY = 174, ConsoleW = 78, ConsoleH = 85;
+        /// <summary>上段: 「振り直す」独立プレート ([E] + 振り直す + 残数/賭場-1)。</summary>
+        public const int RerollX = 388, RerollY = 178, RerollW = 76, RerollH = 18;
+        /// <summary>中段: 「オート配置」独立プレート ([Q] + オート配置)。</summary>
+        public const int SideX = 388, SideY = 199, SideW = 76, SideH = 18, SideStep = 21;
+        /// <summary>下段: 「FIGHT!」内部電球発光クリムゾンランプ (y=223..259・左下自機 HP y=220..256 と高さ揃い)。</summary>
+        public const int GoX = 388, GoY = 223, GoW = 76, GoH = 36;
+        /// <summary>統一待機帯 (1.B: -18px 上昇 y=120..170・床ダイス FloorY=162 維持・右コンソール y=174 と完全非干渉)。</summary>
+        public const int BandY0 = 120, BandY1 = 170, BandDiceCx = 100, BandDividerX = 178, BandTextX = 188;
+        /// <summary>右コンソール直上へ積む充電トグル (再起動・オーバークロック・下から積む): 右端・1 行目上端 (RerollY=178 の上)・送り・高さ。</summary>
+        public const int SideRight = 464, ReadY = 156, ReadStep = 18, ReadH = 16;
+        /// <summary>右上 山札／使用済／廃棄 (K3・真鍮リベット計器枠: 右端・上端・高さ)。</summary>
+        public const int DeckRight = 464, DeckY = 9, DeckH = 21;
+        /// <summary>右上 激化ゲージ G1 (山札直下・幅 86px 左右揃え・倍率 + 次段階進捗セグメント)。</summary>
+        public const int EscRight = 464, EscY = 33, EscW = 86, EscH = 18;
 
         // ── 左上 ──
         /// <summary>持ち物のボタン (袋の絵・航行の画面と同じ) の左上と一辺、 直下のステータスボタン、 発動中秘宝の列の左端・上端・送り (18×18 RarityFrame + 2px 間隔 = 20px)・右の止め。</summary>
