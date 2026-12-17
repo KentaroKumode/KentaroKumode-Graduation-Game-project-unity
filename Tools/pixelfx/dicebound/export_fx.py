@@ -13,6 +13,7 @@
 ヴェスカの破片の形 (lab/shard_dump.mjs) と帯の表 (library/dicebound/vesca-tear.json) は Resources/Game2D/Fx/ へそのまま写す。
 """
 import io, json, math, os, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 import bake_fxb
 
@@ -120,10 +121,10 @@ for name, fid, ink, opts in (
 PACK_W = 2048
 
 
-def render(fid, ink, fps, opts, tmp):
+def render(fid, ink, fps, opts, tmp, scale=1):
     """見本と同じ呼び方で lab/lcd_frames.mjs を走らせ、 コマ (RGBA) の並びと json を返す。"""
     png = os.path.join(tmp, "strip.png")
-    subprocess.run(["node", "lab/lcd_frames.mjs", fid, png, "--ink", ink, "--fps", str(fps), "--opts", json.dumps(opts)], cwd=PFX, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["node", "lab/lcd_frames.mjs", fid, png, "--ink", ink, "--fps", str(fps), "--scale", str(scale), "--opts", json.dumps(opts)], cwd=PFX, check=True, stdout=subprocess.DEVNULL)
     m = json.load(io.open(png[:-4] + ".json", encoding="utf-8")); sh = Image.open(png).convert("RGBA")
     return [sh.crop((i * m["w"], 0, (i + 1) * m["w"], m["h"])) for i in range(m["n"])], m
 
@@ -153,38 +154,61 @@ def rebuild(sheet, rects, w, h):
         yield g
 
 
+def _export_one(item, scale):
+    name, fid, ink, fps, opts, loop = item
+    with tempfile.TemporaryDirectory() as tmp:
+        frames, m = render(fid, ink, fps, opts, tmp, scale=scale)
+        if name in KEEP: frames = frames[:KEEP[name]]
+        if not loop:
+            while len(frames) > 1 and frames[-1].getchannel("A").getbbox() is None: frames.pop()
+        sheet, rects = pack(frames)
+        # 突き合わせ: 並べ直した絵から組み立てたコマ = lcd_frames.mjs のコマ (画素で 1 つも違わない)
+        for i, (a, b) in enumerate(zip(rebuild(sheet, rects, m["w"], m["h"]), frames)):
+            if a.tobytes() != b.tobytes(): raise SystemExit("%s: コマ %d が組み立て直しで一致しない" % (name, i))
+        js = {"frames": [{"frame": {"x": fr[0], "y": fr[1], "w": fr[2], "h": fr[3]} if fr else {"x": 0, "y": 0, "w": 0, "h": 0},
+                          "spriteSourceSize": {"x": src[0], "y": src[1], "w": src[2], "h": src[3]} if src else {"x": 0, "y": 0, "w": 0, "h": 0}} for fr, src in rects],
+              "meta": {"app": "pixelfx lab/lcd_frames.mjs + export_fx.py", "pixelfx": {"id": fid, "ink": ink, "opts": json.dumps(opts), "fps": fps, "frames": len(frames),
+                                                                                   "frameSize": [m["w"], m["h"]], "pivot": m["pivot"], "loop": loop, "scale": scale}}}
+        bio = io.BytesIO(); sheet.save(bio, "PNG", optimize=True); data = bio.getvalue()
+        io.open(os.path.join(SHEETS, name + ".png.bytes"), "wb").write(data)
+        io.open(os.path.join(SHEETS, name + ".json"), "w", encoding="utf-8").write(json.dumps(js, separators=(",", ":"), ensure_ascii=False))
+        fxb, _ = bake_fxb.bake(name)      # ゲームが読む形まで焼く (読み戻して PNG と画素で突き合わせる)
+        return name, len(frames), m["n"], sheet.width, sheet.height, len(data), fxb
+
+
 def main(argv):
     os.makedirs(DEST, exist_ok=True); os.makedirs(SHEETS, exist_ok=True)
-    only = argv[1:] if len(argv) > 1 else None
+    scale = 1
+    jobs = 1
+    only = []
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--scale" and i + 1 < len(argv):
+            scale = int(argv[i + 1]); i += 2
+        elif argv[i] == "--jobs" and i + 1 < len(argv):
+            jobs = max(1, int(argv[i + 1])); i += 2
+        else:
+            only.append(argv[i]); i += 1
+    items = [it for it in PLAN if not only or any(it[0].startswith(o) for o in only)]
     total = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, fid, ink, fps, opts, loop in PLAN:
-            if only and not any(name.startswith(o) for o in only): continue
-            frames, m = render(fid, ink, fps, opts, tmp)
-            if name in KEEP: frames = frames[:KEEP[name]]
-            if not loop:
-                while len(frames) > 1 and frames[-1].getchannel("A").getbbox() is None: frames.pop()
-            sheet, rects = pack(frames)
-            # 突き合わせ: 並べ直した絵から組み立てたコマ = lcd_frames.mjs のコマ (画素で 1 つも違わない)
-            for i, (a, b) in enumerate(zip(rebuild(sheet, rects, m["w"], m["h"]), frames)):
-                if a.tobytes() != b.tobytes(): raise SystemExit("%s: コマ %d が組み立て直しで一致しない" % (name, i))
-            js = {"frames": [{"frame": {"x": fr[0], "y": fr[1], "w": fr[2], "h": fr[3]} if fr else {"x": 0, "y": 0, "w": 0, "h": 0},
-                              "spriteSourceSize": {"x": src[0], "y": src[1], "w": src[2], "h": src[3]} if src else {"x": 0, "y": 0, "w": 0, "h": 0}} for fr, src in rects],
-                  "meta": {"app": "pixelfx lab/lcd_frames.mjs + export_fx.py", "pixelfx": {"id": fid, "ink": ink, "opts": json.dumps(opts), "fps": fps, "frames": len(frames),
-                                                                                       "frameSize": [m["w"], m["h"]], "pivot": m["pivot"], "loop": loop}}}
-            bio = io.BytesIO(); sheet.save(bio, "PNG", optimize=True); data = bio.getvalue()
-            io.open(os.path.join(SHEETS, name + ".png.bytes"), "wb").write(data)
-            io.open(os.path.join(SHEETS, name + ".json"), "w", encoding="utf-8").write(json.dumps(js, separators=(",", ":"), ensure_ascii=False))
-            fxb, _ = bake_fxb.bake(name)      # ゲームが読む形まで焼く (読み戻して PNG と画素で突き合わせる)
+    if jobs > 1 and len(items) > 1:
+        with ThreadPoolExecutor(max_workers=min(jobs, len(items))) as ex:
+            for name, nf, mn, sw, sh, dlen, fxb in ex.map(lambda it: _export_one(it, scale), items):
+                total += fxb
+                print("%-26s %3d コマ (%d) %4dx%-4d %7.1f KB (.fxb %7.1f KB)" % (name, nf, mn, sw, sh, dlen / 1024.0, fxb / 1024.0), flush=True)
+    else:
+        for it in items:
+            name, nf, mn, sw, sh, dlen, fxb = _export_one(it, scale)
             total += fxb
-            print("%-26s %3d コマ (%d) %4dx%-4d %7.1f KB (.fxb %7.1f KB)" % (name, len(frames), m["n"], sheet.width, sheet.height, len(data) / 1024.0, fxb / 1024.0))
+            print("%-26s %3d コマ (%d) %4dx%-4d %7.1f KB (.fxb %7.1f KB)" % (name, nf, mn, sw, sh, dlen / 1024.0, fxb / 1024.0), flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
         if not only or any("vesca".startswith(o) or o.startswith("vesca") for o in only):
             shards = os.path.join(tmp, "shards.json")
             subprocess.run(["node", "lab/shard_dump.mjs", shards, "--fps", str(FPS)], cwd=PFX, check=True, stdout=subprocess.DEVNULL)
             shutil.copyfile(shards, os.path.join(DEST, "vesca-shards.json"))
             shutil.copyfile(os.path.join(PFX, "library", "dicebound", "vesca-tear.json"), os.path.join(DEST, "vesca-tear.json"))
             print("vesca-shards.json / vesca-tear.json")
-    print("合計 (.fxb) %.1f MB" % (total / 1048576.0))
+    print("合計 (.fxb) %.1f MB (scale=%d, count=%d)" % (total / 1048576.0, scale, len(items)))
 
 
 if __name__ == "__main__":

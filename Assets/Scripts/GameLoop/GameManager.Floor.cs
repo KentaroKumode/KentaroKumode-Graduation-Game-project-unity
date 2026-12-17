@@ -268,6 +268,9 @@ namespace GameLoop
         /// <summary>いま戦っているエンカウントの報酬倍率 (2 体戦 = 2.0)。</summary>
         public float CurrentEncounterRewardMultiplier { get; private set; } = 1f;
 
+        /// <summary>直近の通常・精鋭戦闘マス突入時に確定した戦闘名 (2 体戦の HP 順入替に影響されない正本)。非タイル戦・ボス戦では null。</summary>
+        public string CurrentEncounterTileTitle { get; private set; }
+
         /// <summary>所持リストのうちカテゴリが Passive のアイテム数を数える
         /// （ownedPassiveItems には武器/ダイス/消費品も混在するため category で絞る）。</summary>
         private int CountOwnedPassiveItems()

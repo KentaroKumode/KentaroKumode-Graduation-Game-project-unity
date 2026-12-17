@@ -77,7 +77,7 @@ namespace UI.Game2D
             if (gm == null) return;
             var phase = gm.CurrentPhase;
             var run = gm.Run;
-            bool fullScreen = Game2DLoadingScreen.Blocking || Game2DEndingScreen.Blocking || Game2DEventScreen.Showing;      // エンディングの画面 (#328)・イベントの画面 (2026-11-16) も液晶の全面を使う
+            bool fullScreen = Game2DLoadingScreen.Blocking || Game2DEndingScreen.Blocking || Game2DEventScreen.Showing || Battle.Game2DBattleFx.EncounterCardActive;      // エンディングの画面 (#328)・イベントの画面 (2026-11-16)・非ボス戦闘名カードも液晶の全面を使う
             bool show = phase != GameManager.GamePhase.Title && phase != GameManager.GamePhase.GameOver && !fullScreen;      // ロード画面は液晶の全面を使う
             bool battle = phase == GameManager.GamePhase.Combat || Battle.Game2DBattleFx.Showing;
             // 戦闘中・モーダル窓表示中・非航行フェーズは航行計器を収納する（手引きの板は WindowActive=false のため収納されない）

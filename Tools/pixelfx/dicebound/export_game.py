@@ -23,14 +23,18 @@ GAME_FX = [
 
 def main():
     os.makedirs(DEST, exist_ok=True)
+    scale = 1
+    if "--scale" in sys.argv:
+        idx = sys.argv.index("--scale")
+        if idx + 1 < len(sys.argv): scale = int(sys.argv[idx + 1])
     with tempfile.TemporaryDirectory() as tmp:
         for name, fid, inks, extra in GAME_FX:
-            subprocess.run(["node", os.path.join(HERE, "lcd_export.mjs"), fid, tmp, inks, "24", *extra], check=True)      # 2026-11-15: 1 秒 24 コマ (旧 8)
+            subprocess.run(["node", os.path.join(HERE, "lcd_export.mjs"), fid, tmp, inks, "24", "--scale", str(scale), *extra], check=True)      # 2026-11-15: 1 秒 24 コマ (旧 8)
             base = os.path.join(tmp, *fid.split("/"), fid.split("/")[1])
             shutil.copyfile(base + ".png", os.path.join(DEST, name + ".png.bytes"))
             shutil.copyfile(base + ".json", os.path.join(DEST, name + ".json"))
-            bake_fxb.bake(name)
-            print("->", os.path.join(DEST, name), "+ .fxb")
+            fxb, _ = bake_fxb.bake(name)
+            print("->", os.path.join(DEST, name), "+ .fxb (%.1f KB, scale=%d)" % (fxb / 1024.0, scale))
 
 
 if __name__ == "__main__":

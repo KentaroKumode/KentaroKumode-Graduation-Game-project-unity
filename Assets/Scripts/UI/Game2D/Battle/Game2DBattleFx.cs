@@ -41,6 +41,7 @@ namespace UI.Game2D.Battle
             QaBattleMaxSheet = null;
             ResetSupportStatics();
             ResetBossTitleStatics();
+            ResetEncounterCardStatics();
         }
 
         private const int W = BattleCanvas.W, H = BattleCanvas.H, Drop = BattleLcdLayout.EnemyDrop, FLOOR = BattleMotion.FloorY + Drop, EX = BattleMotion.EX, EY = BattleMotion.EY + Drop, WSC = BattleMotion.WSC;      // 敵は演出の元の床から Drop だけ下に立つ。 武器の動き (PoseAtD)・武器の絵も同じだけ下げる
@@ -675,29 +676,30 @@ namespace UI.Game2D.Battle
         public void Show(bool on)
         {
             if (on && !Showing) { Init(); ResetEnemy(); ResetLethalDeathFlag(); StartIntro(true); }
-            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); }
+            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; }
             Showing = on;
         }
 
         /// <summary>次の敵の出現 (切り替わりのブラインドは無し)。</summary>
         public void NextEnemy() { Init(); ResetEnemy(); StartIntro(false); }
 
-        private bool _introBlinds, _landed;
+        private bool _introBlinds, _landed, _introAppearSfxPending;
         private const float RevealDur = 0.45f;      // 真っ黒な影のまま → 網点で徐々に姿が見える
-        private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
+        private float _revealT0 = 0.38f, _introEnd = 0.9f, _introAppearSfxAt = 0.3f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
         private void StartIntro(bool blinds)
         {
             var cm = CombatSystem.CombatManager.Existing;
             string foeId = (cm != null && cm.CurrentEnemy != null) ? cm.CurrentEnemy.id : GameManager.Instance?.CurrentEnemy?.id;
             bool deferBossReveal = !GameHooks.BotDriving && !Application.isBatchMode && IsBossTitleTarget(foeId);
             if (blinds) Game2DSfx.Play("battle_start");
-            if (!deferBossReveal) Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f);
+            _introAppearSfxPending = !deferBossReveal && !GameHooks.BotDriving && !Application.isBatchMode;
+            _introAppearSfxAt = blinds ? 0.3f : 0f;
             _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false;
             _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f;
             if (blinds && !deferBossReveal) _flashW = 1f;
         }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; }
 
         private void Init()
         {
@@ -716,8 +718,8 @@ namespace UI.Game2D.Battle
             InitSupport();
         }
 
-        private void OnDestroy() { ClearBossTitle(); if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
-        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); ResetSupportState(); ClearBossTitle(); }
+        private void OnDestroy() { ClearBossTitle(); ClearEncounterCard(); if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
+        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); ResetSupportState(); ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; }
 
         private void LateUpdate()
         {
@@ -844,6 +846,7 @@ namespace UI.Game2D.Battle
                 }
                 return;
             }
+            _atmoT += dt;
             _flashW = Mathf.Max(0, _flashW - dt * 4); _shake = Mathf.Max(0, _shake - dt * 5); _flashE = Mathf.Max(0, _flashE - dt * 7); _flashCyan = Mathf.Max(0, _flashCyan - dt * 6f); _flashR = Mathf.Max(0, _flashR - dt * 3.2f);
             if (_recoilT >= 0f)
             {
@@ -1079,9 +1082,15 @@ namespace UI.Game2D.Battle
         private void UpdateIntro()
         {
             UpdateBossTitle();
+            UpdateEncounterCard();
+            if (TrySkipBossTitle() || TrySkipEncounterCard()) return;
+            if (_introAppearSfxPending && _t >= _introAppearSfxAt)
+            {
+                _introAppearSfxPending = false;
+                Game2DSfx.Play("enemy_appear", 0.9f);
+            }
             if (!HasBossTitle && !_landed && _t >= _revealT0 + RevealDur) { _landed = true; _flashE = 0.45f; }
-            if (TrySkipBossTitle()) return;
-            if (_t >= _introEnd) { ClearBossTitle(); _phase = Phase.Idle; _t = 0; }
+            if (_t >= _introEnd) { ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; _phase = Phase.Idle; _t = 0; }
         }
 
         /// <summary>敵を真っ黒な影にする (k: 1 = 真っ黒 → 0 = 見える)。 豆腐の 3 つの面を、 濃さに応じた網点で黒く塗りつぶす。</summary>
@@ -1098,17 +1107,26 @@ namespace UI.Game2D.Battle
             fill(x, y + d, w, h - d); fill(x + 4, y, w + 3, d); fill(x + w, y + d, 7, h - d);
         }
 
-        /// <summary>戦闘への切り替わり: 横縞のブラインドが、 帯ごとに時間差で網点を抜きながら開く (閉じた状態 = 真っ黒 → 開いた状態 = 戦闘の画面)。</summary>
-        private void Blinds(float t)
+        /// <summary>戦闘への切り替わり: 横縞のブラインドが、 帯ごとに時間差で網点を抜きながら開く (閉じた状態 = 真っ黒または coverBg → 開いた状態 = 戦闘の画面)。</summary>
+        private void Blinds(float t, uint[] coverBg = null)
         {
             const int band = 6; int bands = (H + band - 1) / band;
+            uint flat = BattleCanvas.Pack(2, 2, 4);
+            var fb = _c.FB;
+            bool useBg = coverBg != null && coverBg.Length >= W * H;
             for (int b = 0; b < bands; b++)
             {
                 float delay = ((b * 7) % bands) / (float)bands * 0.14f, u = Cl((t - 0.02f - delay) / 0.14f, 0, 1), cover = 1f - u * u * (3 - 2 * u);
                 if (cover <= 0.001f) continue;
-                for (int y = b * band; y < Mathf.Min(H, (b + 1) * band); y++)
+                float thr = cover * 16f;
+                int yEnd = Mathf.Min(H, (b + 1) * band);
+                for (int y = b * band; y < yEnd; y++)
+                {
+                    int row = y * W;
+                    int by = (y & 3) * 4;
                     for (int x = 0; x < W; x++)
-                        if (cover * 16f > BattleCanvas.Bayer[(y & 3) * 4 + (x & 3)]) _c.Put(x, y, new Col(2, 2, 4), 1f);
+                        if (thr > BattleCanvas.Bayer[by + (x & 3)]) fb[row + x] = useBg ? coverBg[row + x] : flat;
+                }
             }
         }
 
@@ -1318,13 +1336,9 @@ namespace UI.Game2D.Battle
         private void Body(int cx, int feet, Col tone, float flash, float glow, float cyan, float darkMul, float sil = 0f)
         {
             if (_art == null) { Tofu(cx, feet, 100, 120, tone, flash, glow, cyan, darkMul); Silhouette(sil, feet); return; }
-            bool hasFloorShadow = _bgName != BattleBackdrops.Vesca && _bgName != BattleBackdrops.VescaFinal;
-            if (hasFloorShadow)
-            {
-                int hw = Mathf.RoundToInt(BodyW * 0.6f);
-                for (int i = -hw; i < hw; i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cx + i, feet + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点・豆腐と同じ)
-            }
+            DrawEnemyFloorShadow(cx, feet);
             Art(cx, feet, flash, glow, cyan, darkMul, sil);
+            ApplyEnemyAtmosphereLighting(cx, feet, flash, sil, darkMul);
         }
         private void BodySolid(int cx, int feet, Col solid, bool whiteRim, bool holoRim = false, bool[] mask = null)
         {
@@ -1463,17 +1477,20 @@ namespace UI.Game2D.Battle
                         fb[i] = BattleCanvas.Pack(Mathf.RoundToInt((v & 255) * bgMul), Mathf.RoundToInt(((v >> 8) & 255) * bgMul), Mathf.RoundToInt(((v >> 16) & 255) * bgMul));
                     }
                 }
+                DrawAtmosphereBack(bgMul);
                 float tofuDark = impactStage == 3 ? Mathf.Max(0.40f, bgMul) : 1f;
                 if (_phase != Phase.Won)
                 {
                     if (_phase == Phase.Dying)
                     {
+                        if (_dyingBgBuf == null) _dyingBgBuf = new uint[W * H];
+                        Array.Copy(_c.FB, _dyingBgBuf, W * H);
                         Body(EX, FLOOR, tone, 0, 0, 0, tofuDark); float d = _dissolve;
                         for (int r = 0; r < bh + 4; r += 2)
                         {
                             float gate = r / (bh + 4f) * 0.55f, a = Cl(1 - (d - gate) / 0.45f, 0, 1); int yy = FLOOR - bh - 2 + r; if (a >= 1) continue;
                             for (int j = 0; j < 2; j++) for (int x = EX - bw / 2 - 2; x < EX + bw / 2 + 12; x++)
-                                if (x >= 0 && x < W && BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _base[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
+                                if (x >= 0 && x < W && BattleCanvas.Bayer[((yy + j) & 3) * 4 + (x & 3)] / 16f >= a) { int i = (yy + j) * W + x; if (i >= 0 && i < W * H) _c.FB[i] = _dyingBgBuf[i]; }      // 帯ごとに時間差で、 網点で背景へ抜く
                         }
                     }
                     else if (_phase == Phase.Intro)
@@ -1493,6 +1510,7 @@ namespace UI.Game2D.Battle
                     else Body(ecx, efeet, tone, _flashE, ep.glow, _flashCyan, tofuDark);
                     if (_phase != Phase.Dying && _phase != Phase.Intro) DrawRoleEnemySilhouette2x(ecx, efeet);
                 }
+                DrawAtmosphereFront(bgMul);
                 _boss.PreDark(_c);      // 大技の暗幕 (見本で、 効果を貼る前の舞台に掛けている物)
                 DrawEffects(0, ex0, ex1, eyTop, eyBody, eyBot);
                 _boss.DrawLayers(_c);   // 大技のコマ・王の赤いフィルター・ヴェスカの凍った画面と破片
@@ -1570,7 +1588,12 @@ namespace UI.Game2D.Battle
                 }
             }
             if (_phase == Phase.Intro) DrawBossTitle();
-            if (_phase == Phase.Intro && _introBlinds) Blinds(_t);
+            if (_phase == Phase.Intro && _introBlinds)
+            {
+                if (IsHoldingEncounterCard) DrawEncounterCard();
+                else if (_ecActive) Blinds(_t - EcHoldDur, _ecBg);
+                else Blinds(_t);
+            }
             if (CurrentLethalMode == LethalMode.ParryLunge) DrawLethalOverlay();
             if (sx != 0 || sy != 0)
             {

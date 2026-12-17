@@ -463,7 +463,7 @@ namespace UI.Game2D.Battle
             }
         }
 
-        /// <summary>確定済みの役 FXB2 スプライトシート (Sharp SSAA 1:1) を UI・敵の前面へ貼る。</summary>
+        /// <summary>確定済みの役 FXB1 スプライトシート (ネイティブ 1×1) を UI・敵の前面へ貼る。</summary>
         private void DrawRoleSheetOverlay()
         {
             if (!_roleFxActive || _roleFxSheet == null) return;

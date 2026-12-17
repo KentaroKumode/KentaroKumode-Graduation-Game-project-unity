@@ -18,6 +18,7 @@ namespace GameLoop
         private void HandleCombatEnd(CombatResult result)
         {
             LastCombatResult = result;
+            CurrentEncounterTileTitle = null;
 
             // 物資(ADR-0002): 戦闘中 Run.playerHP は不変なので、ここでの値が戦闘開始時HP。
             // 終了時HPと比較してHP収支(マイナス=物資減少)を判定する（ApplyBattleResult 後に適用）。
@@ -188,7 +189,7 @@ namespace GameLoop
             int floor = Run.Depth;
 
             // 到着時に開示済みのはずだが、 保存ロード直後など未解決で入ることがあるので念のため解く。
-            FloorManager.EnsureEncounter(floor, node);
+            RevealNodeEncounter(floor, node);
             var preset = EncounterPresets.Get(node?.encounterId);
             bool isPair = node != null && !string.IsNullOrEmpty(node.encounterEnemyB);
 
@@ -229,12 +230,12 @@ namespace GameLoop
             OnEnemyEncountered?.Invoke(CurrentEnemy);
             // 単体もペアも必ず戦闘名が付く (名前の有無で構成を漏らさないため)。
             string title = FloorManager.EncounterTitle(node, floor);
-            if (string.IsNullOrEmpty(title)) title = CurrentEnemy.displayName;
+            if (string.IsNullOrEmpty(title)) title = EncounterPresets.SoloTitle(CurrentEnemy.id) ?? CurrentEnemy.displayName;
             Log(CurrentEnemySecondary != null
                 ? $"エンカウント: 〈{title}〉 {CurrentEnemy.displayName} ＋ {CurrentEnemySecondary.displayName} (報酬 ×{CurrentEncounterRewardMultiplier:0.#})"
                 : $"エンカウント: 〈{title}〉 {CurrentEnemy.displayName}");
 
-            StartCombatWithPlayerStats(CurrentEnemy, enterCombatPhase: true, CurrentEnemySecondary);
+            StartCombatWithPlayerStats(CurrentEnemy, enterCombatPhase: true, CurrentEnemySecondary, encounterTileTitle: title);
         }
 
         /// <summary>メタデバフ Lv5 偽の商人: ショップを装ったマスを踏んだ時の特殊エリート戦。
@@ -399,10 +400,14 @@ namespace GameLoop
         private bool IsCurrentNodeBoss()
             => !IsNonTileCombat && MapManager.Instance?.CurrentNode?.type == TileType.Boss;
 
-        private void StartCombatWithPlayerStats(EnemyData enemy, bool enterCombatPhase = true, EnemyData secondary = null)
+        private void StartCombatWithPlayerStats(EnemyData enemy, bool enterCombatPhase = true, EnemyData secondary = null, string encounterTileTitle = null)
         {
             var (dc, dm, cr, df, ft, str) = GatherPlayerCombatStats();
-            if (enterCombatPhase) SetPhase(GamePhase.Combat);
+            if (enterCombatPhase)
+            {
+                CurrentEncounterTileTitle = encounterTileTitle;
+                SetPhase(GamePhase.Combat);
+            }
             CombatManager.Instance.StartCombat(enemy, Run.playerHP, dc, dm, cr, df, str, ft, secondary);
         }
 
