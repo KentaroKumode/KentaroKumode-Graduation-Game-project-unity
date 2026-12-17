@@ -40,7 +40,7 @@ namespace UI.Game2D
         // =========================================================================
 
         private const int LanternW = 240, LanternH = 135;
-        private const float LanternCx = 57f, LanternCy = 44f;
+        private const float LanternCx = 51f, LanternCy = 54f;
         private static float[] _lanternDist;
 
         private static void EnsureLanternDist()

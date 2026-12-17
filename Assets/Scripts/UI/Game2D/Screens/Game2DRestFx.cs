@@ -222,15 +222,15 @@ namespace UI.Game2D
             _ppLantDist = new float[240 * 135];
             for (int by = 0; by < 135; by++)
             {
-                float py = by * 2 + 1;
-                float fdy = (py - 91f) / 114f;
+                float py = by * 2 + 0.5f;
+                float fdy = (py - 107f) / 114f;
                 float ldy = (py - 43f) / 92f;
                 int row = by * 240;
                 for (int bx = 0; bx < 240; bx++)
                 {
-                    float px = bx * 2;
-                    float fdx = (px - 164f) / 168f;
-                    float ldx = (px - 278f) / 108f;
+                    float px = bx * 2 + 0.5f;
+                    float fdx = (px - 146f) / 168f;
+                    float ldx = (px - 343f) / 108f;
                     _ppFireDist[row + bx] = Mathf.Sqrt(fdx * fdx + fdy * fdy);
                     _ppLantDist[row + bx] = Mathf.Sqrt(ldx * ldx + ldy * ldy);
                 }
@@ -239,30 +239,9 @@ namespace UI.Game2D
 
         private static Color32[] GetCleanCampBg(KitSrc src)
         {
+            // ネイティブ 1×1 版 rest_bg.png.bytes (480×270) は燃える焚き火をそのまま活かすため、旧 2×2 静的炎の消去は行わない。
             if (src == null || src.px == null || src.w != 480 || src.h != 270) return null;
-            if (_cleanBgSrcRef == src && _cleanBgPx != null) return _cleanBgPx;
-            var clean = new Color32[480 * 270];
-            Array.Copy(src.px, clean, clean.Length);
-            // 静的焼き込み炎 (x=152..177 even, y=75..98 odd pairs) を厳密な岩壁暗色で消去
-            for (int gy = 75; gy < 99; gy += 2)
-            {
-                for (int gx = 152; gx < 178; gx += 2)
-                {
-                    var c = clean[gy * 480 + gx];
-                    bool isFlame = (c.r > 230 && c.g > 165)
-                                || (c.r == 206 && c.g == 90)
-                                || ((gx == 162 || gx == 164) && gy <= 85 && c.r > 180);
-                    if (!isFlame) continue;
-                    Color32 bgC = (gy <= 79 && gx < 162) ? new Color32(63, 46, 53, 255)
-                                : (gy <= 93 ? new Color32(20, 22, 28, 255) : new Color32(63, 46, 53, 255));
-                    for (int dy = 0; dy < 2; dy++)
-                        for (int dx = 0; dx < 2; dx++)
-                            clean[(gy + dy) * 480 + (gx + dx)] = bgC;
-                }
-            }
-            _cleanBgSrcRef = src;
-            _cleanBgPx = clean;
-            return _cleanBgPx;
+            return src.px;
         }
 
         /// <summary>
@@ -292,12 +271,12 @@ namespace UI.Game2D
             float rLant = 1.00f + 0.26f * lw;
 
             int limY = Mathf.Clamp(yLimit, 0, 270);
-            int byMax = Mathf.Min(134, (limY + 1) / 2);
+            int byMax = Mathf.Min(135, (limY + 1) / 2);
             const float Steps = 7f;
 
             for (int by = 0; by < byMax; by++)
             {
-                int py0 = by * 2 + 1;
+                int py0 = by * 2;
                 if (py0 >= limY) break;
                 int dRow = by * 240;
                 int bRow = (by & 3) * 4;
@@ -352,38 +331,7 @@ namespace UI.Game2D
                 }
             }
 
-            // 3. 8 コマ手打ち焚き火炎を厳密 (152 + 2*col, 73 + 2*row) に配置
-            var grid = CampfireFrames8[CampfireFrameIndex(tSec)];
-            for (int r = 0; r < grid.Length; r++)
-            {
-                int gy = CampfireAnchorY + r * 2;
-                if (gy + 1 >= limY) break;
-                string rowStr = grid[r];
-                for (int c = 0; c < rowStr.Length; c++)
-                {
-                    char ch = rowStr[c];
-                    if (ch == '.') continue;
-                    Color32 fc = ch == 'W' ? FireW : ch == 'Y' ? FireY : ch == 'O' ? FireO : ch == 'R' ? FireR : FireD;
-                    p.Rect(CampfireAnchorX + c * 2, gy, 2, 2, fc);
-                }
-            }
-
-            // 4. 吊りランタン炎芯 2×2 パルス (x=276..281 even, y=39..42 odd pairs)
-            if (limY > 43)
-            {
-                if (lw > 0.25f)
-                {
-                    p.Rect(276, 39, 6, 2, FireW);
-                    p.Rect(278, 41, 4, 2, FireW);
-                }
-                else if (lw < -0.35f)
-                {
-                    p.Rect(276, 39, 6, 2, FireO);
-                    p.Rect(278, 41, 4, 2, new Color32(217, 157, 82, 255));
-                }
-            }
-
-            // 5. 厳密 (x=even, y=ODD) 格子ロック上昇 2×2 火の粉
+            // 3. ネイティブ 1×1 上昇火の粉 (焚き火中心 x=146 付近から立ち昇る。旧 2×2 手打ち炎・ランタン芯の上書きは廃止)
             if (drawEmbers)
             {
                 var emberDim = new Color32(122, 54, 42, 255);
@@ -392,11 +340,11 @@ namespace UI.Game2D
                     var s = PpEmberSeeds[i];
                     float u = (tSec * (s.speed / s.maxH) + s.phase) % 1f;
                     if (u < 0f) u += 1f;
-                    int ex = Mathf.RoundToInt((s.xBase + Mathf.Sin(u * 7.5f + s.phase * 10f) * (s.ampCells * 2f)) * 0.5f) * 2;
-                    int ey = Mathf.RoundToInt((77f - u * s.maxH - 1f) * 0.5f) * 2 + 1;
-                    if (ey < 27 || ey > 75 || ey + 1 >= limY) continue;
+                    int ex = Mathf.RoundToInt((s.xBase - 18) + Mathf.Sin(u * 7.5f + s.phase * 10f) * (s.ampCells * 2f));
+                    int ey = Mathf.RoundToInt(78f - u * (s.maxH + 10));
+                    if (ey < 14 || ey > 78 || ey >= limY || ex < 0 || ex >= 480) continue;
                     Color32 col = u < 0.28f ? FireW : u < 0.56f ? FireO : u < 0.82f ? FireR : emberDim;
-                    p.Rect(ex, ey, 2, 2, col);
+                    p.Rect(ex, ey, 1, 1, col);
                 }
             }
 

@@ -158,10 +158,26 @@ namespace UI.Game2D
             if (_artBuilt) return;
             _artBuilt = true;
 
-            // 1) 木目机 (kit_gui/desk 左半分の木目 x=6..126 を左右ミラー＋暗化 0.30/0.26/0.23)
+            // 1) 木目机 (kit_gui/desk: 480×270 ネイティブ版は 1:1 転送、旧小画像は左半分を左右ミラー＋暗化 0.30/0.26/0.23)
             _deskCache = new Color32[W * H];
             var desk = Game2DKit.LoadResourceTex("Game2D/Materials/kit_gui/desk");
-            if (desk != null && desk.w >= 126 && desk.h > 0)
+            if (desk != null && desk.w >= W && desk.h >= H)
+            {
+                for (int y = 0; y < H; y++)
+                {
+                    int srcRow = y * desk.w;
+                    int dstRow = (H - 1 - y) * W;
+                    for (int x = 0; x < W; x++)
+                    {
+                        var c = desk.px[srcRow + x];
+                        _deskCache[dstRow + x] = new Color32(
+                            (byte)Mathf.RoundToInt(c.r * 0.30f),
+                            (byte)Mathf.RoundToInt(c.g * 0.26f),
+                            (byte)Mathf.RoundToInt(c.b * 0.23f), 255);
+                    }
+                }
+            }
+            else if (desk != null && desk.w >= 126 && desk.h > 0)
             {
                 const int srcX0 = 6, srcW = 120;
                 for (int y = 0; y < H; y++)

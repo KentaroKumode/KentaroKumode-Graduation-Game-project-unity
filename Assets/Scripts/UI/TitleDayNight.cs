@@ -71,6 +71,21 @@ namespace UI
         //   取り込みの PPU が同じ 8 なので、 そのまま差し替えると 4 倍の大きさで出ていた。 .meta (取り込みの設定) は git 管理外で直せないので、
         //   実行時に、 昼の絵と同じ幅になる PPU の Sprite を作り直して使う (縦横の比が同じなら高さも合う)。 大きさが同じ絵 (背景・ボタン) はそのまま。
         private static readonly System.Collections.Generic.Dictionary<Sprite, Sprite> _fit = new System.Collections.Generic.Dictionary<Sprite, Sprite>();
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetFitCache() => _fit.Clear();
+
+        // .meta が gitignore のため、480×270 ネイティブ BG が既定 PPU=8 のまま読まれても TitleLcdRig (1 unit = 16 dot → 30×16.875) に一致させる。
+        private static Sprite FitBgToLcd(Sprite sp)
+        {
+            if (sp == null || sp.rect.width < 480f || Mathf.Abs(sp.pixelsPerUnit - 16f) < 0.01f) return sp;
+            if (!Application.isPlaying) return sp;
+            if (_fit.TryGetValue(sp, out var f) && f != null) return f;
+            var pivot = new Vector2(sp.pivot.x / sp.rect.width, sp.pivot.y / sp.rect.height);
+            f = Sprite.Create(sp.texture, sp.rect, pivot, 16f, 0, SpriteMeshType.FullRect);
+            f.name = sp.name + " (PPU16)";
+            _fit[sp] = f;
+            return f;
+        }
         private static Sprite FitTo(Sprite sp, Sprite reference)
         {
             if (sp == null || reference == null) return sp;
@@ -97,6 +112,7 @@ namespace UI
                 {
                     if (s == null || s.target == null) continue;
                     var sp = night ? FitTo(s.night, s.day) : s.day;
+                    if (s.target == bgRenderer) sp = FitBgToLcd(sp);
                     if (sp != null) s.target.sprite = sp;
                 }
 
