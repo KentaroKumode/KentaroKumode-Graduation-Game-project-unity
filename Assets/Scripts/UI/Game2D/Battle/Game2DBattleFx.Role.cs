@@ -254,7 +254,7 @@ namespace UI.Game2D.Battle
             sy += _roleShakeY;
         }
 
-        /// <summary>敵本体描画直後: 役 7〈破砕〉の敵シルエット鋼化＆白閃、役 2〈封じ・揃〉の石化、役 3〈追撃〉の 2×2 ヒットフラッシュ。</summary>
+        /// <summary>敵本体描画直後: 役 7〈破砕〉の敵シルエット鋼化＆白閃、役 2〈封じ・揃〉の石化、役 3〈追撃〉の 1×1 ヒットフラッシュ。</summary>
         private void DrawRoleEnemySilhouette2x(int ecx, int efeet)
         {
             if (!_roleFxActive || _phase == Phase.Won || _art == null) return;
@@ -267,28 +267,28 @@ namespace UI.Game2D.Battle
                 float tBurst = big ? 0.46f : 0.38f;
                 if (_roleFxT < tBurst)
                 {
-                    DrawArtSteelCoat2x(ecx, efeet, _roleFxT, tFlash, big);
+                    DrawArtSteelCoat1x(ecx, efeet, _roleFxT, tFlash, big);
                 }
                 else if (_roleFxT < tBurst + 0.16f)
                 {
-                    DrawArtHitFlash2x(ecx, efeet, 226, 240, 255, 0.78f);
+                    DrawArtHitFlash1x(ecx, efeet, 226, 240, 255, 0.78f);
                 }
             }
             else if (face == 2 && big && _roleFxT >= 0.42f)
             {
                 float k = Mathf.Clamp01((_roleFxT - 0.42f) / 0.22f) * 0.72f;
                 if (_roleFxT > _roleFxDur - 0.30f) k *= Mathf.Clamp01((_roleFxDur - _roleFxT) / 0.30f);
-                DrawArtPetrify2x(ecx, efeet, k);
+                DrawArtPetrify1x(ecx, efeet, k);
             }
             else if (face == 3)
             {
                 bool hit = (!big && _roleFxT >= 0.08f && _roleFxT < 0.22f)
                         || (big && ((_roleFxT >= 0.06f && _roleFxT < 0.16f) || (_roleFxT >= 0.20f && _roleFxT < 0.30f) || (_roleFxT >= 0.36f && _roleFxT < 0.50f)));
-                if (hit) DrawArtHitFlash2x(ecx, efeet, 255, 240, 198, big ? 0.85f : 0.72f);
+                if (hit) DrawArtHitFlash1x(ecx, efeet, 255, 240, 198, big ? 0.85f : 0.72f);
             }
         }
 
-        private void DrawArtSteelCoat2x(int cx, int feet, float dtFx, float tFlash, bool isBig)
+        private void DrawArtSteelCoat1x(int cx, int feet, float dtFx, float tFlash, bool isBig)
         {
             var s = _art;
             int jx = 0;
@@ -297,8 +297,8 @@ namespace UI.Game2D.Battle
                 int freq = dtFx < 0.16f ? 50 : (dtFx >= tFlash - 0.10f ? 48 : 0);
                 if (freq != 0) jx = (((int)(dtFx * freq) & 1) != 0) ? 2 : -2;
             }
-            int bx = (cx - _artW + jx) & ~1;
-            int by = (feet - _artH * 2) & ~1;
+            int bx = cx - _artW / 2 + jx;
+            int by = feet - _artH;
             float inK = Mathf.Clamp01(dtFx / 0.12f);
             bool wh = dtFx >= tFlash;
             float sweepPos = (dtFx / Mathf.Max(0.01f, tFlash)) * 160f - 40f;
@@ -307,21 +307,22 @@ namespace UI.Game2D.Battle
             for (int j = 0; j < _artH; j++)
             {
                 int sy0 = _artY0 + j;
-                int py0 = by + j * 2;
-                if (py0 < 0 || py0 >= H - 1) continue;
-                int bRow = ((py0 >> 1) & 3) * 4;
+                int py0 = by + j;
+                if (py0 < 0 || py0 >= H) continue;
+                int bRow = (py0 & 3) * 4;
+                int rowOff = py0 * W;
                 for (int i = 0; i < _artW; i++)
                 {
                     int sx0 = _artX0 + i;
                     int o = (sy0 * s.w + sx0) * 4;
                     if (s.d[o + 3] < 128) continue;
-                    int px0 = bx + i * 2;
-                    if (px0 < 0 || px0 >= W - 1) continue;
+                    int px0 = bx + i;
+                    if (px0 < 0 || px0 >= W) continue;
 
                     uint packed;
                     if (wh)
                     {
-                        float b = BattleCanvas.Bayer[bRow + ((px0 >> 1) & 3)] / 16f;
+                        float b = BattleCanvas.Bayer[bRow + (px0 & 3)] / 16f;
                         packed = b < 0.85f ? BattleCanvas.Pack(242, 248, 255) : BattleCanvas.Pack(150, 196, 244);
                     }
                     else
@@ -367,61 +368,56 @@ namespace UI.Game2D.Battle
                             Mathf.RoundToInt(og * ik + cg * k),
                             Mathf.RoundToInt(ob * ik + cb * k));
                     }
-                    int r0 = py0 * W + px0;
-                    fb[r0] = packed; fb[r0 + 1] = packed;
-                    fb[r0 + W] = packed; fb[r0 + W + 1] = packed;
+                    fb[rowOff + px0] = packed;
                 }
             }
         }
 
-        private void DrawArtHitFlash2x(int cx, int feet, int fr, int fg, int fbCol, float ratio)
+        private void DrawArtHitFlash1x(int cx, int feet, int fr, int fg, int fbCol, float ratio)
         {
             var s = _art;
-            int bx = (cx - _artW) & ~1, by = (feet - _artH * 2) & ~1;
+            int bx = cx - _artW / 2, by = feet - _artH;
             uint packed = BattleCanvas.Pack(fr, fg, fbCol);
             var fb = _c.FB;
             for (int j = 0; j < _artH; j++)
             {
-                int py0 = by + j * 2; if (py0 < 0 || py0 >= H - 1) continue;
-                int bRow = ((py0 >> 1) & 3) * 4;
+                int py0 = by + j; if (py0 < 0 || py0 >= H) continue;
+                int bRow = (py0 & 3) * 4;
+                int rowOff = py0 * W;
                 for (int i = 0; i < _artW; i++)
                 {
                     int o = ((_artY0 + j) * s.w + _artX0 + i) * 4;
                     if (s.d[o + 3] < 128) continue;
-                    int px0 = bx + i * 2; if (px0 < 0 || px0 >= W - 1) continue;
-                    if (BattleCanvas.Bayer[bRow + ((px0 >> 1) & 3)] / 16f >= ratio) continue;
-                    int r0 = py0 * W + px0;
-                    fb[r0] = packed; fb[r0 + 1] = packed;
-                    fb[r0 + W] = packed; fb[r0 + W + 1] = packed;
+                    int px0 = bx + i; if (px0 < 0 || px0 >= W) continue;
+                    if (BattleCanvas.Bayer[bRow + (px0 & 3)] / 16f >= ratio) continue;
+                    fb[rowOff + px0] = packed;
                 }
             }
         }
 
-        private void DrawArtPetrify2x(int cx, int feet, float k)
+        private void DrawArtPetrify1x(int cx, int feet, float k)
         {
             if (k <= 0.02f) return;
             var s = _art;
-            int bx = (cx - _artW) & ~1, by = (feet - _artH * 2) & ~1;
+            int bx = cx - _artW / 2, by = feet - _artH;
             var fb = _c.FB;
             float ik = 1f - k;
             for (int j = 0; j < _artH; j++)
             {
-                int py0 = by + j * 2; if (py0 < 0 || py0 >= H - 1) continue;
+                int py0 = by + j; if (py0 < 0 || py0 >= H) continue;
+                int rowOff = py0 * W;
                 for (int i = 0; i < _artW; i++)
                 {
                     int o = ((_artY0 + j) * s.w + _artX0 + i) * 4;
                     if (s.d[o + 3] < 128) continue;
-                    int px0 = bx + i * 2; if (px0 < 0 || px0 >= W - 1) continue;
+                    int px0 = bx + i; if (px0 < 0 || px0 >= W) continue;
                     float or = s.d[o], og = s.d[o + 1], ob = s.d[o + 2];
                     float l = (0.299f * or + 0.587f * og + 0.114f * ob) / 255f;
                     float mul = 0.45f + 0.95f * l;
-                    uint packed = BattleCanvas.Pack(
+                    fb[rowOff + px0] = BattleCanvas.Pack(
                         Mathf.RoundToInt(or * ik + Mathf.Min(255f, 124f * mul) * k),
                         Mathf.RoundToInt(og * ik + Mathf.Min(255f, 96f * mul) * k),
                         Mathf.RoundToInt(ob * ik + Mathf.Min(255f, 184f * mul) * k));
-                    int r0 = py0 * W + px0;
-                    fb[r0] = packed; fb[r0 + 1] = packed;
-                    fb[r0 + W] = packed; fb[r0 + W + 1] = packed;
                 }
             }
         }

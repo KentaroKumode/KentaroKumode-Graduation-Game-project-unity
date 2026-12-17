@@ -40,6 +40,7 @@ namespace UI.Game2D.Battle
             QaHeavyMaxFrameMs = QaHeavyMaxFxMs = QaBattleMaxFrameMs = QaBattleMaxAt = 0f;
             QaBattleMaxSheet = null;
             ResetSupportStatics();
+            ResetBossTitleStatics();
         }
 
         private const int W = BattleCanvas.W, H = BattleCanvas.H, Drop = BattleLcdLayout.EnemyDrop, FLOOR = BattleMotion.FloorY + Drop, EX = BattleMotion.EX, EY = BattleMotion.EY + Drop, WSC = BattleMotion.WSC;      // 敵は演出の元の床から Drop だけ下に立つ。 武器の動き (PoseAtD)・武器の絵も同じだけ下げる
@@ -274,7 +275,7 @@ namespace UI.Game2D.Battle
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if (QaStow >= 0) return QaStow == 1;
 #endif
-                return _boss.StowGui;
+                return _boss.StowGui || HasBossTitle;
             }
         }
 
@@ -674,7 +675,7 @@ namespace UI.Game2D.Battle
         public void Show(bool on)
         {
             if (on && !Showing) { Init(); ResetEnemy(); ResetLethalDeathFlag(); StartIntro(true); }
-            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); }
+            if (!on) { _guiShake = 0f; Game2DHud.ShakeDots = Vector2.zero; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); }
             Showing = on;
         }
 
@@ -684,9 +685,19 @@ namespace UI.Game2D.Battle
         private bool _introBlinds, _landed;
         private const float RevealDur = 0.45f;      // 真っ黒な影のまま → 網点で徐々に姿が見える
         private float _revealT0 = 0.38f, _introEnd = 0.9f;      // 切り替え (ブラインド) が開ききってから姿が見え始める。 ブラインドなしの時 (次の敵) はすぐ
-        private void StartIntro(bool blinds) { if (blinds) Game2DSfx.Play("battle_start"); Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f); _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false; _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f; if (blinds) _flashW = 1f; }
+        private void StartIntro(bool blinds)
+        {
+            var cm = CombatSystem.CombatManager.Existing;
+            string foeId = (cm != null && cm.CurrentEnemy != null) ? cm.CurrentEnemy.id : GameManager.Instance?.CurrentEnemy?.id;
+            bool deferBossReveal = !GameHooks.BotDriving && !Application.isBatchMode && IsBossTitleTarget(foeId);
+            if (blinds) Game2DSfx.Play("battle_start");
+            if (!deferBossReveal) Game2DSfx.PlayDelayed("enemy_appear", blinds ? 0.3f : 0f, 0.9f);
+            _phase = Phase.Intro; _t = 0; _introBlinds = blinds; _landed = false;
+            _revealT0 = blinds ? 0.38f : 0.08f; _introEnd = _revealT0 + RevealDur + 0.07f;
+            if (blinds && !deferBossReveal) _flashW = 1f;
+        }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); }
 
         private void Init()
         {
@@ -705,8 +716,8 @@ namespace UI.Game2D.Battle
             InitSupport();
         }
 
-        private void OnDestroy() { if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
-        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); ResetSupportState(); }
+        private void OnDestroy() { ClearBossTitle(); if (_tex != null) Destroy(_tex); Showing = false; Game2DHud.ShakeDots = Vector2.zero; }
+        private void OnDisable() { Showing = false; Game2DHud.ShakeDots = Vector2.zero; if (plotQuad != null) plotQuad.enabled = false; ClearComboState(); ResetSupportState(); ClearBossTitle(); }
 
         private void LateUpdate()
         {
@@ -1067,8 +1078,10 @@ namespace UI.Game2D.Battle
         /// <summary>敵の出現: 真っ黒な影が立っている → 網点で徐々に姿が見えてくる → 見えきった瞬間に、 ほんの少し光る。 落ちてはこない。</summary>
         private void UpdateIntro()
         {
-            if (!_landed && _t >= _revealT0 + RevealDur) { _landed = true; _flashE = 0.45f; }
-            if (_t >= _introEnd) { _phase = Phase.Idle; _t = 0; }
+            UpdateBossTitle();
+            if (!HasBossTitle && !_landed && _t >= _revealT0 + RevealDur) { _landed = true; _flashE = 0.45f; }
+            if (TrySkipBossTitle()) return;
+            if (_t >= _introEnd) { ClearBossTitle(); _phase = Phase.Idle; _t = 0; }
         }
 
         /// <summary>敵を真っ黒な影にする (k: 1 = 真っ黒 → 0 = 見える)。 豆腐の 3 つの面を、 濃さに応じた網点で黒く塗りつぶす。</summary>
@@ -1226,15 +1239,15 @@ namespace UI.Game2D.Battle
             _borderRays = rays;
         }
 
-        // ── 敵の絵 (2026-12-06): Resources/Game2D/EnemyArt/<敵の id>.png.bytes (元は Captures/enemy_art/adopted/)。 絵の 1 画素 = 2 dot (最近傍)。
+        // ── 敵の絵 (2026-12-06 → 2026-12-17 ネイティブ 1×1 化): Resources/Game2D/EnemyArt/<敵の id>.png.bytes。 絵の 1 画素 = 1 dot。
         //   ファイル名 = 敵の id (精鋭・ヴェスカ 2〜3 段は元の絵の写しを同じ名前の決まりで置く ── id は解釈しない)。 絵の無い敵は豆腐のまま ──
         public const string EnemyArtDir = "Game2D/EnemyArt/";
         private readonly Dictionary<string, BSprite> _arts = new Dictionary<string, BSprite>();
         private BSprite _art; private int _artX0, _artY0, _artW, _artH;      // 不透明な範囲 (絵の画素)。 足もと = その下の端
         private string _artAfterOff;                                          // ヴェスカ 4 段: 信号が切れた所で替える絵 (背景の _bgAfterOff と同じ間)
         /// <summary>体の幅と高さ (dot)。 豆腐は 100×120。</summary>
-        private int BodyW => _art != null ? _artW * 2 : 100;
-        private int BodyH => _art != null ? _artH * 2 : 120;
+        private int BodyW => _art != null ? _artW : 100;
+        private int BodyH => _art != null ? _artH : 120;
         /// <summary>頭上の印の基準の足もと: 頭の高さに付いていく (豆腐の高さ 120 からの差)。 大きなボスは、 上の秘宝の列にかからない所で止める (体の上の端に重なる)。</summary>
         private int HeadFeet(int feet) => Mathf.Max(feet - (BodyH - 120), BattleMotion.FloorY - 13);
         /// <summary>揺れを含めない頭上の基準 (HP の棒・頭上に触る範囲)。</summary>
@@ -1260,14 +1273,16 @@ namespace UI.Game2D.Battle
             _art = s; _artX0 = x0; _artY0 = y0; _artW = x1 - x0 + 1; _artH = y1 - y0 + 1;
         }
 
-        /// <summary>敵の絵を打つ (絵の 1 画素 = 2×2 dot)。 flash / glow / cyan / darkMul は豆腐と同じ意味。 sil = 黒い影の濃さ (出現)。
+        /// <summary>敵の絵を打つ (ネイティブ 1×1 dot)。 flash / glow / cyan / darkMul は豆腐と同じ意味。 sil = 黒い影の濃さ (出現)。
         /// solid を渡すと形だけを単色で塗る (インパクトのコマ)・rim = その上の端の色。 mask を渡すと不透明 dot 位置を記録する。</summary>
         private void Art(int cx, int feet, float flash, float glow, float cyan, float darkMul, float sil = 0f, Col? solid = null, Col? rim = null, bool[] mask = null)
         {
-            var s = _art; int bx = cx - _artW, by = feet - _artH * 2;
+            var s = _art; int bx = cx - _artW / 2, by = feet - _artH;
             bool pureWhite = flash > 0.75f;
             float ga = 0.32f * glow, fa = flash > 0.05f ? 0.7f * flash : 0f, ca = cyan > 0.02f ? Mathf.Min(1f, 0.55f * cyan) : 0f;
             for (int j = 0; j < _artH; j++)
+            {
+                int py = by + j;
                 for (int i = 0; i < _artW; i++)
                 {
                     int o = ((_artY0 + j) * s.w + _artX0 + i) * 4; if (s.d[o + 3] < 128) continue;
@@ -1287,26 +1302,28 @@ namespace UI.Game2D.Battle
                         if (fa > 0) { r += (255 - r) * fa; g += (248 - g) * fa; b += (226 - b) * fa; }
                         if (ca > 0) { r += (140 - r) * ca; g += (242 - g) * ca; b += (255 - b) * ca; }
                     }
-                    for (int q = 0; q < 4; q++)
+                    int px = bx + i;
+                    if (mask != null && px >= 0 && px < W && py >= 0 && py < H)
                     {
-                        int px = bx + i * 2 + (q & 1), py = by + j * 2 + (q >> 1);
-                        if (mask != null && px >= 0 && px < W && py >= 0 && py < H)
-                        {
-                            int idx = py * W + px;
-                            if (idx < mask.Length) mask[idx] = true;
-                        }
-                        if (sil > 0.001f && (sil >= 0.999f || sil * 16f > BattleCanvas.Bayer[(py & 3) * 4 + (px & 3)])) _c.PutRgb(px, py, 2, 2, 4, 1f, false);
-                        else _c.PutRgb(px, py, r, g, b, 1f, false);
+                        int idx = py * W + px;
+                        if (idx < mask.Length) mask[idx] = true;
                     }
+                    if (sil > 0.001f && (sil >= 0.999f || sil * 16f > BattleCanvas.Bayer[(py & 3) * 4 + (px & 3)])) _c.PutRgb(px, py, 2, 2, 4, 1f, false);
+                    else _c.PutRgb(px, py, r, g, b, 1f, false);
                 }
+            }
         }
 
-        /// <summary>敵の体: 絵があれば絵 (足もとに網点の影)、 無ければ豆腐。 sil = 出現の黒い影の濃さ。</summary>
+        /// <summary>敵の体: 絵があれば絵 (足もとに網点の影・無重力虚空のヴェスカ戦では影なし)、 無ければ豆腐。 sil = 出現の黒い影の濃さ。</summary>
         private void Body(int cx, int feet, Col tone, float flash, float glow, float cyan, float darkMul, float sil = 0f)
         {
             if (_art == null) { Tofu(cx, feet, 100, 120, tone, flash, glow, cyan, darkMul); Silhouette(sil, feet); return; }
-            int hw = Mathf.RoundToInt(BodyW * 0.6f);
-            for (int i = -hw; i < hw; i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cx + i, feet + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点・豆腐と同じ)
+            bool hasFloorShadow = _bgName != BattleBackdrops.Vesca && _bgName != BattleBackdrops.VescaFinal;
+            if (hasFloorShadow)
+            {
+                int hw = Mathf.RoundToInt(BodyW * 0.6f);
+                for (int i = -hw; i < hw; i++) for (int j = -2; j <= 2; j++) if (((i + j) & 1) != 0) _c.Put(cx + i, feet + 1 + j, new Col(0, 0, 0), 0.5f);   // 床の影 (網点・豆腐と同じ)
+            }
             Art(cx, feet, flash, glow, cyan, darkMul, sil);
         }
         private void BodySolid(int cx, int feet, Col solid, bool whiteRim, bool holoRim = false, bool[] mask = null)
@@ -1423,7 +1440,7 @@ namespace UI.Game2D.Battle
             }
             else
             {
-                float bgMul = 1f;
+                float bgMul = HasBossTitle ? GetBossTitleBgMul() : 1f;
                 if (impactStage == 3)
                 {
                     if (inImpactFreeze) bgMul = 0.18f;
@@ -1461,8 +1478,17 @@ namespace UI.Game2D.Battle
                     }
                     else if (_phase == Phase.Intro)
                     {
-                        float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
-                        Body(EX, FLOOR, tone, _flashE, 0, 0, 1f, 1f - u * u * (3f - 2f * u));
+                        if (HasBossTitle)
+                        {
+                            GetBossTitleSilhouette(out float sil, out float rimA);
+                            Body(EX, FLOOR, tone, _flashE, 0, 0, 1f, sil);
+                            DrawBossSilhouetteRim(EX, FLOOR, rimA);
+                        }
+                        else
+                        {
+                            float u = Cl((_t - _revealT0) / RevealDur, 0, 1);
+                            Body(EX, FLOOR, tone, _flashE, 0, 0, 1f, 1f - u * u * (3f - 2f * u));
+                        }
                     }
                     else Body(ecx, efeet, tone, _flashE, ep.glow, _flashCyan, tofuDark);
                     if (_phase != Phase.Dying && _phase != Phase.Intro) DrawRoleEnemySilhouette2x(ecx, efeet);
@@ -1543,6 +1569,7 @@ namespace UI.Game2D.Battle
                     Text35("CRITICAL!", _critX + slide, _critY, 2, cc, 1, true);
                 }
             }
+            if (_phase == Phase.Intro) DrawBossTitle();
             if (_phase == Phase.Intro && _introBlinds) Blinds(_t);
             if (CurrentLethalMode == LethalMode.ParryLunge) DrawLethalOverlay();
             if (sx != 0 || sy != 0)

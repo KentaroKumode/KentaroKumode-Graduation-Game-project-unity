@@ -24,6 +24,7 @@ namespace UI.Game2D.Battle
 
         /// <summary>見せる層の番号 (0 = 序層・1〜5 = 第一〜第五層) → 背景。 ファイル名の数字は深さ (0/1/3/5/6/7) で、 作者の書き出しのまま。</summary>
         private static readonly string[] ByFloor = { "bg_floor0", "bg_floor1", "bg_floor3", "bg_floor5", "bg_floor6", "bg_floor7" };
+        public const string BossLayer1 = "bg_boss_layer1", BossLayer2 = "bg_boss_layer2", BossLayer3 = "bg_boss_layer3", BossLayer4 = "bg_boss_layer4", BossLayer5 = "bg_boss_layer5";
         public const string Chevalier = "bg_chevalier", King = "bg_king", Vesca = "bg_vesca", VescaFinal = "bg_vesca_p4";
         /// <summary>ギャラリーの背景 (書庫・2026-11-17 作者の決定): Assets/Resources/Game2D/Materials/library.png を最近傍で 1/2 (2 dot = 絵の 1 画素) にして、
         /// 左 20・右 12・上 4・下 4 を切った 480×270 (戦闘の背景ではないが、 同じ大きさ・同じ読み方なのでここに置く)。</summary>
@@ -37,6 +38,11 @@ namespace UI.Game2D.Battle
         {
             if (BossIds.IsBoss(enemyId))
             {
+                if (enemyId == BossIds.Layer1Goblin) return BossLayer1;
+                if (enemyId == BossIds.Layer3Goblin) return BossLayer2;
+                if (enemyId == BossIds.Layer3Marsh) return BossLayer3;
+                if (enemyId == BossIds.Layer3Mirror) return BossLayer4;
+                if (enemyId == BossIds.Layer5Judgment) return BossLayer5;
                 if (enemyId == BossIds.Layer5Hidden) return Chevalier;
                 if (enemyId == BossIds.Layer6Ash) return King;
                 switch (BossIds.VescaStageOf(enemyId))

@@ -699,6 +699,7 @@ namespace UI.Game2D.Battle
             int initEnemyHp = openHp > 0 ? Mathf.Clamp(cm.EnemyHP + openHp, 1, Mathf.Max(1, cm.EnemyMaxHP)) : cm.EnemyHP;
             fx.SetEnemyHp(initEnemyHp, cm.EnemyMaxHP);
             fx.SetEnemyArt(cm.CurrentEnemy?.id);
+            fx.StartBossTitleIntro(cm.CurrentEnemy?.id);
             _displayedEnemy = cm.CurrentEnemy;
             fx.SetBackdrop(BattleBackdrops.NameForCurrent(cm.CurrentEnemy?.id));      // 層とボスの背景 (見せる層の番号 currentFloor で引く・2026-11-16)
             fx.WeaponIndex = WeaponIndexOf(GameManager.Instance?.Run?.equippedWeaponId);

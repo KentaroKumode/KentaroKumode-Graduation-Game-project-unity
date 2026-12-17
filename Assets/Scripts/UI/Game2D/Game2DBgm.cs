@@ -211,6 +211,8 @@ namespace UI.Game2D
         private AudioSource _a, _b;      // _a = 今の曲 / _b = 入れ替わりの曲
         private string _want, _playing;
         private float _xf = 1f;          // クロスフェードの進み (1 = 済み)
+        private float _xfDur = Crossfade;
+        private bool _wasBossIntroHold;
         private int _lastDescentSerial;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private UI.Game2D.Battle.Game2DBattleSim _battleSim;
@@ -485,12 +487,33 @@ namespace UI.Game2D
 
         private float Vol => BaseVolume * GameSettings.Bgm01 * _duckK;
 
+        private static bool ShouldHoldBgmForBossIntro()
+        {
+            if (GameHooks.BotDriving || Application.isBatchMode) return false;
+            if (UI.Game2D.Battle.Game2DBattleFx.BossIntroHoldBgm) return true;
+            var gm = GameManager.Instance;
+            if (gm != null && gm.CurrentPhase == GameManager.GamePhase.Combat && !UI.Game2D.Battle.Game2DBattleSim.Active)
+            {
+                var cm = CombatManager.Existing;
+                string id = cm != null && cm.CurrentEnemy != null ? cm.CurrentEnemy.id : gm.CurrentEnemy?.id;
+                return UI.Game2D.Battle.Game2DBattleFx.IsBossTitleTarget(id);
+            }
+            return false;
+        }
+
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
             _duckK = StepEventDuck(_duckK, ref _duckHold, _duckTarget, _duckAttack, _duckRelease, dt);
 
             string raw = Want(_want);
+            bool bossHold = ShouldHoldBgmForBossIntro();
+            if (bossHold)
+            {
+                if (!string.IsNullOrEmpty(raw)) Clip(raw); // 静寂中にボス曲を事前ロードして解除時の頭切れ・遅延を防ぐ
+                raw = null;
+                _wasBossIntroHold = true;
+            }
             string w = ApplyFloorClearHold(raw, _playing, IsTrackActivelyPlaying(FloorClear));
             int descentSerial = Game2DLoadingScreen.DescentSerial;
             bool forceRestart = ShouldForceRestartFloorClear(
@@ -500,11 +523,14 @@ namespace UI.Game2D
             {
                 _want = w;
                 if (forceRestart) _lastDescentSerial = descentSerial;
+                if (w == null && bossHold) _xfDur = 0.22f;
+                else if (w != null && _wasBossIntroHold) { _xfDur = 0.08f; _wasBossIntroHold = false; }
+                else { _xfDur = Crossfade; if (w != null) _wasBossIntroHold = false; }
                 Switch(w, forceRestart);
             }
             if (_xf < 1f)
             {
-                _xf = Mathf.Min(1f, _xf + dt / Crossfade);
+                _xf = Mathf.Min(1f, _xf + dt / Mathf.Max(0.01f, _xfDur));
                 _a.volume = Vol * (1f - _xf); _b.volume = _b.clip != null ? Vol * _xf : 0f;
                 if (_xf >= 1f) { _a.Stop(); _a.clip = null; var t = _a; _a = _b; _b = t; }
             }

@@ -151,7 +151,7 @@ namespace UI.Game2D
         private const int SellGap = 2, SellFly = 10, SellMaxCoins = 8;
 
         // ── 承認済み v9/v10 カラーパレット & 2×2 レアリティ宝石定義 ──
-        private static readonly RectInt MerchantFaceCrop = new RectInt(23, 0, 22, 22);
+        private static readonly RectInt MerchantFaceCrop = new RectInt(51, 2, 44, 44);
         private static readonly string[] CoinGlyph = { "..###..", ".#####.", "##.#.##", "##.#.##", "##.#.##", ".#####.", "..###.." };
         private static readonly Color32 CoinLo = new Color32(0x6b, 0x5a, 0x1e, 255);
         private static readonly Color32 FlashCol = new Color32(0xff, 0xf8, 0xd8, 255);
@@ -902,12 +902,12 @@ namespace UI.Game2D
             const int DX = 16, DY = 176, DW = 448, DH = 58;
             p.DrawK5bFrame(DX, DY, DW, DH, DialogueBody, dialogueWarn ? Game2DKit.Amber : Game2DKit.K5bGoldHi, shadow: true);
 
-            // 46×46 真鍮ベゼル内に 22×22 @ 2× = 44×44 行商人ポートレート
+            // 46×46 真鍮ベゼル内に 44×44 ネイティブ 1×1 行商人ポートレート
             const int PX = DX + 6, PY = DY + 6;
             p.Box(PX, PY, 46, 46, PortraitBack, Game2DKit.K5bGoldMid);
             var portrait = Game2DModal.LoadEnemyPortrait("shady_merchant");
             if (portrait != null)
-                BlitCroppedScaled(p, portrait, MerchantFaceCrop, PX + 1, PY + 1, 2);
+                BlitCroppedScaled(p, portrait, MerchantFaceCrop, PX + 1, PY + 1, 1);
 
             int tx = PX + 52;
             Game2DJpFont.Draw(p, merchantSpeaker ?? "行商人", tx, DY + 6, Game2DKit.Amber);
