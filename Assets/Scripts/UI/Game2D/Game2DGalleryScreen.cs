@@ -146,6 +146,7 @@ namespace UI.Game2D
                 if (_view.Pointer(local, inside, click, wheel)) _dirty = true;
                 if (_view.closeRequested) { CloseNow(true); return; }
             }
+            if (_view.IsAnimating) _dirty = true;
             if (_glintOn) { int g = (int)(Time.unscaledTime * 8f); if (g != _glintTick) { _glintTick = g; _dirty = true; } }
             if (_dirty) Redraw();
         }

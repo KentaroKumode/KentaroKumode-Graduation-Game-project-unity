@@ -31,7 +31,8 @@ namespace MetaProgression
                 {
                     var go = new GameObject("MetaProgressManager");
                     _instance = go.AddComponent<MetaProgressManager>();
-                    DontDestroyOnLoad(go);
+                    if (Application.isPlaying) DontDestroyOnLoad(go);
+                    else go.hideFlags = HideFlags.HideAndDontSave;
                 }
                 return _instance;
             }
