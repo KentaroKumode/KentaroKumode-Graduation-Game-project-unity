@@ -153,6 +153,8 @@ namespace UI.Game2D.Battle
         /// <summary>戦闘の流れを止める絵 (審判の炎) が終わる時刻 (<see cref="_clockU"/>)。</summary>
         private float _blockUntil, _clockU;
         private int _bossTaken;
+        private string _currentEnemyId;
+        private bool _enemyHeavyTurn;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         /// <summary>[演出テストの窓] 演出の時計の速さ (1 = 普段・0 = 一時停止) と、 次のフレームに 1 回だけ足す秒 (1 コマ送り = 0.125)。</summary>
@@ -178,7 +180,7 @@ namespace UI.Game2D.Battle
         // ── 絵の読み込み (2026-11-15〜 層の頭で全部読む・FxLayerPreload。 ここでは読まない) ──
 
         /// <summary>戦闘の画面を離れた時: 持っている絵の参照を放す (キャッシュからは FxSheet.UnloadAfterBattle が、 層の一覧に無い物だけ外す)。</summary>
-        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; ClearComboState(); ResetSupportState(); ClearRoleFx(); }
+        public void ReleaseSheets() { _boss.Clear(); _boss.OnHit = null; _boss.OnTransitionClimax = null; _fx.Clear(); _weaponSheet = null; _weaponPlay = null; _enemyMoveSheet = null; _impactActive = false; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; ClearComboState(); ResetSupportState(); ClearRoleFx(); }
 
         // ── 大技の間の 1 フレームの最大時間 (確認用) ──
         /// <summary>直近の大技 (BossHeavy から大技が終わるまで) の間の、 1 フレームの最大時間 (ミリ秒・Time.unscaledDeltaTime) と、 この部品の処理 (LateUpdate) の最大時間。</summary>
@@ -541,16 +543,21 @@ namespace UI.Game2D.Battle
         public void EnemyAttack(int taken) => EnemyAttack(taken, null, true, false, 0, -1);
 
         /// <summary>敵の攻撃の演出。 moveSheet = 当たった瞬間に流す技の絵 (王・シュヴァリエの通常攻撃)。</summary>
-        public void EnemyAttack(int taken, string moveSheet, bool enemyAttacked = true, bool isJustGuard = false, int counterDmg = 0, int enemyHpAfterCounter = -1)
+        public void EnemyAttack(int taken, string moveSheet, bool enemyAttacked = true, bool isJustGuard = false, int counterDmg = 0, int enemyHpAfterCounter = -1, bool isHeavy = false)
         {
             Init(); FlushDot(); FlushSupportVolley(); ClearGuardFx();
-            _taken = taken; _enemyAttackedTurn = enemyAttacked; _enemyJustGuardTurn = isJustGuard;
+            _taken = taken; _enemyAttackedTurn = enemyAttacked; _enemyJustGuardTurn = isJustGuard; _enemyHeavyTurn = isHeavy && enemyAttacked;
             _enemyCounterDmgTurn = counterDmg; _enemyHpAfterCounter = enemyHpAfterCounter >= 0 ? enemyHpAfterCounter : _ehp;
             _phase = Phase.EAttack; _t = 0; _hitDone = false; Showing = true; EnemyHitLanded = false;
             _enemyMoveSheet = moveSheet != null ? FxSheet.Load(moveSheet) : null; _enemyMoveName = moveSheet;
             if (_enemyMoveSheet != null)      // 絵の当たるコマが、 当たった瞬間 (ダメージ・HP の減り) に重なるよう先に流し始める
                 _fx.Add(new FxPlay { s = _enemyMoveSheet, t = -(EWind + ELunge - MoveHitFrame(moveSheet) * _enemyMoveSheet.FrameSeconds), x = _enemyMoveSheet.PivotX, y = _enemyMoveSheet.PivotY, add = false });
-            Game2DSfx.PlayDelayed("slash_swing", EWind * 0.7f, 0.8f, 0.7f);
+            if (enemyAttacked && !Application.isBatchMode && !GameHooks.BotDriving)
+            {
+                string swing = Game2DSfx.ResolveEnemySwingSfx(_currentEnemyId, moveSheet);
+                float swingDelay = moveSheet == "move-king-attack" ? EWind : EWind * 0.7f;
+                Game2DSfx.PlayDelayedOrFallback(swing, "slash_swing", swingDelay, 0.95f, 1.0f, 0.8f, 0.7f);
+            }
         }
 
         /// <summary>ボスの通常攻撃の絵の、 当たるコマ (王 = 斬撃が床に着いて白く飛ぶ・シュヴァリエ = 突きが着いて弾ける)。</summary>
@@ -566,6 +573,15 @@ namespace UI.Game2D.Battle
             _fx.Add(new FxPlay { s = s, t = -delay, x = s.PivotX, y = s.PivotY, add = false });
             QaNote(name + (delay > 0 ? $" (+{delay:0.00}s)" : ""));
             if (block) _blockUntil = Mathf.Max(_blockUntil, _clockU + delay + s.Duration);
+            if (!Application.isBatchMode && !GameHooks.BotDriving)
+            {
+                string moveSfx = Game2DSfx.ResolveBossMoveSfx(name);
+                if (moveSfx != null)
+                {
+                    if (delay > 0f) Game2DSfx.PlayDelayed(moveSfx, delay);
+                    else Game2DSfx.Play(moveSfx);
+                }
+            }
         }
 
         /// <summary>〈審判の炎〉の絵の当たる時刻 (秒・光の柱が床に着いて広がる 2 コマ目)。</summary>
@@ -575,7 +591,7 @@ namespace UI.Game2D.Battle
         public void JudgeFlame(int dmg)
         {
             PlayMove("move-judge-flame", 0f, true);
-            if (dmg > 0) { _dmgs.Add(new Dmg { x = EX, y = 178, t = -FlameHitSec, v = dmg, c = Col.Hex("#ff6a5a") }); Game2DSfx.PlayDelayed("hit_enemy", FlameHitSec); }
+            if (dmg > 0) { _dmgs.Add(new Dmg { x = EX, y = 178, t = -FlameHitSec, v = dmg, c = Col.Hex("#ff6a5a") }); if (!Application.isBatchMode && !GameHooks.BotDriving) Game2DSfx.PlayDelayed("hit_enemy", FlameHitSec, 0.7f); }
         }
 
         /// <summary>絵の長さ (秒・無ければ 0)。 続けて流す時の間に使う。</summary>
@@ -599,6 +615,10 @@ namespace UI.Game2D.Battle
             _bossTaken = taken; _enemyAttackedTurn = true; _enemyJustGuardTurn = isJustGuard;
             _enemyCounterDmgTurn = counterDmg; _enemyHpAfterCounter = enemyHpAfterCounter >= 0 ? enemyHpAfterCounter : _ehp;
             EnemyHitLanded = false;
+            _boss.OnTransitionClimax = null;
+            bool nonDamageTenyo = (kind == BossFx.Kind.Vesca || kind == BossFx.Kind.VescaFinal)
+                && (tenyo == (int)CombatSystem.TenyoHeavy.Gift.Shield || tenyo == (int)CombatSystem.TenyoHeavy.Gift.Ring);
+            string heavySfx = BossFx.ResolveHeavySfx(kind, tenyo);
             _boss.OnHit = () =>
             {
                 EnemyHitLanded = true;
@@ -606,15 +626,18 @@ namespace UI.Game2D.Battle
                 {
                     _flashR = 1f;
                     _dmgs.Add(new Dmg { x = EX, y = 178, v = _bossTaken, c = Col.Hex("#ff6a5a"), life = 1.6f });
-                    Game2DSfx.Play("hit_enemy");
+                    if (!Application.isBatchMode && !GameHooks.BotDriving)
+                        Game2DSfx.PlayOrFallback(heavySfx, "hit_enemy");
                 }
                 else
                 {
+                    if (!Application.isBatchMode && !GameHooks.BotDriving)
+                        Game2DSfx.PlayOrFallback(heavySfx, null, nonDamageTenyo ? 1.0f : 0.7f);
                     OnGuardShieldImpact(_enemyJustGuardTurn, _enemyCounterDmgTurn, _enemyHpAfterCounter);
                 }
             };
             _boss.Heavy(kind, ash, tenyo); QaNote("heavy:" + kind + (tenyo > 0 ? ":" + CombatSystem.TenyoHeavy.NameOf((CombatSystem.TenyoHeavy.Gift)tenyo) : ""));
-            if (!_boss.Busy) { _boss.OnHit = null; EnemyAttack(taken, null, true, isJustGuard, counterDmg, enemyHpAfterCounter); return; }      // 絵が無い
+            if (!_boss.Busy) { _boss.OnHit = null; EnemyAttack(taken, null, true, isJustGuard, counterDmg, enemyHpAfterCounter, isHeavy: true); return; }      // 絵が無い
             _phase = Phase.Idle; _t = 0;
         }
 
@@ -628,8 +651,17 @@ namespace UI.Game2D.Battle
         public void VescaTransition(bool final, string backdropAfter = null, string enemyAfter = null)
         {
             Init(); FlushDot(); FlushSupportVolley(); Showing = true;
-            _phase = Phase.Idle; _t = 0; _dissolve = 0; _boss.OnHit = null;
+            _phase = Phase.Idle; _t = 0; _dissolve = 0; _boss.OnHit = null; _boss.OnTransitionClimax = null;
             _boss.Clear(); _boss.Transition(final);
+            if (_boss.Active && !Application.isBatchMode && !GameHooks.BotDriving)
+            {
+                Game2DSfx.Play("boss_heavy_vesca_stop", 0.9f);
+                _boss.OnTransitionClimax = () =>
+                {
+                    if (!Application.isBatchMode && !GameHooks.BotDriving)
+                        Game2DSfx.Play(BossFx.ResolveTransitionSfx(final));
+                };
+            }
             _bgAfterOff = backdropAfter != null && backdropAfter != _bgName ? backdropAfter : null;
             if (_bgAfterOff != null) BattleBackdrops.Load(_bgAfterOff);      // 替える瞬間に PNG を戻さないよう、 先に戻しておく
             _artAfterOff = enemyAfter;
@@ -649,7 +681,8 @@ namespace UI.Game2D.Battle
             _dotHitAt = bleed ? 0.1f : 0.38f;      // 出血 = 噴き出す瞬間 / 毒 = 水ぶくれがはじける瞬間 (書き出し元の拍子)
             _dotEnd = 1.0f;
             _phase = Phase.Dot; _t = 0; Showing = true;
-            Game2DSfx.Play(bleed ? "hit_enemy" : "ui_tab", 1f, bleed ? 1.2f : 0.6f);
+            if (!Application.isBatchMode && !GameHooks.BotDriving)
+                Game2DSfx.PlayOrFallback(bleed ? "bleed_tick" : "poison_tick", bleed ? "hit_enemy" : "ui_tab", 1f, 1f, -1f, bleed ? 1.2f : 0.6f);
         }
 
         /// <summary>まだ出していない毒・出血のダメージを今すぐ HP へ入れる (演出の途中で次へ進んだ時に、 HP の表示がずれないように)。</summary>
@@ -699,7 +732,7 @@ namespace UI.Game2D.Battle
             if (blinds && !deferBossReveal) _flashW = 1f;
         }
 
-        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; }
+        public void ResetEnemy() { _ehp = _eMax; _phase = Phase.Idle; _t = 0; _dissolve = 0; _flashCyan = 0; _weaponPlay = null; _impactActive = false; _impactElapsed = 0f; _impactReleaseT = -1f; _recoilT = -1f; _recoilHeavy = false; _streaks.Clear(); _marks.Clear(); _rings.Clear(); _sparks.Clear(); _debris.Clear(); _dmgs.Clear(); _fx.Clear(); _dotPending = false; _anim = null; _hitAgo = null; _boss.Clear(); _boss.OnHit = null; _boss.OnTransitionClimax = null; _enemyHeavyTurn = false; _blockUntil = 0; EnemyHitLanded = false; _bgAfterOff = null; _artAfterOff = null; ClearComboState(); ResetSupportState(); ClearGuardFx(); ClearLethalScene(); ClearRoleFx(); ClearBossTitle(); ClearEncounterCard(); _introAppearSfxPending = false; }
 
         private void Init()
         {
@@ -1172,7 +1205,11 @@ namespace UI.Game2D.Battle
                 if (_taken > 0)
                 {
                     _flashR = 1; _shake = 1.3f; _freeze = 0.06f;
-                    Game2DSfx.Play("hit_enemy");
+                    if (!Application.isBatchMode && !GameHooks.BotDriving)
+                    {
+                        if (_enemyHeavyTurn) Game2DSfx.PlayOrFallback("enemy_heavy_generic", "hit_enemy");
+                        else Game2DSfx.Play("hit_enemy");
+                    }
                     _dmgs.Add(new Dmg { x = EX, y = 178, v = _taken, c = Col.Hex("#ff6a5a") });
                     if (_enemyMoveSheet != null)
                     {
@@ -1274,6 +1311,7 @@ namespace UI.Game2D.Battle
         /// <summary>戦闘の入りで敵の絵を替える。 id = null・絵が無い時は豆腐。</summary>
         public void SetEnemyArt(string id)
         {
+            _currentEnemyId = id;
             _artAfterOff = null; _art = null;
             if (string.IsNullOrEmpty(id)) return;
             if (!_arts.TryGetValue(id, out var s))

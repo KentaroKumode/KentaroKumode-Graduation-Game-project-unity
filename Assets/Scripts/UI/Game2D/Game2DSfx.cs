@@ -19,20 +19,15 @@ namespace UI.Game2D
 
         /// <summary>
         /// クリップ単位の補正倍率。
-        /// Phase 1 (37 音) は原則 1.0（二重減衰している ui_hover のみ軽微補正）、
-        /// Phase 2 置換待ちのレガシー音は旧マスタリング (-22〜-31 dB) との 8 dB 断絶を埋める暫定トリムを一元管理する。
-        /// Phase 2 で専用 WAV へ差し替えた項目はここから削除する。
+        /// Phase 1 (37 音)・Phase 2A (52 音) は原則 1.0（二重減衰している ui_hover のみ軽微補正）、
+        /// Phase 2B 置換待ちのレガシー音は旧マスタリング (-22〜-31 dB) との 8 dB 断絶を埋める暫定トリムを一元管理する。
+        /// Phase 2 で専用 WAV へ差し替えた項目はここから削除する（2026-12-18: Phase 2A D3 sup_* 5 音を削除）。
         /// </summary>
         private static readonly Dictionary<string, float> ClipGains = new Dictionary<string, float>
         {
             // Phase 1 二重減衰補正 (60+ 箇所で 0.6〜0.7 倍呼び出しされる ui_hover を BGM 上で明瞭に保つ)
             { "ui_hover",           1.35f },
-            // レガシー音 (Phase 2 置換待ちの音量整合トリム)
-            { "sup_cannon_launch",  1.65f },
-            { "sup_cannon_boom",    1.75f },
-            { "sup_ap_hit",         1.85f },
-            { "sup_fire_pillar",    2.00f },
-            { "sup_reload_click",   1.55f },
+            // レガシー音 (Phase 2B 置換待ち・事前承認済音の音量整合トリム)
             { "enemy_appear",       1.80f },
             { "flare_launch",       1.75f },
             { "floor_up",           1.55f },
@@ -287,6 +282,60 @@ namespace UI.Game2D
         {
             ResolveConsumableSfx(itemId, out string primary, out string fallback, out float vol, out float pitch, out float fbPitch);
             PlayOrFallback(primary, fallback, vol, pitch, -1f, fbPitch);
+        }
+
+        /// <summary>敵・ボスの通常攻撃振りかぶり／モーション SE を敵 ID と技シート名から解決する（Phase 2A E1 #183・純関数）。</summary>
+        public static string ResolveEnemySwingSfx(string enemyId, string moveSheet)
+        {
+            if (moveSheet == "move-king-attack") return "boss_king_attack";
+            if (moveSheet == "move-chev-thrust") return "boss_chev_thrust";
+            if (string.IsNullOrEmpty(enemyId)) return "enemy_swing_blade";
+            string baseId = enemyId.EndsWith("_elite") ? enemyId.Substring(0, enemyId.Length - "_elite".Length) : enemyId;
+            if (baseId == GameLoop.BossIds.Layer6Ash) return "boss_king_attack";
+            if (baseId == GameLoop.BossIds.Layer5Hidden) return "boss_chev_thrust";
+            if (GameLoop.BossIds.IsVesca(baseId)) return "boss_vesca_strike";
+            switch (baseId)
+            {
+                case GameLoop.BossIds.Layer1Goblin:
+                case GameLoop.BossIds.Layer3Goblin:
+                case GameLoop.BossIds.Layer3Marsh:
+                case GameLoop.BossIds.Layer3Mirror:
+                case GameLoop.BossIds.Layer5Judgment:
+                case GameLoop.BossIds.TutorialBoss:
+                case GameLoop.BossIds.FarmBoss:
+                    return "boss_mid_attack";
+                case "wraith":
+                case "demon":
+                case "elder_vampire":
+                case "13th_death":
+                case "harpy":
+                    return "enemy_swing_arcane";
+                case "wolf":
+                case "tut_wolf_snow":
+                case "minotaur":
+                case "orc":
+                case "golem":
+                case "slime":
+                case "chimera":
+                case "carapace_crawler":
+                case "stone_eater":
+                case "greatshield_sentry":
+                    return "enemy_swing_beast";
+                default:
+                    return "enemy_swing_blade";
+            }
+        }
+
+        /// <summary>ボスの固有技シート（<c>PlayMove</c> 経路）に対応する SE を解決する（Phase 2A E1 #183・純関数）。対象外は null。</summary>
+        public static string ResolveBossMoveSfx(string moveSheet)
+        {
+            switch (moveSheet)
+            {
+                case "move-judge-flame": return "boss_judge_flame";
+                case "move-relic-strike": return "boss_vesca_strike";
+                case "move-relic-hex": return "boss_vesca_hex";
+                default: return null;
+            }
         }
 
         /// <summary>ダイスが転がる音 (3 つの音をランダムに、 間をあけて数回)。</summary>

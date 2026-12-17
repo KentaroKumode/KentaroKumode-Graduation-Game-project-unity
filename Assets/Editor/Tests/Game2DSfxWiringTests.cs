@@ -1,8 +1,10 @@
 #if UNITY_EDITOR
 using System.IO;
+using CombatSystem;
 using GameLoop;
 using NUnit.Framework;
 using UI.Game2D;
+using UI.Game2D.Battle;
 
 namespace AutoTest.EditorTests
 {
@@ -176,6 +178,85 @@ namespace AutoTest.EditorTests
                 if (!clip.StartsWith("dice_"))
                     Assert.That(merged, Does.Contain("\"" + clip + "\""), $"Phase 1 クリップ \"{clip}\" が C# コードから参照されていない");
             }
+        }
+
+        [Test]
+        public void Phase2AMasterClips_All52ExistNonEmptyAndReferencedInCode()
+        {
+            string[] phase2AClips =
+            {
+                // D1 (11 AUTO)
+                "parry_cue", "parry_success", "last_stand_shatter", "revive_relic_break", "revive_recover", "last_stand_recover",
+                "just_guard", "guard_counter", "enemy_guard_warn", "rinkai_burst", "rinkai_super_burst",
+                // D2 (14 AUTO + 3 WIRE)
+                "combo_open", "combo_close", "combo_step_add", "combo_step_mult", "combo_step_crit", "combo_lock",
+                "sup_arrow_launch", "sup_arrow_hit", "sup_arrow_miss",
+                "boss_heavy_warn", "escalation_up", "battle_relic_trig", "battle_state_shift", "shield_gain",
+                "poison_tick", "bleed_tick", "stall_terminal",
+                // D3 (5 AUTO)
+                "sup_reload_click", "sup_cannon_launch", "sup_cannon_boom", "sup_ap_hit", "sup_fire_pillar",
+                // E1 (9 WIRE)
+                "enemy_swing_blade", "enemy_swing_beast", "enemy_swing_arcane", "boss_mid_attack",
+                "boss_king_attack", "boss_judge_flame", "boss_chev_thrust", "boss_vesca_strike", "boss_vesca_hex",
+                // E2 (10 WIRE)
+                "enemy_heavy_generic", "boss_heavy_king", "boss_heavy_judge", "boss_heavy_chev", "boss_heavy_vesca_stop",
+                "boss_heavy_tenyo_sword", "boss_heavy_tenyo_shield", "boss_heavy_tenyo_ring",
+                "vesca_stage_shatter", "vesca_stage_signal_off",
+            };
+            Assert.That(phase2AClips.Length, Is.EqualTo(52));
+
+            var allCode = new System.Text.StringBuilder();
+            foreach (var f in Directory.GetFiles("Assets/Scripts", "*.cs", SearchOption.AllDirectories))
+                allCode.AppendLine(File.ReadAllText(f));
+            string merged = allCode.ToString();
+
+            foreach (var clip in phase2AClips)
+            {
+                string path = Path.Combine(SfxDir, clip + ".wav");
+                Assert.That(File.Exists(path), Is.True, $"Phase 2A マスター WAV が欠落: {path}");
+                Assert.That(new FileInfo(path).Length, Is.GreaterThan(1000), $"Phase 2A マスター WAV が異常サイズ: {path}");
+                Assert.That(merged, Does.Contain("\"" + clip + "\""), $"Phase 2A クリップ \"{clip}\" が C# コードから参照されていない");
+                Assert.That(Game2DSfx.ClipGainOf(clip), Is.EqualTo(1f).Within(1e-4f), $"Phase 2A クリップ \"{clip}\" に旧レガシー ClipGains 補正が残存");
+            }
+        }
+
+        [Test]
+        public void Phase2AResolvers_MapAllEnemyBossAndTransitionClipsDeterministically()
+        {
+            // E1: 敵・ボス通常攻撃
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("goblin", null), Is.EqualTo("enemy_swing_blade"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("dark_knight_elite", null), Is.EqualTo("enemy_swing_blade"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(null, null), Is.EqualTo("enemy_swing_blade"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("wolf_elite", null), Is.EqualTo("enemy_swing_beast"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("golem", null), Is.EqualTo("enemy_swing_beast"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("greatshield_sentry", null), Is.EqualTo("enemy_swing_beast"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("wraith", null), Is.EqualTo("enemy_swing_arcane"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("elder_vampire", null), Is.EqualTo("enemy_swing_arcane"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx("13th_death_elite", null), Is.EqualTo("enemy_swing_arcane"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(BossIds.Layer1Goblin, null), Is.EqualTo("boss_mid_attack"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(BossIds.Layer3Mirror, null), Is.EqualTo("boss_mid_attack"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(BossIds.Layer5Judgment, null), Is.EqualTo("boss_mid_attack"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(BossIds.Layer6Ash, "move-king-attack"), Is.EqualTo("boss_king_attack"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(null, "move-chev-thrust"), Is.EqualTo("boss_chev_thrust"));
+            Assert.That(Game2DSfx.ResolveEnemySwingSfx(BossIds.VescaP2, null), Is.EqualTo("boss_vesca_strike"));
+
+            // E1: PlayMove 経路のボス固有技
+            Assert.That(Game2DSfx.ResolveBossMoveSfx("move-judge-flame"), Is.EqualTo("boss_judge_flame"));
+            Assert.That(Game2DSfx.ResolveBossMoveSfx("move-relic-strike"), Is.EqualTo("boss_vesca_strike"));
+            Assert.That(Game2DSfx.ResolveBossMoveSfx("move-relic-hex"), Is.EqualTo("boss_vesca_hex"));
+            Assert.That(Game2DSfx.ResolveBossMoveSfx("move-king-regen"), Is.Null);
+
+            // E2: ボス大技・天与・ヴェスカ形態移行
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.King, 0), Is.EqualTo("boss_heavy_king"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.Judge, 0), Is.EqualTo("boss_heavy_judge"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.Chevalier, 0), Is.EqualTo("boss_heavy_chev"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.Vesca, 0), Is.EqualTo("boss_heavy_vesca_stop"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.VescaFinal, (int)TenyoHeavy.Gift.Sword), Is.EqualTo("boss_heavy_tenyo_sword"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.VescaFinal, (int)TenyoHeavy.Gift.Shield), Is.EqualTo("boss_heavy_tenyo_shield"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.Vesca, (int)TenyoHeavy.Gift.Ring), Is.EqualTo("boss_heavy_tenyo_ring"));
+            Assert.That(BossFx.ResolveHeavySfx(BossFx.Kind.None, 0), Is.EqualTo("enemy_heavy_generic"));
+            Assert.That(BossFx.ResolveTransitionSfx(false), Is.EqualTo("vesca_stage_shatter"));
+            Assert.That(BossFx.ResolveTransitionSfx(true), Is.EqualTo("vesca_stage_signal_off"));
         }
 
         [Test]

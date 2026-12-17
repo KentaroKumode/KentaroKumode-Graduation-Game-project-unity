@@ -398,13 +398,18 @@ namespace AutoTest.EditorTests
             k = Game2DBgm.StepEventDuck(k, ref hold, targetMul: 0.22f, attackSec: 0.1f, releaseSec: 0.8f, dt: 0.6f);
             Assert.That(k, Is.EqualTo(1f).Within(1e-4f));
 
-            // クリップ補正: Phase 1 コアは 1.0、レガシー低音量クリップはプラス補正を持つ
-            Assert.That(Game2DSfx.ClipGainOf("hit_slash"),       Is.EqualTo(1f).Within(1e-4f));
-            Assert.That(Game2DSfx.ClipGainOf("crit_axe"),        Is.EqualTo(1f).Within(1e-4f));
-            Assert.That(Game2DSfx.ClipGainOf("ui_hover"),        Is.GreaterThan(1f));
-            Assert.That(Game2DSfx.ClipGainOf("sup_cannon_boom"), Is.GreaterThan(1.5f));
-            Assert.That(Game2DSfx.ClipGainOf("ui_cancel"),       Is.GreaterThan(1.8f));
-            Assert.That(Game2DSfx.ClipGainOf("node_hover"),      Is.GreaterThan(1.8f));
+            // クリップ補正: Phase 1 / Phase 2A コアは 1.0、未置換の Phase 2B レガシー低音量クリップはプラス補正を持つ
+            Assert.That(Game2DSfx.ClipGainOf("hit_slash"),         Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("crit_axe"),          Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_cannon_boom"),   Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_cannon_launch"), Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_ap_hit"),        Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_fire_pillar"),   Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("sup_reload_click"),  Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(Game2DSfx.ClipGainOf("ui_hover"),          Is.GreaterThan(1f));
+            Assert.That(Game2DSfx.ClipGainOf("enemy_appear"),      Is.GreaterThan(1.5f));
+            Assert.That(Game2DSfx.ClipGainOf("ui_cancel"),         Is.GreaterThan(1.8f));
+            Assert.That(Game2DSfx.ClipGainOf("node_hover"),        Is.GreaterThan(1.8f));
         }
 
         [Test]

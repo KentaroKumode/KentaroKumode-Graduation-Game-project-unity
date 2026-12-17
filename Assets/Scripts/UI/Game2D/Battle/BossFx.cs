@@ -68,6 +68,34 @@ namespace UI.Game2D.Battle
 
         /// <summary>大技の当たる瞬間 (ダメージの数字を出す拍子)。 1 回の大技で 1 度。</summary>
         public Action OnHit;
+        /// <summary>ヴェスカ形態移行演出のクライマックス瞬間（1→2/2→3 の粉砕、3→4 のグリッチ突入）。 1 回の移行で 1 度。</summary>
+        public Action OnTransitionClimax;
+
+        /// <summary>ボスの大技種別と天与番号から着弾／発動 SE クリップ名を解決する（Phase 2A E2 #184・純関数）。</summary>
+        public static string ResolveHeavySfx(Kind kind, int tenyoGift)
+        {
+            if ((kind == Kind.Vesca || kind == Kind.VescaFinal) && tenyoGift > 0)
+            {
+                switch (tenyoGift)
+                {
+                    case (int)CombatSystem.TenyoHeavy.Gift.Sword: return "boss_heavy_tenyo_sword";
+                    case (int)CombatSystem.TenyoHeavy.Gift.Shield: return "boss_heavy_tenyo_shield";
+                    case (int)CombatSystem.TenyoHeavy.Gift.Ring: return "boss_heavy_tenyo_ring";
+                }
+            }
+            switch (kind)
+            {
+                case Kind.King: return "boss_heavy_king";
+                case Kind.Judge: return "boss_heavy_judge";
+                case Kind.Chevalier: return "boss_heavy_chev";
+                case Kind.Vesca:
+                case Kind.VescaFinal: return "boss_heavy_vesca_stop";
+                default: return "enemy_heavy_generic";
+            }
+        }
+
+        /// <summary>ヴェスカ形態移行のクライマックス SE クリップ名を解決する（Phase 2A E2 #192・純関数）。</summary>
+        public static string ResolveTransitionSfx(bool final) => final ? "vesca_stage_signal_off" : "vesca_stage_shatter";
 
         /// <summary>チャージか大技を流している間 (待機へ入るのを待っている間を含む) true。 戦闘の流れは、 これが終わるまで次へ進まない。</summary>
         public bool Busy => _seg == Seg.Charge || _seg == Seg.Heavy || _heavyPending;
@@ -303,10 +331,10 @@ namespace UI.Game2D.Battle
             if (_seg == Seg.Heavy)
             {
                 double t = T;
-                if (!_hitDone && t >= HitSec - 1e-9) { _hitDone = true; if (!_transition) OnHit?.Invoke(); }
+                if (!_hitDone && t >= HitSec - 1e-9) { _hitDone = true; if (_transition) OnTransitionClimax?.Invoke(); else OnHit?.Invoke(); }
                 if (t >= HeavySec - 1e-9)
                 {
-                    _seg = Seg.None; if (!_hitDone) { _hitDone = true; if (!_transition) OnHit?.Invoke(); } _transition = false;
+                    _seg = Seg.None; if (!_hitDone) { _hitDone = true; if (_transition) OnTransitionClimax?.Invoke(); else OnHit?.Invoke(); } _transition = false;
                     // (2026-11-15〜 天与の発動の絵は層の頭で 12 版とも読み、 層を出るまで持つ = 撃ち終わっても捨てない・FxLayerPreload)
                     if (_gift > 0) _rel = null;
                 }

@@ -992,10 +992,15 @@ namespace UI.Game2D.Battle
                 lastOutcome = null; focusSlot = -1;
                 rebootSel = ChargeCore.RebootNone; overclockOn = false;
                 if (AutoWireOnTurnStart) AutoWire(false);
-                if (!GameHooks.BotDriving && !down)
+                if (!GameHooks.BotDriving && !Application.isBatchMode)
                 {
-                    if (heavyIn == 0) Game2DSfx.PlayDelayedOrFallback("boss_heavy_warn", "alert", 0.18f, 0.55f, 1.0f, -1f, 0.72f);      // 大技のターン予告 (#185)
-                    if (guardIn == 0) Game2DSfx.PlayDelayedOrFallback("enemy_guard_warn", "block", 0.22f, 0.6f, 1.0f, -1f, 0.85f);       // 敵の構え予告 (#186)
+                    if (!down)
+                    {
+                        if (heavyIn == 0) Game2DSfx.PlayDelayedOrFallback("boss_heavy_warn", "alert", 0.18f, 0.55f, 1.0f, -1f, 0.72f);      // 大技のターン予告 (#185)
+                        if (guardIn == 0) Game2DSfx.PlayDelayedOrFallback("enemy_guard_warn", "block", 0.22f, 0.6f, 1.0f, -1f, 0.85f);       // 敵の構え予告 (#186)
+                    }
+                    if (cm.TerminalDeck != null && cm.TerminalDeck.state.StoppedCount > 0)
+                        Game2DSfx.PlayDelayed("stall_terminal", 0.28f, 0.9f);                                                                // 端子停止 (#197)
                 }
             }
             else ValidateSlots();
@@ -2556,7 +2561,7 @@ namespace UI.Game2D.Battle
             int hpAfterCounter = Mathf.Max(0, _tr.enemyHPAfter + (_turnEndSupCount > 0 ? _turnEndSupHp : 0));
             if (kind != BossFx.Kind.None && charging) fx.BossCharge(kind, _blazeStacks, lastTaken, tenyo);
             else if (kind != BossFx.Kind.None && heavyIn == 0 && !down) fx.BossHeavy(kind, _blazeStacks, lastTaken, tenyo, isJg, counterDmg, hpAfterCounter);      // ヴェスカ 3・4 段目は天与 (tenyo)
-            else fx.EnemyAttack(lastTaken, down ? null : kind == BossFx.Kind.King ? "move-king-attack" : kind == BossFx.Kind.Chevalier ? "move-chev-thrust" : null, enemyAtk, isJg, counterDmg, hpAfterCounter);      // ダウンのターンは攻撃しないので技の絵は出さない
+            else fx.EnemyAttack(lastTaken, down ? null : kind == BossFx.Kind.King ? "move-king-attack" : kind == BossFx.Kind.Chevalier ? "move-chev-thrust" : null, enemyAtk, isJg, counterDmg, hpAfterCounter, isHeavy: heavyIn == 0 && !down);      // ダウンのターンは攻撃しないので技の絵は出さない
             phase = P.EAttack; t = 0; _eHit = false; Touch();
         }
 
